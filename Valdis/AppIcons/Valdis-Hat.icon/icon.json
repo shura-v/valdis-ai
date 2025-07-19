@@ -1,0 +1,63 @@
+{
+  "fill" : {
+    "automatic-gradient" : "display-p3:0.00000,0.47054,0.25098,1.00000"
+  },
+  "groups" : [
+    {
+      "blend-mode" : "normal",
+      "blur-material" : 0.5,
+      "layers" : [
+        {
+          "blend-mode" : "hard-light",
+          "fill" : {
+            "solid" : "display-p3:0.02067,0.27982,0.07625,1.00000"
+          },
+          "glass" : false,
+          "image-name" : "lily 4.png",
+          "name" : "lily",
+          "position" : {
+            "scale" : 1,
+            "translation-in-points" : [
+              27.1171875,
+              -237.09375
+            ]
+          }
+        },
+        {
+          "blend-mode" : "normal",
+          "fill" : {
+            "solid" : "display-p3:1.00000,1.00000,1.00000,1.00000"
+          },
+          "glass" : false,
+          "hidden" : false,
+          "image-name" : "silhouette.png",
+          "name" : "silhouette",
+          "position" : {
+            "scale" : 1.05,
+            "translation-in-points" : [
+              4.4296875,
+              14.875
+            ]
+          }
+        }
+      ],
+      "lighting" : "individual",
+      "name" : "Group 1",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : false,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.5
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "circles" : [
+      "watchOS"
+    ],
+    "squares" : "shared"
+  }
+}
