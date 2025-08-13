@@ -8,6 +8,7 @@
 
 enum LLMKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case ollama
+    
     var id: String { rawValue }
     
     /// Флаг, указывающий, требуется ли для данного LLM базовый URL.

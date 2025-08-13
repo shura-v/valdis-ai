@@ -7,34 +7,34 @@
 
 import SwiftData
 import Foundation
+import AVFoundation
 
 @Model final class TTSConfig {
-    @Attribute(.unique) var id: UUID
-    var kind: TTSKind
-    var language: String
-    var voice: String // AVSpeechSynthesisVoice.speechVoices().first?.identifier
-    var rate: Double
-    var pitch: Double
-    var createdAt: Date
-    var updatedAt: Date
+    var id: UUID = UUID()
+    var kindRaw: String = TTSKind.apple.rawValue
+    var kind: TTSKind {
+        get { TTSKind(rawValue: kindRaw) ?? .apple }
+        set { kindRaw = newValue.rawValue }
+    }
+    
+    var language: String = ""
+    var voice: String = ""
+    var rate: Float = AVSpeechUtteranceDefaultSpeechRate
+    var pitch: Float = 1.0
+    var createdAt: Date = Date.now
+    var updatedAt: Date = Date.now
 
     init(
-        id: UUID = UUID(),
         kind: TTSKind = .apple,
         language: String,
         voice: String,
-        rate: Double = 0.5,
-        pitch: Double = 1.0,
-        createdAt: Date = .now,
-        updatedAt: Date = .now
+        rate: Float?,
+        pitch: Float?,
     ) {
-        self.id = id
         self.kind = kind
-        self.language = language
         self.voice = voice
-        self.rate = rate
-        self.pitch = pitch
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
+        self.language = language
+        if let rate {self.rate = rate}
+        if let pitch {self.pitch = pitch}
     }
 }

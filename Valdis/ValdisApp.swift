@@ -15,33 +15,35 @@ struct ValdisApp: App {
     @StateObject private var deps: AppDependencies
 
     init() {
-        let schema = Schema([
-            AppProfile.self,
-            LLMConfig.self,
-            STTConfig.self,
-            TTSConfig.self,
-        ])
+        let schema = Schema([AppProfile.self, LLMConfig.self, STTConfig.self, TTSConfig.self])
+
         let configuration = ModelConfiguration()
-        self.modelContainer = try! ModelContainer(for: schema, configurations: configuration)
+
+        do {
+            modelContainer = try ModelContainer(for: schema, configurations: configuration)
+        } catch {
+            fatalError("Unresolved error loading container: \(error)")
+        }
         let context = ModelContext(modelContainer)
-        _deps = StateObject(wrappedValue: AppDependencies(modelContext: context))
+        let appDeps = AppDependencies(modelContext: context)
+        _deps = StateObject(wrappedValue: appDeps)
 
         if CommandLine.arguments.contains("--reset-defaults") {
-            if let domain = Bundle.main.bundleIdentifier {
-                self.deps.settingsStore.reset()
-            }
+            appDeps.settingsStore.reset()
         }
     }
 
     @MainActor var body: some Scene {
         #if os(macOS)
-        Window("Valdis", id: "main") {
+        Window("", id: "main") {
             RootView()
+                .environmentObject(deps)
         }
         .modelContainer(modelContainer)
         #else
         WindowGroup {
             RootView()
+                .environmentObject(deps)
         }
         .modelContainer(modelContainer)
         #endif

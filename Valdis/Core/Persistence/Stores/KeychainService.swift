@@ -57,7 +57,7 @@ final class SystemKeychainService: KeychainService {
     }
 
     func getSecret(for key: String) throws -> Data? {
-        var query: [String: Any] = [
+        let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,

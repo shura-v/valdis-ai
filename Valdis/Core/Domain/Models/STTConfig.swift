@@ -10,28 +10,26 @@ import Foundation
 
 @Model
 final class STTConfig {
-    @Attribute(.unique)
-    var id: UUID
+    var id: UUID = UUID()
 
-    var kind: STTKind
-    var modelName: String?
-    var language: String?
-    var createdAt: Date
-    var updatedAt: Date
+    var kindRaw: String = STTKind.whisper.rawValue
+    var kind: STTKind {
+        get { STTKind(rawValue: kindRaw) ?? .whisper }
+        set { kindRaw = newValue.rawValue }
+    }
+
+    var modelName: String = ""
+    var language: String = "auto"
+    var createdAt: Date = Date.now
+    var updatedAt: Date = Date.now
 
     init(
-        id: UUID = UUID(),
         kind: STTKind = .whisper,
-        modelName: String? = nil,
+        modelName: String = "",
         language: String = "auto",
-        createdAt: Date = .now,
-        updatedAt: Date = .now
     ) {
-        self.id = id
         self.kind = kind
         self.modelName = modelName
         self.language = language
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
     }
 }

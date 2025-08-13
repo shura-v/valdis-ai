@@ -21,36 +21,29 @@ import Foundation
 
 @Model
 final class LLMConfig {
-    @Attribute(.unique) var id: UUID
-    var kind: LLMKind
-    var modelName: String
-
-    // Сетевой эндпоинт, если применимо (например, "http://127.0.0.1:11434" для Ollama).
-    // Опционально, так как некоторым провайдерам это может не понадобиться.
-    var baseURL: String?
+    var id: UUID = UUID()
     
-    var createdAt: Date
-    var updatedAt: Date
-    
-    init(
-        id: UUID = UUID(),
-        kind: LLMKind,
-        modelName: String,
-        baseURL: String? = nil,
-        createdAt: Date = .now,
-        updatedAt: Date = .now
-    ) {
-        self.id = id
-        self.kind = kind
-        self.modelName = modelName
-        self.baseURL = baseURL
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
+    var kindRaw: String = LLMKind.ollama.rawValue
+    var kind: LLMKind {
+        get { LLMKind(rawValue: kindRaw) ?? .ollama }
+        set { kindRaw = newValue.rawValue }
     }
     
-    // MARK: - Вычисляемая/временная информация
+    var modelName: String = ""
+    var baseURL: String = ""
+    var createdAt: Date = Date.now
+    var updatedAt: Date = Date.now
     
-
+    init(
+        kind: LLMKind,
+        modelName: String,
+        baseURL: String = "",
+    ) {
+        self.kindRaw = kind.rawValue
+        self.modelName = modelName
+        self.baseURL = baseURL
+    }
+    
     /// **Неперсистентный** список типов секретов, которые имеет смысл запрашивать для данного провайдера.
     /// Этот список может содержать как обязательные, так и опциональные учетные данные.
     /// Например, для некоторых провайдеров (например, Ollama) bearer токен не обязателен — поле может быть показано в UI, но разрешено оставлять его пустым.

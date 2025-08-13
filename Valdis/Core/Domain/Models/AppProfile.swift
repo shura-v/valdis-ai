@@ -8,27 +8,28 @@
 import SwiftData
 import Foundation
 
-@Model final class AppProfile {
-    @Attribute(.unique) var id: UUID
-    var currentLLMConfigId: UUID?
-    var currentSTTConfigId: UUID?
-    var currentTTSConfigId: UUID?
-    var createdAt: Date
-    var updatedAt: Date
+@Model
+final class AppProfile {
+    var id: UUID = UUID()
+    var createdAt: Date = Date.now
+    var updatedAt: Date = Date.now
+
+    var currentLLMKind: LLMKind = LLMKind.ollama
+    var currentLLMConfigId: UUID = UUID()
+
+    var currentSTTKind: STTKind = STTKind.whisper
+    var currentSTTConfigId: UUID = UUID()
+
+    var currentTTSKind: TTSKind = TTSKind.apple
+    var currentTTSConfigId: UUID = UUID()
 
     init(
-        id: UUID = UUID(),
-        currentLLMConfigId: UUID? = nil,
-        currentSTTConfigId: UUID? = nil,
-        currentTTSConfigId: UUID? = nil,
-        createdAt: Date = .now,
-        updatedAt: Date = .now
+        currentLLMConfigId: UUID,
+        currentSTTConfigId: UUID,
+        currentTTSConfigId: UUID,
     ) {
-        self.id = id
         self.currentLLMConfigId = currentLLMConfigId
         self.currentSTTConfigId = currentSTTConfigId
         self.currentTTSConfigId = currentTTSConfigId
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
     }
 }

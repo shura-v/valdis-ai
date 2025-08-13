@@ -9,8 +9,9 @@ import SwiftData
 import Foundation
 
 protocol STTRepository {
-    func getOrCreate() throws -> STTConfig
-    func update(language: String) throws -> STTConfig
+    func getOrCreate(kind: STTKind) throws -> STTConfig
+    func current(kind: STTKind) throws -> STTConfig?
+    @discardableResult func update(kind: STTKind, modelName: String?, language: String?) throws -> STTConfig
 }
 
 final class DefaultSTTRepository: STTRepository {
@@ -21,8 +22,11 @@ final class DefaultSTTRepository: STTRepository {
         self.context = context
     }
 
-    func getOrCreate() throws -> STTConfig {
-        let descriptor = FetchDescriptor<STTConfig>()
+    func getOrCreate(kind: STTKind) throws -> STTConfig {
+        var descriptor = FetchDescriptor<STTConfig>(
+            predicate: #Predicate { $0.kindRaw == kind.rawValue }
+        )
+        descriptor.fetchLimit = 1
         let found = try context.fetch(descriptor)
         if let found = found.first {
             return found
@@ -30,20 +34,25 @@ final class DefaultSTTRepository: STTRepository {
         
         let newConfig = STTConfig(
             kind: .whisper,
-            modelName: nil,   // WhisperKit автоматически выбирает модель под текущий девайс
+            modelName: "",   // WhisperKit автоматически выбирает модель под текущий девайс
             language: "auto",
-            createdAt: .now,
-            updatedAt: .now
         )
         context.insert(newConfig)
         try context.save()
         return newConfig
     }
 
+    func current(kind: STTKind) throws -> STTConfig? {
+        var descriptor = FetchDescriptor<STTConfig>(predicate: #Predicate { $0.kind == kind })
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
+    }
+    
     @discardableResult
-    func update(language: String) throws -> STTConfig {
-        let cfg = try getOrCreate()
-        cfg.language = language
+    func update(kind: STTKind, modelName: String?, language: String?) throws -> STTConfig {
+        let cfg = try getOrCreate(kind: kind)
+        if let modelName { cfg.modelName = modelName }
+        if let language { cfg.language = language }
         cfg.updatedAt = .now
         try context.save()
         return cfg

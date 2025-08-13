@@ -11,16 +11,14 @@ import Foundation
 
 @MainActor
 protocol TTSRepository {
-    /// Вернуть конфигурацию для указанного вида TTS (или создать её с дефолтами).
-    func getOrCreate() throws -> TTSConfig
-
-    /// Точечное обновление. Передавай nil, чтобы поле не менять.
-    @discardableResult
-    func update(
+    func getOrCreate(kind: TTSKind) throws -> TTSConfig
+    func current(kind: TTSKind) throws -> TTSConfig?
+    @discardableResult func update(
+        kind: TTSKind,
         language: String?,
         voice: String?,
-        rate: Double?,
-        pitch: Double?
+        rate: Float?,
+        pitch: Float?
     ) throws -> TTSConfig
 }
 
@@ -32,8 +30,9 @@ final class DefaultTTSRepository: TTSRepository {
         self.context = context
     }
 
-    func getOrCreate() throws -> TTSConfig {
-        let descriptor = FetchDescriptor<TTSConfig>()
+    func getOrCreate(kind: TTSKind) throws -> TTSConfig {
+        var descriptor = FetchDescriptor<TTSConfig>(predicate: #Predicate { $0.kindRaw == kind.rawValue })
+        descriptor.fetchLimit = 1
         if let found = try context.fetch(descriptor).first { return found }
 
         let cfg = TTSConfig(
@@ -47,15 +46,22 @@ final class DefaultTTSRepository: TTSRepository {
         try context.save()
         return cfg
     }
+    
+    func current(kind: TTSKind) throws -> TTSConfig? {
+        var descriptor = FetchDescriptor<TTSConfig>(predicate: #Predicate { $0.kindRaw == kind.rawValue })
+        descriptor.fetchLimit = 1
+        return try context.fetch(descriptor).first
+    }
 
     @discardableResult
     func update(
+        kind: TTSKind,
         language: String?,
         voice: String?,
-        rate: Double?,
-        pitch: Double?
+        rate: Float?,
+        pitch: Float?
     ) throws -> TTSConfig {
-        let cfg = try getOrCreate()
+        let cfg = try getOrCreate(kind: kind)
         if let language { cfg.language = language }
         if let voice { cfg.voice = voice }
         if let rate { cfg.rate = rate }
