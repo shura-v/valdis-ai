@@ -10,23 +10,40 @@ import SwiftData
 
 @main
 struct ValdisApp: App {
-    @MainActor internal var sharedModelContainer: ModelContainer = {
+    private let modelContainer: ModelContainer
+
+    @StateObject private var deps: AppDependencies
+
+    init() {
         let schema = Schema([
-            Chat.self,
+            AppProfile.self,
+            LLMConfig.self,
+            STTConfig.self,
+            TTSConfig.self,
         ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+        let configuration = ModelConfiguration()
+        self.modelContainer = try! ModelContainer(for: schema, configurations: configuration)
+        let context = ModelContext(modelContainer)
+        _deps = StateObject(wrappedValue: AppDependencies(modelContext: context))
 
-        do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
-        } catch {
-            fatalError("Could not create ModelContainer: \(error)")
+        if CommandLine.arguments.contains("--reset-defaults") {
+            if let domain = Bundle.main.bundleIdentifier {
+                self.deps.settingsStore.reset()
+            }
         }
-    }()
+    }
 
-    @MainActor internal var body: some Scene {
+    @MainActor var body: some Scene {
+        #if os(macOS)
+        Window("Valdis", id: "main") {
+            RootView()
+        }
+        .modelContainer(modelContainer)
+        #else
         WindowGroup {
-            WelcomeView()
+            RootView()
         }
-        .modelContainer(sharedModelContainer)
+        .modelContainer(modelContainer)
+        #endif
     }
 }

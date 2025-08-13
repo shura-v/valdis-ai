@@ -1,34 +1,27 @@
-//
-//  WelcomeView.swift
-//  Valdis
-//
-//  Created by Alexander Vlasov on 19. 7. 2025..
-//
-
-
 import SwiftUI
 
 struct WelcomeView: View {
+    @AppStorage(DefaultsKey.firstRun) private var firstRun: Bool = true
+
     var body: some View {
-        ZStack {
-            Image("welcome") // Your asset name
-                .resizable()
-                .scaledToFill()
-                .ignoresSafeArea()
-            
-            HStack(spacing: 24) {
-//                Image("logo") // Your logo asset
-//                    .resizable()
-//                    .frame(width: 80, height: 80)
-//                    .clipShape(RoundedRectangle(cornerRadius: 16))
-//                
-                SetupView()
+        VStack(spacing: 24) {
+            Text("Добро пожаловать в Valdis")
+                .font(.largeTitle).bold()
+            Text("Погнали подключать ламу и собирать отряд.")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+
+            Button {
+                firstRun = false
+            } label: {
+                Text("Поехали")
+                    .frame(maxWidth: .infinity)
             }
-            .padding(32)
-            .background(.ultraThinMaterial.opacity(0.85))
-            .cornerRadius(24)
-            .shadow(radius: 12)
-            .padding()
+            .buttonStyle(.borderedProminent)
+            .padding(.top, 8)
         }
+        .padding()
     }
 }
+
+#Preview { WelcomeView() }
