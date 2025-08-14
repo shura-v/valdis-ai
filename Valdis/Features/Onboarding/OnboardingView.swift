@@ -1,4 +1,5 @@
 import SwiftUI
+import WhisperKit
 
 struct OnboardingView: View {
     @State private var stepIndex: Int = 0
@@ -27,7 +28,7 @@ struct OnboardingView: View {
 
     private var isFirstStep: Bool { currentStep == steps.first }
     private var isLastStep: Bool { currentStep == steps.last }
-    
+
     var body: some View {
         ZStack(alignment: .bottom) {
             stepView(for: currentStep)
@@ -35,8 +36,8 @@ struct OnboardingView: View {
                 .transition(stepTransition)
                 .animation(.easeInOut(duration: 0.28), value: currentStep)
 
-            VStack(spacing: 0) {
-                HStack(alignment: .bottom) {
+            HStack(alignment: .bottom) {
+                HStack {
                     if !isFirstStep {
                         NavChevronButton(direction: .left) { goPrev() }
                     }
@@ -46,26 +47,28 @@ struct OnboardingView: View {
                     NavChevronButton(direction: .right) { goNext() }
                         .disabled(!currentIsValid)
                 }
-                .frame(height: 80)
+                .padding(.vertical, 24)
                 .padding(.horizontal)
-
-                Spacer().frame(height: 20)
             }
+            .frame(height: SetupStepFooterHeight)
+            .ignoresSafeArea(edges: .bottom)
         }
-        .frame(minWidth: 600, minHeight: 400)
+        #if os(macOS)
+            .frame(minWidth: 600, minHeight: 400)
+        #endif
     }
 
     @ViewBuilder
     private func stepView(for step: SetupStep) -> some View {
         switch step {
         case .welcome:
-            WelcomeStep(isValid: $currentIsValid)
+            WelcomeView(isValid: $currentIsValid)
         case .provider:
-            ProviderStep(isValid: $currentIsValid)
+            LLMSetupView(isValid: $currentIsValid)
         case .model:
-            ModelStep(isValid: $currentIsValid)
+            ModelSetupView(isValid: $currentIsValid)
         case .audio:
-            AudioStep(isValid: $currentIsValid)
+            AudioSetupView(isValid: $currentIsValid)
         }
     }
 

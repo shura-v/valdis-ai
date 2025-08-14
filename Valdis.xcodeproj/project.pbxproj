@@ -33,9 +33,22 @@
 		BF2079062E2BC46300801105 /* ValdisUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		BF788F5D2E4D92BF007EC724 /* Exceptions for "Valdis" folder in "Valdis" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = BF2078EB2E2BC46200801105 /* Valdis */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		BF2078EE2E2BC46200801105 /* Valdis */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				BF788F5D2E4D92BF007EC724 /* Exceptions for "Valdis" folder in "Valdis" target */,
+			);
 			path = Valdis;
 			sourceTree = "<group>";
 		};
@@ -423,6 +436,7 @@
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -477,6 +491,7 @@
 				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
 				ENABLE_RESOURCE_ACCESS_USB = NO;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;

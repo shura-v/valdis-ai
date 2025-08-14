@@ -1,5 +1,5 @@
 //
-//  ProviderSetupView.swift
+//  OllamaSetupView.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 12. 8. 2025..
@@ -8,12 +8,35 @@
 import Observation
 import SwiftUI
 
-struct ProviderStep: View {
+struct OllamaSetupView: View {
     @EnvironmentObject private var deps: AppDependencies
 
-    @State private var vm = ProviderStepViewModel()
-
+    @State private var vm = LLMSetupViewModel(.ollama)
     @Binding var isValid: Bool
+
+    private var bearer: Binding<String> {
+        Binding(
+            get: {
+                // показываем не реальное значение, а плейсхолдер, если токен уже есть
+                if let s = vm.secrets[.bearer], s.stringValue?.isEmpty == false {
+                    return "********"
+                }
+                return ""
+            },
+            set: { newValue in
+                // если юзер не менял значение (оставил плейсхолдер), ничего не пишем
+                if newValue == "********" { return }
+                // очистка
+                if newValue.isEmpty {
+                    vm.secrets.remove(.bearer)
+                    return
+                }
+                // запись нового значения
+                vm.secrets.set(Secret(kind: .bearer, value: Data(newValue.utf8)))
+            }
+        )
+    }
+
     init(isValid: Binding<Bool>) {
         self._isValid = isValid
     }
@@ -31,20 +54,12 @@ struct ProviderStep: View {
 
     private func onCanProceed() {
         Task {
-            let trimmedBearer = vm.bearerToken.trimmingCharacters(
-                in: .whitespacesAndNewlines
-            )
-            let secret = Secret(
-                kind: .bearer,
-                value: trimmedBearer.isEmpty
-                    ? nil : trimmedBearer.data(using: .utf8)
-            )
             do {
                 try deps.llmRepo.update(
                     kind: .ollama,
                     modelName: nil,
                     baseURL: vm.baseURL,
-                    secret: secret
+                    secrets: vm.secrets
                 )
             } catch {
                 print("Failed to update LLM repo: \(error)")
@@ -53,7 +68,7 @@ struct ProviderStep: View {
     }
 
     var body: some View {
-        StepContainer(alignment: .center) {
+        SetupStepContainer(alignment: .center) {
             Text(
                 NSLocalizedString("Poke your llama", comment: "setup title")
             )
@@ -61,7 +76,10 @@ struct ProviderStep: View {
 
             self.form
             Spacer()
-            self.footer
+
+            if vm.status == .fail {
+                self.footer
+            }
         }
         .onDisappear { vm.cancelPendingChecks() }
         .task {
@@ -71,7 +89,7 @@ struct ProviderStep: View {
     }
 
     var form: some View {
-        Form {
+        StyledForm {
             Section {
                 HStack {
                     TextField(
@@ -89,13 +107,13 @@ struct ProviderStep: View {
                     .onSubmit {
                         Task { await checkConnection() }
                     }
-                    if vm.baseURL != DefaultOllamaClient.defaultURL {
+                    if vm.baseURL != OllamaLLMEngine.defaultURL {
                         Button(
                             NSLocalizedString(
                                 "Set default",
                                 comment: "reset base url"
                             )
-                        ) { vm.baseURL = DefaultOllamaClient.defaultURL }
+                        ) { vm.baseURL = OllamaLLMEngine.defaultURL }
                         .font(.caption)
                         .controlSize(.small)
                         .foregroundStyle(.secondary)
@@ -107,8 +125,12 @@ struct ProviderStep: View {
                         "Bearer (optional)",
                         comment: "bearer label"
                     ),
-                    text: $vm.bearerToken
+                    text: bearer
                 )
+                #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
+                #endif
                 .onSubmit {
                     Task { await checkConnection() }
                 }
@@ -160,40 +182,45 @@ struct ProviderStep: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(vm.isChecking)
                 }
-
             }
-
         }
-        #if os(iOS)
-            .listStyle(.insetGrouped)
-        #else
-            .formStyle(.grouped)
-        #endif
     }
 
     var footer: some View {
-        OnboardingFooter {
-            //            if vm.status == .fail {
+        SetupStepFooter {
             Text(
                 NSLocalizedString(
-                    "Ollama is required for Valdis to work. Try running it, or download if you haven’t yet.",
-                    comment: "footer explanation"
+                    "Valdis needs a computer running Ollama.",
+                    comment: "footer heading"
                 )
             )
 
-            Link(
-                NSLocalizedString(
-                    "Download Ollama",
-                    comment: "download link title"
-                ),
-                destination: URL(string: "https://ollama.com/download/mac")!
-            )
-            //            }
-        }
-    }
-}
+            #if os(macOS)
+                Text(
+                    NSLocalizedString(
+                        "On this Mac: install and run Ollama, then press “Poke”.",
+                        comment: "footer mac local"
+                    )
+                )
+            #endif
 
-#Preview {
-    ProviderStep(isValid: .constant(true))
-        .environmentObject(AppDependencies.preview)
+            Text(
+                NSLocalizedString(
+                    "On another Mac/PC: keep Ollama running and enter its IP here (e.g. 192.168.0.10:11434). Add a Bearer token if your server requires it.",
+                    comment: "footer remote"
+                )
+            )
+
+            #if os(macOS)
+                Link(
+                    NSLocalizedString(
+                        "Download Ollama",
+                        comment: "download link title"
+                    ),
+                    destination: URL(string: "https://ollama.com/download/mac")!
+                ).padding(.top, 4)
+            #endif
+        }
+        .font(.footnote)
+    }
 }

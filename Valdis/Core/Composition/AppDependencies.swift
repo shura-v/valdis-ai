@@ -15,36 +15,39 @@ import SwiftUI
 final class AppDependencies: ObservableObject {
     // Базовые штуки
     let modelContext: ModelContext
-    let keychain: KeychainService
     let settingsStore: AppSettingsStore
 
     // Репозитории
+    let appProfileRepo: AppProfileRepository
+    let secretRepo: SecretRepositoryImpl
     let llmRepo: LLMRepository
     let sttRepo: STTRepository
     let ttsRepo: TTSRepository
-
+    
+    let currentSelection: CurrentSelectionServicing
+    
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
 
         // Инициализация низкоуровневых сервисов
-        self.keychain = SystemKeychainService()
-        self.settingsStore = UserDefaultsAppSettingsStore()
+        self.settingsStore = AppSettingsStoreImpl()
+        self.secretRepo = SecretRepositoryImpl()
 
         // Репозитории
-        self.llmRepo = DefaultLLMRepository(
+        self.appProfileRepo = AppProfileRepositoryImpl(context: modelContext)
+        self.llmRepo = LLMRepositoryImpl(
             context: modelContext,
-            keychain: keychain,
+            secretRepo: secretRepo,
         )
-        self.sttRepo = DefaultSTTRepository(context: modelContext)
-        self.ttsRepo = DefaultTTSRepository(context: modelContext)
-    }
-
-    static var preview: AppDependencies {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try! ModelContainer(
-            for: _PreviewDummyModel.self,
-            configurations: config
+        self.sttRepo = STTRepositoryImpl(context: modelContext)
+        self.ttsRepo = TTSRepositoryImpl(context: modelContext)
+        
+        self.currentSelection = CurrentSelectionService(
+            profileRepo: appProfileRepo,
+            llmRepo: llmRepo,
+            sttRepo: sttRepo,
+            ttsRepo: ttsRepo
         )
-        return AppDependencies(modelContext: container.mainContext)
+       
     }
 }

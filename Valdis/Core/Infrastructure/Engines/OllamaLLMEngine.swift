@@ -7,12 +7,7 @@
 import Foundation
 
 
-protocol OllamaClient {
-    func ping() async -> Bool
-    func listModels() async throws -> [String]
-}
-
-final class DefaultOllamaClient: OllamaClient {
+final class OllamaLLMEngine: LLMEngine {
     let baseURL: String
     let bearer: String?
 
@@ -24,7 +19,7 @@ final class DefaultOllamaClient: OllamaClient {
     }
     
     private func makeRequest(path: String) -> URLRequest? {
-        guard let url = URL(string: baseURL + path) else { return nil }
+        guard let url = URL(string: path, relativeTo: URL(string: baseURL)) else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 5
         if let token = bearer, !token.isEmpty {
@@ -49,6 +44,11 @@ final class DefaultOllamaClient: OllamaClient {
     }
     
     func ping() async -> Bool {
-        do { _ = try await listModels(); return true } catch { return false }
+        do {
+            _ = try await listModels()
+            return true
+        } catch {
+            return false
+        }
     }
 }

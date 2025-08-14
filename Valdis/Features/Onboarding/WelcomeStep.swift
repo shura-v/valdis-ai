@@ -1,16 +1,16 @@
 import SwiftUI
 
-struct WelcomeStep: SetupStepView {
+struct WelcomeView: SetupStepView {
     @Binding var isValid: Bool
     init(isValid: Binding<Bool>) {
         self._isValid = isValid
     }
     var body: some View {
-        StepContainer {
+        SetupStepContainer {
             Text("Welcome").font(.largeTitle).bold()
         }
         .onAppear { isValid = true }
     }
 }
 
-#Preview { WelcomeStep(isValid: .constant(true)) }
+#Preview { WelcomeView(isValid: .constant(true)) }

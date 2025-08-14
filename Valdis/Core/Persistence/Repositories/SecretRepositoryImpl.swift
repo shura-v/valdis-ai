@@ -1,27 +1,15 @@
 //
-//  KeychainService.swift
+//  SecretAwareRepository.swift
 //  Valdis
 //
-//  Пер-секретное управление синхронизацией (iCloud Keychain).
+//  Created by Alexander Vlasov on 12. 8. 2025..
 //
 
 import Foundation
 
-protocol KeychainService {
-    func namespacedKey(kind: SecretKind, for id: UUID?) -> String
-    
-    @discardableResult
-    func setSecret(key: String, secret: Secret, synchronizable: Bool) throws -> Bool
-
-    func getSecret(for key: String) throws -> Data?
-
-    @discardableResult
-    func deleteSecret(for key: String) throws -> Bool
-}
-
 enum KeychainError: Error { case unexpectedStatus(OSStatus) }
 
-final class SystemKeychainService: KeychainService {
+final class SecretRepositoryImpl: SecretRepository {
     /// Сервис (scoping) для записей Keychain — используем bundle id приложения.
     private let service = Bundle.main.bundleIdentifier ?? "Valdis"
 
@@ -33,12 +21,15 @@ final class SystemKeychainService: KeychainService {
     }
 
     @discardableResult
-    func setSecret(key: String, secret: Secret, synchronizable: Bool) throws -> Bool {
+    func setSecret(_ secret: Secret, for id: UUID?, synchronizable: Bool) throws -> Bool {
+        let kind = secret.kind
+        let key = namespacedKey(kind: kind, for: id)
+ 
         guard let value = secret.value, !value.isEmpty else {
-            return try deleteSecret(for: key)
+            return try deleteSecret(kind: kind, for: id)
         }
 
-        try deleteSecret(for: key)
+        try deleteSecret(kind: kind, for: id)
 
         var add: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -56,7 +47,9 @@ final class SystemKeychainService: KeychainService {
         return true
     }
 
-    func getSecret(for key: String) throws -> Data? {
+    func getSecret(kind: SecretKind, for id: UUID?) throws -> Secret? {
+        let key = namespacedKey(kind: kind, for: id)
+
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -70,11 +63,13 @@ final class SystemKeychainService: KeychainService {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
-        return result as? Data
+        return Secret(kind: kind, value: result as? Data)
     }
 
     @discardableResult
-    func deleteSecret(for key: String) throws -> Bool {
+    func deleteSecret(kind: SecretKind, for id: UUID?) throws -> Bool {
+        let key = namespacedKey(kind: kind, for: id)
+
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

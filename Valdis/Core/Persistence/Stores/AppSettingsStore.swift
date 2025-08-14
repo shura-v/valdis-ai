@@ -15,7 +15,7 @@ private enum DefaultsKey: String, CaseIterable {
     case isOnboardingComplete = "isOnboardingComplete"
 }
 
-final class UserDefaultsAppSettingsStore: AppSettingsStore, @unchecked Sendable {
+final class AppSettingsStoreImpl: AppSettingsStore, @unchecked Sendable {
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {

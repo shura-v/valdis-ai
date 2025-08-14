@@ -9,7 +9,7 @@ import SwiftUI
 
 /// A full-width, padded footer card for setup steps.
 /// Use inside a Form/ScrollView; it will expand to the container width with nice insets.
-struct OnboardingFooter<Content: View>: View {
+struct SetupStepFooter<Content: View>: View {
     let content: () -> Content
 
     init(@ViewBuilder content: @escaping () -> Content) {
@@ -21,10 +21,11 @@ struct OnboardingFooter<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 content()
                     .padding(.horizontal, 80)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: 120)
+            .frame(height: SetupStepFooterHeight)
             .background(.ultraThinMaterial)
+            .ignoresSafeArea(edges: .bottom)
         }
     }
 }
@@ -32,7 +33,7 @@ struct OnboardingFooter<Content: View>: View {
 #Preview {
     ScrollView {
         VStack(spacing: 20) {
-            OnboardingFooter {
+            SetupStepFooter {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Multiple lines with a link:")
                         .font(.headline)

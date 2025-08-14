@@ -3,33 +3,23 @@ import SwiftData
 
 /// Контракт репозитория LLM.
 /// Работает по принципу: одна конфигурация на каждый LLMKind.
-@MainActor
-protocol LLMRepository: SecretAwareRepository {
-    func getOrCreate(kind: LLMKind) throws -> LLMConfig
-    func current(kind: LLMKind) throws -> LLMConfig?
-    @discardableResult func update(
-        kind: LLMKind,
-        modelName: String?,
-        baseURL: String?,
-        secret: Secret?
-    ) throws -> LLMConfig
-    func availableModels(kind: LLMKind) async throws -> [String]
-}
+
 
 /// Реализация репозитория LLM с поддержкой хранения секретов в Keychain.
 @MainActor
-final class DefaultLLMRepository: LLMRepository {
+final class LLMRepositoryImpl: LLMRepository {
     private let context: ModelContext
-    let keychain: KeychainService
+    private let secretRepo: SecretRepository
 
-    init(context: ModelContext, keychain: KeychainService) {
+    init(context: ModelContext, secretRepo: SecretRepository) {
         self.context = context
-        self.keychain = keychain
+        self.secretRepo = secretRepo
     }
 
     func getOrCreate(kind: LLMKind) throws -> LLMConfig {
         var descriptor = FetchDescriptor<LLMConfig>(
             predicate: #Predicate { $0.kindRaw == kind.rawValue },
+            
         )
         descriptor.fetchLimit = 1
         if let cfg = try context.fetch(descriptor).first {
@@ -54,14 +44,14 @@ final class DefaultLLMRepository: LLMRepository {
         kind: LLMKind,
         modelName: String?,
         baseURL: String?,
-        secret: Secret?
+        secrets: Secrets
     ) throws -> LLMConfig {
         let cfg = try getOrCreate(kind: kind)
         if let modelName { cfg.modelName = modelName }
         if let baseURL { cfg.baseURL = baseURL }
         cfg.updatedAt = .now
-        if let secret {
-            try setSecret(secret: secret, for: cfg.id, synchronizable: true)
+        for (_, secret) in secrets {
+            try self.secretRepo.setSecret(secret, for: cfg.id, synchronizable: true)
         }
         try context.save()
         return cfg
@@ -76,10 +66,10 @@ final class DefaultLLMRepository: LLMRepository {
         case .ollama:
             let baseURL =
                 (cfg.baseURL.isEmpty
-                ? DefaultOllamaClient.defaultURL : cfg.baseURL).normalizedURL()
-            let bearerSecret = try getSecret(for: cfg.id, kind: .bearer)
-            let bearer = bearerSecret?.isEmpty == false ? bearerSecret : nil
-            let client = DefaultOllamaClient(baseURL: baseURL, bearer: bearer)
+                ? OllamaLLMEngine.defaultURL : cfg.baseURL).normalizedURL()
+            let bearerSecret = try self.secretRepo.getSecret(kind: .bearer, for: cfg.id)
+            let bearer = bearerSecret?.stringValue?.isEmpty == false ? bearerSecret?.stringValue : nil
+            let client = OllamaLLMEngine(baseURL: baseURL, bearer: bearer)
             return try await client.listModels()
         }
     }

@@ -10,3 +10,8 @@ enum SetupStep: Int, CaseIterable, Hashable {
     case welcome, provider, model, audio
 }
 
+#if os(iOS)
+var SetupStepFooterHeight: Double = 160
+#else
+var SetupStepFooterHeight: Double = 132
+#endif

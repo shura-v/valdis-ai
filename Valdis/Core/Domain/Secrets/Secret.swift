@@ -13,4 +13,9 @@ import Foundation
 struct Secret {
     let kind: SecretKind
     let value: Data?
+    
+    var stringValue: String? {
+        guard let value else { return nil }
+        return String(data: value, encoding: .utf8)
+    }
 }

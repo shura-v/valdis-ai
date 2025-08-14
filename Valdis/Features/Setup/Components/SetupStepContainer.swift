@@ -6,7 +6,7 @@
 //
 import SwiftUI
 
-struct StepContainer<Content: View>: View {
+struct SetupStepContainer<Content: View>: View {
     var alignment: Alignment
     @ViewBuilder var content: () -> Content
 
@@ -26,6 +26,5 @@ struct StepContainer<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.background)
-        .ignoresSafeArea(edges: .bottom)
     }
 }
