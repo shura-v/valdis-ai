@@ -1,5 +1,5 @@
 //
-//  DefaultsKey.swift
+//  AppSettingsStoreImpl.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 13. 8. 2025..

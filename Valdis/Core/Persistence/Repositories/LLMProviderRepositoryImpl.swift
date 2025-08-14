@@ -7,7 +7,7 @@ import SwiftData
 
 /// Реализация репозитория LLM с поддержкой хранения секретов в Keychain.
 @MainActor
-final class LLMRepositoryImpl: LLMRepository {
+final class LLMProviderRepositoryImpl: LLMProviderRepository {
     private let context: ModelContext
     private let secretRepo: SecretRepository
 
@@ -16,7 +16,7 @@ final class LLMRepositoryImpl: LLMRepository {
         self.secretRepo = secretRepo
     }
 
-    func getOrCreate(kind: LLMKind) throws -> LLMConfig {
+    func getOrCreate(kind: LLMProviderKind) throws -> LLMConfig {
         var descriptor = FetchDescriptor<LLMConfig>(
             predicate: #Predicate { $0.kindRaw == kind.rawValue },
             
@@ -31,7 +31,7 @@ final class LLMRepositoryImpl: LLMRepository {
         return cfg
     }
 
-    func current(kind: LLMKind) throws -> LLMConfig? {
+    func current(kind: LLMProviderKind) throws -> LLMConfig? {
         var descriptor = FetchDescriptor<LLMConfig>(
             predicate: #Predicate { $0.kindRaw == kind.rawValue }
         )
@@ -41,7 +41,7 @@ final class LLMRepositoryImpl: LLMRepository {
 
     @discardableResult
     func update(
-        kind: LLMKind,
+        kind: LLMProviderKind,
         modelName: String?,
         baseURL: String?,
         secrets: Secrets
@@ -57,7 +57,7 @@ final class LLMRepositoryImpl: LLMRepository {
         return cfg
     }
 
-    func availableModels(kind: LLMKind) async throws -> [String] {
+    func availableModels(kind: LLMProviderKind) async throws -> [String] {
         guard let cfg = try current(kind: kind) else {
             return []
         }
@@ -66,10 +66,10 @@ final class LLMRepositoryImpl: LLMRepository {
         case .ollama:
             let baseURL =
                 (cfg.baseURL.isEmpty
-                ? OllamaLLMEngine.defaultURL : cfg.baseURL).normalizedURL()
+                ? OllamaProvider.defaultURL : cfg.baseURL).normalizedURL()
             let bearerSecret = try self.secretRepo.getSecret(kind: .bearer, for: cfg.id)
             let bearer = bearerSecret?.stringValue?.isEmpty == false ? bearerSecret?.stringValue : nil
-            let client = OllamaLLMEngine(baseURL: baseURL, bearer: bearer)
+            let client = OllamaProvider(baseURL: baseURL, bearer: bearer)
             return try await client.listModels()
         }
     }

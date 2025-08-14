@@ -1,12 +1,12 @@
 //
-//  StepContainer.swift
+//  SetupContainerView.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 13. 8. 2025..
 //
 import SwiftUI
 
-struct SetupStepContainer<Content: View>: View {
+struct SetupContainerView<Content: View>: View {
     var alignment: Alignment
     @ViewBuilder var content: () -> Content
 

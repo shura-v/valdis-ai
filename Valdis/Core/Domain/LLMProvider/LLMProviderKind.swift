@@ -1,12 +1,12 @@
 //
-//  ProviderKind.swift
+//  LLMProviderKind.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 12. 8. 2025..
 //
 
 
-enum LLMKind: String, Codable, CaseIterable, Identifiable, Sendable {
+enum LLMProviderKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case ollama
     
     var id: String { rawValue }

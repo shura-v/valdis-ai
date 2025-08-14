@@ -15,12 +15,12 @@ protocol CurrentSelectionServicing: AnyObject {
 @MainActor
 final class CurrentSelectionService: CurrentSelectionServicing {
     private let profileRepo: AppProfileRepository
-    private let llmRepo: LLMRepository
+    private let llmRepo: LLMProviderRepository
     private let sttRepo: STTRepository
     private let ttsRepo: TTSRepository
 
     init(profileRepo: AppProfileRepository,
-         llmRepo: LLMRepository,
+         llmRepo: LLMProviderRepository,
          sttRepo: STTRepository,
          ttsRepo: TTSRepository) {
         self.profileRepo = profileRepo

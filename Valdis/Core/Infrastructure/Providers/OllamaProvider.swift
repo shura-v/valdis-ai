@@ -1,5 +1,5 @@
 //
-//  OllamaClient.swift
+//  OllamaProvider.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 13. 8. 2025..
@@ -7,7 +7,7 @@
 import Foundation
 
 
-final class OllamaLLMEngine: LLMEngine {
+final class OllamaProvider: LLMProvider {
     let baseURL: String
     let bearer: String?
 

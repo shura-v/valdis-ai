@@ -64,11 +64,13 @@ struct OnboardingView: View {
         case .welcome:
             WelcomeView(isValid: $currentIsValid)
         case .provider:
-            LLMSetupView(isValid: $currentIsValid)
+            LLMProviderSetupView(isValid: $currentIsValid)
         case .model:
             ModelSetupView(isValid: $currentIsValid)
-        case .audio:
-            AudioSetupView(isValid: $currentIsValid)
+        case .stt:
+            SSTSetupView(isValid: $currentIsValid)
+        case .tts:
+            TTSSetupView(isValid: $currentIsValid)
         }
     }
 

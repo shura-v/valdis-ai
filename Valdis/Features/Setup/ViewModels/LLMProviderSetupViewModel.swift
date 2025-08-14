@@ -1,5 +1,5 @@
 //
-//  OllamaSetupViewModel.swift
+//  LLMProviderSetupViewModel.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 13. 8. 2025..
@@ -8,13 +8,13 @@ import Foundation
 import SwiftData
 
 @Observable
-final class LLMSetupViewModel {
+final class LLMProviderSetupViewModel {
     enum Status { case none, ok, fail }
 
-    let kind: LLMKind
+    let kind: LLMProviderKind
     private weak var deps: AppDependencies?
 
-    init(_ kind: LLMKind) {
+    init(_ kind: LLMProviderKind) {
         self.kind = kind
     }
 
@@ -43,7 +43,7 @@ final class LLMSetupViewModel {
         status = .none
 
         // Build engine using factory if provided; otherwise fallback by kind
-        let engine = LLMEngineFactory.make(
+        let engine = LLMProviderFactory.make(
             kind: kind,
             baseURL: normalized,
             secrets: secrets
@@ -103,10 +103,10 @@ final class LLMSetupViewModel {
         }
     }
 
-    private func defaultURL(for kind: LLMKind) -> String {
+    private func defaultURL(for kind: LLMProviderKind) -> String {
         switch kind {
         case .ollama:
-            return OllamaLLMEngine.defaultURL
+            return OllamaProvider.defaultURL
         }
     }
 }

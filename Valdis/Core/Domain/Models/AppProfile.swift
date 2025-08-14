@@ -16,7 +16,7 @@ final class AppProfile {
     var createdAt: Date = Date.now
     var updatedAt: Date = Date.now
 
-    var currentLLMKind: LLMKind = LLMKind.ollama
+    var currentLLMKind: LLMProviderKind = LLMProviderKind.ollama
     var currentSTTKind: STTKind = STTKind.whisper
     var currentTTSKind: TTSKind = TTSKind.apple
 

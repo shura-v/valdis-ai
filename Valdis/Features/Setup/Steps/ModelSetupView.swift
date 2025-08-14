@@ -10,13 +10,13 @@ struct ModelSetupView: SetupStepView {
     @Binding var isValid: Bool
     
     @EnvironmentObject private var deps: AppDependencies
-    @State private var vm = ModelStepViewModel()
+    @State private var vm = ModelSetupViewModel()
     
     init(isValid: Binding<Bool>) {
         self._isValid = isValid
     }
     var body: some View {
-        SetupStepContainer {
+        SetupContainerView {
             Text("Choose Model")
                 .font(.largeTitle).bold().padding(.top, 24)
             self.form
@@ -28,7 +28,7 @@ struct ModelSetupView: SetupStepView {
     
     var form: some View {
         StyledForm {
-            Section() {
+            Section {
                 if vm.isLoading {
                     ProgressView("Loading models…")
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -58,7 +58,7 @@ struct ModelSetupView: SetupStepView {
     }
     
     var footer: some View {
-        SetupStepFooter {
+        SetupFooterView {
             Text("Install models with Ollama:")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

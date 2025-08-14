@@ -1,5 +1,5 @@
 //
-//  AudioConfig.swift
+//  TTSConfig.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 12. 8. 2025..

@@ -29,13 +29,13 @@ final class AppProfileRepositoryImpl: AppProfileRepository {
         return profile
     }
 
-    func currentLLMKind() throws -> LLMKind { try get().currentLLMKind }
+    func currentLLMKind() throws -> LLMProviderKind { try get().currentLLMKind }
     func currentSTTKind() throws -> STTKind { try get().currentSTTKind }
     func currentTTSKind() throws -> TTSKind { try get().currentTTSKind }
 
     // MARK: write
     @discardableResult
-    func setCurrentLLMKind(_ kind: LLMKind) throws -> AppProfile {
+    func setCurrentLLMKind(_ kind: LLMProviderKind) throws -> AppProfile {
         let p = try get()
         guard p.currentLLMKind != kind else { return p }
         p.currentLLMKind = kind

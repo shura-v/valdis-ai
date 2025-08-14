@@ -6,7 +6,7 @@ struct WelcomeView: SetupStepView {
         self._isValid = isValid
     }
     var body: some View {
-        SetupStepContainer {
+        SetupContainerView {
             Text("Welcome").font(.largeTitle).bold()
         }
         .onAppear { isValid = true }

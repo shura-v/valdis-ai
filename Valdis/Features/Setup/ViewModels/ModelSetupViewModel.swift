@@ -1,5 +1,5 @@
 //
-//  ModelStepViewModel.swift
+//  ModelSetupViewModel.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 14. 8. 2025..
@@ -8,7 +8,7 @@ import Observation
 
 
 @Observable
-final class ModelStepViewModel {
+final class ModelSetupViewModel {
     // UI state
     var models: [String] = []
     var selectedModel: String? = nil

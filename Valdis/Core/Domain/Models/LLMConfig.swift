@@ -5,9 +5,9 @@ import Foundation
 final class LLMConfig {
     var id: UUID = UUID()
     
-    var kindRaw: String = LLMKind.ollama.rawValue
-    var kind: LLMKind {
-        get { LLMKind(rawValue: kindRaw) ?? .ollama }
+    var kindRaw: String = LLMProviderKind.ollama.rawValue
+    var kind: LLMProviderKind {
+        get { LLMProviderKind(rawValue: kindRaw) ?? .ollama }
         set { kindRaw = newValue.rawValue }
     }
     
@@ -17,7 +17,7 @@ final class LLMConfig {
     var updatedAt: Date = Date.now
     
     init(
-        kind: LLMKind,
+        kind: LLMProviderKind,
         modelName: String,
         baseURL: String = "",
     ) {

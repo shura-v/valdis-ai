@@ -7,7 +7,7 @@
 
 
 enum SetupStep: Int, CaseIterable, Hashable {
-    case welcome, provider, model, audio
+    case welcome, provider, model, stt, tts
 }
 
 #if os(iOS)

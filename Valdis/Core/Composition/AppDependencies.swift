@@ -20,7 +20,7 @@ final class AppDependencies: ObservableObject {
     // Репозитории
     let appProfileRepo: AppProfileRepository
     let secretRepo: SecretRepositoryImpl
-    let llmRepo: LLMRepository
+    let llmRepo: LLMProviderRepository
     let sttRepo: STTRepository
     let ttsRepo: TTSRepository
     
@@ -35,7 +35,7 @@ final class AppDependencies: ObservableObject {
 
         // Репозитории
         self.appProfileRepo = AppProfileRepositoryImpl(context: modelContext)
-        self.llmRepo = LLMRepositoryImpl(
+        self.llmRepo = LLMProviderRepositoryImpl(
             context: modelContext,
             secretRepo: secretRepo,
         )

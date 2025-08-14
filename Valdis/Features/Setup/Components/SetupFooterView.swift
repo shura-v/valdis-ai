@@ -1,5 +1,5 @@
 //
-//  StepFooter.swift
+//  SetupFooterView.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 14. 8. 2025..
@@ -9,19 +9,25 @@ import SwiftUI
 
 /// A full-width, padded footer card for setup steps.
 /// Use inside a Form/ScrollView; it will expand to the container width with nice insets.
-struct SetupStepFooter<Content: View>: View {
+struct SetupFooterView<Content: View>: View {
     let content: () -> Content
+    let alignment: HorizontalAlignment
 
     init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
+        #if os(iOS)
+        self.alignment = .leading
+        #else
+        self.alignment = .center
+        #endif
     }
 
     var body: some View {
         ZStack {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: self.alignment, spacing: 0) {
                 content()
                     .padding(.horizontal, 80)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity)
             }
             .frame(height: SetupStepFooterHeight)
             .background(.ultraThinMaterial)
@@ -33,8 +39,8 @@ struct SetupStepFooter<Content: View>: View {
 #Preview {
     ScrollView {
         VStack(spacing: 20) {
-            SetupStepFooter {
-                VStack(alignment: .leading, spacing: 6) {
+            SetupFooterView {
+                VStack(alignment: .center, spacing: 6) {
                     Text("Multiple lines with a link:")
                         .font(.headline)
                     Text("Line 1: Some informative text.")

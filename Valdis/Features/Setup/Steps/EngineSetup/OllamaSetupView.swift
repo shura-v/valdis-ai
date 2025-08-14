@@ -11,7 +11,7 @@ import SwiftUI
 struct OllamaSetupView: View {
     @EnvironmentObject private var deps: AppDependencies
 
-    @State private var vm = LLMSetupViewModel(.ollama)
+    @State private var vm = LLMProviderSetupViewModel(.ollama)
     @Binding var isValid: Bool
 
     private var bearer: Binding<String> {
@@ -68,7 +68,7 @@ struct OllamaSetupView: View {
     }
 
     var body: some View {
-        SetupStepContainer(alignment: .center) {
+        SetupContainerView(alignment: .center) {
             Text(
                 NSLocalizedString("Poke your llama", comment: "setup title")
             )
@@ -107,13 +107,13 @@ struct OllamaSetupView: View {
                     .onSubmit {
                         Task { await checkConnection() }
                     }
-                    if vm.baseURL != OllamaLLMEngine.defaultURL {
+                    if vm.baseURL != OllamaProvider.defaultURL {
                         Button(
                             NSLocalizedString(
                                 "Set default",
                                 comment: "reset base url"
                             )
-                        ) { vm.baseURL = OllamaLLMEngine.defaultURL }
+                        ) { vm.baseURL = OllamaProvider.defaultURL }
                         .font(.caption)
                         .controlSize(.small)
                         .foregroundStyle(.secondary)
@@ -187,7 +187,7 @@ struct OllamaSetupView: View {
     }
 
     var footer: some View {
-        SetupStepFooter {
+        SetupFooterView {
             Text(
                 NSLocalizedString(
                     "Valdis needs a computer running Ollama.",

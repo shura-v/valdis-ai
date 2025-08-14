@@ -1,5 +1,5 @@
 //
-//  LLMSetupView.swift
+//  LLMProviderSetupView.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 12. 8. 2025..
@@ -8,7 +8,7 @@
 import Observation
 import SwiftUI
 
-struct LLMSetupView: View {
+struct LLMProviderSetupView: View {
     @Binding var isValid: Bool
 
     init(isValid: Binding<Bool>) {
