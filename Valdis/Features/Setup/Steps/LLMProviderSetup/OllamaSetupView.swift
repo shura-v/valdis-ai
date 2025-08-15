@@ -26,11 +26,6 @@ struct OllamaSetupView: View {
             set: { newValue in
                 // если юзер не менял значение (оставил плейсхолдер), ничего не пишем
                 if newValue == "********" { return }
-                // очистка
-                if newValue.isEmpty {
-                    vm.secrets.remove(.bearer)
-                    return
-                }
                 // запись нового значения
                 vm.secrets.set(Secret(kind: .bearer, value: Data(newValue.utf8)))
             }
@@ -206,7 +201,14 @@ struct OllamaSetupView: View {
 
             Text(
                 NSLocalizedString(
-                    "On another Mac/PC: keep Ollama running and enter its IP here (e.g. 192.168.0.10:11434). Add a Bearer token if your server requires it.",
+                    "On another Mac/PC: keep Ollama running and enter its address here.",
+                    comment: "footer remote"
+                )
+            )
+
+            Text(
+                NSLocalizedString(
+                    "Add a Bearer token if your server requires it.",
                     comment: "footer remote"
                 )
             )
@@ -221,6 +223,8 @@ struct OllamaSetupView: View {
                 ).padding(.top, 4)
             #endif
         }
+        #if os(iOS)
         .font(.footnote)
+        #endif
     }
 }

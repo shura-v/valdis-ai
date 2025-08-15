@@ -4,11 +4,10 @@
 //
 //  Created by Alexander Vlasov on 12. 8. 2025..
 //
-
-import Observation
 import SwiftUI
 
 struct LLMProviderSetupView: View {
+    @EnvironmentObject private var deps: AppDependencies
     @Binding var isValid: Bool
 
     init(isValid: Binding<Bool>) {
@@ -16,6 +15,9 @@ struct LLMProviderSetupView: View {
     }
 
     var body: some View {
-        OllamaSetupView(isValid: self._isValid)
+        switch (deps.settings.llmProviderKind) {
+            case .ollama:
+                OllamaSetupView(isValid: self._isValid)
+        }
     }
 }

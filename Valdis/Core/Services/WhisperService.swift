@@ -12,8 +12,10 @@ import AVFoundation
 
 @MainActor
 final class WhisperService: ObservableObject {
-    public func recommendedModelName() async -> String {
+    @Published var modelName: String = ""
+
+    public func loadRecommendedModelName() async {
         let models = await WhisperKit.recommendedRemoteModels()
-        return models.default
+        self.modelName = models.default
     }
 }

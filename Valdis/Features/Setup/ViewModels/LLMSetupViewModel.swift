@@ -1,5 +1,5 @@
 //
-//  ModelSetupViewModel.swift
+//  LLMSetupViewModel.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 14. 8. 2025..
@@ -8,8 +8,7 @@ import Observation
 
 
 @Observable
-final class ModelSetupViewModel {
-    // UI state
+final class LLMSetupViewModel {
     var models: [String] = []
     var selectedModel: String? = nil
     var isLoading: Bool = false
@@ -22,7 +21,7 @@ final class ModelSetupViewModel {
         }
         
         do {
-            let names = try await deps.llmRepo.availableModels(kind: deps.appProfileRepo.currentLLMKind())
+            let names = try await deps.llmRepo.availableModels(kind: deps.settings.llmProviderKind)
             await MainActor.run {
                 self.models = names
                 if self.selectedModel == nil { self.selectedModel = self.models.first }

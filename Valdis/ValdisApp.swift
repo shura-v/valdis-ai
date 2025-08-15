@@ -15,37 +15,62 @@ struct ValdisApp: App {
     @StateObject private var deps: AppDependencies
 
     init() {
-        let schema = Schema([AppProfile.self, LLMConfig.self, STTConfig.self, TTSConfig.self])
+        if CommandLine.arguments.contains("--reset-settings") {
+            AppSettings.reset()
+        }
 
-        let configuration = ModelConfiguration()
+        let schema = Schema([
+            LLMConfig.self,
+            STTConfig.self,
+            TTSConfig.self,
+            Chat.self,
+        ])
+
+        let localSchema = Schema([
+            TTSConfig.self,
+            LLMConfig.self,
+            STTConfig.self,
+        ])
+        let local = ModelConfiguration("local", schema: localSchema)
+
+        let cloudSchema = Schema([
+            Chat.self,
+        ])
+        let cloud = ModelConfiguration("cloud", schema: cloudSchema, cloudKitDatabase: .private("iCloud.com.shura.valdis"))
 
         do {
-            modelContainer = try ModelContainer(for: schema, configurations: configuration)
-        } catch {
-            fatalError("Unresolved error loading container: \(error)")
-        }
-        let context = ModelContext(modelContainer)
-        let appDeps = AppDependencies(modelContext: context)
-        _deps = StateObject(wrappedValue: appDeps)
+            let container = try ModelContainer(for: schema, configurations: [local, cloud])
+            self.modelContainer = container
 
-        if CommandLine.arguments.contains("--reset-defaults") {
-            appDeps.settingsStore.reset()
+            let context = ModelContext(self.modelContainer)
+
+            if CommandLine.arguments.contains("--reset-data") {
+                try AppDependencies.resetAll(context:context)
+            }
+
+            let appDeps = AppDependencies(modelContext: context)
+            _deps = StateObject(wrappedValue: appDeps)
+        } catch {
+            fatalError("Failed to create ModelContainer: \(error)")
         }
     }
 
     @MainActor var body: some Scene {
         #if os(macOS)
-        Window("", id: "main") {
-            RootView()
-                .environmentObject(deps)
+        Window("Valdis", id: "main") {
+            self.root
         }
         .modelContainer(modelContainer)
         #else
         WindowGroup {
-            RootView()
-                .environmentObject(deps)
+            self.root
         }
-        .modelContainer(modelContainer)
         #endif
+    }
+    
+    var root: some View {
+        RootView()
+            .modelContainer(modelContainer)
+            .environmentObject(deps)
     }
 }

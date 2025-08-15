@@ -1,23 +1,23 @@
 //
-//  ModelStep.swift
+//  LLMModelSetupView.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 13. 8. 2025..
 //
 import SwiftUI
 
-struct ModelSetupView: SetupStepView {
+struct LLMModelSetupView: SetupStepView {
     @Binding var isValid: Bool
     
     @EnvironmentObject private var deps: AppDependencies
-    @State private var vm = ModelSetupViewModel()
+    @State private var vm = LLMSetupViewModel()
     
     init(isValid: Binding<Bool>) {
         self._isValid = isValid
     }
     var body: some View {
         SetupContainerView {
-            Text("Choose Model")
+            Text("Pick your model")
                 .font(.largeTitle).bold().padding(.top, 24)
             self.form
             Spacer()

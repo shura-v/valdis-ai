@@ -19,12 +19,10 @@ final class LLMProviderSetupViewModel {
     }
 
     var baseURL: String = ""
-    /// Generic secrets bag keyed by SecretKind (e.g., .bearer)
     var secrets: Secrets = Secrets()
 
     var isChecking: Bool = false
     var status: Status = .none
-
    
     private let debouncer = Debouncer()
 

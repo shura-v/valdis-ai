@@ -82,4 +82,17 @@ final class SecretRepositoryImpl: SecretRepository {
         guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
         return true
     }
+    
+    @discardableResult
+    func deleteAllSecrets() throws -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+        ]
+        let status = SecItemDelete(query as CFDictionary)
+        if status == errSecItemNotFound { return false }
+        guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
+        return true
+    }
 }

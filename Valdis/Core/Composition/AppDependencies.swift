@@ -15,39 +15,33 @@ import SwiftUI
 final class AppDependencies: ObservableObject {
     // Базовые штуки
     let modelContext: ModelContext
-    let settingsStore: AppSettingsStore
 
+    let settings: AppSettings = AppSettings()
     // Репозитории
-    let appProfileRepo: AppProfileRepository
-    let secretRepo: SecretRepositoryImpl
+    let secretRepo: SecretRepositoryImpl = SecretRepositoryImpl()
     let llmRepo: LLMProviderRepository
     let sttRepo: STTRepository
     let ttsRepo: TTSRepository
-    
-    let currentSelection: CurrentSelectionServicing
-    
+
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
 
-        // Инициализация низкоуровневых сервисов
-        self.settingsStore = AppSettingsStoreImpl()
-        self.secretRepo = SecretRepositoryImpl()
-
-        // Репозитории
-        self.appProfileRepo = AppProfileRepositoryImpl(context: modelContext)
         self.llmRepo = LLMProviderRepositoryImpl(
             context: modelContext,
             secretRepo: secretRepo,
         )
         self.sttRepo = STTRepositoryImpl(context: modelContext)
         self.ttsRepo = TTSRepositoryImpl(context: modelContext)
-        
-        self.currentSelection = CurrentSelectionService(
-            profileRepo: appProfileRepo,
-            llmRepo: llmRepo,
-            sttRepo: sttRepo,
-            ttsRepo: ttsRepo
-        )
-       
+    }
+
+    static func resetAll(context: ModelContext) throws {
+        try context.delete(model: Chat.self)
+        try context.delete(model: LLMConfig.self)
+        try context.delete(model: STTConfig.self)
+        try context.delete(model: TTSConfig.self)
+        try context.save()
+
+        AppSettings.reset()
+        try SecretRepositoryImpl().deleteAllSecrets()
     }
 }
