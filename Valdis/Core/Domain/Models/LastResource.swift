@@ -1,0 +1,77 @@
+//
+//  LastResource.swift
+//  Valdis
+//
+//  Created by Alexander Vlasov on 16. 8. 2025..
+//
+
+import SwiftData
+import Foundation
+
+/// LastResource — «липкая память» для выбранного ресурса в рамках конкретного инстанса.
+/// Зачем нужна:
+/// - хранит последний ресурс (модель/голос) и его параметры для данного ProviderInstance
+/// - используется UI для предзаполнения при переключениях; НЕ влияет на запуск напрямую
+/// Поля:
+/// - instanceId — ссылочный идентификатор на ProviderInstance.id (UUID)
+/// - resourceID — стабильный ID ресурса у провайдера (а не локальный путь/UUID)
+/// - paramsJSON — сериализованные параметры под ресурс
+/// - updatedAt — таймстемп для LWW/сортировок
+/// Принцип работы:
+/// - активная конфигурация живёт в RoleSelection; LastResource — только подсказка (draft)
+
+@Model final class LastResource {
+    var id: UUID = UUID()
+    var instanceId: UUID = UUID()      // ProviderInstance.id
+    var resourceID: String = ""       // канонический id (напр. whisper-large-v3_turbo_954MB)
+    var paramsJSON: Data = Data.init()
+    var updatedAt: Date = Date.init()
+    
+    init() {}
+    
+    // MARK: - Factory (no existential types)
+    static func make(
+        instanceId: UUID,
+        resourceID: String = "",
+        paramsJSON: Data = .init()
+    ) -> LastResource {
+        let x = LastResource()
+        x.instanceId = instanceId
+        x.resourceID = resourceID
+        x.paramsJSON = paramsJSON
+        x.touch()
+        return x
+    }
+
+    static func make<P: Encodable>(
+        instanceId: UUID,
+        resourceID: String = "",
+        params: P
+    ) -> LastResource {
+        let data = (try? JSONEncoder().encode(params)) ?? Data()
+        return make(instanceId: instanceId, resourceID: resourceID, paramsJSON: data)
+    }
+
+    /// Update paramsJSON from raw Data
+    func setParamsJSON(_ data: Data) {
+        self.paramsJSON = data
+        self.touch()
+    }
+
+    /// Update paramsJSON from any Encodable
+    func setParams<T: Encodable>(_ value: T) {
+        let enc = JSONEncoder()
+        if let data = try? enc.encode(value) {
+            setParamsJSON(data)
+        }
+    }
+    
+    /// Decode params JSON into requested type
+    func decodeParams<T: Decodable>(_ type: T.Type) -> T? {
+        let dec = JSONDecoder()
+        return try? dec.decode(T.self, from: self.paramsJSON)
+    }
+    
+    /// Update the modification timestamp
+    func touch() { self.updatedAt = .now }
+}

@@ -5,8 +5,8 @@
 //  Created by Alexander Vlasov on 19. 7. 2025..
 //
 
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 @main
 struct ValdisApp: App {
@@ -20,35 +20,30 @@ struct ValdisApp: App {
         }
 
         let schema = Schema([
-            LLMConfig.self,
-            STTConfig.self,
-            TTSConfig.self,
-            Chat.self,
+            ProviderInstance.self,
+            RoleSelection.self,
+            LastInstance.self,
+            LastResource.self,
+            InstallableResource.self,
         ])
 
-        let localSchema = Schema([
-            TTSConfig.self,
-            LLMConfig.self,
-            STTConfig.self,
-        ])
-        let local = ModelConfiguration("local", schema: localSchema)
-
-        let cloudSchema = Schema([
-            Chat.self,
-        ])
-        let cloud = ModelConfiguration("cloud", schema: cloudSchema, cloudKitDatabase: .private("iCloud.com.shura.valdis"))
+        let configuration = ModelConfiguration(
+            "cloud",
+            schema: schema,
+            cloudKitDatabase: .private("iCloud.com.shura.valdis")
+        )
 
         do {
-            let container = try ModelContainer(for: schema, configurations: [local, cloud])
+            let container = try ModelContainer(for: schema, configurations: configuration)
             self.modelContainer = container
 
             let context = ModelContext(self.modelContainer)
 
             if CommandLine.arguments.contains("--reset-data") {
-                try AppDependencies.resetAll(context:context)
+                // TODO
             }
 
-            let appDeps = AppDependencies(modelContext: context)
+            let appDeps = AppDependencies(modelContext: context, appSettings: AppSettings.shared)
             _deps = StateObject(wrappedValue: appDeps)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
@@ -57,20 +52,22 @@ struct ValdisApp: App {
 
     @MainActor var body: some Scene {
         #if os(macOS)
-        Window("Valdis", id: "main") {
-            self.root
-        }
-        .modelContainer(modelContainer)
+            Window("Valdis", id: "main") {
+                self.root
+            }
+            .modelContainer(modelContainer)
         #else
-        WindowGroup {
-            self.root
-        }
+            WindowGroup {
+                self.root
+            }
         #endif
     }
-    
+
     var root: some View {
-        RootView()
-            .modelContainer(modelContainer)
-            .environmentObject(deps)
+        SelectionContextProvider {
+            RootView()
+        }
+        .modelContainer(modelContainer)
+        .environmentObject(deps)
     }
 }

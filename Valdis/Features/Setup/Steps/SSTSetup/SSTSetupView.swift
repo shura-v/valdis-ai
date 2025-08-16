@@ -6,7 +6,7 @@
 //
 import SwiftUI
 
-struct SSTSetupView: SetupStepView {
+struct SSTSetupView: View {
     @EnvironmentObject private var deps: AppDependencies
     @Binding var isValid: Bool
 
@@ -15,9 +15,6 @@ struct SSTSetupView: SetupStepView {
     }
 
     var body: some View {
-        switch (deps.settings.sttKind) {
-            case .whisper:
-                WhisperSetupView(isValid: self._isValid)
-        }
+        WhisperSetupView(isValid: self._isValid)
     }
 }

@@ -1,5 +1,4 @@
 import SwiftUI
-import WhisperKit
 
 struct OnboardingView: View {
     @EnvironmentObject private var deps: AppDependencies

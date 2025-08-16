@@ -1,0 +1,81 @@
+//
+//  ProviderInstance.swift
+//  Valdis
+//
+//  Created by Alexander Vlasov on 16. 8. 2025..
+//
+import SwiftData
+import Foundation
+
+/// ProviderInstance — конкретное подключение провайдера под роль (LLM/STT/TTS).
+/// Зачем нужна:
+/// - описывает «куда» и «каким способом» подключаемся (local/remote/cloud)
+/// - хранит метаданные для UI (label) и ссылку на секрет (`keychainRef`)
+/// - служит якорем для LastResource/RoleSelection
+/// Поля:
+/// - capabilityRaw / providerKindRaw / connectionTypeRaw — доменные типы в raw-строках
+/// - baseURL — адрес для remote/cloud (пусто для local)
+/// - keychainRef — ключ в Keychain, сам секрет в БД не храним
+/// - isDeviceBound — true для чисто локальных инстансов (не синкаем)
+/// Поведение:
+/// - touch() обновляет updatedAt; зови перед сохранением/после правок
+/// - make(...) — удобная фабрика для корректного создания объекта с таймстемпами
+@Model
+final class ProviderInstance {
+    var id: UUID = UUID()
+    var capabilityRaw: String = Capability.llm.rawValue
+    var providerKindRaw: String = ProviderKind.ollama.rawValue
+    var connectionTypeRaw: String = ConnectionType.local.rawValue
+    var label: String = ""
+    var baseURL: String = ""          // "" = нет
+    var keychainRef: String = ""      // "" = нет
+    var isDeviceBound: Bool = false
+    var createdAt: Date = Date.init()
+    var updatedAt: Date = Date.init()
+
+    // helpers
+    var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }
+    var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .ollama } set { providerKindRaw = newValue.rawValue } }
+    var connectionType: ConnectionType { get { .init(rawValue: connectionTypeRaw) ?? .local } set { connectionTypeRaw = newValue.rawValue } }
+
+    func touch() {
+        updatedAt = .init()
+    }
+    
+    init() {}
+    
+    static func make(
+        capability: Capability,
+        providerKind: ProviderKind,
+        connectionType: ConnectionType,
+        label: String = "",
+        baseURL: String = "",
+        keychainRef: String = "",
+        isDeviceBound: Bool = false
+    ) -> ProviderInstance {
+        let x = ProviderInstance()
+        x.capability = capability
+        x.providerKind = providerKind
+        x.connectionType = connectionType
+        x.label = label
+        x.baseURL = baseURL
+        x.keychainRef = keychainRef.isEmpty ? Self.generateKeychainRef(for: providerKind) : keychainRef
+        x.isDeviceBound = isDeviceBound
+        x.createdAt = .now
+        x.touch()
+        return x
+    }
+
+    /// Генератор стабильной ссылки на секрет в Keychain
+    private static func generateKeychainRef(for kind: ProviderKind) -> String {
+        "kc.\(kind.rawValue).\(UUID().uuidString)"
+    }
+
+    /// Если keychainRef пуст — назначает новый стабильный ref. Вызывать до сохранения.
+    func assignKeychainRefIfNeeded() {
+        if self.keychainRef.isEmpty {
+            self.keychainRef = Self.generateKeychainRef(for: self.providerKind)
+            self.touch()
+        }
+    }
+}

@@ -15,9 +15,6 @@ struct LLMProviderSetupView: View {
     }
 
     var body: some View {
-        switch (deps.settings.llmProviderKind) {
-            case .ollama:
-                OllamaSetupView(isValid: self._isValid)
-        }
+        OllamaSetupView(isValid: self._isValid)
     }
 }

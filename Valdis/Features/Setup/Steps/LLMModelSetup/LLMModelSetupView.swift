@@ -6,15 +6,23 @@
 //
 import SwiftUI
 
-struct LLMModelSetupView: SetupStepView {
+struct LLMModelSetupView: View {
     @Binding var isValid: Bool
-    
+
     @EnvironmentObject private var deps: AppDependencies
     @State private var vm = LLMSetupViewModel()
-    
-    init(isValid: Binding<Bool>) {
+
+    let kind: ProviderKind
+
+    init(isValid: Binding<Bool>, kind: ProviderKind) {
         self._isValid = isValid
+        self.kind = kind
     }
+
+    func refetch() {
+        Task { await vm.fetchModels(deps: deps, kind: kind) }
+    }
+
     var body: some View {
         SetupContainerView {
             Text("Pick your model")
@@ -25,7 +33,7 @@ struct LLMModelSetupView: SetupStepView {
         }
         .onAppear { isValid = (vm.selectedModel != nil) }
     }
-    
+
     var form: some View {
         StyledForm {
             Section {
@@ -35,44 +43,52 @@ struct LLMModelSetupView: SetupStepView {
                 } else if let errorMessage = vm.errorMessage {
                     Text(errorMessage)
                         .foregroundStyle(.red)
-                    Button("Retry") { Task { await vm.fetchModels(deps: deps) } }
+                    Button("Retry") { self.refetch() }
                 } else if vm.models.isEmpty {
                     Text("No models found on your Ollama host.")
-                    Button("Refresh list") { Task { await vm.fetchModels(deps: deps) } }
+                    self.refreshButton
                 } else {
                     Picker("Model", selection: $vm.selectedModel) {
                         ForEach(vm.models, id: \.self) { model in
                             Text(model).tag(Optional(model))
                         }
                     }
-                    
-                    Button("Refresh list") { Task { await vm.fetchModels(deps: deps) } }
+                    self.refreshButton
                 }
             }
-           
+
         }
         .task {
-            await vm.fetchModels(deps: deps)
+            self.refetch()
         }
-        .onChange(of: vm.selectedModel) { isValid = (vm.selectedModel != nil) }
+        .onChange(of: vm.selectedModel) { oldValue, newValue in
+            isValid = newValue != nil
+            
+            deps.roleSelection.apply(capability: .llm, instanceId: <#T##UUID#>, resourceID: vm.selectedModel)
+        }
     }
-    
+
+    var refreshButton: some View {
+        Button("Refresh list") {
+            self.refetch()
+        }
+    }
+
     var footer: some View {
         SetupFooterView {
-            Text("Install models with Ollama:")
+            SetupFooterText("Install models with Ollama:")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Text("ollama pull llama3")
+            SetupFooterText("ollama pull llama3")
                 .font(.callout)
                 .monospaced()
-            Text("Then come back and refresh the list.")
+            SetupFooterText("Then come back and refresh the list.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            
-            Link(
-                NSLocalizedString("Models library", comment: "models library"),
-                destination: URL(string: "https://ollama.com/library")!
-            ).padding(.top, 4)
+            SetupFooterLink(
+                title: "Models library",
+                url: URL(string: "https://ollama.com/library")!
+            )
         }
     }
 }

@@ -8,7 +8,6 @@ struct WelcomeView: View {
             Text("Welcome").font(.largeTitle).bold()
             Button("Start Setup") {
                 deps.settings.isFirstLaunch = false
-                print("start")
             }
         }
     }

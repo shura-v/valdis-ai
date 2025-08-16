@@ -1,0 +1,19 @@
+//
+//  FooterLink.swift
+//  Valdis
+//
+//  Created by Alexander Vlasov on 15. 8. 2025..
+//
+import SwiftUI
+
+struct SetupFooterLink: View {
+    let title: String
+    let url: URL
+    
+    var body: some View {
+        Link(destination: url) {
+            Text(title)
+                .multilineTextAlignment(SetupFooterStyle.textAlignment)
+        }
+    }
+}

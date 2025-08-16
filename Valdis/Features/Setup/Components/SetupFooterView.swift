@@ -7,29 +7,37 @@
 
 import SwiftUI
 
+enum SetupFooterStyle {
+    #if os(iOS)
+        static let boxAlignment: HorizontalAlignment = .center
+        static let textAlignment: TextAlignment = .center
+        static let frameAlignment: Alignment = .center
+        static let height: Double = 160
+    #else
+        static let boxAlignment: HorizontalAlignment = .center
+        static let textAlignment: TextAlignment = .center
+        static let frameAlignment: Alignment = .center
+        static let height: Double = 132
+    #endif
+}
+
 /// A full-width, padded footer card for setup steps.
 /// Use inside a Form/ScrollView; it will expand to the container width with nice insets.
 struct SetupFooterView<Content: View>: View {
     let content: () -> Content
-    let alignment: HorizontalAlignment
 
     init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
-        #if os(iOS)
-        self.alignment = .leading
-        #else
-        self.alignment = .center
-        #endif
     }
 
     var body: some View {
         ZStack {
-            VStack(alignment: self.alignment, spacing: 0) {
-                content()
-                    .padding(.horizontal, 80)
-                    .frame(maxWidth: .infinity)
+            VStack(alignment: SetupFooterStyle.boxAlignment) {
+                content().frame(maxWidth: 600)
             }
-            .frame(height: SetupStepFooterHeight)
+            .padding(.horizontal, 60)
+            .frame(maxWidth: .infinity)
+            .frame(height: SetupFooterStyle.height)
             .background(.ultraThinMaterial)
             .ignoresSafeArea(edges: .bottom)
         }

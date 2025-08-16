@@ -7,41 +7,47 @@
 
 import Foundation
 import SwiftData
-import SwiftUI
 
 /// Единая корзина зависимостей приложения.
-/// Хранит сервисы/репозитории, чтобы их не создавать заново в каждом экране.
+/// Хранит сервисы/репозитории и фабрики фасадов.
 @MainActor
 final class AppDependencies: ObservableObject {
-    // Базовые штуки
+    // MARK: Core
     let modelContext: ModelContext
+    let settings: AppSettingsType
 
-    let settings: AppSettings = AppSettings()
-    // Репозитории
-    let secretRepo: SecretRepositoryImpl = SecretRepositoryImpl()
-    let llmRepo: LLMProviderRepository
-    let sttRepo: STTRepository
-    let ttsRepo: TTSRepository
-
-    init(modelContext: ModelContext) {
+    init(modelContext: ModelContext, appSettings: AppSettingsType) {
         self.modelContext = modelContext
-
-        self.llmRepo = LLMProviderRepositoryImpl(
-            context: modelContext,
-            secretRepo: secretRepo,
-        )
-        self.sttRepo = STTRepositoryImpl(context: modelContext)
-        self.ttsRepo = TTSRepositoryImpl(context: modelContext)
+        self.settings = appSettings
     }
 
-    static func resetAll(context: ModelContext) throws {
-        try context.delete(model: Chat.self)
-        try context.delete(model: LLMConfig.self)
-        try context.delete(model: STTConfig.self)
-        try context.delete(model: TTSConfig.self)
-        try context.save()
+    // MARK: - Repositories (lazy — создаются при первом обращении)
+    lazy var providerInstances = ProviderInstanceRepo(ctx: modelContext)
+    lazy var roleSelection    = RoleSelectionRepo(ctx: modelContext)
+    lazy var lastInstance     = LastInstanceRepo(ctx: modelContext)
+    lazy var lastResource     = LastResourceRepo(ctx: modelContext)
+    lazy var installables     = InstallableResourceRepo(ctx: modelContext)
 
-        AppSettings.reset()
-        try SecretRepositoryImpl().deleteAllSecrets()
+    // MARK: - LLM Facade
+    func makeLLMFacade(for instance: ProviderInstance) -> LLMFacadeType {
+        LLMFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef)
+    }
+
+    func makeLLMFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "",  credentials: String = "") -> LLMFacadeType {
+        LLMFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
+    }
+
+    // MARK: - STT Facade
+    func makeSTTFacade(for instance: ProviderInstance) -> STTFacadeType {
+        STTFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef)
+    }
+
+    func makeSTTFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "") -> STTFacadeType {
+        STTFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
+    }
+
+    // MARK: - Services
+    func makeSelectionService() -> SelectionService {
+        SelectionService(ctx: modelContext)
     }
 }

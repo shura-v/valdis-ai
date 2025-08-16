@@ -8,84 +8,38 @@
 import Foundation
 import Observation
 
-// MARK: - Ключи (единая точка правды)
-private enum DefaultsKey: String, CaseIterable {
-    case isFirstLaunch
-    case isOnboardingComplete
-    case llmProviderKind
-    case sttKind
-    case ttsKind
-}
-
-// MARK: - Помощники для enum <-> String rawValue
-private extension UserDefaults {
-    func enumValue<T: RawRepresentable>(forKey key: String, default def: T) -> T where T.RawValue == String {
-        if let raw = string(forKey: key), let value = T(rawValue: raw) { return value }
-        return def
-    }
-    func setEnum<T: RawRepresentable>(_ value: T, forKey key: String) where T.RawValue == String {
-        set(value.rawValue, forKey: key)
-    }
+/// Абстракция настроек приложения для DI/моков
+@MainActor
+protocol AppSettingsType: AnyObject {
+    var isFirstLaunch: Bool { get set }
+    var isOnboardingComplete: Bool { get set }
 }
 
 @MainActor
 @Observable
-final class AppSettings {
-    @ObservationIgnored private let defaults: UserDefaults = .standard
+final class AppSettings: AppSettingsType {
+    @ObservationIgnored private let defaults: DefaultsService
 
-    // MARK: - Реактивные stored‑свойства (write‑through в UserDefaults)
+    static let shared = AppSettings(defaults: UserDefaultsService())
 
-    var isFirstLaunch: Bool { didSet {
-        defaults.set(isFirstLaunch, forKey: DefaultsKey.isFirstLaunch.rawValue)
-    }}
+    // reactive свойства
+    var isFirstLaunch: Bool { didSet { defaults.set(isFirstLaunch, forKey: .isFirstLaunch) } }
+    var isOnboardingComplete: Bool { didSet { defaults.set(isOnboardingComplete, forKey: .isOnboardingComplete) } }
 
-    var isOnboardingComplete: Bool { didSet {
-        defaults.set(isOnboardingComplete, forKey: DefaultsKey.isOnboardingComplete.rawValue)
-    }}
+    init(defaults: DefaultsService) {
+        self.defaults = defaults
 
-    var llmProviderKind: LLMProviderKind { didSet {
-        defaults.setEnum(llmProviderKind, forKey: DefaultsKey.llmProviderKind.rawValue)
-    }}
+        // seed + загрузка (вместо registerDefaults)
+        self.isFirstLaunch = defaults.get(Bool.self, forKey: .isFirstLaunch) ?? true
+        self.isOnboardingComplete = defaults.get(Bool.self, forKey: .isOnboardingComplete) ?? false
 
-    var sttKind: STTKind { didSet {
-        defaults.setEnum(sttKind, forKey: DefaultsKey.sttKind.rawValue)
-    }}
-
-    var ttsKind: TTSKind { didSet {
-        defaults.setEnum(ttsKind, forKey: DefaultsKey.ttsKind.rawValue)
-    }}
-
-    // При желании сюда же можно добавить несекретные строки/числа (URL и т.п.)
-
-    // MARK: - Инициализация
-
-    init() {
-        Self.registerDefaults(in: defaults)
-
-        self.isFirstLaunch = defaults.bool(forKey: DefaultsKey.isFirstLaunch.rawValue)
-        self.isOnboardingComplete = defaults.bool(forKey: DefaultsKey.isOnboardingComplete.rawValue)
-        self.llmProviderKind = defaults.enumValue(forKey: DefaultsKey.llmProviderKind.rawValue, default: .ollama)
-        self.sttKind = defaults.enumValue(forKey: DefaultsKey.sttKind.rawValue, default: .whisper)
-        self.ttsKind = defaults.enumValue(forKey: DefaultsKey.ttsKind.rawValue, default: .apple)
+        // при желании сразу записать дефолты в стор:
+        defaults.set(isFirstLaunch, forKey: .isFirstLaunch)
+        defaults.set(isOnboardingComplete, forKey: .isOnboardingComplete)
     }
 
-    // MARK: - Сброс
-    static func reset() {
-        DefaultsKey.allCases.forEach { UserDefaults.standard.removeObject(forKey: $0.rawValue) }
-
-        Self.registerDefaults(in: UserDefaults.standard)
-    }
-
-    // MARK: - Внутренности (дефолты и снапшот)
-
-    private static func registerDefaults(in defaults: UserDefaults) {
-        let d: [String: Any] = [
-            DefaultsKey.isFirstLaunch.rawValue: true,
-            DefaultsKey.isOnboardingComplete.rawValue: false,
-            DefaultsKey.llmProviderKind.rawValue: LLMProviderKind.ollama.rawValue,
-            DefaultsKey.sttKind.rawValue: STTKind.whisper.rawValue,
-            DefaultsKey.ttsKind.rawValue: TTSKind.apple.rawValue,
-        ]
-        defaults.register(defaults: d)
+    static func reset(defaults: DefaultsService = UserDefaultsService()) {
+        defaults.remove(.isFirstLaunch)
+        defaults.remove(.isOnboardingComplete)
     }
 }

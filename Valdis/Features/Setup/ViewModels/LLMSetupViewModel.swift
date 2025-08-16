@@ -14,14 +14,17 @@ final class LLMSetupViewModel {
     var isLoading: Bool = false
     var errorMessage: String? = nil
 
-    func fetchModels(deps: AppDependencies) async {
+    func fetchModels(deps: AppDependencies, kind: ProviderKind, baseURL: String = "", keychainRef: String = "") async {
         await MainActor.run {
             self.isLoading = true
             self.errorMessage = nil
         }
         
         do {
-            let names = try await deps.llmRepo.availableModels(kind: deps.settings.llmProviderKind)
+            let llm = await MainActor.run {
+                deps.makeLLMFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef)
+            }
+            let names = try await llm.listModels()
             await MainActor.run {
                 self.models = names
                 if self.selectedModel == nil { self.selectedModel = self.models.first }

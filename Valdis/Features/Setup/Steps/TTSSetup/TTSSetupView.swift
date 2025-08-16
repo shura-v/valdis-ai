@@ -6,7 +6,7 @@
 //
 import SwiftUI
 
-struct TTSSetupView: SetupStepView {
+struct TTSSetupView: View {
     @EnvironmentObject private var deps: AppDependencies
     @Binding var isValid: Bool
 

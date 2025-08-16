@@ -40,7 +40,7 @@
     {
       "identity" : "whisperkit",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/argmaxinc/whisperkit",
+      "location" : "https://github.com/argmaxinc/WhisperKit.git",
       "state" : {
         "branch" : "main",
         "revision" : "0a064c3ba8b424887ce691c2f6c85ddffde0ce89"

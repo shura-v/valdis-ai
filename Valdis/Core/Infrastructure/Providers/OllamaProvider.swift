@@ -4,26 +4,33 @@
 //
 //  Created by Alexander Vlasov on 13. 8. 2025..
 //
-import Foundation
 
+import Foundation
 
 final class OllamaProvider: LLMProvider {
     let baseURL: String
-    let bearer: String?
+    private let bearer: String?
+    let secretRepo = SecretRepository.shared
 
     static let defaultURL = "http://127.0.0.1:11434"
 
-    init(baseURL: String, bearer: String?) {
+    init(baseURL: String, keychainRef: String = "", credentials: String = "") throws {
         self.baseURL = baseURL
-        self.bearer = (bearer?.isEmpty ?? true) ? nil : bearer
+        if keychainRef.isEmpty {
+            self.bearer = HTTPAuth.normalizeBearer(credentials)
+        } else {
+            let token = try secretRepo.get(for: keychainRef)
+            self.bearer = HTTPAuth.normalizeBearer(token ?? "")
+        }
     }
     
     private func makeRequest(path: String) -> URLRequest? {
         guard let url = URL(string: path, relativeTo: URL(string: baseURL)) else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 5
-        if let token = bearer, !token.isEmpty {
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let header = HTTPAuth.bearerHeader(from: bearer) {
+            req.setValue(header.value, forHTTPHeaderField: header.field)
         }
         return req
     }
@@ -43,12 +50,8 @@ final class OllamaProvider: LLMProvider {
         return decoded.models.map { $0.name }.sorted()
     }
     
-    func ping() async -> Bool {
-        do {
-            _ = try await listModels()
-            return true
-        } catch {
-            return false
-        }
+   
+    func probeConnection() async throws {
+        _ = try await listModels()
     }
 }

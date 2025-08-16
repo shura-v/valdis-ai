@@ -1,5 +1,10 @@
 import SwiftUI
-import WhisperKit
+
+
+enum SetupStep: Int, CaseIterable, Hashable {
+    case stt, provider, model, tts
+}
+
 
 struct SetupView: View {
     @State private var stepIndex: Int = 0
@@ -50,7 +55,7 @@ struct SetupView: View {
                 .padding(.vertical, 24)
                 .padding(.horizontal)
             }
-            .frame(height: SetupStepFooterHeight)
+            .frame(height: SetupFooterStyle.height)
             .ignoresSafeArea(edges: .bottom)
         }
         #if os(macOS)
@@ -60,17 +65,15 @@ struct SetupView: View {
 
     @ViewBuilder
     private func stepView(for step: SetupStep) -> some View {
-        Group {
-            switch step {
-            case .provider:
-                LLMProviderSetupView(isValid: $currentIsValid)
-            case .model:
-                LLMModelSetupView(isValid: $currentIsValid)
-            case .stt:
-                SSTSetupView(isValid: $currentIsValid)
-            case .tts:
-                TTSSetupView(isValid: $currentIsValid)
-            }
+        switch step {
+        case .provider:
+            LLMProviderSetupView(isValid: $currentIsValid)
+        case .model:
+            LLMModelSetupView(isValid: $currentIsValid, kind: .ollama)
+        case .stt:
+            SSTSetupView(isValid: $currentIsValid)
+        case .tts:
+            TTSSetupView(isValid: $currentIsValid)
         }
     }
 

@@ -11,14 +11,14 @@ import SwiftUI
 struct OllamaSetupView: View {
     @EnvironmentObject private var deps: AppDependencies
 
-    @State private var vm = LLMProviderSetupViewModel(.ollama)
+    @State private var vm = OllamaSetupViewModel()
     @Binding var isValid: Bool
 
     private var bearer: Binding<String> {
         Binding(
             get: {
                 // показываем не реальное значение, а плейсхолдер, если токен уже есть
-                if let s = vm.secrets[.bearer], s.stringValue?.isEmpty == false {
+                if !vm.bearer.isEmpty {
                     return "********"
                 }
                 return ""
@@ -27,7 +27,7 @@ struct OllamaSetupView: View {
                 // если юзер не менял значение (оставил плейсхолдер), ничего не пишем
                 if newValue == "********" { return }
                 // запись нового значения
-                vm.secrets.set(Secret(kind: .bearer, value: Data(newValue.utf8)))
+                vm.bearer = newValue
             }
         )
     }
@@ -39,7 +39,8 @@ struct OllamaSetupView: View {
     private func checkConnection() async {
         if vm.isChecking { return }
         await MainActor.run { self.isValid = false }
-        await vm.checkConnection()
+        
+        await vm.checkConnection(deps: deps)
 
         await MainActor.run {
             self.isValid = vm.canProceed
@@ -49,21 +50,17 @@ struct OllamaSetupView: View {
 
     private func onCanProceed() {
         Task {
-            do {
-                try deps.llmRepo.update(
-                    kind: .ollama,
-                    modelName: nil,
-                    baseURL: vm.baseURL,
-                    secrets: vm.secrets
-                )
-            } catch {
-                print("Failed to update LLM repo: \(error)")
-            }
+            _ = deps.providerInstances.create(
+                capability: .llm,
+                providerKind: .ollama,
+                baseURL: vm.baseURL,
+                secret: vm.bearer,
+            )
         }
     }
 
     var body: some View {
-        SetupContainerView(alignment: .center) {
+        SetupContainerView {
             Text(
                 NSLocalizedString("Poke your llama", comment: "setup title")
             )
@@ -78,7 +75,6 @@ struct OllamaSetupView: View {
         }
         .onDisappear { vm.cancelPendingChecks() }
         .task {
-            await vm.prefillFromRepo(deps)
             await checkConnection()
         }
     }
@@ -183,48 +179,22 @@ struct OllamaSetupView: View {
 
     var footer: some View {
         SetupFooterView {
-            Text(
-                NSLocalizedString(
-                    "Valdis needs a computer running Ollama.",
-                    comment: "footer heading"
-                )
-            )
+            SetupFooterText("Valdis needs a computer running Ollama.")
 
             #if os(macOS)
-                Text(
-                    NSLocalizedString(
-                        "On this Mac: install and run Ollama, then press “Poke”.",
-                        comment: "footer mac local"
-                    )
-                )
+                SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")
             #endif
 
-            Text(
-                NSLocalizedString(
-                    "On another Mac/PC: keep Ollama running and enter its address here.",
-                    comment: "footer remote"
-                )
-            )
+            SetupFooterText("On another Mac/PC: keep Ollama running and enter its address here.")
 
-            Text(
-                NSLocalizedString(
-                    "Add a Bearer token if your server requires it.",
-                    comment: "footer remote"
-                )
-            )
+            SetupFooterText("Add a Bearer token if your server requires it.")
 
             #if os(macOS)
-                Link(
-                    NSLocalizedString(
-                        "Download Ollama",
-                        comment: "download link title"
-                    ),
-                    destination: URL(string: "https://ollama.com/download/mac")!
-                ).padding(.top, 4)
+                SetupFooterLink(
+                    title: "Download Ollama",
+                    url: URL(string: "https://ollama.com/download/mac")!
+                )
             #endif
         }
-        #if os(iOS)
-        .font(.footnote)
-        #endif
     }
 }
