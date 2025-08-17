@@ -66,7 +66,7 @@ final class SecretRepository {
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query, &result)
-        if status == errSecItemNotFound { print("not found"); return nil }
+        if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }
         guard let data = result as? Data else { return nil }
 

@@ -29,19 +29,23 @@ final class OllamaSetupViewModel {
     }
 
     func checkConnection(deps: AppDependencies) async {
-        baseURL = baseURL.normalizedURL()
+        let trimmedBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedBase.isEmpty else { return }
+        
         if isChecking { return }
-
         isChecking = true
+        defer { isChecking = false }
+
+        // Normalize and store back the cleaned URL
+        baseURL = trimmedBase.normalizedURL()
         status = .none
 
-        // Prefer Keychain (keychainRef) unless the user explicitly typed a raw token in this session.
         let trimmedBearer = bearer.trimmingCharacters(in: .whitespacesAndNewlines)
         let llm =
-            !trimmedBearer.isEmpty
-            ? deps.makeLLMFacade(kind: .ollama, baseURL: baseURL, credentials: trimmedBearer)
-            : deps.makeLLMFacade(kind: .ollama, baseURL: baseURL, keychainRef: keychainRef)
-      
+            trimmedBearer.isEmpty
+            ? deps.makeLLMFacade(kind: .ollama, baseURL: baseURL, keychainRef: keychainRef)
+            : deps.makeLLMFacade(kind: .ollama, baseURL: baseURL, credentials: trimmedBearer)
+
         do {
             try await llm.probeConnection()
             status = .ok
@@ -50,8 +54,6 @@ final class OllamaSetupViewModel {
             status = .fail
             errorMessage = error.localizedDescription
         }
-
-        isChecking = false
     }
 
     func scheduleCheck(deps: AppDependencies, after seconds: Double) {

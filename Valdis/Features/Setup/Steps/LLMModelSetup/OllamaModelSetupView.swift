@@ -70,17 +70,13 @@ struct OllamaModelSetupView: View {
         }
         .task(id: selection.llm?.resourceID) {
             vm.selectedModel = selection.llm?.resourceID ?? ""
-            print("set", selection.llm?.resourceID ?? "")
             isValid = !vm.selectedModel.isEmpty
-            print("LLM selection updated to:", selection.llm?.resourceID ?? "(empty)")
         }
         .task(id: selection.llm?.instanceId) {
             selectedInstanceId = selection.llm?.instanceId
             await refetch()
         }
-        .task(id: selection.llm?.providerKind) { await refetch() }
         .onChange(of: vm.selectedModel) { _, newModelID in
-            print("on change", newModelID)
             isValid = !vm.selectedModel.isEmpty
             if !newModelID.isEmpty, let kind = selection.llm?.providerKind {
                 guard let instanceId = selectedInstanceId else {

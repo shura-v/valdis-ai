@@ -19,9 +19,14 @@ final class WhisperSetupViewModel: ObservableObject {
     
     func start(deps: AppDependencies, variant: String) async -> Bool {
         guard !isDownloading else { return false }
-        
         isDownloading = true
-        errorMessage = nil
+
+        defer {
+            isDownloading = false
+            currentProgress = nil
+            fraction = nil
+        }
+
         statusText = "Starting…"
 
         do {
@@ -45,16 +50,17 @@ final class WhisperSetupViewModel: ObservableObject {
                 }
             )
             _ = deps.installables.edit(capability: .stt, kind: .whisper, resourceID: variant, localPath: localPath)
-
             statusText = "Done"
+            errorMessage = nil
+            return true
+        } catch is CancellationError {
+            statusText = "Cancelled"
+            errorMessage = nil
+            return false
         } catch {
-            errorMessage = error.localizedDescription
             statusText = "Failed"
+            errorMessage = error.localizedDescription
+            return false
         }
-
-        self.isDownloading = false
-        self.currentProgress = nil
-        
-        return true
     }
 }

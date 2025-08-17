@@ -27,7 +27,7 @@ struct WhisperSetupView: View {
     @Binding var isValid: Bool
 
     @State var selectedInstanceId: UUID?
-    @State var selectedModel: String? = nil
+    @State var selectedModel: String = ""
     @State var modelSupport: STTModelSupport = STTModelSupport(defaultModel: "", supportedModels: [])
     @State var hapticSuccessTick: Int = 0
     @State var hapticErrorTick: Int = 0
@@ -51,7 +51,7 @@ struct WhisperSetupView: View {
             await updateModelSupport()
         }
         .task(id: selection.stt?.instanceId) {
-            selectedInstanceId = selection.stt?.instanceId
+            await MainActor.run { selectedInstanceId = selection.stt?.instanceId }
         }
     }
 
@@ -66,8 +66,10 @@ struct WhisperSetupView: View {
             }
         }
         .task(id: selection.stt?.resourceID) {
-            selectedModel = selection.stt?.resourceID
-            recomputeValidity(for: selectedModel)
+            await MainActor.run {
+                selectedModel = selection.stt?.resourceID ?? ""
+                recomputeValidity(for: selectedModel)
+            }
         }
         .task(id: vm.isDownloading) {
             // When a download completes, reflect the new local size
@@ -76,16 +78,17 @@ struct WhisperSetupView: View {
             }
         }
         .task(id: vm.errorMessage) {
-            if vm.errorMessage != nil { hapticErrorTick &+= 1 }
+            if vm.errorMessage != nil {
+                await MainActor.run { hapticErrorTick &+= 1 }
+            }
         }
         .sensoryFeedback(.success, trigger: hapticSuccessTick)
         .sensoryFeedback(.error, trigger: hapticErrorTick)
-        .alert("Delete model file?", isPresented: $showDeleteConfirm) {
+        .alert("Delete model files?", isPresented: $showDeleteConfirm) {
             Button("Delete", role: .destructive) { performDelete() }
             Button("Cancel", role: .cancel) { }
         } message: {
-            let name = (selectedModel ?? "").whisperDisplayName
-            Text("This will remove \(formatBytes(installedSize)) used by \"\(name)\" from your device.")
+            Text("This will remove \(formatBytes(installedSize)) used by \"\(selectedModel)\" from your device.")
         }
     }
     
@@ -107,15 +110,16 @@ struct WhisperSetupView: View {
     
     var modelSelection: some View {
         Section {
-            HStack(alignment: .firstTextBaseline) {
+            let invalidSelection = !selectedModel.isEmpty && !modelSupport.supportedModels.contains(selectedModel)
+            HStack(alignment: .center) {
                 Picker(
                     "Model",
                     selection: Binding(
-                        get: { selectedModel ?? "" },
+                        get: { selectedModel },
                         set: { newValue in
-                            selectedModel = newValue.isEmpty ? nil : newValue
+                            selectedModel = newValue
 
-                            if let model = selectedModel {
+                            if !selectedModel.isEmpty {
                                 guard let instanceId = selectedInstanceId else {
                                     assertionFailure("WhisperSetupView: selectedInstanceId is nil when applying selection.")
                                     return
@@ -124,7 +128,7 @@ struct WhisperSetupView: View {
                                     capability: .stt,
                                     providerKind: .whisper,
                                     instanceId: instanceId,
-                                    resourceID: model
+                                    resourceID: selectedModel
                                 )
                             }
                             // Recompute validity immediately
@@ -132,6 +136,10 @@ struct WhisperSetupView: View {
                         }
                     )
                 ) {
+                    if invalidSelection {
+                        let missingName = selectedModel.whisperDisplayName
+                        Text("\(missingName) (Unavailable)").tag(selectedModel)
+                    }
                     ForEach(modelSupport.supportedModels, id: \.self) { model in
                         let displayName =
                             model.whisperDisplayName +
@@ -140,7 +148,7 @@ struct WhisperSetupView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .disabled(vm.fraction != nil || vm.isDownloading)
+                .disabled(vm.isDownloading)
 
                 Spacer(minLength: 8)
 
@@ -149,11 +157,22 @@ struct WhisperSetupView: View {
                 } label: {
                     Image(systemName: "trash")
                 }
+                .controlSize(.small)
                 .help("Delete downloaded file for this model")
-                .disabled((selectedModel?.isEmpty ?? true) || installedSize == 0 || vm.isDownloading)
+                .disabled(selectedModel.isEmpty || installedSize == 0 || vm.isDownloading)
             }
-
-            self.modelDownloader
+            if invalidSelection {
+                Label {
+                    Text("“\(selectedModel.whisperDisplayName)” isn’t supported on this device. Please pick another model, then Refresh.")
+                        .foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
+                }
+            }
+            if installedSize == 0 {
+                self.modelDownloader
+            }
         }
     }
 
@@ -168,14 +187,13 @@ struct WhisperSetupView: View {
                 }
             } else {
                 Button("Download") {
-                    if let v = selectedModel, !v.isEmpty {
+                    if !selectedModel.isEmpty {
                         Task {
-                            await vm.start(deps: deps, variant: v)
+                            await vm.start(deps: deps, variant: selectedModel)
                         }
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(selectedModel?.isEmpty != false)
             }
 
             if let err = vm.errorMessage {
@@ -208,12 +226,13 @@ struct WhisperSetupView: View {
     // MARK: - Actions
     private func updateModelSupport() async {
         let whisper = deps.makeSTTFacade(kind: .whisper)
-        modelSupport = await whisper.loadModelSupport()
-        if selectedModel == nil {
-            selectedModel = modelSupport.defaultModel
-        }
+        let support = await whisper.loadModelSupport()
         await MainActor.run {
-            recomputeValidity(for: selectedModel)
+            modelSupport = support
+            if selectedModel.isEmpty {
+                selectedModel = support.defaultModel
+            }
+            recomputeValidity(for: self.selectedModel)
         }
     }
 
@@ -224,11 +243,9 @@ struct WhisperSetupView: View {
 
     @MainActor
     private func performDelete() {
-        guard let model = selectedModel,
-              let res = deps.installables.get(cap: .stt, kind: .whisper, resourceID: model),
-              let url = res.getLocalUrl() else { return }
-        try? FileManager.default.removeItem(at: url)
-        // Recompute after deletion
+        guard !selectedModel.isEmpty,
+              deps.installables.get(cap: .stt, kind: .whisper, resourceID: selectedModel) != nil else { return }
+        deps.installables.delete(capability: .stt, kind: .whisper, resourceID: selectedModel)
         recomputeValidity(for: selectedModel)
     }
 

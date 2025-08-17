@@ -1,3 +1,4 @@
+import AVFoundation
 //
 //  AppleTTSSetupVM.swift
 //  Valdis
@@ -6,7 +7,6 @@
 //
 import Foundation
 import Observation
-import AVFoundation
 
 struct AppleTTSParams: Codable {
     var voiceId: String? = nil
@@ -32,9 +32,9 @@ final class AppleTTSSetupVM {
     var errorMessage: String? = nil
 
     func updateVoices() {
-        self.allVoices = AVSpeechSynthesisVoice.speechVoices()
+        allVoices = AVSpeechSynthesisVoice.speechVoices()
     }
-    
+
     // MARK: - Derived
     var availableLanguages: [String] {
         let bases = Set(allVoices.map { baseLanguageCode($0.language) })
@@ -47,7 +47,10 @@ final class AppleTTSSetupVM {
             .sorted { $0.name < $1.name }
     }
 
-    var formValid: Bool { selectedLanguage != nil }
+    var formValid: Bool {
+        selectedLanguage != nil && selectedLanguage?.isEmpty == false && selectedVoiceID != nil
+            && selectedVoiceID?.isEmpty == false
+    }
 
     // MARK: - Public API
     func attach(deps: AppDependencies, instanceId: UUID?) {
@@ -55,6 +58,7 @@ final class AppleTTSSetupVM {
         self.instanceId = instanceId
     }
 
+    @MainActor
     func loadInitial(deps: AppDependencies, instanceId: UUID?) {
         attach(deps: deps, instanceId: instanceId)
         updateVoices()
@@ -64,7 +68,8 @@ final class AppleTTSSetupVM {
             let lang = snap.resourceID
             selectedLanguage = lang.isEmpty ? nil : baseLanguageCode(lang)
             if !snap.paramsJSON.isEmpty,
-               let params = try? JSONDecoder().decode(AppleTTSParams.self, from: snap.paramsJSON) {
+                let params = try? JSONDecoder().decode(AppleTTSParams.self, from: snap.paramsJSON)
+            {
                 selectedVoiceID = params.voiceId
             }
         }
@@ -75,11 +80,11 @@ final class AppleTTSSetupVM {
                 let preferredBase = baseLanguageCode(preferred)
                 if availableLanguages.contains(preferredBase) {
                     selectedLanguage = preferredBase
-                } else {
-                    selectedLanguage = availableLanguages.first
+                } else if let first = availableLanguages.first {
+                    selectedLanguage = first
                 }
-            } else {
-                selectedLanguage = availableLanguages.first
+            } else if let first = availableLanguages.first {
+                selectedLanguage = first
             }
         }
 
@@ -104,8 +109,10 @@ final class AppleTTSSetupVM {
     }
 
     func onSelectVoice(_ id: String?) {
-        selectedVoiceID = id
-        persistVoice()
+        if let voice = id {
+            selectedVoiceID = voice
+            persistVoice()
+        }
     }
 
     // MARK: - Helpers
@@ -122,7 +129,12 @@ final class AppleTTSSetupVM {
         if let selectedLanguage {
             if baseLanguageCode(v.language) != selectedLanguage { return false }
         }
-        switch v.quality { case .enhanced, .premium: break; default: return false }
+        switch v.quality {
+        case .enhanced, .premium:
+            break
+        default:
+            return false
+        }
         return true
     }
 
@@ -133,16 +145,19 @@ final class AppleTTSSetupVM {
             }
             return availableLanguages.first
         }()
-        
+
         if selectedLanguage == nil {
             selectedVoiceID = nil
             return
         }
 
-        let candidateVoices: [AVSpeechSynthesisVoice] = allVoices
+        let candidateVoices: [AVSpeechSynthesisVoice] =
+            allVoices
             .filter {
-                v in baseLanguageCode(v.language) == selectedLanguage
-                && (v.quality == .enhanced || v.quality == .premium)            }
+                v in
+                baseLanguageCode(v.language) == selectedLanguage
+                    && (v.quality == .enhanced || v.quality == .premium)
+            }
             .sorted {
                 $0.name < $1.name
             }
@@ -193,7 +208,7 @@ final class AppleTTSSetupVM {
             capability: .tts,
             providerKind: .apple,
             instanceId: instanceId,
-            resourceID: nil, // keep current language as resource
+            resourceID: nil,  // keep current language as resource
             params: AppleTTSParams(voiceId: selectedVoiceID),
             clearParams: false
         )

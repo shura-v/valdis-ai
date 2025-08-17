@@ -15,14 +15,11 @@ final class OllamaProvider: LLMProvider {
     init(baseURL: String, keychainRef: String = "", credentials: String = "") throws {
         self.baseURL = baseURL
         if keychainRef.isEmpty {
-            print("Using credentials directly")
             self.bearer = HTTPAuth.normalizeBearer(credentials)
         } else {
-            print("Using keychain reference: \(keychainRef)")
             let token = try secretRepo.get(for: keychainRef)
             self.bearer = HTTPAuth.normalizeBearer(token ?? "")
         }
-        print(self.bearer ?? "no bearer")
     }
     
     private func makeRequest(path: String) -> URLRequest? {

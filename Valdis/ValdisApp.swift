@@ -24,17 +24,25 @@ struct ValdisApp: App {
             RoleSelection.self,
             LastInstance.self,
             LastResource.self,
-            InstallableResource.self,
+            InstallableResource.self
         ])
 
-        let configuration = ModelConfiguration(
-            "cloud",
-            schema: schema,
-            cloudKitDatabase: .private("iCloud.com.shura.valdis")
-        )
+        let cloudSchema = Schema([
+            ProviderInstance.self,
+            RoleSelection.self,
+            LastInstance.self,
+            LastResource.self,
+        ])
+        
+        let localSchema = Schema([
+            InstallableResource.self
+        ])
+
+        let cloudConfig = ModelConfiguration("cloud", schema: cloudSchema, cloudKitDatabase: .private("iCloud.com.shura.valdis"))
+        let localConfig = ModelConfiguration("local", schema: localSchema)
 
         do {
-            let container = try ModelContainer(for: schema, configurations: configuration)
+            let container = try ModelContainer(for: schema, configurations: [cloudConfig, localConfig])
             self.modelContainer = container
 
             let context = ModelContext(self.modelContainer)
@@ -66,7 +74,6 @@ struct ValdisApp: App {
             Window("Valdis", id: "main") {
                 self.root
             }
-            .modelContainer(modelContainer)
         #else
             WindowGroup {
                 self.root

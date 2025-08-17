@@ -62,7 +62,6 @@ struct ProviderInstanceRepo {
 
     func delete(id: UUID) {
         if let x = get(id: id) {
-            print("Deleting ProviderInstance: \(x.id) - \(x.label)")
             let ref = x.keychainRef
             if !ref.isEmpty { _ = try? SecretRepository.shared.delete(for: ref) }
             ctx.delete(x)

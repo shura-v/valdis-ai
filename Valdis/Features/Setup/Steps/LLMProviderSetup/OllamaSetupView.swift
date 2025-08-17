@@ -62,6 +62,7 @@ struct OllamaSetupView: View {
                         .onSubmit {
                             Task { await onPoke() }
                         }
+                    #if os(macOS)
                     if vm.baseURL != vm.defaultURL {
                         Button("Set default") {
                             vm.baseURL = vm.defaultURL
@@ -71,6 +72,7 @@ struct OllamaSetupView: View {
                         .controlSize(.small)
                         .foregroundStyle(.secondary)
                     }
+                    #endif
                 }
 
                 SecureField("Bearer (optional)", text: bearer)

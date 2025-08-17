@@ -16,8 +16,9 @@ final class LLMSetupViewModel {
     var errorMessage: String? = nil
 
     func fetchModels(deps: AppDependencies, kind: ProviderKind?, baseURL: String, keychainRef: String) async {
+        if isLoading { return }
         isLoading = true
-        errorMessage = nil
+        defer { isLoading = false }
 
         if let k = kind {
             do {
@@ -30,13 +31,12 @@ final class LLMSetupViewModel {
                     missingPreviouslySelectedModel = newModels.contains(selectedModel) ? nil : selectedModel
                 }
                 models = newModels
+                errorMessage = nil
             } catch {
                 errorMessage = error.localizedDescription
             }
         } else {
             errorMessage = "Unknown provider kind"
         }
-
-        isLoading = false
     }
 }
