@@ -12,7 +12,7 @@ struct SetupFooterLink: View {
     
     var body: some View {
         Link(destination: url) {
-            Text(title)
+            Text(.init(title))
                 .multilineTextAlignment(SetupFooterStyle.textAlignment)
         }
     }

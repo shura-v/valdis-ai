@@ -18,18 +18,22 @@ struct RoleSelectionRepo {
         return (try? ctx.fetch(fd))?.first
     }
 
-    /// Apply (JSON): перезаписывает боевую конфигурацию (после валидации!)
     @discardableResult
     func apply(
         capability: Capability,
         instanceId: UUID,
-        resourceID: String,
-        paramsJSON: Data = Data()
+        resourceID: String? = nil,
+        params: (any Encodable)? = nil,
+        clearParams: Bool = false
     ) -> RoleSelection {
         if let rs = get(capability: capability) {
             rs.instanceId = instanceId
-            rs.resourceID = resourceID
-            rs.paramsJSON = paramsJSON
+            if let r = resourceID { rs.resourceID = r }
+            if clearParams {
+                rs.paramsJSON = Data()
+            } else if let p = params {
+                rs.setParams(p)
+            } 
             rs.touch()
             try? ctx.save()
             return rs
@@ -37,46 +41,16 @@ struct RoleSelectionRepo {
             let rs = RoleSelection()
             rs.capability = capability
             rs.instanceId = instanceId
-            rs.resourceID = resourceID
-            rs.paramsJSON = paramsJSON
+            if let r = resourceID { rs.resourceID = r }
+            if clearParams {
+                rs.paramsJSON = Data()
+            } else if let p = params {
+                rs.setParams(p)
+            }
             rs.touch()
             ctx.insert(rs)
             try? ctx.save()
             return rs
-        }
-    }
-
-    /// Apply (typed params): перезаписывает боевую конфигурацию (после валидации!)
-    @discardableResult
-    func apply<P: Encodable>(
-        capability: Capability,
-        instanceId: UUID,
-        resourceID: String,
-        params: P
-    ) -> RoleSelection {
-        if let rs = get(capability: capability) {
-            rs.instanceId = instanceId
-            rs.resourceID = resourceID
-            rs.setParams(params)
-            rs.touch()
-            try? ctx.save()
-            return rs
-        } else {
-            let rs = RoleSelection()
-            rs.capability = capability
-            rs.instanceId = instanceId
-            rs.resourceID = resourceID
-            rs.setParams(params)
-            rs.touch()
-            ctx.insert(rs)
-            try? ctx.save()
-            return rs
-        }
-    }
-
-    func clear(capability: Capability) {
-        if let rs = get(capability: capability) {
-            rs.clearSelection(); try? ctx.save()
         }
     }
 }

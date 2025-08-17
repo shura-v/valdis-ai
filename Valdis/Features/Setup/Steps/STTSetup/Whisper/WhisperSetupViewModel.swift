@@ -1,14 +1,14 @@
 //
-//  ModelDownloadVM.swift
+//  WhisperSetupViewModel.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 15. 8. 2025..
-//
+//@EnvironmentObject var selection: SelectionContext
 import SwiftUI
 import WhisperKit
 
 @MainActor
-final class ModelDownloadVM: ObservableObject {
+final class WhisperSetupViewModel: ObservableObject {
     @Published var isDownloading = false
     @Published var fraction: Double? = nil        // nil → indeterminate ProgressView
     @Published var percentText = "0%"
@@ -19,6 +19,7 @@ final class ModelDownloadVM: ObservableObject {
     
     func start(deps: AppDependencies, variant: String) async -> Bool {
         guard !isDownloading else { return false }
+        
         isDownloading = true
         errorMessage = nil
         statusText = "Starting…"
@@ -43,13 +44,14 @@ final class ModelDownloadVM: ObservableObject {
                     }
                 }
             )
-            deps.installables.create(capability: .stt, kind: .whisper, resourceID: variant, localPath: localPath)
+            _ = deps.installables.edit(capability: .stt, kind: .whisper, resourceID: variant, localPath: localPath)
 
             statusText = "Done"
         } catch {
             errorMessage = error.localizedDescription
             statusText = "Failed"
         }
+
         self.isDownloading = false
         self.currentProgress = nil
         

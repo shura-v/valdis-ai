@@ -30,31 +30,34 @@ import Foundation
     init() {}
     
     // MARK: - Factory (no existential types)
-    static func make(
+    static private func make(
         instanceId: UUID,
         resourceID: String = "",
-        paramsJSON: Data = .init()
+        paramsJSON: Data?
     ) -> LastResource {
         let x = LastResource()
         x.instanceId = instanceId
         x.resourceID = resourceID
-        x.paramsJSON = paramsJSON
+        x.paramsJSON = paramsJSON ?? Data()
         x.touch()
         return x
     }
 
-    static func make<P: Encodable>(
+    static func make(
         instanceId: UUID,
         resourceID: String = "",
-        params: P
     ) -> LastResource {
-        let data = (try? JSONEncoder().encode(params)) ?? Data()
-        return make(instanceId: instanceId, resourceID: resourceID, paramsJSON: data)
+        return make(instanceId: instanceId, resourceID: resourceID, paramsJSON: Data())
     }
 
     /// Update paramsJSON from raw Data
     func setParamsJSON(_ data: Data) {
         self.paramsJSON = data
+        self.touch()
+    }
+    
+    func clearParams() {
+        self.paramsJSON = .init()
         self.touch()
     }
 

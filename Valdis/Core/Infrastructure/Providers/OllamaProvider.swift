@@ -12,16 +12,17 @@ final class OllamaProvider: LLMProvider {
     private let bearer: String?
     let secretRepo = SecretRepository.shared
 
-    static let defaultURL = "http://127.0.0.1:11434"
-
     init(baseURL: String, keychainRef: String = "", credentials: String = "") throws {
         self.baseURL = baseURL
         if keychainRef.isEmpty {
+            print("Using credentials directly")
             self.bearer = HTTPAuth.normalizeBearer(credentials)
         } else {
+            print("Using keychain reference: \(keychainRef)")
             let token = try secretRepo.get(for: keychainRef)
             self.bearer = HTTPAuth.normalizeBearer(token ?? "")
         }
+        print(self.bearer ?? "no bearer")
     }
     
     private func makeRequest(path: String) -> URLRequest? {

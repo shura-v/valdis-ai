@@ -13,7 +13,6 @@ protocol LLMFacadeType: Sendable {
     init(kind: ProviderKind, baseURL: String, keychainRef: String, credentials: String)
     func listModels() async throws -> [String]
     func probeConnection() async throws
-    func canConnect() async -> Bool
 }
 
 /// Thread-safe facade with tiny in-memory cache (to avoid spamming list endpoints during UI updates).
@@ -29,18 +28,10 @@ actor LLMFacade: LLMFacadeType {
     }
 
     func listModels() async throws -> [String] {
-        let names = try await provider.listModels()
-        return names
+        return try await provider.listModels()
     }
 
     func probeConnection() async throws {
         try await provider.probeConnection()
-    }
-
-    func canConnect() async -> Bool {
-        do {
-            try await probeConnection()
-            return true
-        } catch { return false }
     }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 
 
 enum SetupStep: Int, CaseIterable, Hashable {
-    case stt, provider, model, tts
+    case provider, model, stt, tts
 }
 
 
@@ -69,9 +69,9 @@ struct SetupView: View {
         case .provider:
             LLMProviderSetupView(isValid: $currentIsValid)
         case .model:
-            LLMModelSetupView(isValid: $currentIsValid, kind: .ollama)
+            LLMModelSetupView(isValid: $currentIsValid)
         case .stt:
-            SSTSetupView(isValid: $currentIsValid)
+            STTSetupView(isValid: $currentIsValid)
         case .tts:
             TTSSetupView(isValid: $currentIsValid)
         }
@@ -83,8 +83,7 @@ struct SetupView: View {
             navDirection = .forward
             withAnimation(.easeInOut(duration: 0.28)) { stepIndex += 1 }
         } else {
-            NSLog("last")
-            // deps.appSettings.isOnboardingComplete = true
+            print("finish")
         }
     }
 

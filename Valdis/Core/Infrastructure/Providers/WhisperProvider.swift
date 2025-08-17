@@ -9,9 +9,6 @@ import Foundation
 import WhisperKit
 
 final class WhisperProvider: STTProvider {
-    @Published var supportedModels: [String] = []
-    @Published var defaultModel: String?
-
     private func filterWhisperModels(_ models: [String]) -> [String] {
         var filtered = models.filter { model in
             !model.contains(".en") && !model.contains("distil")  // англоязычные
@@ -30,16 +27,13 @@ final class WhisperProvider: STTProvider {
     /// - Приоритет: сначала берём `modelSupport.default`, если он есть в отфильтрованном списке.
     /// - Если дефолта нет в списке, используем последний элемент `filtered`.
     /// - На iOS дополнительно исключаем модели `large` (не `turbo`) для экономии ресурсов.
-    public func loadModelSupport() async -> STTModelSupport{
+    public func loadModelSupport() async -> STTModelSupport {
         let modelSupport = await WhisperKit.recommendedRemoteModels()
-        let filtered = filterWhisperModels(modelSupport.supported)
-        supportedModels = filtered
-
-        if filtered.contains(modelSupport.default) {
-            defaultModel = modelSupport.default
-        } else {
-            defaultModel = filtered.last
-        }
+        let supportedModels = filterWhisperModels(modelSupport.supported)
+        let defaultModel =
+            supportedModels.contains(modelSupport.default)
+            ? modelSupport.default
+            : supportedModels.last
         return STTModelSupport(defaultModel: defaultModel ?? "", supportedModels: supportedModels)
     }
 
@@ -53,7 +47,8 @@ final class WhisperProvider: STTProvider {
             useBackgroundSession: useBackgroundSession,
         ) { progress in
             Task { @MainActor in
-                onProgress(progress) }
+                onProgress(progress)
             }
+        }
     }
 }

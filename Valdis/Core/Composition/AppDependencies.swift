@@ -8,8 +8,8 @@
 import Foundation
 import SwiftData
 
-/// Единая корзина зависимостей приложения.
-/// Хранит сервисы/репозитории и фабрики фасадов.
+/// Unified application dependency container.
+/// Holds services/repositories and facade factories.
 @MainActor
 final class AppDependencies: ObservableObject {
     // MARK: Core
@@ -21,7 +21,7 @@ final class AppDependencies: ObservableObject {
         self.settings = appSettings
     }
 
-    // MARK: - Repositories (lazy — создаются при первом обращении)
+    // MARK: - Repositories (lazy — created on first access)
     lazy var providerInstances = ProviderInstanceRepo(ctx: modelContext)
     lazy var roleSelection    = RoleSelectionRepo(ctx: modelContext)
     lazy var lastInstance     = LastInstanceRepo(ctx: modelContext)
@@ -45,9 +45,46 @@ final class AppDependencies: ObservableObject {
     func makeSTTFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "") -> STTFacadeType {
         STTFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
     }
+    // MARK: - Apply & remember (single entry point for UI)
+    /// Applies a selection for the given capability and synchronously updates LastInstance/LastResource.
+    /// - Parameters:
+    ///   - capability: Role (.llm / .stt / .tts).
+    ///   - providerKind: Hint to resolve LastInstance if no active selection exists yet.
+    ///   - instanceId: If provided, use this instance; otherwise use active RoleSelection or LastInstance for the given `providerKind`.
+    ///   - resourceID: If `nil` — do not change the resource; if an empty string `""` — clear the resource.
+    ///   - params: If `nil` — do not change parameters; otherwise repositories will JSON-encode them.
+    ///   - clearParams: If `true` — clear parameters (empty JSON), regardless of `params`.
+    @MainActor
+    func applySelection(
+        capability: Capability,
+        providerKind: ProviderKind,
+        instanceId: UUID,
+        resourceID: String? = nil,
+        params: (any Encodable)? = nil,
+        clearParams: Bool = false
+    ) {
+        _ = roleSelection.apply(
+            capability: capability,
+            instanceId: instanceId,
+            resourceID: resourceID,
+            params: params,
+            clearParams: clearParams
+        )
+ 
+        let kind = providerInstances.get(id: instanceId)?.providerKind ?? providerKind
+        lastInstance.upsert(
+            capability: capability,
+            providerKind: kind,
+            lastInstanceId: instanceId
+        )
 
-    // MARK: - Services
-    func makeSelectionService() -> SelectionService {
-        SelectionService(ctx: modelContext)
+        if let r = resourceID {
+            _ = lastResource.upsert(
+                instanceId: instanceId,
+                resourceID: r,
+                params: params,
+                clearParams: clearParams
+            )
+        }
     }
 }

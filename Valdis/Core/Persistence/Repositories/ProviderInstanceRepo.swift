@@ -62,6 +62,7 @@ struct ProviderInstanceRepo {
 
     func delete(id: UUID) {
         if let x = get(id: id) {
+            print("Deleting ProviderInstance: \(x.id) - \(x.label)")
             let ref = x.keychainRef
             if !ref.isEmpty { _ = try? SecretRepository.shared.delete(for: ref) }
             ctx.delete(x)
@@ -73,31 +74,32 @@ struct ProviderInstanceRepo {
     /// - Parameters:
     ///   - id: ProviderInstance.id
     ///   - newLabel: optional new label
-    ///   - newBaseURL: optional new baseURL
-    ///   - newConnection: optional new connection type
-    ///   - newIsDeviceBound: optional new device-bound flag
+    ///   - baseURL: optional new baseURL
+    ///   - connection: optional new connection type
+    ///   - isDeviceBound: optional new device-bound flag
     ///   - secret: if nil → no change; if empty string → delete secret; otherwise upsert value (see secretSynchronizable)
     ///   - secretSynchronizable: iCloud Keychain flag for secret set
     /// - Returns: updated ProviderInstance or nil if not found
     func edit(
         id: UUID,
         newLabel: String? = nil,
-        newBaseURL: String? = nil,
-        newConnection: ConnectionType? = nil,
-        newIsDeviceBound: Bool? = nil,
+        baseURL: String? = nil,
+        connection: ConnectionType? = nil,
         secret: String? = nil,
         secretSynchronizable: Bool = true
     ) -> ProviderInstance? {
         guard let inst = get(id: id) else { return nil }
 
         if let v = newLabel { inst.label = v }
-        if let v = newBaseURL { inst.baseURL = v }
-        if let v = newConnection { inst.connectionType = v }
-        if let v = newIsDeviceBound { inst.isDeviceBound = v }
+        if let v = baseURL { inst.baseURL = v }
+        if let v = connection { inst.connectionType = v }
 
         if let s = secret {
             if s.isEmpty {
-                if !inst.keychainRef.isEmpty { _ = try? SecretRepository.shared.delete(for: inst.keychainRef) }
+                if !inst.keychainRef.isEmpty {
+                    _ = try? SecretRepository.shared.delete(for: inst.keychainRef)
+                    inst.keychainRef = ""
+                }
             } else {
                 inst.assignKeychainRefIfNeeded()
                 _ = try? SecretRepository.shared.set(s, for: inst.keychainRef, synchronizable: secretSynchronizable)

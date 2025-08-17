@@ -21,48 +21,27 @@ struct LastResourceRepo {
     func upsert(
         instanceId: UUID,
         resourceID: String,
-        paramsJSON: Data = Data()
+        params: (any Encodable)? = nil,
+        clearParams: Bool = false
     ) -> LastResource {
         if let lr = get(instanceId: instanceId) {
             lr.resourceID = resourceID
-            lr.setParamsJSON(paramsJSON)
+            if clearParams {
+                lr.clearParams()
+            } else if let p = params {
+                lr.setParams(p)
+            }
             lr.touch()
             try? ctx.save()
             return lr
         } else {
-            let lr = LastResource.make(instanceId: instanceId, resourceID: resourceID, paramsJSON: paramsJSON)
+            let lr = LastResource.make(instanceId: instanceId, resourceID: resourceID)
+            if let p = params {
+                lr.setParams(p)
+            }
             ctx.insert(lr)
             try? ctx.save()
             return lr
-        }
-    }
-
-    @discardableResult
-    func upsert<P: Encodable>(
-        instanceId: UUID,
-        resourceID: String,
-        params: P
-    ) -> LastResource {
-        if let lr = get(instanceId: instanceId) {
-            lr.resourceID = resourceID
-            lr.setParams(params)
-            lr.touch()
-            try? ctx.save()
-            return lr
-        } else {
-            let lr = LastResource.make(instanceId: instanceId, resourceID: resourceID, params: params)
-            ctx.insert(lr)
-            try? ctx.save()
-            return lr
-        }
-    }
-
-    func clear(instanceId: UUID) {
-        if let lr = get(instanceId: instanceId) {
-            lr.resourceID = ""
-            lr.paramsJSON = Data()
-            lr.touch()
-            try? ctx.save()
         }
     }
 }

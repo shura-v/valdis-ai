@@ -29,7 +29,6 @@ final class ProviderInstance {
     var label: String = ""
     var baseURL: String = ""          // "" = нет
     var keychainRef: String = ""      // "" = нет
-    var isDeviceBound: Bool = false
     var createdAt: Date = Date.init()
     var updatedAt: Date = Date.init()
 
@@ -60,7 +59,6 @@ final class ProviderInstance {
         x.label = label
         x.baseURL = baseURL
         x.keychainRef = keychainRef.isEmpty ? Self.generateKeychainRef(for: providerKind) : keychainRef
-        x.isDeviceBound = isDeviceBound
         x.createdAt = .now
         x.touch()
         return x

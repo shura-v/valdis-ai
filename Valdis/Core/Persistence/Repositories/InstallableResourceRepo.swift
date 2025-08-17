@@ -23,6 +23,29 @@ struct InstallableResourceRepo {
         )
         return (try? ctx.fetch(fd))?.first
     }
+
+    /// Update existing installable's path/size; create if it doesn't exist
+    @discardableResult
+    func edit(
+        capability: Capability,
+        kind: ProviderKind,
+        resourceID: String,
+        localPath: URL
+    ) -> InstallableResource {
+        if let x = get(cap: capability, kind: kind, resourceID: resourceID) {
+            x.setLocalPath(url: localPath)
+            x.refreshSizeFromDisk()
+            try? ctx.save()
+            return x
+        } else {
+            return create(
+                capability: capability,
+                kind: kind,
+                resourceID: resourceID,
+                localPath: localPath
+            )
+        }
+    }
     
     @discardableResult
     func create(
@@ -31,7 +54,7 @@ struct InstallableResourceRepo {
         resourceID: String,
         localPath: URL
     ) -> InstallableResource {
-        let x = InstallableResource.make(capability: cap, providerKind: kind, resourceID: resourceID)
+        let x = InstallableResource.make(capability: capability, providerKind: kind, resourceID: resourceID)
         x.setLocalPath(url: localPath)
         x.refreshSizeFromDisk()
         ctx.insert(x)

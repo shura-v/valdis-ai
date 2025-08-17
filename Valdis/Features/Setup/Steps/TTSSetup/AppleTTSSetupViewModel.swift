@@ -8,11 +8,21 @@ import Foundation
 import Observation
 import AVFoundation
 
+struct AppleTTSParams: Codable {
+    var voiceId: String? = nil
+    var rate: Float? = nil
+    var pitch: Float? = nil
+    var volume: Float? = nil
+}
+
 @MainActor
 @Observable
 final class AppleTTSSetupVM {
     @ObservationIgnored
     var deps: AppDependencies?
+
+    @ObservationIgnored
+    var instanceId: UUID? = nil
 
     // State
     var allVoices: [AVSpeechSynthesisVoice] = []
@@ -37,20 +47,26 @@ final class AppleTTSSetupVM {
             .sorted { $0.name < $1.name }
     }
 
-    var formValid: Bool { selectedLanguage != nil && selectedVoiceID != nil }
+    var formValid: Bool { selectedLanguage != nil }
 
     // MARK: - Public API
-    func attach(deps: AppDependencies) {
+    func attach(deps: AppDependencies, instanceId: UUID?) {
         self.deps = deps
+        self.instanceId = instanceId
     }
 
-    func loadInitial() {
-        self.updateVoices()
+    func loadInitial(deps: AppDependencies, instanceId: UUID?) {
+        attach(deps: deps, instanceId: instanceId)
+        updateVoices()
 
-        // Prefill from repo or choose sensible defaults BEFORE first render
-        if let cfg = try? deps?.ttsRepo.currentBy(kind: .apple) {
-            selectedLanguage = cfg.language.isEmpty ? nil : baseLanguageCode(cfg.language)
-            selectedVoiceID = cfg.voice.isEmpty ? nil : cfg.voice
+        // Prefill from RoleSelection (resourceID = language, params.voiceId = voice)
+        if let snap = deps.roleSelection.get(capability: .tts) {
+            let lang = snap.resourceID
+            selectedLanguage = lang.isEmpty ? nil : baseLanguageCode(lang)
+            if !snap.paramsJSON.isEmpty,
+               let params = try? JSONDecoder().decode(AppleTTSParams.self, from: snap.paramsJSON) {
+                selectedVoiceID = params.voiceId
+            }
         }
 
         // If nothing from repo, try system preferred
@@ -75,10 +91,10 @@ final class AppleTTSSetupVM {
         isLoadingVoices = true
         errorMessage = nil
 
-        self.updateVoices()
-        self.coerceSelections()
-        self.persistAll()
-        self.isLoadingVoices = false
+        updateVoices()
+        coerceSelections()
+        persistAll()
+        isLoadingVoices = false
     }
 
     func onSelectLanguage(_ new: String?) {
@@ -139,14 +155,47 @@ final class AppleTTSSetupVM {
     }
 
     func persistAll() {
-        _ = try? deps?.ttsRepo.update(kind: .apple, language: selectedLanguage, voice: selectedVoiceID, rate: nil, pitch: nil)
+        guard let deps, let instanceId else {
+            assertionFailure("AppleTTSSetupVM.persistAll called before attach(deps:instanceId:)")
+            return
+        }
+        deps.applySelection(
+            capability: .tts,
+            providerKind: .apple,
+            instanceId: instanceId,
+            resourceID: selectedLanguage,
+            params: AppleTTSParams(voiceId: selectedVoiceID),
+            clearParams: false
+        )
     }
 
     func persistLanguage() {
-        _ = try? deps?.ttsRepo.update(kind: .apple, language: selectedLanguage, voice: "", rate: nil, pitch: nil)
+        guard let deps, let instanceId else {
+            assertionFailure("AppleTTSSetupVM.persistLanguage called before attach(deps:instanceId:)")
+            return
+        }
+        deps.applySelection(
+            capability: .tts,
+            providerKind: .apple,
+            instanceId: instanceId,
+            resourceID: selectedLanguage,
+            params: Optional<AppleTTSParams>.none,
+            clearParams: true
+        )
     }
 
     func persistVoice() {
-        _ = try? deps?.ttsRepo.update(kind: .apple, language: nil, voice: selectedVoiceID, rate: nil, pitch: nil)
+        guard let deps, let instanceId else {
+            assertionFailure("AppleTTSSetupVM.persistVoice called before attach(deps:instanceId:)")
+            return
+        }
+        deps.applySelection(
+            capability: .tts,
+            providerKind: .apple,
+            instanceId: instanceId,
+            resourceID: nil, // keep current language as resource
+            params: AppleTTSParams(voiceId: selectedVoiceID),
+            clearParams: false
+        )
     }
 }

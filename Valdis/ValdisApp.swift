@@ -40,7 +40,18 @@ struct ValdisApp: App {
             let context = ModelContext(self.modelContainer)
 
             if CommandLine.arguments.contains("--reset-data") {
-                // TODO
+                // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
+                do {
+                    // Delete child/leaf entities first, then parents
+                    for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }
+                    for x in try context.fetch(FetchDescriptor<LastResource>()) { context.delete(x) }
+                    for x in try context.fetch(FetchDescriptor<LastInstance>()) { context.delete(x) }
+                    for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
+                    for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
+                    try context.save()
+                } catch {
+                    assertionFailure("--reset-data failed: \(error)")
+                }
             }
 
             let appDeps = AppDependencies(modelContext: context, appSettings: AppSettings.shared)
