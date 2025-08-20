@@ -6,7 +6,7 @@ enum SetupStep: Int, CaseIterable, Hashable {
 }
 
 
-struct SetupView: View {
+struct SetupFlowView: View {
     @State private var stepIndex: Int = 0
     @State private var currentIsValid: Bool = false
 

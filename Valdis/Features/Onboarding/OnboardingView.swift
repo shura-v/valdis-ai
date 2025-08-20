@@ -8,7 +8,7 @@ struct OnboardingView: View {
             if deps.settings.isFirstLaunch {
                 WelcomeView()
             } else {
-                SetupView()
+                SetupFlowView()
             }
         }
     }
