@@ -16,7 +16,7 @@ public struct DefaultsKey<Value: Codable>: Hashable, Sendable {
 
 extension DefaultsKey where Value == Bool {
     public static let isFirstLaunch = DefaultsKey<Bool>("isFirstLaunch")
-    public static let isOnboardingComplete = DefaultsKey<Bool>("isOnboardingComplete")
+    public static let isInitialSetupComplete = DefaultsKey<Bool>("isInitialSetupComplete")
 }
 
 // Sugar for RawRepresentable enums with String rawValue

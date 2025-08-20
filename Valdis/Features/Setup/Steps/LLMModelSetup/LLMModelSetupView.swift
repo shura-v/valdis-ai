@@ -10,7 +10,7 @@ struct LLMModelSetupView: View {
     @EnvironmentObject var selection: SelectionContext
     @Binding var isValid: Bool
 
-    init(isValid: Binding<Bool>) {
+    init(isValid: Binding<Bool> = .constant(true)) {
         self._isValid = isValid
     }
 

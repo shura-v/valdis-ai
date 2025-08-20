@@ -20,8 +20,7 @@ struct OllamaModelSetupView: View {
 
     var body: some View {
         SetupContainerView {
-            Text("Pick your model")
-                .font(.largeTitle).bold().padding(.top, 24)
+            SetupFooterTitle("Pick your model")
             self.form
             Spacer()
             self.footer

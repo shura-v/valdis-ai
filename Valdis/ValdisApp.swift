@@ -13,6 +13,7 @@ struct ValdisApp: App {
     private let modelContainer: ModelContainer
 
     @StateObject private var deps: AppDependencies
+    @StateObject private var router: AppRouter
 
     init() {
         if CommandLine.arguments.contains("--reset-settings") {
@@ -24,7 +25,7 @@ struct ValdisApp: App {
             RoleSelection.self,
             LastInstance.self,
             LastResource.self,
-            InstallableResource.self
+            InstallableResource.self,
         ])
 
         let cloudSchema = Schema([
@@ -33,12 +34,16 @@ struct ValdisApp: App {
             LastInstance.self,
             LastResource.self,
         ])
-        
+
         let localSchema = Schema([
             InstallableResource.self
         ])
 
-        let cloudConfig = ModelConfiguration("cloud", schema: cloudSchema, cloudKitDatabase: .private("iCloud.com.shura.valdis"))
+        let cloudConfig = ModelConfiguration(
+            "cloud",
+            schema: cloudSchema,
+            cloudKitDatabase: .private("iCloud.com.shura.valdis")
+        )
         let localConfig = ModelConfiguration("local", schema: localSchema)
 
         do {
@@ -63,29 +68,29 @@ struct ValdisApp: App {
             }
 
             let appDeps = AppDependencies(modelContext: context, appSettings: AppSettings.shared)
+            let appRouter = AppRouter(settings: appDeps.settings)
             _deps = StateObject(wrappedValue: appDeps)
+            _router = StateObject(wrappedValue: appRouter)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
     }
 
     @MainActor var body: some Scene {
-        #if os(macOS)
-            Window("Valdis", id: "main") {
-                self.root
+        Group {
+            WindowGroup("Root", id: "root") {
+                SelectionContextProvider {
+                    RootView()
+                }
             }
-        #else
-            WindowGroup {
-                self.root
+            WindowGroup("Settings", id: "settings") {
+                SelectionContextProvider {
+                    SetupTabsView()
+                }
             }
-        #endif
-    }
-
-    var root: some View {
-        SelectionContextProvider {
-            RootView()
         }
         .modelContainer(modelContainer)
         .environmentObject(deps)
+        .environmentObject(router)
     }
 }

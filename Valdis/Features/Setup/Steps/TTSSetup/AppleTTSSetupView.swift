@@ -24,8 +24,7 @@ struct AppleTTSSetupView: View {
 
     var body: some View {
         SetupContainerView {
-            Text("Assistant voice")
-                .font(.largeTitle).bold().padding(.top, 24)
+            SetupFooterTitle("Assistant voice")
 
             self.form
             Spacer()

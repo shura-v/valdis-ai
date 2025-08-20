@@ -12,7 +12,7 @@ struct STTSetupView: View {
     @Binding var isValid: Bool
     @State private var isBootstrapping: Bool = false
 
-    init(isValid: Binding<Bool>) {
+    init(isValid: Binding<Bool> = .constant(true)) {
         self._isValid = isValid
     }
 

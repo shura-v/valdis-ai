@@ -31,15 +31,17 @@ struct SetupFooterView<Content: View>: View {
     }
 
     var body: some View {
-        ZStack {
-            VStack(alignment: SetupFooterStyle.boxAlignment) {
-                content().frame(maxWidth: 600)
+        PortraitOnly {
+            ZStack {
+                VStack(alignment: SetupFooterStyle.boxAlignment) {
+                    content().frame(maxWidth: 600)
+                }
+                .padding(.horizontal, 60)
+                .frame(maxWidth: .infinity)
+                .frame(height: SetupFooterStyle.height)
+                .background(.ultraThinMaterial)
+                .ignoresSafeArea(edges: .bottom)
             }
-            .padding(.horizontal, 60)
-            .frame(maxWidth: .infinity)
-            .frame(height: SetupFooterStyle.height)
-            .background(.ultraThinMaterial)
-            .ignoresSafeArea(edges: .bottom)
         }
     }
 }

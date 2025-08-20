@@ -34,6 +34,7 @@ struct WhisperSetupView: View {
     @State var wasValid: Bool = false
     @State var showDeleteConfirm: Bool = false
     @State var installedSize: Int64 = 0
+    @State private var validityTask: Task<Void, Never>? = nil
 
     init(isValid: Binding<Bool>) {
         self._isValid = isValid
@@ -41,8 +42,8 @@ struct WhisperSetupView: View {
 
     var body: some View {
         SetupContainerView {
-            Text("Speech recognition")
-                .font(.largeTitle).bold().padding(.top, 24)
+            SetupFooterTitle("Speech recognition")
+
             self.form
             Spacer()
             self.footer
@@ -53,6 +54,7 @@ struct WhisperSetupView: View {
         .task(id: selection.stt?.instanceId) {
             await MainActor.run { selectedInstanceId = selection.stt?.instanceId }
         }
+        .onDisappear { validityTask?.cancel() }
     }
 
     var form: some View {
@@ -249,20 +251,43 @@ struct WhisperSetupView: View {
         recomputeValidity(for: selectedModel)
     }
 
-    @MainActor
     private func recomputeValidity(for model: String?) {
-        let newValid: Bool
-        if let model, !model.isEmpty,
-           let res = deps.installables.get(cap: .stt, kind: .whisper, resourceID: model) {
-            let size = res.computeLocalSizeBytes()
-            installedSize = size
-            newValid = size > 0
-        } else {
-            installedSize = 0
-            newValid = false
+        // Cancel any in-flight size computation to avoid piling up work during transitions
+        validityTask?.cancel()
+
+        // Normalize input early
+        let modelID = model ?? ""
+        guard !modelID.isEmpty else {
+            // Fast path: nothing selected
+            Task { @MainActor in
+                installedSize = 0
+                isValid = false
+                wasValid = false
+            }
+            return
         }
-        isValid = newValid
-        if newValid && !wasValid { hapticSuccessTick &+= 1 }
-        wasValid = newValid
+
+        let deps = self.deps
+        validityTask = Task(priority: .utility) {
+            // Fetch the resource on the main actor (SwiftData/UI-bound), then compute size off-main
+            let resource = await MainActor.run { () -> InstallableResource? in
+                deps.installables.get(cap: .stt, kind: .whisper, resourceID: modelID)
+            }
+
+            // If cancelled while awaiting, bail out
+            try? Task.checkCancellation()
+
+            let size: Int64 = resource.map { $0.computeLocalSizeBytes() } ?? 0
+
+            try? Task.checkCancellation()
+
+            await MainActor.run {
+                installedSize = size
+                let newValid = size > 0
+                isValid = newValid
+                if newValid && !wasValid { hapticSuccessTick &+= 1 }
+                wasValid = newValid
+            }
+        }
     }
 }

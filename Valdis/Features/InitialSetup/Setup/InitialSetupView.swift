@@ -1,14 +1,11 @@
 import SwiftUI
 
 
-enum SetupStep: Int, CaseIterable, Hashable {
-    case provider, model, stt, tts
-}
-
-
-struct SetupFlowView: View {
+struct InitialSetupView: View {
     @State private var stepIndex: Int = 0
     @State private var currentIsValid: Bool = false
+    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var router: AppRouter
 
     private enum NavDirection { case forward, backward }
     @State private var navDirection: NavDirection = .forward
@@ -83,7 +80,8 @@ struct SetupFlowView: View {
             navDirection = .forward
             withAnimation(.easeInOut(duration: 0.28)) { stepIndex += 1 }
         } else {
-            print("finish")
+            deps.settings.isInitialSetupComplete = true
+            router.toMain()
         }
     }
 

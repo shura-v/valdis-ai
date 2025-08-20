@@ -22,10 +22,7 @@ struct OllamaSetupView: View {
 
     var body: some View {
         SetupContainerView {
-            Text("Poke your llama")
-                .font(.largeTitle)
-                .bold()
-                .padding(.top, 24)
+            SetupFooterTitle("Poke your llama")
 
             self.form
 
