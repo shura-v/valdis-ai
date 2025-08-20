@@ -45,7 +45,7 @@ struct AppleTTSSetupView: View {
             }
         }
         .task(id: selection.tts?.instanceId) {
-            await MainActor.run {
+            DispatchQueue.main.async {
                 vm.loadInitial(deps: deps, instanceId: selection.tts?.instanceId)
                 isValid = vm.formValid
             }

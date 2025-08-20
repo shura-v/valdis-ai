@@ -29,9 +29,6 @@ struct WhisperSetupView: View {
     @State var selectedInstanceId: UUID?
     @State var selectedModel: String = ""
     @State var modelSupport: STTModelSupport = STTModelSupport(defaultModel: "", supportedModels: [])
-    @State var hapticSuccessTick: Int = 0
-    @State var hapticErrorTick: Int = 0
-    @State var wasValid: Bool = false
     @State var showDeleteConfirm: Bool = false
     @State var installedSize: Int64 = 0
     @State private var validityTask: Task<Void, Never>? = nil
@@ -79,13 +76,6 @@ struct WhisperSetupView: View {
                 recomputeValidity(for: selectedModel)
             }
         }
-        .task(id: vm.errorMessage) {
-            if vm.errorMessage != nil {
-                await MainActor.run { hapticErrorTick &+= 1 }
-            }
-        }
-        .sensoryFeedback(.success, trigger: hapticSuccessTick)
-        .sensoryFeedback(.error, trigger: hapticErrorTick)
         .alert("Delete model files?", isPresented: $showDeleteConfirm) {
             Button("Delete", role: .destructive) { performDelete() }
             Button("Cancel", role: .cancel) { }
@@ -202,7 +192,6 @@ struct WhisperSetupView: View {
                 Text(err).foregroundStyle(.red)
             }
         }.frame(maxWidth: .infinity, alignment: .center)
-
     }
 
     var footer: some View {
@@ -251,6 +240,7 @@ struct WhisperSetupView: View {
         recomputeValidity(for: selectedModel)
     }
 
+    @MainActor
     private func recomputeValidity(for model: String?) {
         // Cancel any in-flight size computation to avoid piling up work during transitions
         validityTask?.cancel()
@@ -262,31 +252,27 @@ struct WhisperSetupView: View {
             Task { @MainActor in
                 installedSize = 0
                 isValid = false
-                wasValid = false
             }
             return
         }
 
         let deps = self.deps
-        validityTask = Task(priority: .utility) {
-            // Fetch the resource on the main actor (SwiftData/UI-bound), then compute size off-main
-            let resource = await MainActor.run { () -> InstallableResource? in
-                deps.installables.get(cap: .stt, kind: .whisper, resourceID: modelID)
+        
+        validityTask = Task.detached(priority: .utility) {
+            let url = await MainActor.run {
+                deps.installables
+                    .get(cap: .stt, kind: .whisper, resourceID: modelID)?
+                    .getLocalUrl()
             }
-
-            // If cancelled while awaiting, bail out
+            
             try? Task.checkCancellation()
-
-            let size: Int64 = resource.map { $0.computeLocalSizeBytes() } ?? 0
-
+            let size = url?.size() ?? 0
             try? Task.checkCancellation()
-
+            
             await MainActor.run {
                 installedSize = size
                 let newValid = size > 0
                 isValid = newValid
-                if newValid && !wasValid { hapticSuccessTick &+= 1 }
-                wasValid = newValid
             }
         }
     }

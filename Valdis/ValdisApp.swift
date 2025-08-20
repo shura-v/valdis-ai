@@ -14,6 +14,7 @@ struct ValdisApp: App {
 
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
+    @StateObject private var settingsValidator: SettingsValidator
 
     init() {
         if CommandLine.arguments.contains("--reset-settings") {
@@ -69,8 +70,10 @@ struct ValdisApp: App {
 
             let appDeps = AppDependencies(modelContext: context, appSettings: AppSettings.shared)
             let appRouter = AppRouter(settings: appDeps.settings)
+            let settingsValidator = SettingsValidator(deps: appDeps)
             _deps = StateObject(wrappedValue: appDeps)
             _router = StateObject(wrappedValue: appRouter)
+            _settingsValidator = StateObject(wrappedValue: settingsValidator)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
@@ -92,5 +95,6 @@ struct ValdisApp: App {
         .modelContainer(modelContainer)
         .environmentObject(deps)
         .environmentObject(router)
+        .environmentObject(settingsValidator)
     }
 }

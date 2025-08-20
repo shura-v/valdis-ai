@@ -8,17 +8,14 @@
 import Foundation
 import SwiftData
 
-
 @MainActor
 struct InstallableResourceRepo {
     let ctx: ModelContext
-    
+
     func get(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> InstallableResource? {
         let fd = FetchDescriptor<InstallableResource>(
             predicate: #Predicate {
-                $0.capabilityRaw == cap.rawValue &&
-                $0.providerKindRaw == kind.rawValue &&
-                $0.resourceID == resourceID
+                $0.capabilityRaw == cap.rawValue && $0.providerKindRaw == kind.rawValue && $0.resourceID == resourceID
             }
         )
         return (try? ctx.fetch(fd))?.first
@@ -46,7 +43,7 @@ struct InstallableResourceRepo {
             )
         }
     }
-    
+
     @discardableResult
     func create(
         capability: Capability,
