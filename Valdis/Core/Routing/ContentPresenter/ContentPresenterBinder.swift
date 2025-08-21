@@ -1,4 +1,3 @@
-#if os(macOS)
 //
 //  ContentPresenterBinder.swift
 //  Valdis
@@ -15,7 +14,7 @@ struct ContentPresenterBinder: View {
     let windowId: String
 
     var body: some View {
-        Color.clear
+        EmptyView()
             .task { @MainActor in
                 presenter.attach(open: { id in openWindow(id: id) },
                                  dismiss: { id in dismissWindow(id: id) })
@@ -23,4 +22,3 @@ struct ContentPresenterBinder: View {
             .onDisappear { presenter.onWindowDismissed(windowId) }
     }
 }
-#endif

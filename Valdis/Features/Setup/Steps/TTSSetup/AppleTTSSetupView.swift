@@ -106,7 +106,7 @@ struct AppleTTSSetupView: View {
     var footer: some View {
         SetupFooterView {
             SetupFooterText(
-                "To install or manage voices, go to Settings → Accessibility → **Read & Speak**."
+                "To install or manage voices, go to Settings → Accessibility → **Spoken Content**."
             )
             
             SetupFooterText("Note: Only Enhanced and Premium voices are supported. Siri voices are not supported.")

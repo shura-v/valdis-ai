@@ -71,12 +71,15 @@ struct ValdisApp: App {
             }
 
             let appDeps = AppDependencies(modelContext: context, appSettings: AppSettings.shared)
-            let appRouter = AppRouter(settings: appDeps.settings)
-            let healthCheck = SetupHealthCheck(deps: appDeps)
-            let modalRouter = ModalRouter()
             _deps = StateObject(wrappedValue: appDeps)
+
+            let appRouter = AppRouter(settings: appDeps.settings)
             _router = StateObject(wrappedValue: appRouter)
+
+            let healthCheck = SetupHealthCheck(deps: appDeps)
             _setupHealthCheck = StateObject(wrappedValue: healthCheck)
+
+            let modalRouter = ModalRouter()
             _modalRouter = StateObject(wrappedValue: modalRouter)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")

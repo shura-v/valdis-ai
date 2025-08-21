@@ -16,10 +16,10 @@ struct AuxWindowHost: View {
                 item.build()
             } else {
                 // Empty placeholder keeps a valid view hierarchy
-                Color.clear
+                EmptyView()
             }
         }
-        #if os(macOS)
+        #if !os(iOS)
         .frame(minWidth: 600, minHeight: 400)
         #endif
     }

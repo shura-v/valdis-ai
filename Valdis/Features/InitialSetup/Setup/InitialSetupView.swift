@@ -55,7 +55,7 @@ struct InitialSetupView: View {
             .frame(height: SetupFooterStyle.height)
             .ignoresSafeArea(edges: .bottom)
         }
-        #if os(macOS)
+        #if !os(iOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
     }

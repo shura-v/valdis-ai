@@ -17,29 +17,25 @@ struct RootView: View {
                     .navigationTitle(title)
                 #endif
                 .toolbar {
-                    #if os(macOS)
-                        if showsBack {
+                    if showsBack {
+                        #if os(macOS)
                             ToolbarItem(placement: .navigation) { navigationButtons }
-                        }
-                        if showsActions {
-                            ToolbarItemGroup(placement: .primaryAction) { actionButtons }
-                        }
-                    #else
-                        if showsBack {
+                        #else
                             ToolbarItem(placement: .navigationBarLeading) { navigationButtons }
-                        }
-                        if showsActions {
+                        #endif
+                    }
+                    if showsActions {
+                        #if os(macOS)
+                            ToolbarItemGroup(placement: .primaryAction) { actionButtons }
+                        #else
                             ToolbarItemGroup(placement: .navigationBarTrailing) { actionButtons }
-                        }
-                    #endif
+                        #endif
+                    }
                 }
         }
         .id(appRouter.route)
         .animation(.easeInOut, value: appRouter.route)
         .overlay(alignment: .center) { modalContent }
-        #if !os(macOS)
-        .overlay(alignment: .center) { presenterOverlay }
-        #endif
     }
 
     private var navigationButtons: some View {
@@ -51,7 +47,7 @@ struct RootView: View {
             }
         }
     }
-    
+
     private var actionButtons: some View {
         Group {
             Button {
@@ -111,43 +107,6 @@ struct RootView: View {
         }
     }
 
-    @ViewBuilder
-    private var presenterOverlay: some View {
-        if let item = presenter.item {
-            ZStack {
-                // light scrim; tap to dismiss
-                Color.black.opacity(0.15)
-                    .ignoresSafeArea()
-                    .onTapGesture { presenter.dismiss() }
-
-                // centered card with content
-                VStack(spacing: 0) {
-                    item.build()
-                }
-                .frame(maxWidth: 640)
-                .padding(24)
-                .background(
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(.regularMaterial)
-                        .shadow(radius: 24)
-                )
-                .overlay(alignment: .topTrailing) {
-                    Button {
-                        presenter.dismiss()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(.secondary)
-                            .padding(12)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-                }
-                .transition(.scale.combined(with: .opacity))
-            }
-        }
-    }
-
     // MARK: - Toolbar state
     private var title: String {
         switch appRouter.route {
@@ -179,7 +138,6 @@ struct RootView: View {
         }
         Task { await healthCheck.refreshAll(using: selection) }
     }
-    
 
     private func goBack() {
         switch appRouter.route {
@@ -195,11 +153,7 @@ struct RootView: View {
         presenter.present(onDismiss: {
             startHealthCheck()
         }) {
-            NavigationStack {
-                SetupTabsView()
-                    .environmentObject(deps)
-                    .environmentObject(appRouter)
-            }
+            SetupTabsView()
         }
     }
 }

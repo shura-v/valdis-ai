@@ -52,22 +52,18 @@ final class WindowRouter: ObservableObject {
 
 /// Binds SwiftUI window environment actions into the router and tracks a specific window's lifecycle.
 private struct WindowRouterBinder: View {
-    #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    #endif
     @EnvironmentObject private var windowRouter: WindowRouter
     let windowId: String
 
     var body: some View {
-        Color.clear
+        EmptyView()
             .task { @MainActor in
-                #if os(macOS)
                 windowRouter.attach(
                     open: { id in openWindow(id: id) },
                     dismiss: { id in dismissWindow(id: id) }
                 )
-                #endif
             }
             .onAppear { windowRouter.markPresented(windowId) }
             .onDisappear { windowRouter.markDismissed(windowId) }

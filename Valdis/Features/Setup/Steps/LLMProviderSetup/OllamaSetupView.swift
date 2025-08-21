@@ -50,7 +50,7 @@ struct OllamaSetupView: View {
                 HStack {
                     TextField("Ollama base URL", text: $vm.baseURL)
                         .submitLabel(.go)
-                        #if os(iOS)
+                        #if !os(macOS)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled(true)
                             .keyboardType(.URL)
@@ -74,7 +74,7 @@ struct OllamaSetupView: View {
 
                 SecureField("Bearer (optional)", text: bearer)
                     .privacySensitive()
-                    #if os(iOS)
+                    #if !os(macOS)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled(true)
                     #endif

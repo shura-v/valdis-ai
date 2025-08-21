@@ -8,16 +8,16 @@
 import SwiftUI
 
 enum SetupFooterStyle {
-    #if os(iOS)
-        static let boxAlignment: HorizontalAlignment = .center
-        static let textAlignment: TextAlignment = .center
-        static let frameAlignment: Alignment = .center
-        static let height: Double = 160
-    #else
+    #if os(macOS)
         static let boxAlignment: HorizontalAlignment = .center
         static let textAlignment: TextAlignment = .center
         static let frameAlignment: Alignment = .center
         static let height: Double = 132
+    #else
+        static let boxAlignment: HorizontalAlignment = .center
+        static let textAlignment: TextAlignment = .center
+        static let frameAlignment: Alignment = .center
+        static let height: Double = 160
     #endif
 }
 

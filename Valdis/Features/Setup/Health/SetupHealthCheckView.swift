@@ -5,9 +5,8 @@ struct SetupHealthCheckView: View {
     @EnvironmentObject private var selection: SelectionContext
     @EnvironmentObject private var presenter: ContentPresenter
 
-    
-    @Environment(\.openWindow)   private var openWindow
-    
+    @Environment(\.openWindow) private var openWindow
+
     @State private var appeared = false
     @State private var visibleIndices: Set<Int> = []
     @State private var revealFinished = false
@@ -21,7 +20,7 @@ struct SetupHealthCheckView: View {
         SetupStep.provider.rawValue,
         SetupStep.model.rawValue,
         SetupStep.stt.rawValue,
-        SetupStep.tts.rawValue
+        SetupStep.tts.rawValue,
     ]
 
     @State private var refreshTask: Task<Void, Never>? = nil
@@ -42,7 +41,7 @@ struct SetupHealthCheckView: View {
             if isInvalid {
                 HStack(spacing: 12) {
                     Button("Open Settings") { openSettings() }
-                    .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent)
                 }
             }
         }
@@ -58,12 +57,10 @@ struct SetupHealthCheckView: View {
         presenter.present(onDismiss: {
             displayProgress()
         }) {
-            NavigationStack {
-                SetupTabsView()
-            }
+            SetupTabsView()
         }
     }
-    
+
     private func retryHealthCheck() {
         refreshTask?.cancel()
         refreshTask = Task {
@@ -75,7 +72,7 @@ struct SetupHealthCheckView: View {
         appeared = true
         displayProgress()
     }
-    
+
     private func displayProgress() {
         revealFinished = false
         visibleIndices.removeAll()
@@ -121,9 +118,10 @@ struct SetupHealthCheckView: View {
 
     @MainActor
     private func cancelTasks() {
-        refreshTask?.cancel(); refreshTask = nil
-        revealTask?.cancel(); revealTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        revealTask?.cancel()
+        revealTask = nil
         revealFinished = false
     }
 }
-
