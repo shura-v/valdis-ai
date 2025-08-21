@@ -64,4 +64,32 @@ struct ProviderFactory {
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .stt)
         }
     }
+
+    @MainActor
+    static func makeTTS(
+        kind: ProviderKind,
+        baseURL: String = "",
+        keychainRef: String = ""
+    ) throws -> TTSProvider {
+        switch kind {
+        case .apple:
+            return AppleTTSProvider()
+        default:
+            throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .tts)
+        }
+    }
+
+    @MainActor
+    static func makeTTS(
+        kind: ProviderKind,
+        baseURL: String = "",
+        credentials: String
+    ) throws -> TTSProvider {
+        switch kind {
+        case .apple:
+            return AppleTTSProvider()
+        default:
+            throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .tts)
+        }
+    }
 }

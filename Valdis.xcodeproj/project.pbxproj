@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		BF95D7232E51F71B00DB9F86 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF95D7222E51F71B00DB9F86 /* WhisperKit */; };
+		BFF5DD4D2E55E7F200692791 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BFF5DD4C2E55E7F200692791 /* WhisperKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -69,7 +69,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				BF95D7232E51F71B00DB9F86 /* WhisperKit in Frameworks */,
+				BFF5DD4D2E55E7F200692791 /* WhisperKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -130,7 +130,7 @@
 			);
 			name = Valdis;
 			packageProductDependencies = (
-				BF95D7222E51F71B00DB9F86 /* WhisperKit */,
+				BFF5DD4C2E55E7F200692791 /* WhisperKit */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -215,7 +215,7 @@
 			mainGroup = BF2078E32E2BC46200801105;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				BF95D7212E51F6FA00DB9F86 /* XCRemoteSwiftPackageReference "WhisperKit" */,
+				BFF5DD4B2E55E7F200692791 /* XCRemoteSwiftPackageReference "WhisperKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
@@ -657,7 +657,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		BF95D7212E51F6FA00DB9F86 /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
+		BFF5DD4B2E55E7F200692791 /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/argmaxinc/WhisperKit.git";
 			requirement = {
@@ -668,9 +668,9 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		BF95D7222E51F71B00DB9F86 /* WhisperKit */ = {
+		BFF5DD4C2E55E7F200692791 /* WhisperKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = BF95D7212E51F6FA00DB9F86 /* XCRemoteSwiftPackageReference "WhisperKit" */;
+			package = BFF5DD4B2E55E7F200692791 /* XCRemoteSwiftPackageReference "WhisperKit" */;
 			productName = WhisperKit;
 		};
 /* End XCSwiftPackageProductDependency section */

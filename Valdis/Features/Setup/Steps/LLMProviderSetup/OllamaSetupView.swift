@@ -103,7 +103,7 @@ struct OllamaSetupView: View {
                                 .foregroundStyle(.green)
                             case .fail:
                                 Label(
-                                    "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 Error message: \(vm.errorMessage ?? "No message 🤷‍♂️")",
+                                    "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(vm.errorMessage ?? "")",
                                     systemImage: "xmark.octagon.fill"
                                 )
                                 .foregroundStyle(.red)

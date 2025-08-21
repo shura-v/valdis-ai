@@ -6,47 +6,40 @@
 //
 import Foundation
 
-public extension String {
-    /// Normalizes a user-entered base URL string.
-    /// - Ensures scheme (defaults to `http`).
-    /// - Rewrites loopback hosts ("localhost", "::1") to IPv4 `127.0.0.1` for consistent behavior.
-    /// - Collapses duplicate path slashes and removes a trailing slash for base URLs.
-    /// - Fills missing host (e.g., ":11434") with `127.0.0.1`.
-    func normalizedURL(defaultScheme: String = "http") -> String {
-        var s = self.trimmingCharacters(in: .whitespacesAndNewlines)
+extension String {
+    public func normalizedURL(defaultScheme: String = "http") -> String {
+        var urlString = self.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // Ensure scheme (case-insensitive)
-        let lower = s.lowercased()
-        let hasScheme = lower.hasPrefix("http://") || lower.hasPrefix("https://")
-        if !hasScheme {
-            if s.hasPrefix("//") {
-                // protocol-relative: //host/path -> http://host/path
-                s = defaultScheme + "://" + String(s.dropFirst(2))
+        // Add default scheme if missing
+        if !urlString.contains("://") {
+            if urlString.hasPrefix(":") || urlString.hasPrefix("/") {
+                urlString = "\(defaultScheme)://localhost\(urlString)"
             } else {
-                // path-only or host without scheme: keep leading "/" if present
-                s = defaultScheme + "://" + s
+                urlString = "\(defaultScheme)://\(urlString)"
             }
         }
 
-        guard var comp = URLComponents(string: s) else { return s }
+        guard var comp = URLComponents(string: urlString) else {
+            return self
+        }
 
-        // Normalize host
-        if let host = comp.host, !host.isEmpty {
-            if host == "localhost" || host == "::1" || host == "[::1]" {
-                comp.host = "127.0.0.1"
-            }
-        } else {
-            // Missing host (e.g., ":11434" or "/api") → loopback IPv4
-            comp.host = "127.0.0.1"
+        // If host is empty, set it to localhost
+        if (comp.host == nil || comp.host == "") && comp.scheme != nil {
+            comp.host = "localhost"
         }
 
         // Collapse duplicate slashes in path
-        var path = comp.path
-        while path.contains("//") { path = path.replacingOccurrences(of: "//", with: "/") }
-        // For a *root* only, drop trailing slash; keep non-empty paths
-        if path == "/" && comp.query == nil && comp.fragment == nil { path = "" }
-        comp.path = path
+        if let path = comp.path.removingPercentEncoding {
+            let parts = path.split(separator: "/").filter { !$0.isEmpty }
+            comp.path = "/" + parts.joined(separator: "/")
+            if path.hasSuffix("/") {
+                comp.path += "/"
+            }
+        }
 
-        return comp.string ?? s
+        // Remove trailing slash for root path: "/" → ""
+        if comp.path == "/" { comp.path = "" }
+
+        return comp.string ?? self
     }
 }

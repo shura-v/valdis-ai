@@ -1,4 +1,3 @@
-import AVFoundation
 //
 //  AppleTTSSetupVM.swift
 //  Valdis
@@ -24,15 +23,44 @@ final class AppleTTSSetupVM {
     @ObservationIgnored
     var instanceId: UUID? = nil
 
+    @ObservationIgnored private var voicesTask: Task<Void, Never>? = nil
+
     // State
-    var allVoices: [AVSpeechSynthesisVoice] = []
+    var allVoices: [TTSVoice] = []
     var selectedLanguage: String? = nil
     var selectedVoiceID: String? = nil
     var isLoadingVoices: Bool = false
     var errorMessage: String? = nil
 
-    func updateVoices() {
-        allVoices = AVSpeechSynthesisVoice.speechVoices()
+    @discardableResult
+    func updateVoices() -> Task<Void, Never> {
+        // Cancel any in-flight loading
+        voicesTask?.cancel()
+
+        let task = Task { @MainActor in
+            self.errorMessage = nil
+            self.isLoadingVoices = true
+            defer { self.isLoadingVoices = false }
+
+            guard let deps = self.deps,
+                  let instanceId = self.instanceId,
+                  let instance = deps.providerInstances.get(id: instanceId) else {
+                self.allVoices = []
+                return
+            }
+
+            let facade = deps.makeTTSFacade(for: instance)
+            do {
+                let voices = try await facade.listVoices()
+                self.allVoices = voices
+            } catch {
+                self.allVoices = []
+                self.errorMessage = error.localizedDescription
+            }
+        }
+
+        voicesTask = task
+        return task
     }
 
     // MARK: - Derived
@@ -41,7 +69,7 @@ final class AppleTTSSetupVM {
         return Array(bases).sorted { localizedName(for: $0) < localizedName(for: $1) }
     }
 
-    var voicesForSelectedLanguage: [AVSpeechSynthesisVoice] {
+    var voicesForSelectedLanguage: [TTSVoice] {
         allVoices
             .filter { isEligibleVoice($0) }
             .sorted { $0.name < $1.name }
@@ -61,45 +89,56 @@ final class AppleTTSSetupVM {
     @MainActor
     func loadInitial(deps: AppDependencies, instanceId: UUID?) {
         attach(deps: deps, instanceId: instanceId)
-        updateVoices()
+        errorMessage = nil
 
-        // Prefill from RoleSelection (resourceID = language, params.voiceId = voice)
-        if let snap = deps.roleSelection.get(capability: .tts) {
-            let lang = snap.resourceID
-            selectedLanguage = lang.isEmpty ? nil : baseLanguageCode(lang)
-            if !snap.paramsJSON.isEmpty,
-                let params = try? JSONDecoder().decode(AppleTTSParams.self, from: snap.paramsJSON)
-            {
-                selectedVoiceID = params.voiceId
-            }
-        }
+        // Start loading voices and wait for completion before prefill
+        let task = updateVoices()
 
-        // If nothing from repo, try system preferred
-        if selectedLanguage == nil {
-            if let preferred = Locale.preferredLanguages.first {
-                let preferredBase = baseLanguageCode(preferred)
-                if availableLanguages.contains(preferredBase) {
-                    selectedLanguage = preferredBase
-                } else if let first = availableLanguages.first {
-                    selectedLanguage = first
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await task.value
+
+            await MainActor.run {
+                // Prefill from RoleSelection (resourceID = language, params.voiceId = voice)
+                if let deps = self.deps, let snap = deps.roleSelection.get(capability: .tts) {
+                    let lang = snap.resourceID
+                    self.selectedLanguage = lang.isEmpty ? nil : self.baseLanguageCode(lang)
+                    if !snap.paramsJSON.isEmpty,
+                       let params = try? JSONDecoder().decode(AppleTTSParams.self, from: snap.paramsJSON) {
+                        self.selectedVoiceID = params.voiceId
+                    }
                 }
-            } else if let first = availableLanguages.first {
-                selectedLanguage = first
+
+                if self.selectedLanguage == nil {
+                    if let preferred = Locale.preferredLanguages.first {
+                        let preferredBase = self.baseLanguageCode(preferred)
+                        if self.availableLanguages.contains(preferredBase) {
+                            self.selectedLanguage = preferredBase
+                        } else if let first = self.availableLanguages.first {
+                            self.selectedLanguage = first
+                        }
+                    } else if let first = self.availableLanguages.first {
+                        self.selectedLanguage = first
+                    }
+                }
+
+                self.coerceSelections()
+                self.persistAll()
             }
         }
-
-        coerceSelections()
-        persistAll()
     }
 
     func refreshVoices() {
-        isLoadingVoices = true
         errorMessage = nil
-
-        updateVoices()
-        coerceSelections()
-        persistAll()
-        isLoadingVoices = false
+        let task = updateVoices()
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await task.value
+            await MainActor.run {
+                self.coerceSelections()
+                self.persistAll()
+            }
+        }
     }
 
     func onSelectLanguage(_ new: String?) {
@@ -117,23 +156,18 @@ final class AppleTTSSetupVM {
 
     // MARK: - Helpers
     func baseLanguageCode(_ code: String) -> String {
-        if let dash = code.firstIndex(of: "-") { return String(code[..<dash]) }
-        return code
+        let lower = code.lowercased()
+        if let dash = lower.firstIndex(of: "-") { return String(lower[..<dash]) }
+        return lower
     }
 
     func localizedName(for languageCode: String) -> String {
         Locale.current.localizedString(forLanguageCode: languageCode) ?? languageCode
     }
 
-    func isEligibleVoice(_ v: AVSpeechSynthesisVoice) -> Bool {
+    func isEligibleVoice(_ v: TTSVoice) -> Bool {
         if let selectedLanguage {
             if baseLanguageCode(v.language) != selectedLanguage { return false }
-        }
-        switch v.quality {
-        case .enhanced, .premium:
-            break
-        default:
-            return false
         }
         return true
     }
@@ -151,20 +185,14 @@ final class AppleTTSSetupVM {
             return
         }
 
-        let candidateVoices: [AVSpeechSynthesisVoice] =
+        let candidateVoices: [TTSVoice] =
             allVoices
-            .filter {
-                v in
-                baseLanguageCode(v.language) == selectedLanguage
-                    && (v.quality == .enhanced || v.quality == .premium)
-            }
-            .sorted {
-                $0.name < $1.name
-            }
+            .filter { v in baseLanguageCode(v.language) == selectedLanguage }
+            .sorted { $0.name < $1.name }
 
         selectedVoiceID = {
-            if let id = selectedVoiceID, candidateVoices.contains(where: { $0.identifier == id }) { return id }
-            return candidateVoices.first?.identifier
+            if let id = selectedVoiceID, candidateVoices.contains(where: { $0.id == id }) { return id }
+            return candidateVoices.first?.id
         }()
 
     }

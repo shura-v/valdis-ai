@@ -2,8 +2,11 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject private var appRouter: AppRouter
-    @Environment(\.openWindow) private var openWindow
-    @State private var showSettingsSheet = false
+    @EnvironmentObject private var modalRouter: ModalRouter
+    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var healthCheck: SetupHealthCheck
+    @EnvironmentObject private var selection: SelectionContext
+    @EnvironmentObject private var presenter: ContentPresenter
 
     var body: some View {
         NavigationStack {
@@ -15,59 +18,56 @@ struct RootView: View {
                 #endif
                 .toolbar {
                     #if os(macOS)
-                        // BACK (only in .setup)
                         if showsBack {
-                            ToolbarItem(placement: .navigation) {
-                                Button {
-                                    goBack()
-                                } label: {
-                                    Label("Back", systemImage: "chevron.left")
-                                }
-                            }
+                            ToolbarItem(placement: .navigation) { navigationButtons }
                         }
-                        // SETTINGS (gear) on the right
-                        if showsSettings {
-                            ToolbarItem(placement: .primaryAction) {
-                                Button {
-                                    openSettings()
-                                } label: {
-                                    Image(systemName: "gear")
-                                }
-                                .help("Settings")
-                            }
+                        if showsActions {
+                            ToolbarItemGroup(placement: .primaryAction) { actionButtons }
                         }
                     #else
-                        // iOS
                         if showsBack {
-                            ToolbarItem(placement: .navigationBarLeading) {
-                                Button {
-                                    goBack()
-                                } label: {
-                                    Label("Back", systemImage: "chevron.left")
-                                }
-                            }
+                            ToolbarItem(placement: .navigationBarLeading) { navigationButtons }
                         }
-                        if showsSettings {
-                            ToolbarItem(placement: .navigationBarTrailing) {
-                                Button {
-                                    openSettings()
-                                } label: {
-                                    Image(systemName: "gear")
-                                }
-                            }
+                        if showsActions {
+                            ToolbarItemGroup(placement: .navigationBarTrailing) { actionButtons }
                         }
                     #endif
                 }
         }
         .id(appRouter.route)
         .animation(.easeInOut, value: appRouter.route)
+        .overlay(alignment: .center) { modalContent }
         #if !os(macOS)
-            .sheet(isPresented: $showSettingsSheet) {
-                NavigationStack {
-                    SetupTabsView()
-                }
-            }
+        .overlay(alignment: .center) { presenterOverlay }
         #endif
+    }
+
+    private var navigationButtons: some View {
+        Group {
+            Button {
+                goBack()
+            } label: {
+                Label("Back", systemImage: "chevron.left")
+            }
+        }
+    }
+    
+    private var actionButtons: some View {
+        Group {
+            Button {
+                startHealthCheck()
+            } label: {
+                Image(systemName: "arrow.trianglehead.clockwise.heart.fill")
+            }
+            .help("Run health check")
+
+            Button {
+                openSettings()
+            } label: {
+                Image(systemName: "gear")
+            }
+            .help("Settings")
+        }
     }
 
     // MARK: - Content per route
@@ -79,7 +79,72 @@ struct RootView: View {
         case .setup:
             InitialSetupView()
         case .main:
-            ChatView()
+            MainView()
+                .onAppear {
+                    startHealthCheck()
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var modalContent: some View {
+        if let route = modalRouter.route {
+            ZStack {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+
+                switch route {
+                case .healthCheck:
+                    SetupHealthCard(onClose: {
+                        modalRouter.dismiss()
+                    }) {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                            modalRouter.route = nil
+                        }
+                    }
+                    .transition(.scale.combined(with: .opacity))
+                    .shadow(radius: 24)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var presenterOverlay: some View {
+        if let item = presenter.item {
+            ZStack {
+                // light scrim; tap to dismiss
+                Color.black.opacity(0.15)
+                    .ignoresSafeArea()
+                    .onTapGesture { presenter.dismiss() }
+
+                // centered card with content
+                VStack(spacing: 0) {
+                    item.build()
+                }
+                .frame(maxWidth: 640)
+                .padding(24)
+                .background(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(.regularMaterial)
+                        .shadow(radius: 24)
+                )
+                .overlay(alignment: .topTrailing) {
+                    Button {
+                        presenter.dismiss()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                            .padding(12)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
+                }
+                .transition(.scale.combined(with: .opacity))
+            }
         }
     }
 
@@ -99,7 +164,7 @@ struct RootView: View {
         }
     }
 
-    private var showsSettings: Bool {
+    private var showsActions: Bool {
         switch appRouter.route {
         case .main: return true
         default: return false
@@ -107,6 +172,15 @@ struct RootView: View {
     }
 
     // MARK: - Actions
+    private func startHealthCheck() {
+        // Present modal first so the user sees progress, then refresh
+        withAnimation(.easeIn(duration: 0.15)) {
+            modalRouter.route = .healthCheck
+        }
+        Task { await healthCheck.refreshAll(using: selection) }
+    }
+    
+
     private func goBack() {
         switch appRouter.route {
         case .setup:
@@ -118,28 +192,14 @@ struct RootView: View {
 
     // MARK: - Settings opener
     private func openSettings() {
-        #if os(macOS)
-            openWindow(id: "settings")
-        #else
-            // On iPhone/iPad we fall back to a sheet (keeps chat underneath)
-            showSettingsSheet = true
-        #endif
-    }
-}
-
-#Preview {
-    RootView()
-        .environmentObject(
-            AppRouter(settings: InMemoryPreviewSettings(isFirstLaunch: true, isInitialSetupComplete: false))
-        )
-}
-
-// Lightweight preview-only settings store to satisfy AppRouter in previews.
-private final class InMemoryPreviewSettings: AppSettingsType {
-    var isFirstLaunch: Bool
-    var isInitialSetupComplete: Bool
-    init(isFirstLaunch: Bool, isInitialSetupComplete: Bool) {
-        self.isFirstLaunch = isFirstLaunch
-        self.isInitialSetupComplete = isInitialSetupComplete
+        presenter.present(onDismiss: {
+            startHealthCheck()
+        }) {
+            NavigationStack {
+                SetupTabsView()
+                    .environmentObject(deps)
+                    .environmentObject(appRouter)
+            }
+        }
     }
 }

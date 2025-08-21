@@ -34,7 +34,9 @@ struct AppleTTSSetupView: View {
 
     var form: some View {
         StyledForm {
-            languageSelection
+            if !vm.voicesForSelectedLanguage.isEmpty {
+                languageSelection
+            }
             voiceSelection
         }
         .onChange(of: vm.selectedLanguage) { isValid = vm.formValid }
@@ -45,7 +47,7 @@ struct AppleTTSSetupView: View {
             }
         }
         .task(id: selection.tts?.instanceId) {
-            DispatchQueue.main.async {
+            await MainActor.run {
                 vm.loadInitial(deps: deps, instanceId: selection.tts?.instanceId)
                 isValid = vm.formValid
             }
@@ -77,7 +79,7 @@ struct AppleTTSSetupView: View {
                 }
             } else if vm.voicesForSelectedLanguage.isEmpty {
                 Text(
-                    "No enhanced or premium voices installed for this language. Click below to install. Siri voices are not supported."
+                    "No enhanced or premium voices installed. Click below to install."
                 )
                 .foregroundStyle(.secondary)
             } else {
@@ -88,8 +90,8 @@ struct AppleTTSSetupView: View {
                         set: { vm.onSelectVoice($0.isEmpty ? nil : $0) }
                     )
                 ) {
-                    ForEach(vm.voicesForSelectedLanguage, id: \.identifier) { voice in
-                        Text(voice.name).tag(voice.identifier)
+                    ForEach(vm.voicesForSelectedLanguage, id: \.id) { voice in
+                        Text(voice.name).tag(voice.id)
                     }
                 }
                 .pickerStyle(.menu)
@@ -106,6 +108,8 @@ struct AppleTTSSetupView: View {
             SetupFooterText(
                 "To install or manage voices, go to Settings → Accessibility → **Read & Speak**."
             )
+            
+            SetupFooterText("Note: Only Enhanced and Premium voices are supported. Siri voices are not supported.")
 
             #if os(macOS)
                 Button("Open System Settings") {

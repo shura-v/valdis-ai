@@ -45,6 +45,16 @@ final class AppDependencies: ObservableObject {
     func makeSTTFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "") -> STTFacadeType {
         STTFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
     }
+    
+    // MARK: - TTS Facade
+    func makeTTSFacade(for instance: ProviderInstance) -> TTSFacadeType {
+        TTSFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef, credentials: "")
+    }
+
+    func makeTTSFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "") -> TTSFacadeType {
+        TTSFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
+    }
+
     // MARK: - Apply & remember (single entry point for UI)
     /// Applies a selection for the given capability and synchronously updates LastInstance/LastResource.
     /// - Parameters:

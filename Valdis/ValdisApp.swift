@@ -14,7 +14,9 @@ struct ValdisApp: App {
 
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
-    @StateObject private var settingsValidator: SettingsValidator
+    @StateObject private var modalRouter: ModalRouter
+    @StateObject private var setupHealthCheck: SetupHealthCheck
+    @StateObject private var presenter = ContentPresenter()
 
     init() {
         if CommandLine.arguments.contains("--reset-settings") {
@@ -70,10 +72,12 @@ struct ValdisApp: App {
 
             let appDeps = AppDependencies(modelContext: context, appSettings: AppSettings.shared)
             let appRouter = AppRouter(settings: appDeps.settings)
-            let settingsValidator = SettingsValidator(deps: appDeps)
+            let healthCheck = SetupHealthCheck(deps: appDeps)
+            let modalRouter = ModalRouter()
             _deps = StateObject(wrappedValue: appDeps)
             _router = StateObject(wrappedValue: appRouter)
-            _settingsValidator = StateObject(wrappedValue: settingsValidator)
+            _setupHealthCheck = StateObject(wrappedValue: healthCheck)
+            _modalRouter = StateObject(wrappedValue: modalRouter)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
@@ -84,17 +88,30 @@ struct ValdisApp: App {
             WindowGroup("Root", id: "root") {
                 SelectionContextProvider {
                     RootView()
+                        #if os(macOS)
+                            .overlay(ContentPresenterBinder(windowId: "root").allowsHitTesting(false))
+                        #else
+                            .sheet(isPresented: $presenter.sheetPresented, onDismiss: { presenter.handleDismiss() }) {
+                                if let item = presenter.item { item.build() }
+                            }
+                        #endif
                 }
             }
-            WindowGroup("Settings", id: "settings") {
-                SelectionContextProvider {
-                    SetupTabsView()
+            #if os(macOS)
+                Window("Aux", id: "aux") {
+                    SelectionContextProvider {
+                        AuxWindowHost()
+                            .environmentObject(presenter)
+                            .overlay(ContentPresenterBinder(windowId: "aux").allowsHitTesting(false))
+                    }
                 }
-            }
+            #endif
         }
         .modelContainer(modelContainer)
         .environmentObject(deps)
         .environmentObject(router)
-        .environmentObject(settingsValidator)
+        .environmentObject(modalRouter)
+        .environmentObject(setupHealthCheck)
+        .environmentObject(presenter)
     }
 }

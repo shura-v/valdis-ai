@@ -31,13 +31,22 @@ struct OllamaModelSetupView: View {
         StyledForm {
             Section {
                 if vm.isLoading {
-                    ProgressView("Loading models…")
-                        .frame(maxWidth: .infinity, alignment: .center)
+                    VStack(spacing: 8) {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .controlSize(.large)
+                        Text("Loading models…")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+                    .listRowBackground(Color.clear)
                 } else if let errorMessage = vm.errorMessage {
                     Label(
-                        "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 Error message: \(errorMessage)",
+                        "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(errorMessage)",
                         systemImage: "xmark.octagon.fill"
-                    )
+                    ).foregroundColor(.red)
                     Button("Retry") {
                         Task { await refetch() }
                     }
