@@ -3,11 +3,11 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 77;
+	objectVersion = 90;
 	objects = {
 
 /* Begin PBXBuildFile section */
-		BFF5DD4D2E55E7F200692791 /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BFF5DD4C2E55E7F200692791 /* WhisperKit */; };
+		BFEAE9FA2E609D6100CF141C /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BFEAE9F92E609D6100CF141C /* WhisperKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,6 +37,8 @@
 		BF788F5D2E4D92BF007EC724 /* Exceptions for "Valdis" folder in "Valdis" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				"AppIcons/Valdis-Hat.icon",
+				"AppIcons/Valdis-Lily.icon",
 				Info.plist,
 			);
 			target = BF2078EB2E2BC46200801105 /* Valdis */;
@@ -67,25 +69,19 @@
 /* Begin PBXFrameworksBuildPhase section */
 		BF2078E92E2BC46200801105 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
-				BFF5DD4D2E55E7F200692791 /* WhisperKit in Frameworks */,
+				BFEAE9FA2E609D6100CF141C /* WhisperKit in Frameworks */,
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BF2078F92E2BC46300801105 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BF2079032E2BC46300801105 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
@@ -123,14 +119,12 @@
 			);
 			buildRules = (
 			);
-			dependencies = (
-			);
 			fileSystemSynchronizedGroups = (
 				BF2078EE2E2BC46200801105 /* Valdis */,
 			);
 			name = Valdis;
 			packageProductDependencies = (
-				BFF5DD4C2E55E7F200692791 /* WhisperKit */,
+				BFEAE9F92E609D6100CF141C /* WhisperKit */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -153,8 +147,6 @@
 				BF2078FF2E2BC46300801105 /* ValdisTests */,
 			);
 			name = ValdisTests;
-			packageProductDependencies = (
-			);
 			productName = ValdisTests;
 			productReference = BF2078FC2E2BC46300801105 /* ValdisTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -176,8 +168,6 @@
 				BF2079092E2BC46300801105 /* ValdisUITests */,
 			);
 			name = ValdisUITests;
-			packageProductDependencies = (
-			);
 			productName = ValdisUITests;
 			productReference = BF2079062E2BC46300801105 /* ValdisUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
@@ -215,9 +205,9 @@
 			mainGroup = BF2078E32E2BC46200801105;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				BFF5DD4B2E55E7F200692791 /* XCRemoteSwiftPackageReference "WhisperKit" */,
+				BFEAE9F82E609D6100CF141C /* XCRemoteSwiftPackageReference "WhisperKit" */,
 			);
-			preferredProjectObjectVersion = 77;
+			preferredProjectObjectVersion = 90;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -232,48 +222,36 @@
 /* Begin PBXResourcesBuildPhase section */
 		BF2078EA2E2BC46200801105 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BF2078FA2E2BC46300801105 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BF2079042E2BC46300801105 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		BF2078E82E2BC46200801105 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BF2078F82E2BC46300801105 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BF2079022E2BC46300801105 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
 			files = (
 			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
@@ -291,7 +269,7 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
-		BF20790E2E2BC46300801105 /* Debug */ = {
+		BF20790E2E2BC46300801105 /* Debug configuration for PBXProject "Valdis" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -355,7 +333,7 @@
 			};
 			name = Debug;
 		};
-		BF20790F2E2BC46300801105 /* Release */ = {
+		BF20790F2E2BC46300801105 /* Release configuration for PBXProject "Valdis" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -411,10 +389,10 @@
 			};
 			name = Release;
 		};
-		BF2079112E2BC46300801105 /* Debug */ = {
+		BF2079112E2BC46300801105 /* Debug configuration for PBXNativeTarget "Valdis" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "Valdis-Hat";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_ENTITLEMENTS = Valdis/Valdis.entitlements;
@@ -445,11 +423,14 @@
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = NO;
+				INFOPLIST_KEY_UIStatusBarHidden = NO;
+				INFOPLIST_KEY_UIStatusBarStyle = "";
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.1.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
@@ -458,17 +439,18 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
-		BF2079122E2BC46300801105 /* Release */ = {
+		BF2079122E2BC46300801105 /* Release configuration for PBXNativeTarget "Valdis" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = "Valdis-Hat";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_ENTITLEMENTS = Valdis/Valdis.entitlements;
@@ -499,11 +481,14 @@
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
+				INFOPLIST_KEY_UIRequiresFullScreen = NO;
+				INFOPLIST_KEY_UIStatusBarHidden = NO;
+				INFOPLIST_KEY_UIStatusBarStyle = "";
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.1.1;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
@@ -512,14 +497,15 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
-		BF2079142E2BC46300801105 /* Debug */ = {
+		BF2079142E2BC46300801105 /* Debug configuration for PBXNativeTarget "ValdisTests" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -543,7 +529,7 @@
 			};
 			name = Debug;
 		};
-		BF2079152E2BC46300801105 /* Release */ = {
+		BF2079152E2BC46300801105 /* Release configuration for PBXNativeTarget "ValdisTests" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
@@ -567,7 +553,7 @@
 			};
 			name = Release;
 		};
-		BF2079172E2BC46300801105 /* Debug */ = {
+		BF2079172E2BC46300801105 /* Debug configuration for PBXNativeTarget "ValdisUITests" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
@@ -590,7 +576,7 @@
 			};
 			name = Debug;
 		};
-		BF2079182E2BC46300801105 /* Release */ = {
+		BF2079182E2BC46300801105 /* Release configuration for PBXNativeTarget "ValdisUITests" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
@@ -619,43 +605,39 @@
 		BF2078E72E2BC46200801105 /* Build configuration list for PBXProject "Valdis" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				BF20790E2E2BC46300801105 /* Debug */,
-				BF20790F2E2BC46300801105 /* Release */,
+				BF20790E2E2BC46300801105 /* Debug configuration for PBXProject "Valdis" */,
+				BF20790F2E2BC46300801105 /* Release configuration for PBXProject "Valdis" */,
 			);
-			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		BF2079102E2BC46300801105 /* Build configuration list for PBXNativeTarget "Valdis" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				BF2079112E2BC46300801105 /* Debug */,
-				BF2079122E2BC46300801105 /* Release */,
+				BF2079112E2BC46300801105 /* Debug configuration for PBXNativeTarget "Valdis" */,
+				BF2079122E2BC46300801105 /* Release configuration for PBXNativeTarget "Valdis" */,
 			);
-			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		BF2079132E2BC46300801105 /* Build configuration list for PBXNativeTarget "ValdisTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				BF2079142E2BC46300801105 /* Debug */,
-				BF2079152E2BC46300801105 /* Release */,
+				BF2079142E2BC46300801105 /* Debug configuration for PBXNativeTarget "ValdisTests" */,
+				BF2079152E2BC46300801105 /* Release configuration for PBXNativeTarget "ValdisTests" */,
 			);
-			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 		BF2079162E2BC46300801105 /* Build configuration list for PBXNativeTarget "ValdisUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				BF2079172E2BC46300801105 /* Debug */,
-				BF2079182E2BC46300801105 /* Release */,
+				BF2079172E2BC46300801105 /* Debug configuration for PBXNativeTarget "ValdisUITests" */,
+				BF2079182E2BC46300801105 /* Release configuration for PBXNativeTarget "ValdisUITests" */,
 			);
-			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		BFF5DD4B2E55E7F200692791 /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
+		BFEAE9F82E609D6100CF141C /* XCRemoteSwiftPackageReference "WhisperKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/argmaxinc/WhisperKit.git";
 			requirement = {
@@ -666,9 +648,9 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		BFF5DD4C2E55E7F200692791 /* WhisperKit */ = {
+		BFEAE9F92E609D6100CF141C /* WhisperKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = BFF5DD4B2E55E7F200692791 /* XCRemoteSwiftPackageReference "WhisperKit" */;
+			package = BFEAE9F82E609D6100CF141C /* XCRemoteSwiftPackageReference "WhisperKit" */;
 			productName = WhisperKit;
 		};
 /* End XCSwiftPackageProductDependency section */
