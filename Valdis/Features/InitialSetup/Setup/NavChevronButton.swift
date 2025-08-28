@@ -15,10 +15,10 @@ struct NavChevronButton: View {
         Button(action: action) {
             let icon = direction == .left ? "chevron.compact.left" : "chevron.compact.right"
             Image(systemName: icon)
-                .font(.largeTitle)
+                .font(.system(size: 42))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .contentShape(Rectangle())
         }
-        .frame(minWidth: 32, maxWidth: 32, maxHeight: .infinity)
+        .frame(width: 32, height: 72)
+        .contentShape(Rectangle())
     }
 }

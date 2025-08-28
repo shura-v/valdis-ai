@@ -79,8 +79,11 @@ final class SetupHealthCheck: ObservableObject {
         if sttModel.isEmpty {
             await insertNextInvalid(.stt)
         } else {
-            // Вытаскиваем размер локального payload
-            let url: URL? = await deps.installables.get(cap: .stt, kind: .whisper, resourceID: sttModel)?.getLocalUrl()
+            let url = await MainActor.run {
+                deps.installables
+                    .get(cap: .stt, kind: .whisper, resourceID: sttModel)?
+                    .getLocalUrl()
+            }
             let size: Int64 = url?.size() ?? 0
             if size <= 0 { await insertNextInvalid(.stt) }
         }
