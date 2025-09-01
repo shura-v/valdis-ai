@@ -7,13 +7,6 @@
 import Foundation
 import Observation
 
-struct AppleTTSParams: Codable {
-    var voiceId: String? = nil
-    var rate: Float? = nil
-    var pitch: Float? = nil
-    var volume: Float? = nil
-}
-
 @MainActor
 @Observable
 final class AppleTTSSetupVM {
@@ -38,24 +31,22 @@ final class AppleTTSSetupVM {
         voicesTask?.cancel()
 
         let task = Task { @MainActor in
-            self.errorMessage = nil
-            self.isLoadingVoices = true
-            defer { self.isLoadingVoices = false }
+            errorMessage = nil
+            isLoadingVoices = true
+            defer { isLoadingVoices = false }
 
-            guard let deps = self.deps,
-                  let instanceId = self.instanceId,
-                  let instance = deps.providerInstances.get(id: instanceId) else {
-                self.allVoices = []
+            guard let deps = self.deps else {
+                allVoices = []
                 return
             }
 
-            let facade = deps.makeTTSFacade(for: instance)
+            let facade = await deps.makeTTSFacade(kind: .apple)
             do {
                 let voices = try await facade.listVoices()
-                self.allVoices = voices
+                allVoices = voices
             } catch {
-                self.allVoices = []
-                self.errorMessage = error.localizedDescription
+                allVoices = []
+                errorMessage = error.localizedDescription
             }
         }
 
@@ -94,63 +85,51 @@ final class AppleTTSSetupVM {
         // Start loading voices and wait for completion before prefill
         let task = updateVoices()
 
-        Task { [weak self] in
-            guard let self else { return }
+        Task {
             _ = await task.value
 
-            await MainActor.run {
-                // Prefill from RoleSelection (resourceID = language, params.voiceId = voice)
-                if let deps = self.deps, let snap = deps.roleSelection.get(capability: .tts) {
-                    let lang = snap.resourceID
-                    self.selectedLanguage = lang.isEmpty ? nil : self.baseLanguageCode(lang)
-                    if !snap.paramsJSON.isEmpty,
-                       let params = try? JSONDecoder().decode(AppleTTSParams.self, from: snap.paramsJSON) {
-                        self.selectedVoiceID = params.voiceId
+            if selectedLanguage == nil {
+                if let preferred = Locale.preferredLanguages.first {
+                    let preferredBase = baseLanguageCode(preferred)
+                    if availableLanguages.contains(preferredBase) {
+                        selectedLanguage = preferredBase
+                    } else if let first = availableLanguages.first {
+                        selectedLanguage = first
                     }
+                } else if let first = availableLanguages.first {
+                    selectedLanguage = first
                 }
-
-                if self.selectedLanguage == nil {
-                    if let preferred = Locale.preferredLanguages.first {
-                        let preferredBase = self.baseLanguageCode(preferred)
-                        if self.availableLanguages.contains(preferredBase) {
-                            self.selectedLanguage = preferredBase
-                        } else if let first = self.availableLanguages.first {
-                            self.selectedLanguage = first
-                        }
-                    } else if let first = self.availableLanguages.first {
-                        self.selectedLanguage = first
-                    }
-                }
-
-                self.coerceSelections()
-                self.persistAll()
             }
+
+            coerceSelections()
+            await persistAll()
         }
     }
 
     func refreshVoices() {
         errorMessage = nil
         let task = updateVoices()
-        Task { [weak self] in
-            guard let self else { return }
+        Task {
             _ = await task.value
-            await MainActor.run {
-                self.coerceSelections()
-                self.persistAll()
-            }
+            coerceSelections()
+            await persistAll()
         }
     }
 
     func onSelectLanguage(_ new: String?) {
-        selectedLanguage = new
-        coerceSelections()
-        persistLanguage()
+        Task {
+            selectedLanguage = new
+            coerceSelections()
+            await persistLanguage()
+        }
     }
 
     func onSelectVoice(_ id: String?) {
         if let voice = id {
-            selectedVoiceID = voice
-            persistVoice()
+            Task {
+                selectedVoiceID = voice
+                await persistVoice()
+            }
         }
     }
 
@@ -197,47 +176,47 @@ final class AppleTTSSetupVM {
 
     }
 
-    func persistAll() {
+    func persistAll() async {
         guard let deps, let instanceId else {
             assertionFailure("AppleTTSSetupVM.persistAll called before attach(deps:instanceId:)")
             return
         }
-        deps.applySelection(
+        await deps.applySelection(
             capability: .tts,
             providerKind: .apple,
             instanceId: instanceId,
             resourceID: selectedLanguage,
-            params: AppleTTSParams(voiceId: selectedVoiceID),
+            params: TTSParams(voiceId: selectedVoiceID),
             clearParams: false
         )
     }
 
-    func persistLanguage() {
+    func persistLanguage() async {
         guard let deps, let instanceId else {
             assertionFailure("AppleTTSSetupVM.persistLanguage called before attach(deps:instanceId:)")
             return
         }
-        deps.applySelection(
+        await deps.applySelection(
             capability: .tts,
             providerKind: .apple,
             instanceId: instanceId,
             resourceID: selectedLanguage,
-            params: Optional<AppleTTSParams>.none,
+            params: Optional<TTSParams>.none,
             clearParams: true
         )
     }
 
-    func persistVoice() {
+    func persistVoice() async {
         guard let deps, let instanceId else {
             assertionFailure("AppleTTSSetupVM.persistVoice called before attach(deps:instanceId:)")
             return
         }
-        deps.applySelection(
+        await deps.applySelection(
             capability: .tts,
             providerKind: .apple,
             instanceId: instanceId,
             resourceID: nil,  // keep current language as resource
-            params: AppleTTSParams(voiceId: selectedVoiceID),
+            params: TTSParams(voiceId: selectedVoiceID),
             clearParams: false
         )
     }

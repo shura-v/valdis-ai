@@ -10,25 +10,59 @@ import SwiftData
 
 /// Unified application dependency container.
 /// Holds services/repositories and facade factories.
-@MainActor
 final class AppDependencies: ObservableObject {
     // MARK: Core
-    let modelContext: ModelContext
+    let modelContainer: ModelContainer
     let settings: AppSettingsType
 
-    init(modelContext: ModelContext, appSettings: AppSettingsType) {
-        self.modelContext = modelContext
-        self.settings = appSettings
+    init(container: ModelContainer, appSettings: AppSettingsType) {
+        modelContainer = container
+        settings = appSettings
     }
 
     // MARK: - Repositories (lazy — created on first access)
-    lazy var providerInstances = ProviderInstanceRepo(ctx: modelContext)
-    lazy var roleSelection    = RoleSelectionRepo(ctx: modelContext)
-    lazy var lastInstance     = LastInstanceRepo(ctx: modelContext)
-    lazy var lastResource     = LastResourceRepo(ctx: modelContext)
-    lazy var installables     = InstallableResourceRepo(ctx: modelContext)
+    lazy var providerInstances = ProviderInstanceRepo(modelContainer: modelContainer)
+    lazy var roleSelection    = RoleSelectionRepo(modelContainer: modelContainer)
+    lazy var lastInstance     = LastInstanceRepo(modelContainer: modelContainer)
+    lazy var lastResource     = LastResourceRepo(modelContainer: modelContainer)
+    lazy var installables     = InstallableResourceRepo(modelContainer: modelContainer)
+    
+    func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
+        // LLM: create a local Ollama instance if nothing is selected yet
+        if selection.llm == nil {
+            let llmId = await providerInstances.create(
+                capability: .llm,
+                providerKind: .ollama,
+                baseURL: ProviderDefaults.LLM.Ollama.localBaseURL
+            )
+            await applySelection(
+                capability: .llm,
+                providerKind: .ollama,
+                instanceId: llmId
+            )
+        }
 
-    // MARK: - LLM Facade
+        // STT: bootstrap Whisper if absent
+        if selection.stt == nil {
+            let sttId = await providerInstances.create(capability: .stt, providerKind: .whisper)
+            await applySelection(
+                capability: .stt,
+                providerKind: .whisper,
+                instanceId: sttId
+            )
+        }
+
+        // TTS: bootstrap Apple TTS if absent
+        if selection.tts == nil {
+            let ttsId = await providerInstances.create(capability: .tts, providerKind: .apple)
+            await applySelection(
+                capability: .tts,
+                providerKind: .apple,
+                instanceId: ttsId
+            )
+        }
+    }
+
     func makeLLMFacade(for instance: ProviderInstance) -> LLMFacadeType {
         LLMFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef)
     }
@@ -47,14 +81,35 @@ final class AppDependencies: ObservableObject {
     }
     
     // MARK: - TTS Facade
-    func makeTTSFacade(for instance: ProviderInstance) -> TTSFacadeType {
-        TTSFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef, credentials: "")
+    func makeTTSFacade(for instance: ProviderInstance) async -> TTSFacadeType {
+        await TTSFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef, credentials: "")
     }
 
-    func makeTTSFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "") -> TTSFacadeType {
-        TTSFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
+    func makeTTSFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "") async -> TTSFacadeType {
+        await TTSFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
     }
 
+    @MainActor
+    func acquireCurrentLLM(from selection: SelectionContext)
+      -> (facade: any LLMFacadeType, instanceId: UUID, resourceID: String)? {
+        guard let llmSel = selection.llm, let inst = selection.llmProvider else { return nil }
+        return (makeLLMFacade(for: inst), llmSel.instanceId, llmSel.resourceID)
+    }
+
+    @MainActor
+    func acquireCurrentSTT(from selection: SelectionContext)
+      -> (facade: any STTFacadeType, instanceId: UUID, resourceID: String)? {
+        guard let sttSel = selection.stt, let inst = selection.sttProvider else { return nil }
+        return (makeSTTFacade(for: inst), sttSel.instanceId, sttSel.resourceID)
+    }
+    
+    @MainActor
+    func acquireCurrentTTS(from selection: SelectionContext) async
+      -> (facade: any TTSFacadeType, instanceId: UUID, resourceID: String)? {
+        guard let ttsSel = selection.tts, let inst = selection.ttsProvider else { return nil }
+        return (await makeTTSFacade(for: inst), ttsSel.instanceId, ttsSel.resourceID)
+    }
+    
     // MARK: - Apply & remember (single entry point for UI)
     /// Applies a selection for the given capability and synchronously updates LastInstance/LastResource.
     /// - Parameters:
@@ -72,8 +127,8 @@ final class AppDependencies: ObservableObject {
         resourceID: String? = nil,
         params: (any Encodable)? = nil,
         clearParams: Bool = false
-    ) {
-        _ = roleSelection.apply(
+    ) async {
+        await roleSelection.apply(
             capability: capability,
             instanceId: instanceId,
             resourceID: resourceID,
@@ -81,15 +136,15 @@ final class AppDependencies: ObservableObject {
             clearParams: clearParams
         )
  
-        let kind = providerInstances.get(id: instanceId)?.providerKind ?? providerKind
-        lastInstance.upsert(
+        let kind = await providerInstances.getKind(id: instanceId) ?? providerKind
+        await lastInstance.upsert(
             capability: capability,
             providerKind: kind,
             lastInstanceId: instanceId
         )
 
         if let r = resourceID {
-            _ = lastResource.upsert(
+            await lastResource.upsert(
                 instanceId: instanceId,
                 resourceID: r,
                 params: params,

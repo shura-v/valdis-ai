@@ -23,11 +23,6 @@ final class OllamaSetupViewModel {
 
     private let debouncer = Debouncer()
 
-    func attachInstance(instance: ProviderInstance) {
-        baseURL = instance.baseURL
-        keychainRef = instance.keychainRef
-    }
-
     func checkConnection(deps: AppDependencies) async {
         let trimmedBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedBase.isEmpty else { return }

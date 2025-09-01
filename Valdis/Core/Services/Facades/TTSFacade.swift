@@ -15,14 +15,15 @@ protocol TTSFacadeType: Sendable {
     func speak(_ text: String, params: TTSSpeakParams?) throws -> TTSPlayback
 }
 
-@MainActor final class TTSFacade: TTSFacadeType {
+@MainActor
+final class TTSFacade: TTSFacadeType {
     let provider: TTSProvider
 
     init(kind: ProviderKind, baseURL: String, keychainRef: String, credentials: String) {
         if credentials.isEmpty {
-            self.provider = try! ProviderFactory.makeTTS(kind: kind, baseURL: baseURL, keychainRef: keychainRef)
+            provider = try! ProviderFactory.makeTTS(kind: kind, baseURL: baseURL, keychainRef: keychainRef)
         } else {
-            self.provider = try! ProviderFactory.makeTTS(kind: kind, baseURL: baseURL, credentials: credentials)
+            provider = try! ProviderFactory.makeTTS(kind: kind, baseURL: baseURL, credentials: credentials)
         }
     }
 

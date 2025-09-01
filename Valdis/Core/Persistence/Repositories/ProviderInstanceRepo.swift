@@ -8,15 +8,17 @@
 import Foundation
 import SwiftData
 
-@MainActor
-struct ProviderInstanceRepo {
-    let ctx: ModelContext
-
-    func get(id: UUID) -> ProviderInstance? {
+@ModelActor
+actor ProviderInstanceRepo {
+    private func get(id: UUID) -> ProviderInstance? {
         let fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
-        return (try? ctx.fetch(fd))?.first
+        return (try? modelContext.fetch(fd))?.first
     }
-
+    
+    func getKind(id: UUID) -> ProviderKind? {
+        return get(id: id)?.providerKind
+    }
+    
     func list(capability: Capability? = nil, providerKind: ProviderKind? = nil) -> [ProviderInstance] {
         var pred: Predicate<ProviderInstance>? = nil
         if let c = capability, let k = providerKind {
@@ -27,7 +29,7 @@ struct ProviderInstanceRepo {
             pred = #Predicate { $0.providerKindRaw == k.rawValue }
         }
         let fd = pred.map { FetchDescriptor<ProviderInstance>(predicate: $0) } ?? FetchDescriptor<ProviderInstance>()
-        return (try? ctx.fetch(fd)) ?? []
+        return (try? modelContext.fetch(fd)) ?? []
     }
 
     /// Create a new provider instance. Does not attempt to dedupe by natural keys.
@@ -35,14 +37,14 @@ struct ProviderInstanceRepo {
     func create(
         capability: Capability,
         providerKind: ProviderKind,
-        connection: ConnectionType = .cloud,
+        connection: ConnectionType = .local,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
         secret: String = "",
         secretSynchronizable: Bool = true,
         isDeviceBound: Bool = false
-    ) -> ProviderInstance {
+    ) -> UUID {
         let inst = ProviderInstance.make(
             capability: capability,
             providerKind: providerKind,
@@ -52,20 +54,20 @@ struct ProviderInstanceRepo {
             keychainRef: keychainRef,
             isDeviceBound: isDeviceBound
         )
-        ctx.insert(inst)
-        try? ctx.save()
+        modelContext.insert(inst)
+        try? modelContext.save()
         if !secret.isEmpty {
-            _ = try? SecretRepository.shared.set(secret, for: inst.keychainRef, synchronizable: secretSynchronizable)
+            _ = try? SecretRepo.shared.set(secret, for: inst.keychainRef, synchronizable: secretSynchronizable)
         }
-        return inst
+        return inst.id
     }
 
     func delete(id: UUID) {
         if let x = get(id: id) {
             let ref = x.keychainRef
-            if !ref.isEmpty { _ = try? SecretRepository.shared.delete(for: ref) }
-            ctx.delete(x)
-            try? ctx.save()
+            if !ref.isEmpty { _ = try? SecretRepo.shared.delete(for: ref) }
+            modelContext.delete(x)
+            try? modelContext.save()
         }
     }
 
@@ -86,7 +88,7 @@ struct ProviderInstanceRepo {
         connection: ConnectionType? = nil,
         secret: String? = nil,
         secretSynchronizable: Bool = true
-    ) -> ProviderInstance? {
+    ) -> UUID? {
         guard let inst = get(id: id) else { return nil }
 
         if let v = newLabel { inst.label = v }
@@ -96,17 +98,17 @@ struct ProviderInstanceRepo {
         if let s = secret {
             if s.isEmpty {
                 if !inst.keychainRef.isEmpty {
-                    _ = try? SecretRepository.shared.delete(for: inst.keychainRef)
+                    _ = try? SecretRepo.shared.delete(for: inst.keychainRef)
                     inst.keychainRef = ""
                 }
             } else {
                 inst.assignKeychainRefIfNeeded()
-                _ = try? SecretRepository.shared.set(s, for: inst.keychainRef, synchronizable: secretSynchronizable)
+                _ = try? SecretRepo.shared.set(s, for: inst.keychainRef, synchronizable: secretSynchronizable)
             }
         }
 
         inst.touch()
-        try? ctx.save()
-        return inst
+        try? modelContext.save()
+        return inst.id
     }
 }

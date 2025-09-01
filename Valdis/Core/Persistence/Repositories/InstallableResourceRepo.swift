@@ -8,17 +8,23 @@
 import Foundation
 import SwiftData
 
-@MainActor
-struct InstallableResourceRepo {
-    let ctx: ModelContext
-
+@ModelActor
+actor InstallableResourceRepo {
     func get(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> InstallableResource? {
         let fd = FetchDescriptor<InstallableResource>(
             predicate: #Predicate {
                 $0.capabilityRaw == cap.rawValue && $0.providerKindRaw == kind.rawValue && $0.resourceID == resourceID
             }
         )
-        return (try? ctx.fetch(fd))?.first
+        return (try? modelContext.fetch(fd))?.first
+    }
+    
+    func has(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> Bool? {
+        return get(cap: cap, kind: kind, resourceID: resourceID) != nil
+    }
+    
+    func getLocalUrl(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> URL? {
+        return get(cap: cap, kind: kind, resourceID: resourceID)?.getLocalUrl()
     }
 
     /// Update existing installable's path/size; create if it doesn't exist
@@ -28,12 +34,12 @@ struct InstallableResourceRepo {
         kind: ProviderKind,
         resourceID: String,
         localPath: URL
-    ) -> InstallableResource {
+    ) -> UUID {
         if let x = get(cap: capability, kind: kind, resourceID: resourceID) {
             x.setLocalPath(url: localPath)
             x.refreshSizeFromDisk()
-            try? ctx.save()
-            return x
+            try? modelContext.save()
+            return x.id
         } else {
             return create(
                 capability: capability,
@@ -50,13 +56,13 @@ struct InstallableResourceRepo {
         kind: ProviderKind,
         resourceID: String,
         localPath: URL
-    ) -> InstallableResource {
+    ) -> UUID {
         let x = InstallableResource.make(capability: capability, providerKind: kind, resourceID: resourceID)
         x.setLocalPath(url: localPath)
         x.refreshSizeFromDisk()
-        ctx.insert(x)
-        try? ctx.save()
-        return x
+        modelContext.insert(x)
+        try? modelContext.save()
+        return x.id
     }
 
     /// Delete only the local payload (file or directory) for the installable resource and keep the DB row.
@@ -73,7 +79,7 @@ struct InstallableResourceRepo {
             try FileManager.default.removeItem(at: url)
             // Recompute size (will become 0) and persist
             x.refreshSizeFromDisk()
-            try? ctx.save()
+            try? modelContext.save()
             return true
         } catch {
             // If removal fails, leave the record as-is
@@ -94,8 +100,8 @@ struct InstallableResourceRepo {
         if removeFiles, let url = x.getLocalUrl() {
             _ = try? FileManager.default.removeItem(at: url)
         }
-        ctx.delete(x)
-        try? ctx.save()
+        modelContext.delete(x)
+        try? modelContext.save()
         return true
     }
 
@@ -115,14 +121,14 @@ struct InstallableResourceRepo {
             pred = #Predicate { $0.providerKindRaw == kind.rawValue }
         }
         let fd = FetchDescriptor<InstallableResource>(predicate: pred)
-        if let all = try? ctx.fetch(fd) {
+        if let all = try? modelContext.fetch(fd) {
             for x in all {
                 if removeFiles, let url = x.getLocalUrl() {
                     _ = try? FileManager.default.removeItem(at: url)
                 }
-                ctx.delete(x)
+                modelContext.delete(x)
             }
-            try? ctx.save()
+            try? modelContext.save()
         }
     }
 }

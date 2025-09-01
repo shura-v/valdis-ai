@@ -1,5 +1,5 @@
 //
-//  SecretAwareRepository.swift
+//  SecretRepo.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 12. 8. 2025..
@@ -9,11 +9,11 @@ import Foundation
 
 enum KeychainError: Error { case unexpectedStatus(OSStatus) }
 
-final class SecretRepository {
+final class SecretRepo {
     /// Сервис (scoping) для записей Keychain — используем bundle id приложения.
     private let service = Bundle.main.bundleIdentifier ?? "Valdis"
     
-    static let shared = SecretRepository()
+    static let shared = SecretRepo()
 
     func namespacedAccount(for key: String) -> String {
         return "\(service)::\(key)"

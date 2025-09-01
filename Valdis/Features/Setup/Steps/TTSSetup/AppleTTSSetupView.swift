@@ -8,6 +8,7 @@
 import AVFoundation
 import Observation
 import SwiftUI
+import SwiftData
 
 struct AppleTTSSetupView: View {
     @EnvironmentObject var deps: AppDependencies
@@ -19,7 +20,6 @@ struct AppleTTSSetupView: View {
 
     init(isValid: Binding<Bool>) {
         self._isValid = isValid
-        self._vm = State(initialValue: AppleTTSSetupVM())
     }
 
     var body: some View {

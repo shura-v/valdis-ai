@@ -22,7 +22,7 @@ import Foundation
 /// - make(...) — удобная фабрика для корректного создания объекта с таймстемпами
 @Model
 final class ProviderInstance {
-    var id: UUID = UUID()
+    var id: UUID = UUID.null
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
     var connectionTypeRaw: String = ConnectionType.local.rawValue
@@ -53,6 +53,7 @@ final class ProviderInstance {
         isDeviceBound: Bool = false
     ) -> ProviderInstance {
         let x = ProviderInstance()
+        x.id = UUID()
         x.capability = capability
         x.providerKind = providerKind
         x.connectionType = connectionType

@@ -65,6 +65,7 @@ struct OllamaModelSetupView: View {
                             Text(model).tag(model)
                         }
                     }
+                    .disabled(vm.isLoading || selection.llmProvider == nil)
                     if vm.missingPreviouslySelectedModel == vm.selectedModel {
                         Label(
                             "“\(vm.selectedModel)” isn’t available on this Ollama host. Install it or pick another model, then Refresh.",
@@ -80,23 +81,25 @@ struct OllamaModelSetupView: View {
             vm.selectedModel = selection.llm?.resourceID ?? ""
             isValid = !vm.selectedModel.isEmpty
         }
-        .task(id: selection.llm?.instanceId) {
-            selectedInstanceId = selection.llm?.instanceId
+        .task(id: selection.llmProvider?.id) {
+            selectedInstanceId = selection.llmProvider?.id
             await refetch()
         }
         .onChange(of: vm.selectedModel) { _, newModelID in
             isValid = !vm.selectedModel.isEmpty
-            if !newModelID.isEmpty, let kind = selection.llm?.providerKind {
+            if !newModelID.isEmpty, let kind = selection.llmProvider?.providerKind {
                 guard let instanceId = selectedInstanceId else {
                     assertionFailure("OllamaModelSetupView: selectedInstanceId is nil when applying selection.")
                     return
                 }
-                deps.applySelection(
-                    capability: .llm,
-                    providerKind: kind,
-                    instanceId: instanceId,
-                    resourceID: newModelID
-                )
+                Task {
+                    await deps.applySelection(
+                        capability: .llm,
+                        providerKind: kind,
+                        instanceId: instanceId,
+                        resourceID: newModelID
+                    )
+                }
             }
         }
     }
@@ -129,14 +132,12 @@ struct OllamaModelSetupView: View {
     // MARK: - Actions
     @MainActor
     func refetch() async {
-        if let instanceId = selectedInstanceId,
-            let instance = deps.providerInstances.get(id: instanceId)
-        {
+        if let provider = selection.llmProvider {
             await vm.fetchModels(
                 deps: deps,
-                kind: selection.llm?.providerKind,
-                baseURL: instance.baseURL,
-                keychainRef: instance.keychainRef
+                kind: provider.providerKind,
+                baseURL: provider.baseURL,
+                keychainRef: provider.keychainRef
             )
         }
     }

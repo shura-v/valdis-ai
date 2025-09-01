@@ -33,14 +33,11 @@ struct OllamaSetupView: View {
             }
         }
         .onDisappear { vm.cancelPendingChecks() }
-        .task(id: selection.llm?.instanceId) {
-            selectedInstanceId = selection.llm?.instanceId
-            if let id = selectedInstanceId,
-                let inst = deps.providerInstances.get(id: id)
-            {
-                vm.attachInstance(instance: inst)
-                await checkConnection()
-            }
+        .task(id: selection.llmProvider?.id) {
+            selectedInstanceId = selection.llmProvider?.id
+            vm.baseURL = selection.llmProvider?.baseURL ?? ""
+            vm.keychainRef = selection.llmProvider?.keychainRef ?? ""
+            await checkConnection()
         }
     }
 
@@ -187,25 +184,25 @@ struct OllamaSetupView: View {
     /// Poke = consciously select current instance and then verify connectivity
     @MainActor
     private func onPoke() async {
-        persistOllamaInstance()
+        await persistOllamaInstance()
         await checkConnection()
     }
 
     /// We do not mutate `selectedInstanceId` here. Poke persists to SwiftData (RoleSelection/LastInstance),
     /// and SelectionContextProvider projects that change back to the parent which updates the binding.
     @MainActor
-    private func persistOllamaInstance() {
+    private func persistOllamaInstance() async {
         guard let existing = selectedInstanceId else {
             assertionFailure(
                 "persistOllamaInstance(): selectedInstanceId is nil. This screen expects SelectionContext.llm?.instanceId to be set before persisting."
             )
             return
         }
-        _ = deps.providerInstances.edit(
+        _ = await deps.providerInstances.edit(
             id: existing,
             baseURL: vm.baseURL,
             secret: vm.keychainRef.isEmpty ? vm.bearer : nil
         )
-        deps.applySelection(capability: .llm, providerKind: .ollama, instanceId: existing)
+        await deps.applySelection(capability: .llm, providerKind: .ollama, instanceId: existing)
     }
 }

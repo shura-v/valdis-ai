@@ -16,7 +16,7 @@ struct LLMModelSetupView: View {
 
     var body: some View {
         Group {
-            if let kind = selection.llm?.providerKind {
+            if let kind = selection.llmProvider?.providerKind {
                 switch kind {
                 case .ollama:
                     OllamaModelSetupView(isValid: $isValid)

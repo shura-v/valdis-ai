@@ -5,9 +5,7 @@
 //  Created by Alexander Vlasov on 20. 8. 2025..
 //
 
-
 import SwiftUI
-
 
 /// Глобальный валидатор настроек.
 /// ObservableObject с опубликованным множеством невалидных шагов.
@@ -45,7 +43,7 @@ final class SetupHealthCheck: ObservableObject {
         // Берём UI‑связанные объекты на MainActor и уносим только Sendable значения наружу
         let llmContext = await MainActor.run { () -> (facade: LLMFacadeType, wanted: String)? in
             if let llmSel = selection.llm,
-               let instance = deps.providerInstances.get(id: llmSel.instanceId) {
+               let instance = selection.llmProvider {
                 let facade = deps.makeLLMFacade(for: instance)
                 return (facade, llmSel.resourceID)
             } else {
@@ -79,41 +77,29 @@ final class SetupHealthCheck: ObservableObject {
         if sttModel.isEmpty {
             await insertNextInvalid(.stt)
         } else {
-            let url = await MainActor.run {
-                deps.installables
-                    .get(cap: .stt, kind: .whisper, resourceID: sttModel)?
-                    .getLocalUrl()
-            }
+            let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
             let size: Int64 = url?.size() ?? 0
             if size <= 0 { await insertNextInvalid(.stt) }
         }
     }
 
     private func checkTTS(selection: SelectionContext) async {
-        let ttsContext = await MainActor.run { () -> (facade: TTSFacadeType, lang: String, voiceId: String?)? in
-            guard let ttsSel = selection.tts,
-                  let instance = deps.providerInstances.get(id: ttsSel.instanceId) else {
-                return nil
-            }
-            let facade = deps.makeTTSFacade(for: instance)
-            let lang = ttsSel.resourceID
-            var voiceId: String? = nil
-            if let snap = deps.roleSelection.get(capability: .tts), !snap.paramsJSON.isEmpty,
-               let params = try? JSONDecoder().decode(AppleTTSParams.self, from: snap.paramsJSON) {
-                voiceId = params.voiceId
-            }
-            return (facade, lang, voiceId)
-        }
+        // Достаём из UI только безопасные значения на мейне
+        let instance = selection.ttsProvider
+        let lang = selection.tts?.resourceID ?? ""
+        let voiceId = selection.tts?.params?.voiceId
 
-        guard let (ttsFacade, lang, voiceId) = ttsContext else {
+        guard let instance else {
             await insertNextInvalid(.tts)
             return
         }
-
         if lang.isEmpty {
             await insertNextInvalid(.tts)
             return
         }
+
+        // Фасад собираем на MainActor (deps — MainActor‑isolated)
+        let ttsFacade = await deps.makeTTSFacade(for: instance)
 
         do {
             let voices = try await ttsFacade.listVoices()

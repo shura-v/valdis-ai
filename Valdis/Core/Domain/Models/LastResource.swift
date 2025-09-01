@@ -10,7 +10,7 @@ import Foundation
 
 /// LastResource — «липкая память» для выбранного ресурса в рамках конкретного инстанса.
 /// Зачем нужна:
-/// - хранит последний ресурс (модель/голос) и его параметры для данного ProviderInstance
+/// - хранит последний ресурс (модель/язык TTS) и его параметры для данного ProviderInstance (например, голос TTS)
 /// - используется UI для предзаполнения при переключениях; НЕ влияет на запуск напрямую
 /// Поля:
 /// - instanceId — ссылочный идентификатор на ProviderInstance.id (UUID)
@@ -21,8 +21,8 @@ import Foundation
 /// - активная конфигурация живёт в RoleSelection; LastResource — только подсказка (draft)
 
 @Model final class LastResource {
-    var id: UUID = UUID()
-    var instanceId: UUID = UUID()      // ProviderInstance.id
+    var id: UUID = UUID.null
+    var instanceId: UUID = UUID.null     // ProviderInstance.id
     var resourceID: String = ""       // канонический id (напр. whisper-large-v3_turbo_954MB)
     var paramsJSON: Data = Data.init()
     var updatedAt: Date = Date.init()
@@ -36,6 +36,7 @@ import Foundation
         paramsJSON: Data?
     ) -> LastResource {
         let x = LastResource()
+        x.id = UUID()
         x.instanceId = instanceId
         x.resourceID = resourceID
         x.paramsJSON = paramsJSON ?? Data()

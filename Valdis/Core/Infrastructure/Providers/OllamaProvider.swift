@@ -7,10 +7,16 @@
 
 import Foundation
 
+
+struct TagsResponse: Decodable {
+    struct Tag: Decodable { let name: String }
+    let models: [Tag]
+}
+
 final class OllamaProvider: LLMProvider {
     let baseURL: String
     private let bearer: String?
-    let secretRepo = SecretRepository.shared
+    let secretRepo = SecretRepo.shared
 
     init(baseURL: String, keychainRef: String = "", credentials: String = "") throws {
         self.baseURL = baseURL
@@ -33,11 +39,6 @@ final class OllamaProvider: LLMProvider {
         return req
     }
     
-    struct TagsResponse: Decodable {
-        struct Tag: Decodable { let name: String }
-        let models: [Tag]
-    }
-    
     func listModels() async throws -> [String] {
         guard let req = makeRequest(path: "/api/tags") else { throw URLError(.badURL) }
         let (data, resp) = try await URLSession.shared.data(for: req)
@@ -51,5 +52,48 @@ final class OllamaProvider: LLMProvider {
    
     func probeConnection() async throws {
         _ = try await listModels()
+    }
+    
+    func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            Task {
+                struct GenerateRequest: Encodable { let model: String; let prompt: String; let stream: Bool = true }
+                struct GenerateChunk: Decodable { let response: String?; let done: Bool? }
+                do {
+                    guard var req = makeRequest(path: "/api/generate") else { throw URLError(.badURL) }
+                    req.httpMethod = "POST"
+                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    // Streaming requests can take long; override the short default
+                    req.timeoutInterval = 60 * 10
+
+                    let prompt = promptParts.joined(separator: "\n\n")
+                    req.httpBody = try JSONEncoder().encode(GenerateRequest(model: model, prompt: prompt))
+
+                    let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+                    guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                        throw URLError(.badServerResponse)
+                    }
+
+                    for try await line in bytes.lines {
+                        if Task.isCancelled { break }
+                        if line.isEmpty { continue }
+                        guard let data = line.data(using: .utf8) else { continue }
+                        let chunk = try JSONDecoder().decode(GenerateChunk.self, from: data)
+                        if let delta = chunk.response, !delta.isEmpty {
+                            continuation.yield(.token(LLMStreamToken(textChunk: delta)))
+                        }
+                        if chunk.done == true {
+                            continuation.yield(.done)
+                            break
+                        }
+                    }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
     }
 }

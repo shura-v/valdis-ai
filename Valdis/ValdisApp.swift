@@ -50,7 +50,10 @@ struct ValdisApp: App {
         let localConfig = ModelConfiguration("local", schema: localSchema)
 
         do {
-            let container = try ModelContainer(for: schema, configurations: [cloudConfig, localConfig])
+            let container = try ModelContainer(
+                for: schema,
+                configurations: [cloudConfig, localConfig]
+            )
             self.modelContainer = container
 
             let context = ModelContext(self.modelContainer)
@@ -59,18 +62,28 @@ struct ValdisApp: App {
                 // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
                 do {
                     // Delete child/leaf entities first, then parents
-                    for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<LastResource>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<LastInstance>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
+                    for x in try context.fetch(
+                        FetchDescriptor<InstallableResource>()
+                    ) { context.delete(x) }
+                    for x in try context.fetch(FetchDescriptor<LastResource>())
+                    { context.delete(x) }
+                    for x in try context.fetch(FetchDescriptor<LastInstance>())
+                    { context.delete(x) }
+                    for x in try context.fetch(FetchDescriptor<RoleSelection>())
+                    { context.delete(x) }
+                    for x in try context.fetch(
+                        FetchDescriptor<ProviderInstance>()
+                    ) { context.delete(x) }
                     try context.save()
                 } catch {
                     assertionFailure("--reset-data failed: \(error)")
                 }
             }
 
-            let appDeps = AppDependencies(modelContext: context, appSettings: AppSettings.shared)
+            let appDeps = AppDependencies(
+                container: modelContainer,
+                appSettings: AppSettings.shared
+            )
             _deps = StateObject(wrappedValue: appDeps)
 
             let appRouter = AppRouter(settings: appDeps.settings)
@@ -92,20 +105,32 @@ struct ValdisApp: App {
                 SelectionContextProvider {
                     RootView()
                         #if os(macOS)
-                            .overlay(ContentPresenterBinder(windowId: "root").allowsHitTesting(false))
+                            .overlay(
+                                ContentPresenterBinder(windowId: "root")
+                                    .allowsHitTesting(false)
+                            )
                         #else
-                            .sheet(isPresented: $presenter.sheetPresented, onDismiss: { presenter.handleDismiss() }) {
+                            .sheet(
+                                isPresented: $presenter.sheetPresented,
+                                onDismiss: { presenter.handleDismiss() }
+                            ) {
                                 if let item = presenter.item { item.build() }
                             }
                         #endif
                 }
+                #if os(macOS)
+                    .frame(minWidth: 600, minHeight: 400)
+                #endif
             }
             #if os(macOS)
-                Window("Aux", id: "aux") {
+                Window("", id: "aux") {
                     SelectionContextProvider {
                         AuxWindowHost()
                             .environmentObject(presenter)
-                            .overlay(ContentPresenterBinder(windowId: "aux").allowsHitTesting(false))
+                            .overlay(
+                                ContentPresenterBinder(windowId: "aux")
+                                    .allowsHitTesting(false)
+                            )
                     }
                 }
             #endif

@@ -49,7 +49,7 @@ final class WhisperSetupViewModel: ObservableObject {
                     }
                 }
             )
-            _ = deps.installables.edit(capability: .stt, kind: .whisper, resourceID: variant, localPath: localPath)
+            await deps.installables.edit(capability: .stt, kind: .whisper, resourceID: variant, localPath: localPath)
             statusText = "Done"
             errorMessage = nil
             return true

@@ -8,22 +8,19 @@
 import Foundation
 import SwiftData
 
-@MainActor
-struct LastResourceRepo {
-    let ctx: ModelContext
-
+@ModelActor
+actor LastResourceRepo {
     func get(instanceId: UUID) -> LastResource? {
         let fd = FetchDescriptor<LastResource>(predicate: #Predicate { $0.instanceId == instanceId })
-        return (try? ctx.fetch(fd))?.first
+        return (try? modelContext.fetch(fd))?.first
     }
 
-    @discardableResult
     func upsert(
         instanceId: UUID,
         resourceID: String,
         params: (any Encodable)? = nil,
         clearParams: Bool = false
-    ) -> LastResource {
+    ) {
         if let lr = get(instanceId: instanceId) {
             lr.resourceID = resourceID
             if clearParams {
@@ -32,16 +29,14 @@ struct LastResourceRepo {
                 lr.setParams(p)
             }
             lr.touch()
-            try? ctx.save()
-            return lr
+            try? modelContext.save()
         } else {
             let lr = LastResource.make(instanceId: instanceId, resourceID: resourceID)
             if let p = params {
                 lr.setParams(p)
             }
-            ctx.insert(lr)
-            try? ctx.save()
-            return lr
+            modelContext.insert(lr)
+            try? modelContext.save()
         }
     }
 }

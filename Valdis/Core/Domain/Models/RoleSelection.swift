@@ -15,18 +15,18 @@ import Foundation
 /// - одна запись на каждую capability (llm, stt, tts)
 /// Поля:
 /// - instanceId — ссылочный идентификатор на ProviderInstance.id (UUID)
-/// - resourceID — стабильный ID ресурса у провайдера (модель/голос), а не локальный путь
+/// - resourceID — стабильный ID ресурса у провайдера (модель/язык TTS), а не локальный путь
 /// - paramsJSON — сериализованные параметры под выбранный ресурс (temperature, language, pitch и т.п.)
 /// - updatedAt — таймстемп для LWW/сортировок; обновляется через touch()
 /// Принцип работы:
 /// - UI может предзаполнять выбор через LastInstance/LastResource, но RoleSelection меняется
 ///   только по явному действию пользователя (Apply/Start).
 @Model final class RoleSelection {
-    var id: UUID = UUID()
+    var id: UUID = UUID.null
     var capabilityRaw: String = Capability.llm.rawValue   // одна запись на роль
-    var instanceId: UUID = UUID()                          // ProviderInstance.id
-    var resourceID: String = ""                           // модель/voice-id
-    var paramsJSON: Data = Data.init()
+    var instanceId: UUID = UUID.null                      // ProviderInstance.id
+    var resourceID: String = ""                           // модель/язык TTS
+    var paramsJSON: Data = Data.init()                    // длина контекста/текущий голос итд.
     var updatedAt: Date = Date.init()
 
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }
@@ -41,6 +41,7 @@ import Foundation
         params: (any Encodable)? = nil
     ) -> RoleSelection {
         let x = RoleSelection()
+        x.id = UUID()
         x.capability = capability
         x.instanceId = instanceId
         x.resourceID = resourceID

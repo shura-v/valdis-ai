@@ -16,7 +16,9 @@ final class AppleSynthPlayback: NSObject, TTSPlayback, AVSpeechSynthesizerDelega
         synthesizer.delegate = self
     }
 
-    var isSpeaking: Bool { synthesizer.isSpeaking }
+    var isSpeaking: Bool {
+        synthesizer.isSpeaking
+    }
 
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)

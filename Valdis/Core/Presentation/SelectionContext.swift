@@ -7,15 +7,18 @@
 
 import Foundation
 
-struct RoleSelectionSnapshot: Sendable, Equatable {
+struct RoleSelectionSnapshot<P: Codable & Sendable & Equatable>: Sendable, Equatable {
     let instanceId: UUID
     let resourceID: String
+    let params: P?
     let updatedAt: Date
-    let providerKind: ProviderKind
 }
 
 final class SelectionContext: ObservableObject {
-    @Published var llm: RoleSelectionSnapshot?
-    @Published var stt: RoleSelectionSnapshot?
-    @Published var tts: RoleSelectionSnapshot?
+    @Published var llm: RoleSelectionSnapshot<LLMParams>?
+    @Published var stt: RoleSelectionSnapshot<STTParams>?
+    @Published var tts: RoleSelectionSnapshot<TTSParams>?
+    @Published var llmProvider: ProviderInstance?
+    @Published var sttProvider: ProviderInstance?
+    @Published var ttsProvider: ProviderInstance?
 }

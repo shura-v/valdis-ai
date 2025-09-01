@@ -77,7 +77,9 @@ struct WhisperSetupView: View {
             }
         }
         .alert("Delete model files?", isPresented: $showDeleteConfirm) {
-            Button("Delete", role: .destructive) { performDelete() }
+            Button("Delete", role: .destructive) {
+                Task { await performDelete() }
+            }
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("This will remove \(formatBytes(installedSize)) used by \"\(selectedModel)\" from your device.")
@@ -116,13 +118,16 @@ struct WhisperSetupView: View {
                                     assertionFailure("WhisperSetupView: selectedInstanceId is nil when applying selection.")
                                     return
                                 }
-                                deps.applySelection(
-                                    capability: .stt,
-                                    providerKind: .whisper,
-                                    instanceId: instanceId,
-                                    resourceID: selectedModel
-                                )
+                                Task {
+                                    await deps.applySelection(
+                                        capability: .stt,
+                                        providerKind: .whisper,
+                                        instanceId: instanceId,
+                                        resourceID: selectedModel
+                                    )
+                                }
                             }
+
                             // Recompute validity immediately
                             recomputeValidity(for: selectedModel)
                         }
@@ -233,10 +238,10 @@ struct WhisperSetupView: View {
     }
 
     @MainActor
-    private func performDelete() {
+    private func performDelete() async {
         guard !selectedModel.isEmpty,
-              deps.installables.get(cap: .stt, kind: .whisper, resourceID: selectedModel) != nil else { return }
-        deps.installables.delete(capability: .stt, kind: .whisper, resourceID: selectedModel)
+              await deps.installables.has(cap: .stt, kind: .whisper, resourceID: selectedModel) != nil else { return }
+        await deps.installables.delete(capability: .stt, kind: .whisper, resourceID: selectedModel)
         recomputeValidity(for: selectedModel)
     }
 
@@ -259,12 +264,7 @@ struct WhisperSetupView: View {
         let deps = self.deps
         
         validityTask = Task.detached(priority: .utility) {
-            let url = await MainActor.run {
-                deps.installables
-                    .get(cap: .stt, kind: .whisper, resourceID: modelID)?
-                    .getLocalUrl()
-            }
-            
+            let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: modelID)
             try? Task.checkCancellation()
             let size = url?.size() ?? 0
             try? Task.checkCancellation()
