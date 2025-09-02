@@ -36,7 +36,7 @@ final class ChatVM: ObservableObject {
         Task { try? await messages.insert(userMsg) }
 
         // 2) Acquire active LLM (facade + snapshot) from deps
-        guard let llm = deps.acquireCurrentLLM(from: selection) else {
+        guard let (llm, roleSelection) = deps.acquireCurrentLLM(from: selection) else {
             isBusy = false
             return
         }
@@ -50,21 +50,20 @@ final class ChatVM: ObservableObject {
             state: .streaming,
             createdAt: .init(),
             retryOfMessageId: UUID.null,
-            usedInstanceId: llm.instanceId,
-            usedResourceId: llm.resourceID
+            usedInstanceId: roleSelection.instanceId,
+            usedResourceId: roleSelection.resourceID
         )
         Task { try? await messages.insert(assistant) }
 
-        // 4) Build context + start stream in async task
-        let convoSummary = conversation.summary
-        Task {
-            let promptParts = await self.buildContext(summary: convoSummary, newUserText: userText)
+        // 4) Build prompt and start stream in async task
+        Task { @MainActor in
+            let promptParts = await self.buildPromptParts(newUserText: userText)
 
-            let (streamId, stream) = await llm.facade.startStreamingCompletion(
-                model: llm.resourceID,
+            let (streamId, stream) = await llm.startStreamingCompletion(
+                model: roleSelection.resourceID,
                 promptParts: promptParts
             )
-            self.inflight[streamId] = (assistant.id, llm.facade)
+            self.inflight[streamId] = (assistant.id, llm)
 
             do {
                 for try await ev in stream {
@@ -106,7 +105,7 @@ final class ChatVM: ObservableObject {
             let convoId = original.conversationId
 
             // Choose model for retry
-            guard let llm = deps.acquireCurrentLLM(from: selection) else {
+            guard let (llm, roleSelection) = deps.acquireCurrentLLM(from: selection) else {
                 // No active selection → treat as UI error only; do not create a retry message
                 return
             }
@@ -120,19 +119,19 @@ final class ChatVM: ObservableObject {
                 state: .streaming,
                 createdAt: .init(),
                 retryOfMessageId: original.id,
-                usedInstanceId: llm.instanceId,
-                usedResourceId: llm.resourceID
+                usedInstanceId: roleSelection.instanceId,
+                usedResourceId: roleSelection.resourceID
             )
             try? await self.messages.insert(retryMsg)
 
-            // Build context (history already in storage)
-            let promptParts = await self.buildContext(summary: "", newUserText: "")
+            // Build prompt without summary (context TBD)
+            let promptParts = await self.buildPromptParts(newUserText: "")
 
-            let (streamId, stream) = await llm.facade.startStreamingCompletion(
-                model: llm.resourceID,
+            let (streamId, stream) = await llm.startStreamingCompletion(
+                model: roleSelection.resourceID,
                 promptParts: promptParts
             )
-            self.inflight[streamId] = (retryMsg.id, llm.facade)
+            self.inflight[streamId] = (retryMsg.id, llm)
 
             do {
                 for try await ev in stream {
@@ -160,10 +159,11 @@ final class ChatVM: ObservableObject {
 
     // MARK: - Tiny helpers
 
-    private func buildContext(summary: String, newUserText: String) async -> [String] {
+    private func buildPromptParts(newUserText: String) async -> [String] {
         var parts: [String] = []
-        if !summary.isEmpty { parts.append("[summary]\n\(summary)") }
-        parts.append("user: \(newUserText)")
+        if !newUserText.isEmpty {
+            parts.append("user: \(newUserText)")
+        }
         return parts
     }
 }

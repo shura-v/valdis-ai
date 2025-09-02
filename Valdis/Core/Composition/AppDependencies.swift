@@ -22,11 +22,11 @@ final class AppDependencies: ObservableObject {
 
     // MARK: - Repositories (lazy — created on first access)
     lazy var providerInstances = ProviderInstanceRepo(modelContainer: modelContainer)
-    lazy var roleSelection    = RoleSelectionRepo(modelContainer: modelContainer)
-    lazy var lastInstance     = LastInstanceRepo(modelContainer: modelContainer)
-    lazy var lastResource     = LastResourceRepo(modelContainer: modelContainer)
-    lazy var installables     = InstallableResourceRepo(modelContainer: modelContainer)
-    
+    lazy var roleSelection = RoleSelectionRepo(modelContainer: modelContainer)
+    lazy var lastInstance = LastInstanceRepo(modelContainer: modelContainer)
+    lazy var lastResource = LastResourceRepo(modelContainer: modelContainer)
+    lazy var installables = InstallableResourceRepo(modelContainer: modelContainer)
+
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
         // LLM: create a local Ollama instance if nothing is selected yet
         if selection.llm == nil {
@@ -44,7 +44,10 @@ final class AppDependencies: ObservableObject {
 
         // STT: bootstrap Whisper if absent
         if selection.stt == nil {
-            let sttId = await providerInstances.create(capability: .stt, providerKind: .whisper)
+            let sttId = await providerInstances.create(
+                capability: .stt,
+                providerKind: .whisper
+            )
             await applySelection(
                 capability: .stt,
                 providerKind: .whisper,
@@ -54,7 +57,10 @@ final class AppDependencies: ObservableObject {
 
         // TTS: bootstrap Apple TTS if absent
         if selection.tts == nil {
-            let ttsId = await providerInstances.create(capability: .tts, providerKind: .apple)
+            let ttsId = await providerInstances.create(
+                capability: .tts,
+                providerKind: .apple
+            )
             await applySelection(
                 capability: .tts,
                 providerKind: .apple,
@@ -64,52 +70,98 @@ final class AppDependencies: ObservableObject {
     }
 
     func makeLLMFacade(for instance: ProviderInstance) -> LLMFacadeType {
-        LLMFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef)
+        LLMFacade(
+            kind: instance.providerKind,
+            baseURL: instance.baseURL,
+            keychainRef: instance.keychainRef
+        )
     }
 
-    func makeLLMFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "",  credentials: String = "") -> LLMFacadeType {
-        LLMFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
+    func makeLLMFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "")
+        -> LLMFacadeType
+    {
+        LLMFacade(
+            kind: kind,
+            baseURL: baseURL,
+            keychainRef: keychainRef,
+            credentials: credentials
+        )
     }
 
     // MARK: - STT Facade
     func makeSTTFacade(for instance: ProviderInstance) -> STTFacadeType {
-        STTFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef)
+        STTFacade(
+            kind: instance.providerKind,
+            baseURL: instance.baseURL,
+            keychainRef: instance.keychainRef
+        )
     }
 
-    func makeSTTFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "") -> STTFacadeType {
-        STTFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
+    func makeSTTFacade(
+        kind: ProviderKind,
+        baseURL: String = "",
+        keychainRef: String = "",
+        credentials: String = ""
+    ) -> STTFacadeType {
+        STTFacade(
+            kind: kind,
+            baseURL: baseURL,
+            keychainRef: keychainRef,
+            credentials: credentials
+        )
     }
-    
+
     // MARK: - TTS Facade
     func makeTTSFacade(for instance: ProviderInstance) async -> TTSFacadeType {
-        await TTSFacade(kind: instance.providerKind, baseURL: instance.baseURL, keychainRef: instance.keychainRef, credentials: "")
+        await TTSFacade(
+            kind: instance.providerKind,
+            baseURL: instance.baseURL,
+            keychainRef: instance.keychainRef,
+            credentials: ""
+        )
     }
 
-    func makeTTSFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "") async -> TTSFacadeType {
-        await TTSFacade(kind: kind, baseURL: baseURL, keychainRef: keychainRef, credentials: credentials)
+    func makeTTSFacade(
+        kind: ProviderKind,
+        baseURL: String = "",
+        keychainRef: String = "",
+        credentials: String = ""
+    ) async -> TTSFacadeType {
+        await TTSFacade(
+            kind: kind,
+            baseURL: baseURL,
+            keychainRef: keychainRef,
+            credentials: credentials
+        )
     }
 
     @MainActor
-    func acquireCurrentLLM(from selection: SelectionContext)
-      -> (facade: any LLMFacadeType, instanceId: UUID, resourceID: String)? {
-        guard let llmSel = selection.llm, let inst = selection.llmProvider else { return nil }
-        return (makeLLMFacade(for: inst), llmSel.instanceId, llmSel.resourceID)
+    func acquireCurrentLLM(from selection: SelectionContext) -> (
+        facade: any LLMFacadeType, RoleSelectionSnapshot<LLMParams>
+    )? {
+        guard let llmSel = selection.llm, let inst = selection.llmProvider
+        else { return nil }
+        return (makeLLMFacade(for: inst), llmSel)
     }
 
     @MainActor
-    func acquireCurrentSTT(from selection: SelectionContext)
-      -> (facade: any STTFacadeType, instanceId: UUID, resourceID: String)? {
-        guard let sttSel = selection.stt, let inst = selection.sttProvider else { return nil }
-        return (makeSTTFacade(for: inst), sttSel.instanceId, sttSel.resourceID)
+    func acquireCurrentSTT(from selection: SelectionContext) -> (
+        facade: any STTFacadeType, RoleSelectionSnapshot<STTParams>
+    )? {
+        guard let sttSel = selection.stt, let inst = selection.sttProvider
+        else { return nil }
+        return (makeSTTFacade(for: inst), sttSel)
     }
-    
+
     @MainActor
-    func acquireCurrentTTS(from selection: SelectionContext) async
-      -> (facade: any TTSFacadeType, instanceId: UUID, resourceID: String)? {
-        guard let ttsSel = selection.tts, let inst = selection.ttsProvider else { return nil }
-        return (await makeTTSFacade(for: inst), ttsSel.instanceId, ttsSel.resourceID)
+    func acquireCurrentTTS(from selection: SelectionContext) async -> (
+        facade: any TTSFacadeType, RoleSelectionSnapshot<TTSParams>
+    )? {
+        guard let ttsSel = selection.tts, let inst = selection.ttsProvider
+        else { return nil }
+        return (await makeTTSFacade(for: inst), ttsSel)
     }
-    
+
     // MARK: - Apply & remember (single entry point for UI)
     /// Applies a selection for the given capability and synchronously updates LastInstance/LastResource.
     /// - Parameters:
@@ -135,8 +187,9 @@ final class AppDependencies: ObservableObject {
             params: params,
             clearParams: clearParams
         )
- 
-        let kind = await providerInstances.getKind(id: instanceId) ?? providerKind
+
+        let kind =
+            await providerInstances.getKind(id: instanceId) ?? providerKind
         await lastInstance.upsert(
             capability: capability,
             providerKind: kind,

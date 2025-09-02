@@ -18,6 +18,7 @@ struct SelectionContextProvider<Content: View>: View {
     @StateObject private var store = SelectionContext()
     @EnvironmentObject private var deps: AppDependencies
     @Environment(\.modelContext) private var modelContext
+    @State private var isReady = false
     
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
@@ -38,17 +39,34 @@ struct SelectionContextProvider<Content: View>: View {
     }
     
     var body: some View {
-        content
-            .environmentObject(store)
-            .task {
-                await deps.bootstrapSelectionsIfNeeded(store)
-                await MainActor.run { sync() }
+        ZStack {
+            if isReady {
+                content
+            } else {
+                ProgressView("Preparing Valdis…")
+                    .controlSize(.large)
+                    .padding()
             }
-            .onChange(of: llmSel.first?.updatedAt) { sync() }
-            .onChange(of: sttSel.first?.updatedAt) { sync() }
-            .onChange(of: ttsSel.first?.updatedAt) { sync() }
+        }
+        .environmentObject(store)
+        .task {
+            // 1) Do an initial sync from whatever is already in the store
+            await MainActor.run {
+                sync()
+                isReady = true
+            }
+            // 2) Then perform bootstrap; changes will retrigger sync via onChange
+            await deps.bootstrapSelectionsIfNeeded(store)
+            await MainActor.run { sync() }
+        }
+        // React both to insertion (count change) and updates (updatedAt change)
+        .onChange(of: llmSel.count) { sync() }
+        .onChange(of: sttSel.count) { sync() }
+        .onChange(of: ttsSel.count) { sync() }
+        .onChange(of: llmSel.first?.updatedAt) { sync() }
+        .onChange(of: sttSel.first?.updatedAt) { sync() }
+        .onChange(of: ttsSel.first?.updatedAt) { sync() }
     }
-    
     
     @MainActor
     private func sync() {

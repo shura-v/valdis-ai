@@ -9,11 +9,12 @@ import SwiftUI
 
 /// Глобальный валидатор настроек.
 /// ObservableObject с опубликованным множеством невалидных шагов.
+@MainActor
 final class SetupHealthCheck: ObservableObject {
-    @Published var invalidSteps: Set<SetupStep> = []
-    private var nextInvalidSteps: Set<SetupStep> = []
-    
     private let deps: AppDependencies
+
+    @Published var invalidSteps: Set<SetupStep> = []
+
     init(deps: AppDependencies) {
         self.deps = deps
     }
@@ -21,98 +22,82 @@ final class SetupHealthCheck: ObservableObject {
     /// Пересчитать валидность на основе текущего выбора.
     /// Дёргай откуда угодно: `await healthCheck.refreshAll(using: selection)`
     func refreshAll(using selection: SelectionContext) async {
-        // Сбрасываем буфер
-        await MainActor.run { self.nextInvalidSteps.removeAll() }
+        var next: Set<SetupStep> = []
 
-        // Поочерёдные проверки
-        await checkProviderAndModel(selection: selection)
-        await checkSTT(selection: selection)
-        await checkTTS(selection: selection)
+        let providerIssues = await checkProviderAndModel(selection: selection)
+        next.formUnion(providerIssues)
 
-        // Публикуем буфер одним присваиванием
-        await MainActor.run { self.invalidSteps = self.nextInvalidSteps }
-    }
-    
-    @MainActor
-    private func insertNextInvalid(_ step: SetupStep) {
-        nextInvalidSteps.insert(step)
+        let sttIssues = await checkSTT(selection: selection)
+        next.formUnion(sttIssues)
+
+        let ttsIssues = await checkTTS(selection: selection)
+        next.formUnion(ttsIssues)
+
+        self.invalidSteps = next
     }
 
     // MARK: - Checks
-    private func checkProviderAndModel(selection: SelectionContext) async {
-        // Берём UI‑связанные объекты на MainActor и уносим только Sendable значения наружу
-        let llmContext = await MainActor.run { () -> (facade: LLMFacadeType, wanted: String)? in
-            if let llmSel = selection.llm,
-               let instance = selection.llmProvider {
-                let facade = deps.makeLLMFacade(for: instance)
-                return (facade, llmSel.resourceID)
-            } else {
-                return nil
-            }
-        }
+    private func checkProviderAndModel(selection: SelectionContext) async -> Set<SetupStep> {
+        var bad: Set<SetupStep> = []
 
-        if let (llm, wanted) = llmContext {
+        // Берём UI‑связанные объекты на MainActor и уносим только Sendable значения наружу
+        let ctx = deps.acquireCurrentLLM(from: selection)
+
+        if let (llm, roleSelection) = ctx {
             // 1) Провайдер пингуется
             do { try await llm.probeConnection() } catch {
-                await insertNextInvalid(.provider)
+                bad.insert(.provider)
             }
             // 2) Выбранная модель присутствует у провайдера
             do {
                 let models = try await llm.listModels()
-                if wanted.isEmpty || !models.contains(wanted) {
-                    await insertNextInvalid(.model)
+                if roleSelection.resourceID.isEmpty || !models.contains(roleSelection.resourceID) {
+                    bad.insert(.model)
                 }
             } catch {
-                await insertNextInvalid(.model)
+                bad.insert(.model)
             }
         } else {
             // 3) Не выбран провайдер или модель
-            await insertNextInvalid(.provider)
-            await insertNextInvalid(.model)
+            bad.formUnion([.provider, .model])
         }
+        return bad
     }
 
-    private func checkSTT(selection: SelectionContext) async {
-        let sttModel: String = await MainActor.run { selection.stt?.resourceID ?? "" }
+    private func checkSTT(selection: SelectionContext) async -> Set<SetupStep> {
+        var bad: Set<SetupStep> = []
+        let sttModel: String = selection.stt?.resourceID ?? ""
         if sttModel.isEmpty {
-            await insertNextInvalid(.stt)
+            bad.insert(.stt)
         } else {
             let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
             let size: Int64 = url?.size() ?? 0
-            if size <= 0 { await insertNextInvalid(.stt) }
+            if size <= 0 { bad.insert(.stt) }
         }
+        return bad
     }
 
-    private func checkTTS(selection: SelectionContext) async {
+    private func checkTTS(selection: SelectionContext) async -> Set<SetupStep> {
+        var bad: Set<SetupStep> = []
         // Достаём из UI только безопасные значения на мейне
-        let instance = selection.ttsProvider
-        let lang = selection.tts?.resourceID ?? ""
-        let voiceId = selection.tts?.params?.voiceId
+        let ctx = await deps.acquireCurrentTTS(from: selection)
 
-        guard let instance else {
-            await insertNextInvalid(.tts)
-            return
-        }
-        if lang.isEmpty {
-            await insertNextInvalid(.tts)
-            return
-        }
-
-        // Фасад собираем на MainActor (deps — MainActor‑isolated)
-        let ttsFacade = await deps.makeTTSFacade(for: instance)
-
-        do {
-            let voices = try await ttsFacade.listVoices()
-            let base = baseLang(lang)
-            let matching = voices.filter { baseLang($0.language) == base }
-            if matching.isEmpty {
-                await insertNextInvalid(.tts)
-            } else if let v = voiceId, !v.isEmpty, !matching.contains(where: { $0.id == v }) {
-                await insertNextInvalid(.tts)
+        if let (tts, roleSelection) = ctx,
+           let voice = roleSelection.params?.voiceId {
+            do {
+                let voices = try await tts.listVoices()
+                let base = baseLang(roleSelection.resourceID)
+                let matching = voices.filter { baseLang($0.language) == base }
+                if matching.isEmpty {
+                    bad.insert(.tts)
+                } else if !voice.isEmpty, !matching.contains(where: { $0.id == voice }) {
+                    bad.insert(.tts)
+                }
+            } catch {
+                bad.insert(.tts)
             }
-        } catch {
-            await insertNextInvalid(.tts)
         }
+        return bad
     }
 
     // MARK: - Helpers
