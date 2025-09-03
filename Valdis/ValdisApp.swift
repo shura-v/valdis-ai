@@ -97,7 +97,7 @@ struct ValdisApp: App {
     @MainActor var body: some Scene {
         Group {
             WindowGroup("Root", id: "root") {
-                SelectionContextProvider {
+                SelectionContextProvider(shouldBootstrapIfNeeded: true) {
                     RootView()
                         #if os(macOS)
                             .overlay(
@@ -119,7 +119,7 @@ struct ValdisApp: App {
             }
             #if os(macOS)
                 Window("", id: "aux") {
-                    SelectionContextProvider {
+                    SelectionContextProvider(shouldBootstrapIfNeeded: false) {
                         AuxWindowHost()
                             .environmentObject(presenter)
                             .overlay(
