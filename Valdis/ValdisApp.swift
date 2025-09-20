@@ -17,6 +17,7 @@ struct ValdisApp: App {
     @StateObject private var modalRouter: ModalRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
     @StateObject private var presenter = ContentPresenter()
+    @StateObject private var assistantService = AssistantService()
 
     init() {
         if CommandLine.arguments.contains("--reset-settings") {
@@ -136,5 +137,6 @@ struct ValdisApp: App {
         .environmentObject(modalRouter)
         .environmentObject(setupHealthCheck)
         .environmentObject(presenter)
+        .environmentObject(assistantService)
     }
 }

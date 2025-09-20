@@ -1,0 +1,396 @@
+assistant_reminder:
+  name: Valdis-Architecture-Reminder
+  version: "2025-08-29"
+  purpose: >
+    Pin core decisions for the text MVP and near-future Audio/Unity so answers stay consistent.
+
+  priorities:
+    target_platforms: ["macOS", "iOS"]      # Unity позже
+    mvp_scope: "text_chat"                  # стриминг, Stop, Retry, rolling summary
+    memory: "v0 rolling summary; no Preferences"
+    unity: "later (single avatar + lipsync; RPM anims ready)"
+
+  enums:
+    Capability: ["llm", "stt", "tts"]
+    ProviderKind: ["ollama", "apple", "whisper"]
+
+  sources:
+    llm_source: "ollama"
+    stt_source: "WhisperKit"
+    tts_source: "apple"                     # включим в Audio mode
+
+  role_selection_contract:
+    one_record_per_capability: true
+    fields:
+      capabilityRaw: "llm|stt|tts"
+      instanceId: "UUID of ProviderInstance (no default generation)"
+      resourceID: "String (LLM/STT = model; TTS = language BCP-47)"
+      paramsJSON: "optional JSON blob (capability-scoped)"
+      updatedAt: "ISO8601"
+    invariants:
+      - "Exactly one RoleSelection per capability"
+      - "instanceId must point to an existing ProviderInstance"
+      - "TTS: voice lives in paramsJSON (secondary), NOT in resourceID"
+    examples:
+      llm:
+        instanceId: "<uuid-ollama>"
+        resourceID: "llama3.1:8b"
+        paramsJSON: {}                      # LLM params not used yet
+      stt:
+        instanceId: "<uuid-whisper>"
+        resourceID: "whisper-large-v3"
+        paramsJSON: {}                      # STT params not used yet
+      tts:
+        instanceId: "<uuid-apple>"
+        resourceID: "ru-RU"                 # language = resource
+        paramsJSON: { voiceId: "com.apple.ttsbundle.Milena-compact" }  # only voice for now
+
+  models:
+    Conversation:
+      fields: [id, title?, createdAt, updatedAt, summary]   # summary = rolling text (single string)
+    Message:
+      fields:
+        - id
+        - conversationId
+        - role: "user|assistant|system"
+        - text
+        - state: "streaming|complete|error|cancelled"
+        - createdAt
+        - retryOfMessageId?
+        - usedInstanceId?       # snapshot at generation start, for history only (not for retries)
+        - usedResourceId?       # snapshot at generation start, for history only (not for retries)
+
+  facades:
+    LLMFacade:
+      responsibility: "Stream completions from active RoleSelection(llm)"
+      input:
+        - "ContextBuilder output"
+        - "Snapshot: usedInstanceId, usedResourceId"
+      operations:
+        - start_streaming_completion(conversationId, promptParts): "returns streamId"
+        - cancel(streamId)
+      events: ["token(textChunk)", "done", "error(code,message)"]
+      guarantees:
+        - "Selection snapshot is frozen per stream"
+        - "Retry uses current selection (not snapshot)"
+      deps: ["SelectionService", "ProviderInstanceRepo", "OllamaClient"]
+
+    STTFacade:
+      responsibility: "Offline transcription (push-to-talk first)"
+      input:
+        - "Audio file/buffer"
+        - "RoleSelection(stt): instance=whisper, resourceID=model"
+      operations:
+        - transcribe(audioInput): "returns transcript text"
+      events: ["progress(optional)", "done(transcript)", "error(code,message)"]
+      deps: ["SelectionService", "WhisperKitClient"]
+
+    TTSFacade:        # подключим в Audio mode
+      responsibility: "Speak text via Apple TTS"
+      input:
+        - "text"
+        - "RoleSelection(tts): resourceID=language, paramsJSON.voiceId"
+      operations:
+        - speak(text): "returns playbackId"
+        - stop(playbackId)
+      events: ["willStart", "viseme(optional,later)", "didFinish", "error(code,message)"]
+      invariants:
+        - "voiceId stored in paramsJSON; changing voiceId does not change resourceID"
+      deps: ["SelectionService", "AppleTTSClient"]
+
+facade_construction_policy:
+  llm:
+    place: "server"
+    lifecycle: "per-run"
+    built_by: "GraphRunner at run start from SelectionService.active(llm)"
+  tts:
+    place: "client"
+    lifecycle: "long-lived"
+    built_by: "AssistantService on init or TTS change"
+  stt:
+    place: "client"
+    lifecycle: "long-lived"
+    built_by: "AssistantService (push-to-talk)"
+
+architecture:
+  services:
+    SelectionService:
+      responsibility: "Resolve active selection for capability; validate and recover if needed."
+      input: { capability: "llm|stt|tts" }
+      flow:
+        - "read RoleSelection(capability)"
+        - "if missing -> fallback: LastInstance(capability) + LastResource(instanceId)"
+        - "validate: instance exists, resourceID exists/installed"
+        - "normalize paramsJSON (no schema enforced yet)"
+      output:
+        ActiveSelection: { instanceId: "UUID", resourceID: "String", paramsJSON: "JSON" }
+      per_capability_rules:
+        llm: { providerKind: "ollama", resource: "model name (e.g., llama3.1:8b)" }
+        stt: { providerKind: "whisper", resource: "model name (e.g., whisper-large-v3)" }
+        tts:
+          providerKind: "apple"
+          resource: "language BCP-47 (e.g., ru-RU)"
+          params: "{ voiceId: '<voiceId>' }"
+          validation:
+            - "ensure Apple TTS available"
+            - "ensure voices list non-empty for language"
+            - "if voice missing/invalid -> pick defaultVoice(language) and update paramsJSON"
+      invariants:
+        - "Exactly one RoleSelection per capability at this time"
+        - "No autogenerated instanceId; must exist"
+        - "For TTS: language is resourceID, voice is in paramsJSON.voiceId"
+
+    DefaultsService:
+      responsibility: "Typed wrapper over UserDefaults."
+      keys:
+        isInitialSetupComplete: { type: "Bool", default: false }
+
+    AppSettings:
+      responsibility: "Single access point for simple app settings."
+      storage: "UserDefaults via DefaultsService"
+
+  repositories:
+    ProviderInstanceRepo:
+      responsibility: "CRUD provider instances (ollama/whisper/apple)."
+      ops: ["get(id)", "list()", "upsert(instance)", "delete(id)", "checkConnection(id)->status"]
+      cache: { strategy: "in-memory", invalidation: "on upsert/delete" }
+
+    InstallableResourceRepo:
+      responsibility: "Catalog & state of resources per instance."
+      ops:
+        - "listAvailable(instanceId)"
+        - "listInstalled(instanceId)"
+        - "markInstalled(instanceId, resourceID)"
+        - "markUninstalled(instanceId, resourceID)"
+        - "getMeta(instanceId, resourceID)->{sizeBytes?, contextWindow?}"
+      notes:
+        - "resourceID is String (e.g., 'llama3.1:8b', 'whisper-large-v3', 'ru-RU' for TTS)"
+
+    LastInstanceRepo:
+      responsibility: "Last chosen instanceId per capability (UX continuum)."
+      ops: ["get(capability)", "set(capability, instanceId)"]
+      invariant: "one record per capability"
+
+    LastResourceRepo:
+      responsibility: "Last chosen resourceID per instanceId."
+      ops: ["get(instanceId)", "set(instanceId, resourceID)"]
+      invariant: "one record per instanceId"
+
+    RoleSelectionRepo:
+      responsibility: "Single source of truth for active selection per capability."
+      ops: ["get(capability)", "set(capability, instanceId, resourceID, paramsJSON?)", "clear(capability)"]
+      constraints: ["unique(capability)"]
+      audit: ["updatedAt"]
+
+    SecretRepo:
+      responsibility: "Instance secrets (Bearer etc.)."
+      storage: "Keychain"
+      ops: ["getToken(instanceId)", "setToken(instanceId, token)", "deleteToken(instanceId)"]
+      invariant: "never logged"
+
+  errors:
+    - "SELECTION_MISSING"
+    - "PROVIDER_UNREACHABLE"
+    - "RESOURCE_NOT_INSTALLED"
+    - "SECRET_MISSING"
+    - "CONFLICTING_UPDATE"
+
+  app_wiring:
+    AppDependencies:
+      responsibility: "DI container / registry of singletons."
+      registers:
+        repos: ["ProviderInstanceRepo","InstallableResourceRepo","LastInstanceRepo","LastResourceRepo","RoleSelectionRepo","SecretRepo"]
+        services: ["SelectionService","DefaultsService"]
+        facades: ["LLMFacade","STTFacade","TTSFacade"]
+        factories: ["ProviderFactory"]
+      lifecycle: "Singletons; UI-bound on @MainActor"
+      notifications:
+        - "selection.changed(capability, instanceId, resourceID)"
+        - "provider.status(instanceId, status)"
+        - "resource.state(instanceId, resourceID, installed?)"
+
+  factories:
+    ProviderFactory:
+      responsibility: "Create provider clients from ProviderInstance."
+      inputs: ["ProviderInstance","SecretRepo"]
+      outputs:
+        ollamaClient: { when: "instance.kind == ollama", notes: "timeouts, baseURL, auth from Keychain" }
+        whisperKitClient: { when: "instance.kind == whisper" }
+        appleTTSClient:
+          when: "instance.kind == apple"
+          methods: ["isAvailable()->Bool", "listVoices(language:String)->[Voice]", "defaultVoice(for:String)->Voice?"]
+          notes: ["Use system APIs; do not log voice identifiers verbatim"]
+      policies:
+        - "Reachability/timeout defaults"
+        - "Map provider errors to unified error codes"
+        - "Never log secrets"
+
+  presentation:
+    AuxWindowHost:
+      responsibility: "Manage secondary windows/scenes."
+      operations: ["present(view,id?)","dismiss(id)","focus(id)"]
+      notes:
+        - "macOS: NSWindow/Scene; iOS: sheets/fullScreenCover"
+
+    ContentPresenter:
+      responsibility: "High-level router (Setup ↔ Main)."
+      state: { appMode: "setup|main", setupStep: "see SetupStep" }
+      operations: ["present(mode)","advanceSetup()","showMain()"]
+
+    ContentPresenterBinder:
+      responsibility: "Bind Presenter with ViewModels & DI."
+      binds:
+        - "inject dependencies from AppDependencies"
+        - "subscribe to repo/service changes and update UI"
+      guarantees: ["@MainActor UI", "no retain cycles"]
+
+  setup_flow:
+    SetupStep:
+      cases: ["welcome","call_llama","choose_models","done"]   # UI text in English
+      transitions:
+        welcome: { to: "call_llama", via: "Poke the LLaMA" }
+        call_llama: { to: "choose_models", condition: "connected == true" }
+        choose_models: { to: "done", condition: "RoleSelection.llm saved" }
+        done: { to: "main", effect: "DefaultsService.isInitialSetupComplete = true" }
+
+    SetupHealthCheck:
+      checks:
+        - id: "ollama.reachable"
+        - id: "ollama.models.listed"
+        - id: "storage.writeable"
+        - id: "whisperkit.available"
+        - id: "tts.apple.available"
+          when: "audio_mode_enabled OR RoleSelection(tts) exists"
+        - id: "tts.apple.voices.listed"
+          when: "audio_mode_enabled OR RoleSelection(tts) exists"
+          args: { language: "<RoleSelection(tts).resourceID>" }
+        - id: "tts.apple.voice.compatible"
+          when: "RoleSelection(tts).paramsJSON.voiceId != null"
+          args:
+            language: "<RoleSelection(tts).resourceID>"
+            voiceId: "<RoleSelection(tts).paramsJSON.voiceId>"
+
+  app_entry:
+    ValdisApp:
+      responsibility: "Application entry point."
+      boot:
+        - "init AppDependencies"
+        - "migrate SwiftData schema if needed"
+        - "read isInitialSetupComplete"
+        - "route: setup if false, else main"
+      environment_injection:
+        - "AppDependencies in Environment"
+        - "DefaultsService in Environment"
+      scenes:
+        - "Main window: Chat (last N, 'Load older')"
+        - "Aux windows via AuxWindowHost"
+
+  boot_sequence:
+    - "AppDependencies.init()"
+    - "ProviderInstanceRepo.preload()            # if bundling default instances"
+    - "SelectionService.validate(capability=llm) # non-blocking warn"
+    - "if !isInitialSetupComplete -> present(setup) else present(main)"
+
+  healthchecks:
+    on_boot:
+      - "ProviderInstanceRepo.checkConnection for active instances (non-blocking)"
+      - "SelectionService.validate(capability=llm) -> warn if missing"
+    quick_actions: ["Show setup view"]
+
+  threading:
+    main_actor: ["ContentPresenter","ContentPresenterBinder","UI-facing repos/services"]
+    background: ["health checks","listAvailable models","network IO","persistence"]
+    guarantees:
+      - "Repo writes serialized; emit change notifications for UI subscribers"
+
+  persistence:
+    stores:
+      swiftdata: ["ProviderInstance","InstallableResource","RoleSelection","LastInstance","LastResource","Conversation","Message"]
+      keychain: ["SecretRepo (tokens)"]
+      userdefaults: ["DefaultsService.isInitialSetupComplete"]
+
+  di_wiring:
+    LLMFacade.deps: ["SelectionService","ProviderInstanceRepo"]
+    STTFacade.deps: ["SelectionService"]
+    TTSFacade.deps: ["SelectionService"]
+    SelectionService.deps: ["RoleSelectionRepo","LastInstanceRepo","LastResourceRepo","ProviderInstanceRepo","InstallableResourceRepo"]
+
+ui_mvp:
+  chat_list: "LazyVStack (show last N) + 'Load older'"
+  controls: ["Stop", "Retry"]
+  status_line: ["simple latency/errors"]
+
+future_hooks:
+  - "MessagePart/Attachment when files/RAG appear"
+  - "TokenUsage when analytics/limits needed"
+  - "Embeddings (sqlite-vec) for Memory v2"
+  - "TTS visemes channel for Unity later"
+
+swiftdata_icloud_policy:
+  no_optionals: true
+  defaults_required: true
+  uniqueness_attributes: "disallowed"       # не использовать @Attribute(.unique)
+  domain_qualified_defaults: true           # enum defaults только в виде Type.case
+  examples:
+    - "MessageRole.user"
+    - "MessageState.complete"
+    - "Date()"             # функции-конструкторы ок
+  ​sentinels:
+    uuid_null: "00000000-0000-0000-0000-000000000000"
+  rationale: >
+    SwiftData + CloudKit требуют дефолтов для всех хранимых полей;
+    macro 'Model' требует fully-qualified enum defaults;
+    уникальные атрибуты конфликтуют с CloudKit.
+
+assistant_service:
+  name: AssistantService
+  version: "2025-09-21"
+  purpose: "Единая точка входа для UI: WS, локальный STT/TTS, история."
+
+  decisions:
+    - "UI → только AssistantService"
+    - "LLM — сервер; STT/TTS — клиент (пока)"
+    - "Retry — с текущим selection"
+    - "Один активный run на thread"
+
+  components:
+    client:
+      AssistantService:
+        deps: [RealtimeAgent, TextAggregator, TTSFacade, STTFacade, HistoryWriter]
+        state: [idle, speaking, cancelling, error]
+      RealtimeAgent: "WebSocket клиент"
+      TextAggregator: "Дельты → фразы"
+      TTSFacade: "Apple TTS (локально)"
+      STTFacade: "WhisperKit (локально)"
+      HistoryWriter: "SwiftData"
+    server:
+      RealtimeRoutes: "WS /api/v1/realtime"
+      ThreadManager: "one-run-per-thread"
+      GraphRunner: "DirectRunner сейчас | LangGraph позже"
+      LLMFacade: "стрим токенов"
+
+  ws_protocol:
+    inbound: [response.create, response.cancel, session.update?]
+    outbound: [response.created, response.output_text.delta, response.completed, response.error]
+    audio_future: [audio.start, audio.delta, audio.end]
+
+  flows:
+    text_send:
+      - "UI → AssistantService.start(text)"
+      - "→ response.create"
+      - "← response.created / output_text.delta×N / completed|error"
+      - "фразы → TTSFacade.speak → HistoryWriter"
+    voice_send:
+      - "Mic → STTFacade.transcribe → start(text)"
+    stop:
+      - "AssistantService.stop() → TTSFacade.stop + response.cancel"
+    retry:
+      - "AssistantService.retry() → новый run (текущий selection)"
+
+  ids_mapping:
+    thread_id: "Thread (сервер)"
+    run_id: "Run (сервер)"
+
+  integration_points:
+    - "LangGraph может заменить GraphRunner без смены протокола"
+    - "Remote TTS: сервер шлёт audio.*, AssistantService проигрывает"
