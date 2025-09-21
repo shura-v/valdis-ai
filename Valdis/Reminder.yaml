@@ -14,10 +14,10 @@ assistant_reminder:
     Capability: ["llm", "stt", "tts"]
     ProviderKind: ["ollama", "apple", "whisper"]
 
-  sources:
-    llm_source: "ollama"
-    stt_source: "WhisperKit"
-    tts_source: "apple"                     # включим в Audio mode
+  current_sources:
+    llm_source: "Ollama" # server only (macOS app)
+    stt_source: "WhisperKit" # in-app (MacOS / iOS)
+    tts_source: "Apple" # in-app (MacOS / iOS)
 
   role_selection_contract:
     one_record_per_capability: true
@@ -64,16 +64,17 @@ assistant_reminder:
     LLMFacade:
       responsibility: "Stream completions from active RoleSelection(llm)"
       input:
-        - "ContextBuilder output"
+        - "PromptParts from graph (ComposePromptNode)"
         - "Snapshot: usedInstanceId, usedResourceId"
       operations:
         - start_streaming_completion(conversationId, promptParts): "returns streamId"
         - cancel(streamId)
       events: ["token(textChunk)", "done", "error(code,message)"]
+      notes: ["Provider I/O is encapsulated inside LLMFacade; no standalone OllamaClient class"]
       guarantees:
         - "Selection snapshot is frozen per stream"
         - "Retry uses current selection (not snapshot)"
-      deps: ["SelectionService", "ProviderInstanceRepo", "OllamaClient"]
+      deps: ["SelectionService", "ProviderInstanceRepo"]
 
     STTFacade:
       responsibility: "Offline transcription (push-to-talk first)"
@@ -214,7 +215,7 @@ architecture:
       responsibility: "Create provider clients from ProviderInstance."
       inputs: ["ProviderInstance","SecretRepo"]
       outputs:
-        ollamaClient: { when: "instance.kind == ollama", notes: "timeouts, baseURL, auth from Keychain" }
+        llmTransport: { when: "instance.kind == ollama", notes: "low-level HTTP transport used internally by LLMFacade (timeouts, baseURL, auth from Keychain); no public OllamaClient class" }
         whisperKitClient: { when: "instance.kind == whisper" }
         appleTTSClient:
           when: "instance.kind == apple"
@@ -260,10 +261,7 @@ architecture:
         - id: "storage.writeable"
         - id: "whisperkit.available"
         - id: "tts.apple.available"
-          when: "audio_mode_enabled OR RoleSelection(tts) exists"
         - id: "tts.apple.voices.listed"
-          when: "audio_mode_enabled OR RoleSelection(tts) exists"
-          args: { language: "<RoleSelection(tts).resourceID>" }
         - id: "tts.apple.voice.compatible"
           when: "RoleSelection(tts).paramsJSON.voiceId != null"
           args:
@@ -342,34 +340,60 @@ swiftdata_icloud_policy:
     macro 'Model' требует fully-qualified enum defaults;
     уникальные атрибуты конфликтуют с CloudKit.
 
-assistant_service:
-  name: AssistantService
-  version: "2025-09-21"
-  purpose: "Единая точка входа для UI: WS, локальный STT/TTS, история."
+  assistant_service:
+    name: AssistantService
+    version: "2025-09-21"
+    purpose: "Единая точка входа для UI: WS, локальный STT/TTS, история."
 
-  decisions:
-    - "UI → только AssistantService"
-    - "LLM — сервер; STT/TTS — клиент (пока)"
-    - "Retry — с текущим selection"
-    - "Один активный run на thread"
+    decisions:
+      - "UI → только AssistantService"
+      - "LLM — сервер; STT/TTS — клиент (пока)"
+      - "Retry — с текущим selection"
+      - "Один активный run на thread"
+      - "Сильный приоритет: серверный GraphRunner → LangGraph (совместимость учитываем уже сейчас)"
+      - "LLM — server-only (сейчас); заложен роутинг на local LLM позже"
 
-  components:
-    client:
-      AssistantService:
-        deps: [RealtimeAgent, TextAggregator, TTSFacade, STTFacade, HistoryWriter]
-        state: [idle, speaking, cancelling, error]
-      RealtimeAgent: "WebSocket клиент"
-      TextAggregator: "Дельты → фразы"
-      TTSFacade: "Apple TTS (локально)"
-      STTFacade: "WhisperKit (локально)"
-      HistoryWriter: "SwiftData"
-    server:
-      RealtimeRoutes: "WS /api/v1/realtime"
-      ThreadManager: "one-run-per-thread"
-      GraphRunner: "DirectRunner сейчас | LangGraph позже"
-      LLMFacade: "стрим токенов"
+    llm_placement:
+      modes: ["server_only","local_only","auto_local_first"]
+      default: "server_only"
+      router:
+        server_only: "RealtimeAgent → сервер"
+        local_only: "LocalLLMBackend → напрямую"
+        auto_local_first: "сначала LocalLLMBackend, при ошибке → сервер"
+      detection: "AssistantService.capabilities.llm_local_available"
+      notes:
+        - "Контракт stream/cancel единый; протокол WS не меняем"
+        - "История/Retry не зависят от размещения"
+
+    rag_placement:
+      modes: ["server_only", "hybrid", "local_only"]
+      default: "server_only"
+      notes: ["RAG runs on Mac server for now; client (iOS) has no local index yet"]
+
+    components:
+      client:
+        AssistantService:
+          deps: [RealtimeAgent, TextAggregator, TTSFacade, STTFacade, HistoryWriter]
+          state: [idle, speaking, cancelling, error]
+        RealtimeAgent: "WebSocket клиент"
+        TextAggregator: "Дельты → фразы"
+        TTSFacade: "Apple TTS (локально)"
+        STTFacade: "WhisperKit (локально)"
+        HistoryWriter: "SwiftData"
+      server:
+        RealtimeRoutes: "WS /api/v1/realtime"
+        ThreadManager: "one-run-per-thread"
+        GraphRunner: "DirectRunner сейчас | LangGraph позже"
+        LLMFacade: "стрим токенов"
+
+    graph_nodes:
+      - ComposePromptNode (MVP: builds system prompt + rolling summary → PromptParts)
+      - TokenBudgeterNode (wraps TokenBudgeter; trims context to window)
+      - RetrieveNode (later: server RAG retrieval)
+      - RerankNode (later: MMR/RRF or cross-encoder)
 
   ws_protocol:
+    compatibility: "Следуем OpenAI Realtime API (WS): имена событий и структура сообщений — пока упрощённо, с дальнейшим расширением"
     inbound: [response.create, response.cancel, session.update?]
     outbound: [response.created, response.output_text.delta, response.completed, response.error]
     audio_future: [audio.start, audio.delta, audio.end]
@@ -394,3 +418,38 @@ assistant_service:
   integration_points:
     - "LangGraph может заменить GraphRunner без смены протокола"
     - "Remote TTS: сервер шлёт audio.*, AssistantService проигрывает"
+
+
+  todo:
+    mvp:
+      client:
+        - AssistantService (wire WS start/stop/retry; state; delegates)
+        - RealtimeAgent (WebSocket client; response.create/response.cancel; reconnection)
+        - RealtimeEventCodec (encode/decode WS events)
+        - RealtimeSessionConfig (URL, timeouts, backoff, auth)
+        - BackoffPolicy (exponential with jitter)
+        - TextAggregator (merge output_text.delta → text/phrases)
+        - HistoryWriter (SwiftData persistence for Conversation/Message)
+        - AssistantErrorMapper (normalize server/network errors)
+        - RealtimeTypes / AssistantIDs / AppNotifications (DTOs & typed IDs)
+      server:
+        - RealtimeServer (local WS /api/v1/realtime)
+        - RealtimeRoutes (handlers: response.create, response.cancel, session.update?)
+        - ThreadManager (one-run-per-thread)
+        - GraphRunner (DirectRunner now; LangGraph-ready node orchestration → LLMFacade stream)
+        - ComposePromptNode (system prompts + rolling summary)
+        - TokenBudgeter (context window/trim)
+        - ServerDiagnosticsLogger (structured, no secrets)
+        - SetupHealthCheckRoutes (ping, models.list, rag.status)
+  server_rag (next):
+    - RAGService (ingest/search)
+    - EmbedderService (compute/store embeddings with modelId/dim/metric/indexVersion)
+    - VectorIndexStore.mac (sqlite-vec)
+    - RAGContextComposer (MMR/RRF + budgeted context)
+    - RAGIngestPipeline (chunking with overlap, batch upsert)
+    - RAGRoutes (rag.search, rag.ingest, rag.status)
+  hybrid_rag_later:
+    - RAGSync (CloudKit Private; Chunk/Embedding/IndexShard)
+    - VectorIndexStore.ios (sqlite-vec hot cache)
+    - ShardManager (hot-cache size/Pin/LRU)
+    - HybridSearchMerger (merge local+remote; dedup/rerank)

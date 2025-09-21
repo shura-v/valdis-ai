@@ -24,3 +24,4 @@ public final class AssistantService: ObservableObject {
   // Голый конструктор — без зависимостей, подключим позже
   public init() { }
 }
+    
