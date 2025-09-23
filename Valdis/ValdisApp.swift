@@ -59,24 +59,9 @@ struct ValdisApp: App {
                 configurations: [cloudConfig, localConfig]
             )
             self.modelContainer = container
-
-            let context = ModelContext(self.modelContainer)
-
             if CommandLine.arguments.contains("--reset-data") {
-                // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
-                do {
-                    // Delete child/leaf entities first, then parents
-                    for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<LastResource>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<LastInstance>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
-                    for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
-                    try context.save()
-                } catch {
-                    assertionFailure("--reset-data failed: \(error)")
-                }
+                let ctx = ModelContext(container)
+                ValdisApp.reset(context: ctx)
             }
 
             let appDeps = AppDependencies(
@@ -97,6 +82,23 @@ struct ValdisApp: App {
             fatalError("Failed to create ModelContainer: \(error)")
         }
     }
+    
+    static func reset(context: ModelContext) {
+        // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
+        do {
+            // Delete child/leaf entities first, then parents
+            for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<LastResource>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<LastInstance>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
+            try context.save()
+        } catch {
+            assertionFailure("--reset-data failed: \(error)")
+        }
+   }
     
     func startRealtimeServer() async throws {
         let app = try await Application.make(.development)
