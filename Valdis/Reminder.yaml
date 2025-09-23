@@ -386,11 +386,17 @@ swiftdata_icloud_policy:
         GraphRunner: "DirectRunner сейчас | LangGraph позже"
         LLMFacade: "стрим токенов"
 
-    graph_nodes:
-      - ComposePromptNode (MVP: builds system prompt + rolling summary → PromptParts)
-      - TokenBudgeterNode (wraps TokenBudgeter; trims context to window)
-      - RetrieveNode (later: server RAG retrieval)
-      - RerankNode (later: MMR/RRF or cross-encoder)
+  graph_nodes:
+    - ComposePromptNode (MVP: builds system prompt + rolling summary → PromptParts)
+    - TokenBudgeterNode (wraps TokenBudgeter; trims context to window)
+    - RetrieveNode (later: server RAG retrieval)
+    - RerankNode (later: MMR/RRF or cross-encoder)
+  server_runtime:
+    framework: "Vapor"
+    version: "4.117"
+    transport: "SwiftNIO (embedded WebSocket server)"
+    routes: ["/api/v1/realtime"]
+    notes: ["Use Vapor WebSocket support; decoding via our RealtimeCodec (peek type → concrete payload)", "No dynamic event envelope"]
 
   ws_protocol:
     compatibility: "Следуем OpenAI Realtime API (WS): имена событий и структура сообщений — пока упрощённо, с дальнейшим расширением"
@@ -420,6 +426,23 @@ swiftdata_icloud_policy:
     - "Remote TTS: сервер шлёт audio.*, AssistantService проигрывает"
 
 
+dependencies:
+  spm:
+    - name: "Vapor"
+      url: "https://github.com/vapor/vapor.git"
+      from: "4.117.0"
+
+  dev_conventions:
+    path_policy:
+      require_full_paths: true
+      note: "When proposing or creating new files, always specify the full project-relative path as shown in Xcode groups (e.g., Core/Types/Realtime/AssistantIDs.swift)."
+      example_paths:
+        - "Core/Types/Realtime/AssistantIDs.swift"
+        - "Infrastructure/Networking/Realtime/RealtimeAgent.swift"
+        - "Infrastructure/Server/Realtime/RealtimeServer.swift"
+    code_style:
+      swift_mark_sections: true   # use // MARK: - sections
+      file_header_comment: true   # brief purpose at top of each file
   todo:
     mvp:
       client:
@@ -441,6 +464,30 @@ swiftdata_icloud_policy:
         - TokenBudgeter (context window/trim)
         - ServerDiagnosticsLogger (structured, no secrets)
         - SetupHealthCheckRoutes (ping, models.list, rag.status)
+        - Package.swift: add Vapor 4.117 (SPM) and wire app to use embedded WS routes
+      files:
+        client:
+          - path: "Core/Types/Realtime/AssistantIDs.swift"
+            purpose: "Strongly-typed IDs for WS protocol (ThreadId, RunId, StreamId)"
+          - path: "Core/Types/Realtime/RealtimeTypes.swift"
+            purpose: "DTOs for inbound/outbound WS events (response.create, .cancel, .created, .output_text.delta, .completed, .error)"
+          - path: "Infrastructure/Networking/Realtime/RealtimeEventCodec.swift"
+            purpose: "Flat JSON codec with top-level type + snake_case fields"
+          - path: "Infrastructure/Networking/Realtime/RealtimeAgent.swift"
+            purpose: "WebSocket client with backoff and ping/pong (next step)"
+        server:
+          - path: "Infrastructure/Server/Realtime/RealtimeServer.swift"
+            purpose: "Local WS server bootstrap (/api/v1/realtime)"
+          - path: "Infrastructure/Server/Realtime/RealtimeRoutes.swift"
+            purpose: "Handlers: response.create, response.cancel, session.update?"
+          - path: "Infrastructure/Server/Realtime/ThreadManager.swift"
+            purpose: "One-run-per-thread management"
+          - path: "Infrastructure/Server/Graph/GraphRunner.swift"
+            purpose: "DirectRunner now; LangGraph-ready orchestration → LLMFacade"
+          - path: "Infrastructure/Server/Graph/Nodes/ComposePromptNode.swift"
+            purpose: "System prompt + rolling summary → PromptParts"
+          - path: "Infrastructure/Server/Graph/Nodes/TokenBudgeterNode.swift"
+            purpose: "Trim context to model window"
   server_rag (next):
     - RAGService (ingest/search)
     - EmbedderService (compute/store embeddings with modelId/dim/metric/indexVersion)

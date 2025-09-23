@@ -5,6 +5,7 @@
 //  Created by Alexander Vlasov on 19. 7. 2025..
 //
 
+import Vapor
 import SwiftData
 import SwiftUI
 
@@ -12,6 +13,8 @@ import SwiftUI
 struct ValdisApp: App {
     private let modelContainer: ModelContainer
 
+    @State private var realtimeApp: Application?
+    
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
     @StateObject private var modalRouter: ModalRouter
@@ -94,7 +97,24 @@ struct ValdisApp: App {
             fatalError("Failed to create ModelContainer: \(error)")
         }
     }
-
+    
+    func startRealtimeServer() async throws {
+        let app = try await Application.make(.development)
+        app.http.server.configuration.port = 13434
+        let routes = RealtimeRoutes(threadManager: ThreadManager(),
+                                    graphRunner: GraphRunner())
+        let server = RealtimeServer(app: app, routes: routes)
+        try server.boot()
+        try await app.startup()
+        self.realtimeApp = app
+    }
+    
+    func shutdownRealtimeServer() {
+        if let app = realtimeApp {
+            app.shutdown()
+        }
+    }
+    
     @MainActor var body: some Scene {
         Group {
             WindowGroup("Root", id: "root") {
@@ -128,6 +148,14 @@ struct ValdisApp: App {
                                     .allowsHitTesting(false)
                             )
                     }
+                    .onAppear {
+                        Task {
+                            try await startRealtimeServer()
+                        }
+                    }
+                    .onDisappear {
+                        shutdownRealtimeServer()
+                    }
                 }
             #endif
         }
@@ -139,4 +167,5 @@ struct ValdisApp: App {
         .environmentObject(presenter)
         .environmentObject(assistantService)
     }
+
 }
