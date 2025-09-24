@@ -168,6 +168,9 @@ struct ValdisApp: App {
                     }
                     realtimeAgent.connect(url: url)
                 }
+                .onDisappear {
+                    realtimeAgent.disconnect()
+                }
             }
             #if os(macOS)
                 Window("", id: "aux") {

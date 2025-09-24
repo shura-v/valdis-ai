@@ -20,6 +20,10 @@ import os
 final class RealtimeAgent: ObservableObject {
     private var task: URLSessionWebSocketTask?
     private let session = URLSession(configuration: .default)
+    private var manualDisconnect = false
+    private var reconnectAttempts = 0
+    private var reconnectWorkItem: DispatchWorkItem?
+    private var lastURL: URL?
 
     var onEvent: ((RealtimeEvent) -> Void)?
     var onClose: (() -> Void)?
@@ -73,6 +77,34 @@ final class RealtimeAgent: ObservableObject {
         }
     }
 
+    private func normalizeWebSocketURL(_ url: URL) -> URL? {
+        guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        if let s = comps.scheme?.lowercased() {
+            switch s {
+            case "wss", "ws": break
+            case "https": comps.scheme = "wss"
+            case "http":  comps.scheme = "ws"
+            default: return nil
+            }
+        } else { return nil }
+        if comps.path.isEmpty || comps.path == "/" {
+            comps.path = "/api/v1/realtime"
+        }
+        return comps.url
+    }
+
+    private func scheduleReconnect(url: URL) {
+        reconnectWorkItem?.cancel()
+        reconnectAttempts += 1
+        let delay = min(Double(reconnectAttempts) * 2.0, 30.0) // exponential backoff, max 30s
+        let work = DispatchWorkItem { [weak self] in
+            self?.connect(url: url)
+        }
+        reconnectWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        log.info("Scheduled reconnect in \\(delay, privacy: .public)s")
+    }
+
     private func listen() {
         task?.receive { [weak self] result in
             Task { @MainActor in
@@ -82,6 +114,9 @@ final class RealtimeAgent: ObservableObject {
                     print("WS receive error: \(error)")
                     self.task?.cancel()
                     self.onClose?()
+                    if let url = self.lastURL, self.manualDisconnect == false {
+                        self.scheduleReconnect(url: url)
+                    }
                 case .success(let message):
                     switch message {
                     case .string(let text):
@@ -135,12 +170,21 @@ final class RealtimeAgent: ObservableObject {
     }
 
     func connect(url: URL) {
-        task = session.webSocketTask(with: url)
+        manualDisconnect = false
+        reconnectAttempts = 0
+        guard let wsURL = normalizeWebSocketURL(url) else {
+            print("RealtimeAgent: invalid URL (expected ws/wss/http/https): \(url)")
+            onClose?()
+            return
+        }
+        lastURL = wsURL
+        task = session.webSocketTask(with: wsURL)
         task?.resume()
         listen()
     }
 
     func disconnect() {
+        manualDisconnect = true
         task?.cancel(with: .goingAway, reason: nil)
         onClose?()
         if !ackWaiters.isEmpty {
