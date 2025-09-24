@@ -19,9 +19,9 @@ struct PortraitOnly<Content: View>: View {
 
     var body: some View {
         #if os(macOS)
-        content()
+            content()
         #else
-        _PortraitOnlyiOS(content: content)
+            _PortraitOnlyiOS(content: content)
         #endif
     }
 }
@@ -45,9 +45,10 @@ private struct _PortraitOnlyiOS<Content: View>: View {
     private var isAllowedToRender: Bool {
         // Only restrict on iPhone in landscape. On iPad vertical size class is usually .regular.
         #if os(iOS)
-        return UIDevice.current.userInterfaceIdiom != .phone
+            return UIDevice.current.userInterfaceIdiom != .phone
+        #else
+            // When verticalSizeClass is .compact → typically iPhone landscape
+            return verticalSizeClass != .compact
         #endif
-        // When verticalSizeClass is .compact → typically iPhone landscape
-        return verticalSizeClass != .compact
     }
 }

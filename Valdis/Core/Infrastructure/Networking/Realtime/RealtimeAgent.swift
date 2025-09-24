@@ -14,18 +14,13 @@
 
 import Foundation
 
-final class RealtimeAgent {
+@MainActor
+final class RealtimeAgent: ObservableObject {
     private var task: URLSessionWebSocketTask?
     private let session = URLSession(configuration: .default)
 
     var onEvent: ((RealtimeEvent) -> Void)?
     var onClose: (() -> Void)?
-
-    func connect(url: URL) {
-        task = session.webSocketTask(with: url)
-        task?.resume()
-        listen()
-    }
 
     func send(event: RealtimeEvent) {
         guard let text = try? RealtimeEventCodec.encodeString(event) else { return }
@@ -38,29 +33,37 @@ final class RealtimeAgent {
 
     private func listen() {
         task?.receive { [weak self] result in
-            guard let self = self else { return }
-            switch result {
-            case .failure(let error):
-                print("WS receive error: \(error)")
-                self.task?.cancel()
-                self.onClose?()
-            case .success(let message):
-                switch message {
-                case .string(let text):
-                    if let data = text.data(using: .utf8),
-                       let event = try? RealtimeEventCodec.decode(data) {
-                        self.onEvent?(event)
+            Task { @MainActor in
+                guard let self = self else { return }
+                switch result {
+                case .failure(let error):
+                    print("WS receive error: \(error)")
+                    self.task?.cancel()
+                    self.onClose?()
+                case .success(let message):
+                    switch message {
+                    case .string(let text):
+                        if let data = text.data(using: .utf8),
+                           let event = try? RealtimeEventCodec.decode(data) {
+                            self.onEvent?(event)
+                        }
+                    case .data(let data):
+                        if let event = try? RealtimeEventCodec.decode(data) {
+                            self.onEvent?(event)
+                        }
+                    @unknown default:
+                        break
                     }
-                case .data(let data):
-                    if let event = try? RealtimeEventCodec.decode(data) {
-                        self.onEvent?(event)
-                    }
-                @unknown default:
-                    break
+                    self.listen()
                 }
-                self.listen()
             }
         }
+    }
+
+    func connect(url: URL) {
+        task = session.webSocketTask(with: url)
+        task?.resume()
+        listen()
     }
 
     func disconnect() {

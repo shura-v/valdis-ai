@@ -5,22 +5,31 @@
 //  Created by Alexander Vlasov on 19. 7. 2025..
 //
 
-import Vapor
 import SwiftData
 import SwiftUI
+import Vapor
 
 @main
 struct ValdisApp: App {
     private let modelContainer: ModelContainer
 
-    @State private var realtimeApp: Application?
-    
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
     @StateObject private var modalRouter: ModalRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
     @StateObject private var presenter = ContentPresenter()
-    @StateObject private var assistantService = AssistantService()
+    @StateObject private var assistantService: AssistantService
+    @StateObject private var setupService: SetupService
+    @StateObject private var realtimeAgent: RealtimeAgent
+
+    private let realtimeServer = RealtimeServerManager()
+
+    private struct RealtimeServerKey: Equatable {
+        let isLocal: Bool
+        let localPort: Int
+        let remoteHost: String
+        let remotePort: Int
+    }
 
     init() {
         if CommandLine.arguments.contains("--reset-settings") {
@@ -59,16 +68,17 @@ struct ValdisApp: App {
                 configurations: [cloudConfig, localConfig]
             )
             self.modelContainer = container
+
             if CommandLine.arguments.contains("--reset-data") {
                 let ctx = ModelContext(container)
                 ValdisApp.reset(context: ctx)
             }
 
-            let appDeps = AppDependencies(
-                container: modelContainer,
-                appSettings: AppSettings.shared
-            )
+            let appDeps = AppDependencies(container: modelContainer, appSettings: AppSettings.shared)
             _deps = StateObject(wrappedValue: appDeps)
+
+            let realtimeAgent = RealtimeAgent()
+            _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
 
             let appRouter = AppRouter(settings: appDeps.settings)
             _router = StateObject(wrappedValue: appRouter)
@@ -78,11 +88,18 @@ struct ValdisApp: App {
 
             let modalRouter = ModalRouter()
             _modalRouter = StateObject(wrappedValue: modalRouter)
+
+            let assistantService = AssistantService(deps: appDeps, agent: realtimeAgent)
+            _assistantService = StateObject(wrappedValue: assistantService)
+
+            let setupService = SetupService(deps: appDeps, agent: realtimeAgent)
+            _setupService = StateObject(wrappedValue: setupService)
+
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
     }
-    
+
     static func reset(context: ModelContext) {
         // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
         do {
@@ -98,25 +115,8 @@ struct ValdisApp: App {
         } catch {
             assertionFailure("--reset-data failed: \(error)")
         }
-   }
-    
-    func startRealtimeServer() async throws {
-        let app = try await Application.make(.development)
-        app.http.server.configuration.port = 13434
-        let routes = RealtimeRoutes(threadManager: ThreadManager(),
-                                    graphRunner: GraphRunner())
-        let server = RealtimeServer(app: app, routes: routes)
-        try server.boot()
-        try await app.startup()
-        self.realtimeApp = app
     }
-    
-    func shutdownRealtimeServer() {
-        if let app = realtimeApp {
-            app.shutdown()
-        }
-    }
-    
+
     @MainActor var body: some Scene {
         Group {
             WindowGroup("Root", id: "root") {
@@ -139,6 +139,30 @@ struct ValdisApp: App {
                 #if os(macOS)
                     .frame(minWidth: 600, minHeight: 400)
                 #endif
+                .task(
+                    id: RealtimeServerKey(
+                        isLocal: deps.settings.isUsingLocalRealtimeServer,
+                        localPort: deps.settings.realtimeLocalServerPort,
+                        remoteHost: deps.settings.realtimeRemoteServerHost,
+                        remotePort: deps.settings.realtimeRemoteServerPort
+                    )
+                ) {
+                    realtimeAgent.disconnect()
+                    if deps.settings.isUsingLocalRealtimeServer {
+                        do {
+                            try await realtimeServer.restart(port: deps.settings.realtimeLocalServerPort)
+                        } catch {
+                            // TODO: показать пользователю всплывашку/лог
+                            return
+                        }
+                    } else {
+                        await realtimeServer.shutdown()
+                    }
+                    guard let url = deps.settings.realtimeWebSocketURL, !Task.isCancelled else {
+                        return
+                    }
+                    realtimeAgent.connect(url: url)
+                }
             }
             #if os(macOS)
                 Window("", id: "aux") {
@@ -150,14 +174,6 @@ struct ValdisApp: App {
                                     .allowsHitTesting(false)
                             )
                     }
-                    .onAppear {
-                        Task {
-                            try await startRealtimeServer()
-                        }
-                    }
-                    .onDisappear {
-                        shutdownRealtimeServer()
-                    }
                 }
             #endif
         }
@@ -168,6 +184,7 @@ struct ValdisApp: App {
         .environmentObject(setupHealthCheck)
         .environmentObject(presenter)
         .environmentObject(assistantService)
+        .environmentObject(setupService)
     }
 
 }

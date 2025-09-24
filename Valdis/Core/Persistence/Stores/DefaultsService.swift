@@ -17,6 +17,16 @@ public struct DefaultsKey<Value: Codable>: Hashable, Sendable {
 extension DefaultsKey where Value == Bool {
     public static let isFirstLaunch = DefaultsKey<Bool>("isFirstLaunch")
     public static let isInitialSetupComplete = DefaultsKey<Bool>("isInitialSetupComplete")
+    public static let isUsingLocalRealtimeServer = DefaultsKey<Bool>("isUsingLocalRealtimeServer")
+}
+
+extension DefaultsKey where Value == String {
+    public static let realtimeRemoteServerHost = DefaultsKey<String>("realtimeRemoteServerHost")
+}
+
+extension DefaultsKey where Value == Int {
+    public static let realtimeLocalServerPort = DefaultsKey<Int>("realtimeLocalServerPort")
+    public static let realtimeRemoteServerPort = DefaultsKey<Int>("realtimeRemoteServerPort")
 }
 
 // Sugar for RawRepresentable enums with String rawValue
