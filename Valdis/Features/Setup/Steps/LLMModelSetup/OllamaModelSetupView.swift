@@ -8,8 +8,8 @@
 import SwiftUI
 
 struct OllamaModelSetupView: View {
-    @EnvironmentObject var deps: AppDependencies
     @EnvironmentObject var selection: SelectionContext
+    @EnvironmentObject var setupService: SetupService
     @State var vm = LLMSetupViewModel()
     @State var selectedInstanceId: UUID? = nil
     @Binding var isValid: Bool
@@ -85,20 +85,20 @@ struct OllamaModelSetupView: View {
             selectedInstanceId = selection.llmProvider?.id
             await refetch()
         }
-        .onChange(of: vm.selectedModel) { _, newModelID in
-            isValid = !vm.selectedModel.isEmpty
-            if !newModelID.isEmpty, let kind = selection.llmProvider?.providerKind {
-                guard let instanceId = selectedInstanceId else {
-                    assertionFailure("OllamaModelSetupView: selectedInstanceId is nil when applying selection.")
-                    return
-                }
-                Task {
-                    await deps.applySelection(
-                        capability: .llm,
-                        providerKind: kind,
-                        instanceId: instanceId,
-                        resourceID: newModelID
-                    )
+        .onChange(of: vm.selectedModel) { oldModelID, newModelID in
+            isValid = !newModelID.isEmpty
+            guard !newModelID.isEmpty else { return }
+            Task {
+                do {
+                    try await setupService.llm.selectModel(model: newModelID)
+                    await MainActor.run { vm.errorMessage = nil }
+                } catch {
+                    let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    await MainActor.run {
+                        vm.errorMessage = "Failed to set model: \(msg)"
+                        vm.selectedModel = oldModelID
+                        isValid = !vm.selectedModel.isEmpty
+                    }
                 }
             }
         }
@@ -132,13 +132,6 @@ struct OllamaModelSetupView: View {
     // MARK: - Actions
     @MainActor
     func refetch() async {
-        if let provider = selection.llmProvider {
-            await vm.fetchModels(
-                deps: deps,
-                kind: provider.providerKind,
-                baseURL: provider.baseURL,
-                keychainRef: provider.keychainRef
-            )
-        }
+        await vm.fetchModels(setupService: setupService)
     }
 }

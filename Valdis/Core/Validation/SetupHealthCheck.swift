@@ -12,11 +12,13 @@ import SwiftUI
 @MainActor
 final class SetupHealthCheck: ObservableObject {
     private let deps: AppDependencies
+    private let setupService: SetupService
 
     @Published var invalidSteps: Set<SetupStep> = []
 
-    init(deps: AppDependencies) {
+    init(deps: AppDependencies, setupService: SetupService) {
         self.deps = deps
+        self.setupService = setupService
     }
 
     /// Пересчитать валидность на основе текущего выбора.
@@ -40,27 +42,26 @@ final class SetupHealthCheck: ObservableObject {
     private func checkProviderAndModel(selection: SelectionContext) async -> Set<SetupStep> {
         var bad: Set<SetupStep> = []
 
-        // Берём UI‑связанные объекты на MainActor и уносим только Sendable значения наружу
-        let ctx = deps.acquireCurrentLLM(from: selection)
+        guard selection.llmProvider != nil else {
+            bad.insert(.provider)
+            return bad
+        }
 
-        if let (llm, roleSelection) = ctx {
-            // 1) Провайдер пингуется
-            do { try await llm.probeConnection() } catch {
-                bad.insert(.provider)
-            }
-            // 2) Выбранная модель присутствует у провайдера
-            do {
-                let models = try await llm.listModels()
-                if roleSelection.resourceID.isEmpty || !models.contains(roleSelection.resourceID) {
-                    bad.insert(.model)
-                }
-            } catch {
+        guard let llm = selection.llm else {
+            bad.insert(.provider)
+            return bad
+        }
+
+        do {
+            let models = try await setupService.llm.getCurrentModels()
+            if llm.resourceID.isEmpty || !models.contains(llm.resourceID) {
                 bad.insert(.model)
             }
-        } else {
-            // 3) Не выбран провайдер или модель
-            bad.formUnion([.provider, .model])
+        } catch {
+            bad.insert(.provider)
+            bad.insert(.model)
         }
+
         return bad
     }
 

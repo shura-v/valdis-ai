@@ -8,6 +8,20 @@ struct ProviderDraft: Equatable {
     var hasStoredSecret: Bool = false
 }
 
+enum SetupProbeError: Int, Error {
+    case generic = -1
+    case unexpected = -2
+    case notSelected = -3
+
+    var localizedDescription: String {
+        switch self {
+        case .generic: return "Provider error"
+        case .unexpected: return "Unexpected response type"
+        case .notSelected: return "Provider not selected"
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class LLMSetupService {
@@ -21,16 +35,37 @@ final class LLMSetupService {
     var draft: ProviderDraft = ProviderDraft()
 
     // Internals
-    private var selectedInstanceId: UUID?
     private var inflightRequestId: String?
+    private var selection: SelectionContext
 
-    init(deps: AppDependencies, agent: RealtimeAgent) {
+    init(deps: AppDependencies, selection: SelectionContext, agent: RealtimeAgent) {
         self.deps = deps
+        self.selection = selection
         self.agent = agent
     }
 
-    func setSelectedInstance(id: UUID?) {
-        self.selectedInstanceId = id
+    func getCurrentModels() async throws -> [String] {
+        if let provider = selection.llmProvider {
+            return try await poke(
+                kind: provider.providerKind,
+                baseURL: provider.baseURL,
+                keychainRef: provider.keychainRef,
+                bearer: provider.keychainRef
+            )
+        }
+        throw SetupProbeError.notSelected
+    }
+
+    func selectModel(model: String) async throws {
+        if let provider = selection.llmProvider {
+            return await deps.applySelection(
+                capability: .llm,
+                providerKind: provider.providerKind,
+                instanceId: provider.id,
+                resourceID: model
+            )
+        }
+        throw SetupProbeError.notSelected
     }
 
     func poke(kind: ProviderKind, baseURL: String, keychainRef: String, bearer: String) async throws -> [String] {
@@ -73,11 +108,7 @@ final class LLMSetupService {
             },
             mapError: { ev in
                 if let er = ev as? ErrorEvent, er.details["request_id"] == requestId {
-                    return NSError(
-                        domain: "SetupProbe",
-                        code: -1,
-                        userInfo: [NSLocalizedDescriptionKey: er.message]
-                    )
+                    return SetupProbeError.generic
                 }
                 return nil
             }
@@ -85,11 +116,7 @@ final class LLMSetupService {
 
         // Success path: persist and finalize
         guard let res = inbound as? SetupProviderProbeResultEvent else {
-            throw NSError(
-                domain: "SetupProbe",
-                code: -2,
-                userInfo: [NSLocalizedDescriptionKey: "Unexpected response type"]
-            )
+            throw SetupProbeError.unexpected
         }
         onProbeResult(res)
         return res.capabilities
@@ -113,7 +140,7 @@ final class LLMSetupService {
     }
 
     private func onProbeResult(_ res: SetupProviderProbeResultEvent) {
-        if let id = selectedInstanceId {
+        if let id = selection.llmProvider?.id {
             Task { [deps, draft] in
                 _ = await deps.providerInstances.edit(
                     id: id,

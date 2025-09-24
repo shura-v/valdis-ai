@@ -15,7 +15,7 @@ fileprivate let __sttRaw = Capability.stt.rawValue
 fileprivate let __ttsRaw = Capability.tts.rawValue
 
 struct SelectionContextProvider<Content: View>: View {
-    @StateObject private var store = SelectionContext()
+    @EnvironmentObject private var store: SelectionContext
     @EnvironmentObject private var deps: AppDependencies
     @Environment(\.modelContext) private var modelContext
     private let shouldBootstrapIfNeeded: Bool
@@ -50,7 +50,6 @@ struct SelectionContextProvider<Content: View>: View {
                     .padding()
             }
         }
-        .environmentObject(store)
         .task {
             // 1) Do an initial sync from whatever is already in the store
             await MainActor.run {

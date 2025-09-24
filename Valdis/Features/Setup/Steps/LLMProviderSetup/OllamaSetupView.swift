@@ -16,8 +16,6 @@ struct OllamaSetupView: View {
     @State var vm = OllamaSetupViewModel()
     @Binding var isValid: Bool
 
-    @State var selectedInstanceId: UUID?
-
     init(isValid: Binding<Bool>) {
         self._isValid = isValid
     }
@@ -35,7 +33,6 @@ struct OllamaSetupView: View {
             }
         }
         .task(id: selection.llmProvider?.id) {
-            setupService.llm.setSelectedInstance(id: selection.llmProvider?.id)
             vm.baseURL = selection.llmProvider?.baseURL ?? ""
             vm.keychainRef = selection.llmProvider?.keychainRef ?? ""
             await poke()

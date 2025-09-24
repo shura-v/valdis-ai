@@ -22,11 +22,13 @@ final class AssistantService: ObservableObject {
 
     private let deps: AppDependencies
     private let agent: RealtimeAgent
+    private let selection: SelectionContext
     private var currentRunId: String?
 
-    init(deps: AppDependencies, agent: RealtimeAgent) {
+    init(deps: AppDependencies, selection: SelectionContext, agent: RealtimeAgent) {
         self.deps = deps
         self.agent = agent
+        self.selection = selection
 
         agent.onEvent = { [weak self] event in
             Task { @MainActor in

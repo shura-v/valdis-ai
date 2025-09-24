@@ -21,6 +21,7 @@ struct ValdisApp: App {
     @StateObject private var assistantService: AssistantService
     @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
+    @StateObject private var selection: SelectionContext
 
     private let realtimeServer: RealtimeServerManager
 
@@ -83,18 +84,21 @@ struct ValdisApp: App {
             let appRouter = AppRouter(settings: appDeps.settings)
             _router = StateObject(wrappedValue: appRouter)
 
-            let healthCheck = SetupHealthCheck(deps: appDeps)
-            _setupHealthCheck = StateObject(wrappedValue: healthCheck)
-
             let modalRouter = ModalRouter()
             _modalRouter = StateObject(wrappedValue: modalRouter)
 
-            let assistantService = AssistantService(deps: appDeps, agent: realtimeAgent)
+            let selection = SelectionContext()
+            _selection = StateObject(wrappedValue: selection)
+
+            let setupService = SetupService(deps: appDeps, selection: selection, agent: realtimeAgent)
+            _setupService = StateObject(wrappedValue: setupService)
+
+            let healthCheck = SetupHealthCheck(deps: appDeps, setupService: setupService)
+            _setupHealthCheck = StateObject(wrappedValue: healthCheck)
+
+            let assistantService = AssistantService(deps: appDeps, selection: selection, agent: realtimeAgent)
             _assistantService = StateObject(wrappedValue: assistantService)
 
-            let setupService = SetupService(deps: appDeps, agent: realtimeAgent)
-            _setupService = StateObject(wrappedValue: setupService)
-            
             realtimeServer = RealtimeServerManager(deps: appDeps)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
@@ -186,6 +190,6 @@ struct ValdisApp: App {
         .environmentObject(presenter)
         .environmentObject(assistantService)
         .environmentObject(setupService)
+        .environmentObject(selection)
     }
-
 }

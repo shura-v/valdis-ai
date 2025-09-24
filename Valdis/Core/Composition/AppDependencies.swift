@@ -136,15 +136,6 @@ final class AppDependencies: ObservableObject {
     }
 
     @MainActor
-    func acquireCurrentLLM(from selection: SelectionContext) -> (
-        facade: any LLMFacadeType, RoleSelectionSnapshot<LLMParams>
-    )? {
-        guard let llmSel = selection.llm, let inst = selection.llmProvider
-        else { return nil }
-        return (makeLLMFacade(for: inst), llmSel)
-    }
-
-    @MainActor
     func acquireCurrentSTT(from selection: SelectionContext) -> (
         facade: any STTFacadeType, RoleSelectionSnapshot<STTParams>
     )? {
@@ -188,8 +179,8 @@ final class AppDependencies: ObservableObject {
             clearParams: clearParams
         )
 
-        let kind =
-            await providerInstances.getKind(id: instanceId) ?? providerKind
+        let kind = await providerInstances.getKind(id: instanceId) ?? providerKind
+
         await lastInstance.upsert(
             capability: capability,
             providerKind: kind,

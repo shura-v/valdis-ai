@@ -18,14 +18,10 @@ final class SetupService: ObservableObject {
     let llm: LLMSetupService
     let stt: STTSetupService
     let tts: TTSSetupService
-    let agent: RealtimeAgent
-    let deps: AppDependencies
 
-    init(deps: AppDependencies, agent: RealtimeAgent) {
-        self.deps = deps
-        self.agent = agent
+    init(deps: AppDependencies, selection: SelectionContext, agent: RealtimeAgent) {
         self.transport = TransportSetupService()
-        self.llm = LLMSetupService(deps: deps, agent: agent)
+        self.llm = LLMSetupService(deps: deps, selection: selection, agent: agent)
         self.stt = STTSetupService()
         self.tts = TTSSetupService()
     }

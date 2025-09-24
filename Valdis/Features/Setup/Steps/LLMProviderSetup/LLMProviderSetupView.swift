@@ -7,7 +7,6 @@
 import SwiftUI
 
 struct LLMProviderSetupView: View {
-    @EnvironmentObject var deps: AppDependencies
     @EnvironmentObject var selection: SelectionContext
     @Binding var isValid: Bool
 
