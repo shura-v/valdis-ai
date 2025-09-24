@@ -7,7 +7,7 @@
 //
 import SwiftUI
 
-struct SetupFooterTitle: View {
+struct SetupContainerTitle: View {
     let text: String
     
     init(_ text: String) {

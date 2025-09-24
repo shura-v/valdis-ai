@@ -11,14 +11,24 @@ enum RealtimeEventType: String, Codable {
     case responseCreate = "response.create"
     case responseCancel = "response.cancel"
     case sessionUpdate = "session.update"
-    
+    case setupProviderProbeRequest = "setup.provider.probe.request"
+
     // outbound (server → client)
+    case error = "error"
+
+    case responseError = "response.error"
     case responseCreated = "response.created"
     case responseOutputTextDelta = "response.output_text.delta"
     case responseCompleted = "response.completed"
-    case responseError = "response.error"
+
+    case setupProviderProbeResult = "setup.provider.probe.result"
 }
 
+struct ErrorEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.responseError
+    let message: String
+    let details: [String: String]
+}
 
 protocol RealtimeEvent: Codable {
     static var eventType: RealtimeEventType { get }
@@ -41,32 +51,19 @@ extension RealtimeEvent {
 struct ResponseCreateEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseCreate
 
-    let thread_id: String?
     let message: ChatMessage
-
-    enum CodingKeys: String, CodingKey {
-        case thread_id, message
-    }
 }
 
 struct ResponseCancelEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseCancel
 
-    let run_id: String
-
-    enum CodingKeys: String, CodingKey {
-        case run_id
-    }
+    let response_id: String
 }
 
 struct SessionUpdateEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.sessionUpdate
 
     let metadata: [String: String]?
-
-    enum CodingKeys: String, CodingKey {
-        case metadata
-    }
 }
 
 // MARK: - Outbound Events (server → client)
@@ -74,43 +71,43 @@ struct SessionUpdateEvent: RealtimeEvent {
 struct ResponseCreatedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseCreated
 
-    let thread_id: String
-    let run_id: String
-
-    enum CodingKeys: String, CodingKey {
-        case thread_id, run_id
-    }
-}
-
-struct OutputTextDeltaEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseOutputTextDelta
-
-    let run_id: String
-    let text: String
-
-    enum CodingKeys: String, CodingKey {
-        case run_id, text
-    }
-}
-
-struct ResponseCompletedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseCompleted
-
-    let run_id: String
-
-    enum CodingKeys: String, CodingKey {
-        case run_id
-    }
+    let response_id: String
 }
 
 struct ResponseErrorEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseError
 
-    let run_id: String?
-    let code: Int
-    let message: String
+    let response_id: String
+}
 
-    enum CodingKeys: String, CodingKey {
-        case run_id, code, message
-    }
+struct OutputTextDeltaEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.responseOutputTextDelta
+
+    let response_id: String
+    let text: String
+}
+
+struct ResponseCompletedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.responseCompleted
+
+    let response_id: String
+}
+
+struct SetupProviderProbeRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.setupProviderProbeRequest
+
+    let request_id: String
+    let provider_kind: String
+    let baseURL: String
+    let bearer: String
+    let keychain_ref: String
+}
+
+struct SetupProviderProbeResultEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.setupProviderProbeResult
+
+    let request_id: String
+    let provider_kind: String
+    let ok: Bool
+    let capabilities: [String]
 }

@@ -37,7 +37,7 @@ struct RemoteServerSetupView: View {
 
     var body: some View {
         SetupContainerView {
-            SetupFooterTitle("Poke your server")
+            SetupContainerTitle("Poke your server")
             form
             Spacer()
             footer

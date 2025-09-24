@@ -43,14 +43,14 @@ final class AssistantService: ObservableObject {
     func sendText(_ text: String, threadId: String? = nil) {
         state = .speaking
         currentText = ""
-        let ev = ResponseCreateEvent(thread_id: threadId, message: ChatMessage(role: .user, text: text))
+        let ev = ResponseCreateEvent(message: ChatMessage(role: .user, text: text))
         agent.send(event: ev)
     }
 
     func cancel() {
         guard let runId = currentRunId else { return }
         state = .cancelling
-        let ev = ResponseCancelEvent(run_id: runId)
+        let ev = ResponseCancelEvent(response_id: runId)
         agent.send(event: ev)
     }
 
@@ -58,7 +58,7 @@ final class AssistantService: ObservableObject {
         switch type(of: event).eventType {
         case .responseCreated:
             if let ev = event as? ResponseCreatedEvent {
-                currentRunId = ev.run_id
+                currentRunId = ev.response_id
             }
         case .responseOutputTextDelta:
             if let ev = event as? OutputTextDeltaEvent {
@@ -67,8 +67,8 @@ final class AssistantService: ObservableObject {
         case .responseCompleted:
             state = .idle
             currentRunId = nil
-        case .responseError:
-            if let ev = event as? ResponseErrorEvent {
+        case .error:
+            if let ev = event as? ErrorEvent {
                 state = .error(ev.message)
             }
             currentRunId = nil

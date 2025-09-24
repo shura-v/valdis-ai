@@ -14,11 +14,8 @@
 import Foundation
 
 final class ThreadManager {
-    func startRun(preferred threadId: String?) -> (String, String) {
-        // TODO: implement proper thread/run creation
-        let threadId = threadId ?? UUID().uuidString
-        let runId = UUID().uuidString
-        return (threadId, runId)
+    func startRun() -> String {
+        return UUID().uuidString
     }
 
     func finish(runId: String) {

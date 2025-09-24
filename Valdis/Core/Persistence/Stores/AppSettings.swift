@@ -7,6 +7,7 @@
 
 import Foundation
 import Observation
+import os
 
 /// Абстракция настроек приложения для DI/моков
 @MainActor
@@ -26,6 +27,7 @@ protocol AppSettingsType: AnyObject {
 final class AppSettings: AppSettingsType {
     @ObservationIgnored private let defaults: DefaultsService
     static let shared = AppSettings(defaults: UserDefaultsService())
+    private static let log = Logger(subsystem: "Valdis", category: "AppSettings")
 
     var isFirstLaunch: Bool { didSet { defaults.set(isFirstLaunch, forKey: .isFirstLaunch) } }
     var isInitialSetupComplete: Bool {
@@ -38,51 +40,17 @@ final class AppSettings: AppSettingsType {
 
     var realtimeWebSocketURL: URL? {
         if isUsingLocalRealtimeServer {
-            var comps = URLComponents()
-            comps.scheme = "ws"
-            comps.host = "127.0.0.1"
-            comps.port = realtimeLocalServerPort
-            comps.path = "/api/v1/realtime"
-            return comps.url
+            return makeRealtimeWebSocketURL(
+                base: "127.0.0.1",
+                port: realtimeLocalServerPort,
+                apiPath: "/api/v1/realtime"
+            )
         }
-
-        let base = realtimeRemoteServerHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        let compsIn = URLComponents(string: base)
-
-        let hostString = compsIn?.host ?? ""
-        let basePath: String = {
-            if let path = compsIn?.path, !path.isEmpty, path != "/" {
-                return path
-            }
-            return ""
-        }()
-
-        // Выбираем дефолтную схему: ws для localhost/127.0.0.1, иначе wss
-        let defaultScheme =
-            (hostString == "localhost" || hostString == "127.0.0.1" || hostString == "0.0.0.0") ? "ws" : "wss"
-
-        var comps = URLComponents()
-        comps.scheme =
-            compsIn?.scheme.map { sch -> String? in
-                switch sch.lowercased() {
-                case "ws", "wss":
-                    return sch.lowercased()
-                case "http":
-                    return "ws"
-                case "https":
-                    return "wss"
-                default:
-                    return nil
-                }
-            } ?? defaultScheme
-
-        comps.host = hostString
-        comps.port = realtimeRemoteServerPort
-        comps.path = basePath + "/api/v1/realtime"
-        comps.query = nil
-        comps.fragment = nil
-
-        return comps.url
+        return makeRealtimeWebSocketURL(
+            base: realtimeRemoteServerHost,
+            port: realtimeRemoteServerPort,
+            apiPath: "/api/v1/realtime"
+        )
     }
 
     init(defaults: DefaultsService) {
@@ -102,6 +70,51 @@ final class AppSettings: AppSettingsType {
         self.realtimeRemoteServerPort = defaults.get(Int.self, forKey: .realtimeRemoteServerPort) ?? 443
     }
 
+    private func makeRealtimeWebSocketURL(base: String, port: Int?, apiPath: String) -> URL? {
+        let raw = base.trimmingCharacters(in: .whitespacesAndNewlines)
+        AppSettings.log.debug("WS build START raw=\(raw, privacy: .public) portArg=\(String(describing: port), privacy: .public)")
+        guard !raw.isEmpty else {
+            AppSettings.log.error("WS build FAIL: empty base")
+            return nil
+        }
+
+        // Parse once: if there's no scheme, prefix a placeholder to let URLComponents split host/port/path
+        let parseTarget = raw.contains("://") ? raw : ("placeholder://" + raw)
+        guard let parsed = URLComponents(string: parseTarget) else {
+            AppSettings.log.error("WS build FAIL: cannot parse base=\(raw, privacy: .public)")
+            return nil
+        }
+
+        let host = parsed.host ?? raw
+        let path = parsed.path
+        let embeddedPort = parsed.port
+
+        guard !host.isEmpty else {
+            AppSettings.log.error("WS build FAIL: missing host for base=\(raw, privacy: .public)")
+            return nil
+        }
+
+        let local = isLocalHost(host)
+        let finalScheme = local ? "ws" : "wss"
+        let finalPort = (port ?? embeddedPort) ?? (local ? 80 : 443)
+
+        var comps = URLComponents()
+        comps.scheme = finalScheme
+        comps.host = host
+        comps.port = finalPort
+        comps.path = joinedPath(path, apiPath)
+        comps.query = nil
+        comps.fragment = nil
+
+        let url = comps.url
+        if let url {
+            AppSettings.log.debug("WS build OK host=\(host, privacy: .public) local=\(local) scheme=\(finalScheme) port=\(finalPort) url=\(url.absoluteString, privacy: .public)")
+        } else {
+            AppSettings.log.error("WS build FAIL: components -> nil URL for host=\(host, privacy: .public) scheme=\(finalScheme) port=\(finalPort) path=\(comps.path, privacy: .public)")
+        }
+        return url
+    }
+
     static func reset(defaults: DefaultsService = UserDefaultsService()) {
         defaults.remove(.isFirstLaunch)
         defaults.remove(.isInitialSetupComplete)
@@ -109,5 +122,32 @@ final class AppSettings: AppSettingsType {
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.realtimeRemoteServerHost)
         defaults.remove(.realtimeRemoteServerPort)
+    }
+
+    private func joinedPath(_ lhs: String, _ rhs: String) -> String {
+        if lhs.isEmpty {
+            return rhs
+        }
+        if rhs.isEmpty {
+            return lhs
+        }
+        let lhsEndsWithSlash = lhs.hasSuffix("/")
+        let rhsStartsWithSlash = rhs.hasPrefix("/")
+        if lhsEndsWithSlash && rhsStartsWithSlash {
+            return lhs + rhs.dropFirst()
+        }
+        if !lhsEndsWithSlash && !rhsStartsWithSlash {
+            return lhs + "/" + rhs
+        }
+        return lhs + rhs
+    }
+
+    private func isLocalHost(_ host: String) -> Bool {
+        switch host {
+        case "localhost", "127.0.0.1", "0.0.0.0":
+            return true
+        default:
+            return false
+        }
     }
 }

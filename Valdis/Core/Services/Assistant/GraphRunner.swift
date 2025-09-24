@@ -14,8 +14,7 @@
 import Foundation
 
 final class GraphRunner {
-    func run(threadId: String,
-             runId: String,
+    func run(runId: String,
              userMessage: ChatMessage,
              onDelta: @escaping (String) -> Void,
              onCompleted: @escaping () -> Void,

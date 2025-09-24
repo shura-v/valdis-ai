@@ -22,7 +22,7 @@ struct ValdisApp: App {
     @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
 
-    private let realtimeServer = RealtimeServerManager()
+    private let realtimeServer: RealtimeServerManager
 
     private struct RealtimeServerKey: Equatable {
         let isLocal: Bool
@@ -94,7 +94,8 @@ struct ValdisApp: App {
 
             let setupService = SetupService(deps: appDeps, agent: realtimeAgent)
             _setupService = StateObject(wrappedValue: setupService)
-
+            
+            realtimeServer = RealtimeServerManager(deps: appDeps)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }

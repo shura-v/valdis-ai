@@ -9,8 +9,14 @@ import Vapor
 // Wraps Vapor server lifecycle. ValdisApp calls only these methods.
 final class RealtimeServerManager {
     private var app: Application?
+    private let deps: AppDependencies
 
     var isRunning: Bool { app != nil }
+    
+    
+    init(deps: AppDependencies) {
+        self.deps = deps
+    }
 
     /// Start the embedded Vapor server on the given port.
     private func start(port: Int) async throws {
@@ -31,6 +37,7 @@ final class RealtimeServerManager {
             app.http.server.configuration.port = port
 
             let routes = RealtimeRoutes(
+                deps: deps,
                 threadManager: ThreadManager(),
                 graphRunner: GraphRunner()
             )

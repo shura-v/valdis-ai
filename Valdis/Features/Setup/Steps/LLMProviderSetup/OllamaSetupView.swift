@@ -5,12 +5,14 @@
 //  Created by Alexander Vlasov on 12. 8. 2025..
 //
 
+import Foundation
 import Observation
+import SwiftData
 import SwiftUI
 
 struct OllamaSetupView: View {
-    @EnvironmentObject var deps: AppDependencies
     @EnvironmentObject var selection: SelectionContext
+    @EnvironmentObject var setupService: SetupService
     @State var vm = OllamaSetupViewModel()
     @Binding var isValid: Bool
 
@@ -22,7 +24,7 @@ struct OllamaSetupView: View {
 
     var body: some View {
         SetupContainerView {
-            SetupFooterTitle("Poke your llama")
+            SetupContainerTitle("Poke your llama")
 
             self.form
 
@@ -32,12 +34,11 @@ struct OllamaSetupView: View {
                 self.footer
             }
         }
-        .onDisappear { vm.cancelPendingChecks() }
         .task(id: selection.llmProvider?.id) {
-            selectedInstanceId = selection.llmProvider?.id
+            setupService.llm.setSelectedInstance(id: selection.llmProvider?.id)
             vm.baseURL = selection.llmProvider?.baseURL ?? ""
             vm.keychainRef = selection.llmProvider?.keychainRef ?? ""
-            await checkConnection()
+            await poke()
         }
     }
 
@@ -54,18 +55,18 @@ struct OllamaSetupView: View {
                             .textContentType(.URL)
                         #endif
                         .onSubmit {
-                            Task { await onPoke() }
+                            Task { await poke() }
                         }
                     #if os(macOS)
-                    if vm.baseURL != vm.defaultURL {
-                        Button("Set default") {
-                            vm.baseURL = vm.defaultURL
-                        }
+                        if vm.baseURL != vm.defaultURL {
+                            Button("Set default") {
+                                vm.baseURL = vm.defaultURL
+                            }
 
-                        .font(.caption)
-                        .controlSize(.small)
-                        .foregroundStyle(.secondary)
-                    }
+                            .font(.caption)
+                            .controlSize(.small)
+                            .foregroundStyle(.secondary)
+                        }
                     #endif
                 }
 
@@ -76,7 +77,7 @@ struct OllamaSetupView: View {
                         .autocorrectionDisabled(true)
                     #endif
                     .onSubmit {
-                        Task { await onPoke() }
+                        Task { await poke() }
                     }
 
                 HStack(spacing: 8) {
@@ -115,7 +116,7 @@ struct OllamaSetupView: View {
                     Spacer()
 
                     Button("Poke") {
-                        Task { await onPoke() }
+                        Task { await poke() }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(vm.isChecking || vm.baseURL.isEmpty)
@@ -174,35 +175,40 @@ struct OllamaSetupView: View {
 
     // MARK: - Actions
     @MainActor
-    private func checkConnection() async {
+    private func poke() async {
         if vm.isChecking { return }
-        isValid = false
-        await vm.checkConnection(deps: deps)
+
+        vm.isChecking = true
+        do {
+            _ = try await setupService.llm.poke(
+                kind: .ollama,
+                baseURL: vm.baseURL.normalizedURL(),
+                keychainRef: vm.keychainRef,
+                bearer: vm.bearer
+            )
+            vm.status = .ok
+            vm.errorMessage = nil
+        } catch {
+            vm.status = .fail
+            vm.errorMessage = error.localizedDescription
+        }
+        vm.isChecking = false
+        
         isValid = vm.status == .ok
     }
+}
 
-    /// Poke = consciously select current instance and then verify connectivity
-    @MainActor
-    private func onPoke() async {
-        await persistOllamaInstance()
-        await checkConnection()
-    }
+@MainActor
+@Observable
+final class OllamaSetupViewModel {
+    enum Status { case none, ok, fail }
 
-    /// We do not mutate `selectedInstanceId` here. Poke persists to SwiftData (RoleSelection/LastInstance),
-    /// and SelectionContextProvider projects that change back to the parent which updates the binding.
-    @MainActor
-    private func persistOllamaInstance() async {
-        guard let existing = selectedInstanceId else {
-            assertionFailure(
-                "persistOllamaInstance(): selectedInstanceId is nil. This screen expects SelectionContext.llm?.instanceId to be set before persisting."
-            )
-            return
-        }
-        _ = await deps.providerInstances.edit(
-            id: existing,
-            baseURL: vm.baseURL,
-            secret: vm.keychainRef.isEmpty ? vm.bearer : nil
-        )
-        await deps.applySelection(capability: .llm, providerKind: .ollama, instanceId: existing)
-    }
+    var defaultURL: String = ProviderDefaults.LLM.Ollama.localBaseURL
+    var baseURL: String = ""
+    var bearer: String = ""
+    var keychainRef: String = ""
+
+    var isChecking: Bool = false
+    var status: Status = .none
+    var errorMessage: String?
 }

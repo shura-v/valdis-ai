@@ -16,13 +16,16 @@ enum RealtimeEventCodec {
     static func decode(_ data: Data) throws -> RealtimeEvent {
         let envelope = try decoder.decode(EventEnvelope.self, from: data)
         switch envelope.type {
-        case .responseCreate:         return try ResponseCreateEvent.fromJSON(data)
-        case .responseCancel:         return try ResponseCancelEvent.fromJSON(data)
-        case .sessionUpdate:          return try SessionUpdateEvent.fromJSON(data)
-        case .responseCreated:        return try ResponseCreatedEvent.fromJSON(data)
-        case .responseOutputTextDelta:return try OutputTextDeltaEvent.fromJSON(data)
-        case .responseCompleted:      return try ResponseCompletedEvent.fromJSON(data)
-        case .responseError:          return try ResponseErrorEvent.fromJSON(data)
+        case .error: return try ErrorEvent.fromJSON(data)
+        case .responseCreate: return try ResponseCreateEvent.fromJSON(data)
+        case .responseCancel: return try ResponseCancelEvent.fromJSON(data)
+        case .sessionUpdate: return try SessionUpdateEvent.fromJSON(data)
+        case .responseCreated: return try ResponseCreatedEvent.fromJSON(data)
+        case .responseOutputTextDelta: return try OutputTextDeltaEvent.fromJSON(data)
+        case .responseCompleted: return try ResponseCompletedEvent.fromJSON(data)
+        case .setupProviderProbeRequest: return try SetupProviderProbeRequestEvent.fromJSON(data)
+        case .setupProviderProbeResult: return try SetupProviderProbeResultEvent.fromJSON(data)
+        case .responseError: return try ResponseErrorEvent.fromJSON(data)
         }
     }
 
@@ -31,7 +34,11 @@ enum RealtimeEventCodec {
         let payload = try event.toJSON()
         // 2) превращаем в словарь и добавляем type
         guard var obj = try JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
-            throw NSError(domain: "RealtimeEventCodec", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid payload"])
+            throw NSError(
+                domain: "RealtimeEventCodec",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Invalid payload"]
+            )
         }
         obj["type"] = type(of: event).eventType.rawValue
         // 3) обратно в Data
@@ -44,6 +51,6 @@ enum RealtimeEventCodec {
     }
 }
 
-fileprivate struct EventEnvelope: Decodable {
+private struct EventEnvelope: Decodable {
     let type: RealtimeEventType
 }
