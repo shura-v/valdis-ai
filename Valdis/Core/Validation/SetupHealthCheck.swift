@@ -1,104 +1,175 @@
 //
-//  SettingsValidator.swift
+//  SetupHealthCheck.swift
 //  Valdis
 //
-//  Created by Alexander Vlasov on 20. 8. 2025..
+//  Created by You on 2025-09-24.
 //
 
+import Foundation
 import SwiftUI
 
-/// Глобальный валидатор настроек.
-/// ObservableObject с опубликованным множеством невалидных шагов.
+private struct HCError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+public enum SetupHealthStatus: Equatable, Sendable {
+    case pending
+    case checking
+    case ok
+    case error(String)
+}
+
+public struct SetupHealthItem: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let title: String
+    public var status: SetupHealthStatus
+    public let symbolSystemName: String?
+    public let run: @Sendable () async -> Result<Void, Error>
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        status: SetupHealthStatus = .pending,
+        symbolSystemName: String? = nil,
+        run: @escaping @Sendable () async -> Result<Void, Error>
+    ) {
+        self.id = id
+        self.title = title
+        self.status = status
+        self.symbolSystemName = symbolSystemName
+        self.run = run
+    }
+
+    public static func == (lhs: SetupHealthItem, rhs: SetupHealthItem) -> Bool {
+        return lhs.id == rhs.id
+            && lhs.status == rhs.status
+            && lhs.title == rhs.title
+            && lhs.symbolSystemName == rhs.symbolSystemName
+    }
+}
+
+/// Sequentially runs health checks and reveals rows one-by-one,
+/// enforcing a minimum visible "checking" time per step.
 @MainActor
-final class SetupHealthCheck: ObservableObject {
+public final class SetupHealthCheck: ObservableObject {
+
+    @Published public private(set) var items: [SetupHealthItem]
+    @Published public private(set) var visibleCount: Int = 1
+
     private let deps: AppDependencies
     private let setupService: SetupService
+    private let selection: SelectionContext
 
     @Published var invalidSteps: Set<SetupStep> = []
 
-    init(deps: AppDependencies, setupService: SetupService) {
+    public let minStepDuration: Duration
+
+    private var task: Task<Void, Never>?
+
+    /// Designated initializer with custom items.
+    init(deps: AppDependencies, selection: SelectionContext, setupService: SetupService, minStepDuration: Duration = .milliseconds(404)) {
         self.deps = deps
+        self.selection = selection
         self.setupService = setupService
+        self.items = []
+        self.minStepDuration = minStepDuration
+        self.items = makeItems()
+    }
+    
+    deinit { task?.cancel() }
+
+    private func makeItems() -> [SetupHealthItem] {
+        let firstItem: SetupHealthItem
+        #if os(macOS)
+        firstItem = SetupHealthItem(title: "LLM provider", symbolSystemName: "compass.drawing") { [weak self] in
+            guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
+            return await self.checkProvider()
+        }
+        #else
+        firstItem = SetupHealthItem(title: "Mac server", symbolSystemName: "macmini.fill") { [weak self] in
+            guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
+            return await self.checkProvider()
+        }
+        #endif
+
+        return [
+            firstItem,
+            SetupHealthItem(title: "Model", symbolSystemName: "brain.fill") { [weak self] in
+                guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
+                return await self.checkModel()
+            },
+            SetupHealthItem(title: "Speech recognition", symbolSystemName: "mic.fill") { [weak self] in
+                guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
+                return await self.checkSTT()
+            },
+            SetupHealthItem(title: "Text to speech", symbolSystemName: "mouth.fill") { [weak self] in
+                guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
+                return await self.checkTTS()
+            }
+        ]
     }
 
-    /// Пересчитать валидность на основе текущего выбора.
-    /// Дёргай откуда угодно: `await healthCheck.refreshAll(using: selection)`
-    func refreshAll(using selection: SelectionContext) async {
-        var next: Set<SetupStep> = []
-
-        let providerIssues = await checkProviderAndModel(selection: selection)
-        next.formUnion(providerIssues)
-
-        let sttIssues = await checkSTT(selection: selection)
-        next.formUnion(sttIssues)
-
-        let ttsIssues = await checkTTS(selection: selection)
-        next.formUnion(ttsIssues)
-
-        self.invalidSteps = next
-    }
-
-    // MARK: - Checks
-    private func checkProviderAndModel(selection: SelectionContext) async -> Set<SetupStep> {
-        var bad: Set<SetupStep> = []
-
+    func checkProvider() async -> Result<Void, Error> {
         guard selection.llmProvider != nil else {
-            bad.insert(.provider)
-            return bad
+            return .failure(HCError(message: "No LLM provider selected"))
         }
-
-        guard let llm = selection.llm else {
-            bad.insert(.provider)
-            return bad
+        do {
+            _ = try await setupService.llm.getCurrentModels()
+            return .success(())
+        } catch {
+            return .failure(error)
         }
+    }
 
+    func checkModel() async -> Result<Void, Error> {
+        guard let llm = selection.llm, selection.llmProvider != nil else {
+            return .failure(HCError(message: "No LLM model/provider selected"))
+        }
         do {
             let models = try await setupService.llm.getCurrentModels()
-            if llm.resourceID.isEmpty || !models.contains(llm.resourceID) {
-                bad.insert(.model)
+            guard !llm.resourceID.isEmpty, models.contains(llm.resourceID) else {
+                return .failure(HCError(message: "Selected LLM model is not available"))
             }
+            return .success(())
         } catch {
-            bad.insert(.provider)
-            bad.insert(.model)
+            return .failure(error)
         }
-
-        return bad
     }
 
-    private func checkSTT(selection: SelectionContext) async -> Set<SetupStep> {
-        var bad: Set<SetupStep> = []
-        let sttModel: String = selection.stt?.resourceID ?? ""
-        if sttModel.isEmpty {
-            bad.insert(.stt)
-        } else {
-            let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
-            let size: Int64 = url?.size() ?? 0
-            if size <= 0 { bad.insert(.stt) }
+    func checkSTT() async -> Result<Void, Error> {
+        let sttModel = selection.stt?.resourceID ?? ""
+        guard !sttModel.isEmpty else {
+            return .failure(HCError(message: "No STT model selected"))
         }
-        return bad
+        let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
+        let size: Int64 = url?.size() ?? 0
+        guard size > 0 else {
+            return .failure(HCError(message: "STT model is missing or empty"))
+        }
+        return .success(())
     }
 
-    private func checkTTS(selection: SelectionContext) async -> Set<SetupStep> {
-        var bad: Set<SetupStep> = []
-        // Достаём из UI только безопасные значения на мейне
+    func checkTTS() async -> Result<Void, Error> {
         let ctx = await deps.acquireCurrentTTS(from: selection)
-
-        if let (tts, roleSelection) = ctx,
-           let voice = roleSelection.params?.voiceId {
-            do {
-                let voices = try await tts.listVoices()
-                let base = baseLang(roleSelection.resourceID)
-                let matching = voices.filter { baseLang($0.language) == base }
-                if matching.isEmpty {
-                    bad.insert(.tts)
-                } else if !voice.isEmpty, !matching.contains(where: { $0.id == voice }) {
-                    bad.insert(.tts)
-                }
-            } catch {
-                bad.insert(.tts)
-            }
+        guard let (tts, roleSelection) = ctx else {
+            return .failure(HCError(message: "No TTS configured"))
         }
-        return bad
+        let voice = roleSelection.params?.voiceId ?? ""
+        do {
+            let voices = try await tts.listVoices()
+            let base = baseLang(roleSelection.resourceID)
+            let matching = voices.filter { baseLang($0.language) == base }
+            guard !matching.isEmpty else {
+                return .failure(HCError(message: "No TTS voices for language \(base)"))
+            }
+            if !voice.isEmpty, !matching.contains(where: { $0.id == voice }) {
+                return .failure(HCError(message: "Selected TTS voice is not installed"))
+            }
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
     }
 
     // MARK: - Helpers
@@ -109,5 +180,75 @@ final class SetupHealthCheck: ObservableObject {
             return String(lower[..<idx])
         }
         return lower
+    }
+    // MARK: - Control
+
+    public func start(restart: Bool = false) {
+        if restart { reset() }
+        guard task == nil else { return }
+        task = Task { [weak self] in
+            await self?.runAll()
+        }
+    }
+
+    public func cancel() {
+        task?.cancel()
+        task = nil
+    }
+
+    public func reset() {
+        cancel()
+        for i in items.indices {
+            updateItem(i) { $0.status = .pending }
+        }
+        visibleCount = min(1, items.count)
+    }
+
+    // MARK: - Internals
+    private func runAll() async {
+        for i in items.indices {
+            if Task.isCancelled { break }
+            await runCheckKeepingMinDelay(index: i)
+            revealNext(after: i)
+        }
+        task = nil
+    }
+
+    private func runCheckKeepingMinDelay(index i: Int) async {
+        guard items.indices.contains(i) else { return }
+
+        updateItem(i) { $0.status = .checking }
+
+        let clock = ContinuousClock()
+        let t0 = clock.now
+
+        let result = await items[i].run()
+
+        // Enforce minimal display time for the spinner
+        let elapsed = t0.duration(to: clock.now)
+        if elapsed < minStepDuration {
+            try? await Task.sleep(for: minStepDuration - elapsed)
+        }
+
+        switch result {
+            case .success:
+                updateItem(i) { $0.status = .ok }
+            case .failure(let error):
+                updateItem(i) { $0.status = .error(error.localizedDescription) }
+        }
+    }
+
+    private func revealNext(after index: Int) {
+        withAnimation(.easeInOut) {
+            visibleCount = min(items.count, index + 2)
+        }
+    }
+
+    /// Safely mutate an item within the `@Published` array so SwiftUI observes the change.
+    private func updateItem(_ index: Int, mutate: (inout SetupHealthItem) -> Void) {
+        guard items.indices.contains(index) else { return }
+        var item = items[index]
+        mutate(&item)
+        items[index] = item // triggers @Published
     }
 }

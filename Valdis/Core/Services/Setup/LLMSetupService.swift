@@ -45,13 +45,52 @@ final class LLMSetupService {
     }
 
     func getCurrentModels() async throws -> [String] {
-        if let provider = selection.llmProvider {
-            return try await poke(
-                kind: provider.providerKind,
-                baseURL: provider.baseURL,
-                keychainRef: provider.keychainRef,
-                bearer: provider.keychainRef
+        if selection.llmProvider != nil {
+            guard let provider = selection.llmProvider else {
+                throw SetupProbeError.notSelected
+            }
+            Self.log.debug("Checking models for provider kind=\(provider.providerKind.rawValue), connectionType=\(provider.connectionType.rawValue)")
+            #if os(macOS)
+                guard provider.connectionType == .remote else {
+                    Self.log.error("Invalid connectionType for macOS: expected .remote, got \(provider.connectionType.rawValue)")
+                    throw SetupProbeError.generic
+                }
+            #elseif os(iOS)
+                guard provider.connectionType == .mac else {
+                    Self.log.error("Invalid connectionType for iOS: expected .mac, got \(provider.connectionType.rawValue)")
+                    throw SetupProbeError.generic
+                }
+            #endif
+            guard provider.providerKind == .ollama else {
+                Self.log.error("Invalid providerKind: expected .ollama, got \(provider.providerKind.rawValue)")
+                throw SetupProbeError.generic
+            }
+            let requestId = UUID().uuidString
+            let event = ModelsListRequestEvent(request_id: requestId)
+            let inbound = try await agent.emitWithAck(
+                request: event,
+                timeout: 10,
+                match: { ev in
+                    switch ev {
+                    case let ok as ModelsListResultEvent:
+                        return ok.request_id == requestId
+                    case let er as ErrorEvent:
+                        return er.details["request_id"] == requestId
+                    default:
+                        return false
+                    }
+                },
+                mapError: { ev in
+                    if let er = ev as? ErrorEvent, er.details["request_id"] == requestId {
+                        return SetupProbeError.generic
+                    }
+                    return nil
+                }
             )
+            if let res = inbound as? ModelsListResultEvent {
+                return res.data.map { $0.id }
+            }
+            throw SetupProbeError.unexpected
         }
         throw SetupProbeError.notSelected
     }
@@ -68,11 +107,17 @@ final class LLMSetupService {
         throw SetupProbeError.notSelected
     }
 
-    func poke(kind: ProviderKind, baseURL: String, keychainRef: String, bearer: String) async throws -> [String] {
+    func poke(
+        kind: ProviderKind,
+        baseURL: String,
+        keychainRef: String,
+        bearer: String = "",
+        connectionType: ConnectionType
+    ) async throws {
         status.phase = .probing
         status.isBusy = true
         status.errorMessage = nil
-        status.hints.removeAll()
+
         defer { status.isBusy = false }
 
         // Snapshot current input into the draft
@@ -89,7 +134,8 @@ final class LLMSetupService {
             provider_kind: kind.rawValue,
             baseURL: baseURL,
             bearer: draft.bearer,
-            keychain_ref: keychainRef
+            keychain_ref: keychainRef,
+            connection_type: connectionType.rawValue
         )
 
         // Send and await a single terminal response (result | error)
@@ -119,7 +165,6 @@ final class LLMSetupService {
             throw SetupProbeError.unexpected
         }
         onProbeResult(res)
-        return res.capabilities
     }
 
     /// Forward inbound events from RealtimeAgent here (filtered by SetupService or agent’s dispatcher)

@@ -77,6 +77,13 @@ struct OllamaModelSetupView: View {
             }
 
         }
+        .task(id: vm.isLoading) {
+            if vm.isLoading {
+                isValid = false
+            } else {
+                isValid = !vm.selectedModel.isEmpty
+            }
+        }
         .task(id: selection.llm?.resourceID) {
             vm.selectedModel = selection.llm?.resourceID ?? ""
             isValid = !vm.selectedModel.isEmpty

@@ -25,7 +25,7 @@ final class ProviderInstance {
     var id: UUID = UUID.null
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
-    var connectionTypeRaw: String = ConnectionType.local.rawValue
+    var connectionTypeRaw: String = ConnectionType.remote.rawValue
     var label: String = ""
     var baseURL: String = ""          // "" = нет
     var keychainRef: String = ""      // "" = нет
@@ -35,7 +35,7 @@ final class ProviderInstance {
     // helpers
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .ollama } set { providerKindRaw = newValue.rawValue } }
-    var connectionType: ConnectionType { get { .init(rawValue: connectionTypeRaw) ?? .local } set { connectionTypeRaw = newValue.rawValue } }
+    var connectionType: ConnectionType { get { .init(rawValue: connectionTypeRaw) ?? .remote } set { connectionTypeRaw = newValue.rawValue } }
 
     func touch() {
         updatedAt = .init()

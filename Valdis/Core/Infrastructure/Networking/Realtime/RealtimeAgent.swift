@@ -55,7 +55,7 @@ final class RealtimeAgent: ObservableObject {
     ///   - mapError: if the inbound event represents an error, return an Error; otherwise return nil
     /// - Returns: the inbound event that satisfied `match` and did not map to an error
     func emitWithAck(request: RealtimeEvent,
-                     timeout seconds: Double = 10,
+                     timeout seconds: Double = 5,
                      match: @escaping (RealtimeEvent) -> Bool,
                      mapError: @escaping (RealtimeEvent) -> Error?) async throws -> RealtimeEvent {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<RealtimeEvent, Error>) in
@@ -71,7 +71,7 @@ final class RealtimeAgent: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: deadline) { [weak self] in
                 guard let self = self else { return }
                 if let w = self.ackWaiters.removeValue(forKey: waiterId) {
-                    w.cont.resume(throwing: NSError(domain: "RealtimeAgent", code: -1, userInfo: [NSLocalizedDescriptionKey: "emitWithAck timed out"]))
+                    w.cont.resume(throwing: NSError(domain: "RealtimeAgent", code: -1, userInfo: [NSLocalizedDescriptionKey: "Request timed out"]))
                 }
             }
         }
@@ -79,6 +79,7 @@ final class RealtimeAgent: ObservableObject {
 
     private func normalizeWebSocketURL(_ url: URL) -> URL? {
         guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        
         if let s = comps.scheme?.lowercased() {
             switch s {
             case "wss", "ws": break
@@ -110,8 +111,7 @@ final class RealtimeAgent: ObservableObject {
             Task { @MainActor in
                 guard let self = self else { return }
                 switch result {
-                case .failure(let error):
-                    print("WS receive error: \(error)")
+                case .failure(_):
                     self.task?.cancel()
                     self.onClose?()
                     if let url = self.lastURL, self.manualDisconnect == false {

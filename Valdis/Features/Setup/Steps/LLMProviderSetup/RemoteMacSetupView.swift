@@ -1,24 +1,24 @@
 //
-//  ServerSetupView.swift
+//  RemoteMacSetupView.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 23.09.2025.
 //
 
-
 import Observation
 import SwiftUI
+
 #if os(macOS)
-import AppKit
+    import AppKit
 #elseif os(iOS)
-import UIKit
+    import UIKit
 #endif
 
-fileprivate enum DefaultValues {
+private enum DefaultValues {
     static let tailscaleServeCommand = "tailscale serve --bg --https 13434 127.0.0.1:13434"
 }
 
-struct RemoteServerSetupView: View {
+struct RemoteMacSetupView: View {
     @Binding var isValid: Bool
     @EnvironmentObject var deps: AppDependencies
     @EnvironmentObject private var assistantService: AssistantService
@@ -37,7 +37,7 @@ struct RemoteServerSetupView: View {
 
     var body: some View {
         SetupContainerView {
-            SetupContainerTitle("Poke your server")
+            SetupContainerTitle("Poke your Mac")
             form
             Spacer()
             footer
@@ -45,8 +45,8 @@ struct RemoteServerSetupView: View {
         .onAppear {
             self.host = deps.settings.realtimeRemoteServerHost
             self.port = String(deps.settings.realtimeRemoteServerPort)
-            
-            if (!self.host.isEmpty) {
+
+            if !self.host.isEmpty {
                 Task {
                     await onPoke()
                 }
@@ -90,7 +90,7 @@ struct RemoteServerSetupView: View {
                                 .foregroundStyle(.green)
                             case .fail:
                                 Label(
-                                    "No response from server",
+                                    "No response from server. Maybe it’s chewing grass… 🦙🌱",
                                     systemImage: "xmark.octagon.fill"
                                 )
                                 .foregroundStyle(.red)
@@ -158,7 +158,7 @@ struct RemoteServerSetupView: View {
             return
         }
         deps.settings.realtimeRemoteServerPort = parsedPort
-        
+
         guard let url = deps.settings.realtimeWebSocketURL else {
             status = .fail
             isValid = false
@@ -219,11 +219,11 @@ struct RemoteServerSetupView: View {
     }
 }
 
-    private func copyToPasteboard(_ s: String) {
-        #if os(macOS)
+private func copyToPasteboard(_ s: String) {
+    #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
-        #elseif os(iOS)
+    #elseif os(iOS)
         UIPasteboard.general.string = s
-        #endif
-    }
+    #endif
+}

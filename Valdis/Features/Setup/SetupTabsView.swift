@@ -16,9 +16,15 @@ struct SetupTabsView: View {
     var body: some View {
         VStack(spacing: 0) {
             TabView(selection: $selected) {
+#if os(macOS)
                 LLMProviderSetupView()
                     .tabItem { Label("Provider", systemImage: "compass.drawing") }
                     .tag(SetupStep.provider)
+                #else
+                LLMProviderSetupView()
+                    .tabItem { Label("Mac", systemImage: "macmini.fill") }
+                    .tag(SetupStep.provider)
+                #endif
 
                 LLMModelSetupView()
                     .tabItem { Label("Model", systemImage: "brain") }

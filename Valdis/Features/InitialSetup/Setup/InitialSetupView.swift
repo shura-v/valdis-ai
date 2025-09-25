@@ -32,13 +32,14 @@ struct InitialSetupView: View {
     private var isLastStep: Bool { currentStep == steps.last }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack() {
             stepView(for: currentStep)
                 .id(currentStep)
                 .transition(stepTransition)
                 .animation(.easeInOut(duration: 0.28), value: currentStep)
 
-            HStack(alignment: .bottom) {
+            VStack {
+                Spacer()
                 HStack {
                     if !isFirstStep {
                         NavChevronButton(direction: .left) { goPrev() }
@@ -51,11 +52,10 @@ struct InitialSetupView: View {
                 }
                 .padding(.vertical, 24)
                 .padding(.horizontal)
+                .frame(height: SetupFooterStyle.height)
             }
-            .frame(height: SetupFooterStyle.height)
-            .ignoresSafeArea(edges: .bottom)
         }
-        #if !os(iOS)
+        #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
     }

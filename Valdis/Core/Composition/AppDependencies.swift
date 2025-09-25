@@ -28,12 +28,21 @@ final class AppDependencies: ObservableObject {
     lazy var installables = InstallableResourceRepo(modelContainer: modelContainer)
 
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
-        // LLM: create a local Ollama instance if nothing is selected yet
-        if selection.llm == nil {
+        if selection.llmProvider == nil {
+            let connection: ConnectionType
+            var baseURL: String = ""
+            #if os(macOS)
+            connection = .remote
+            baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
+            #else
+            connection = .mac
+            #endif
+
             let llmId = await providerInstances.create(
                 capability: .llm,
                 providerKind: .ollama,
-                baseURL: ProviderDefaults.LLM.Ollama.localBaseURL
+                connection: connection,
+                baseURL: baseURL
             )
             await applySelection(
                 capability: .llm,
@@ -42,11 +51,11 @@ final class AppDependencies: ObservableObject {
             )
         }
 
-        // STT: bootstrap Whisper if absent
-        if selection.stt == nil {
+        if selection.sttProvider == nil {
             let sttId = await providerInstances.create(
                 capability: .stt,
-                providerKind: .whisper
+                providerKind: .whisper,
+                connection: .local
             )
             await applySelection(
                 capability: .stt,
@@ -54,12 +63,12 @@ final class AppDependencies: ObservableObject {
                 instanceId: sttId
             )
         }
-
-        // TTS: bootstrap Apple TTS if absent
-        if selection.tts == nil {
+                                                                                     
+        if selection.ttsProvider == nil {
             let ttsId = await providerInstances.create(
                 capability: .tts,
-                providerKind: .apple
+                providerKind: .apple,
+                connection: .local
             )
             await applySelection(
                 capability: .tts,
@@ -133,6 +142,15 @@ final class AppDependencies: ObservableObject {
             keychainRef: keychainRef,
             credentials: credentials
         )
+    }
+
+    @MainActor
+    func acquireCurrentLLM(from selection: SelectionContext) -> (
+        facade: any LLMFacadeType, RoleSelectionSnapshot<LLMParams>
+    )? {
+        guard let llmProviderSel = selection.llm, let inst = selection.llmProvider
+        else { return nil }
+        return (makeLLMFacade(for: inst), llmProviderSel)
     }
 
     @MainActor

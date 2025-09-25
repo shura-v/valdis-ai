@@ -20,7 +20,7 @@ final class SecretRepo {
     }
 
     @discardableResult
-    func set(_ secret: String, for ref: String, synchronizable: Bool) throws -> Bool {
+    func set(_ secret: String, for ref: String, synchronizable: Bool? = nil) throws -> Bool {
         // UPSERT: сначала пробуем обновить запись с нужной синхронизацией,
         let account = namespacedAccount(for: ref)
 
@@ -29,7 +29,10 @@ final class SecretRepo {
         updateQuery[kSecClass] = kSecClassGenericPassword
         updateQuery[kSecAttrService] = service
         updateQuery[kSecAttrAccount] = account
-        updateQuery[kSecAttrSynchronizable] = synchronizable ? kCFBooleanTrue : kCFBooleanFalse
+        
+        if let sync = synchronizable {
+            updateQuery[kSecAttrSynchronizable] = sync ? kCFBooleanTrue : kCFBooleanFalse
+        }
 
         let attrsToUpdate = NSMutableDictionary()
         attrsToUpdate[kSecValueData] = Data(secret.utf8)
@@ -48,7 +51,9 @@ final class SecretRepo {
         addQuery[kSecAttrAccount] = account
         addQuery[kSecValueData] = Data(secret.utf8)
         addQuery[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
-        if synchronizable { addQuery[kSecAttrSynchronizable] = kCFBooleanTrue }
+        if let sync = synchronizable {
+            addQuery[kSecAttrSynchronizable] = sync ? kCFBooleanTrue : kCFBooleanFalse
+        }
 
         status = SecItemAdd(addQuery, nil)
         guard status == errSecSuccess else { throw KeychainError.unexpectedStatus(status) }

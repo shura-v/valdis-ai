@@ -67,7 +67,7 @@ final class AppSettings: AppSettingsType {
 
         self.realtimeLocalServerPort = defaults.get(Int.self, forKey: .realtimeLocalServerPort) ?? 13434
         self.realtimeRemoteServerHost = defaults.get(String.self, forKey: .realtimeRemoteServerHost) ?? ""
-        self.realtimeRemoteServerPort = defaults.get(Int.self, forKey: .realtimeRemoteServerPort) ?? 443
+        self.realtimeRemoteServerPort = defaults.get(Int.self, forKey: .realtimeRemoteServerPort) ?? 13434
     }
 
     private func makeRealtimeWebSocketURL(base: String, port: Int?, apiPath: String) -> URL? {

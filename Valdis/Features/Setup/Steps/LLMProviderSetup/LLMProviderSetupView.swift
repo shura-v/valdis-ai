@@ -20,7 +20,7 @@ struct LLMProviderSetupView: View {
                 switch kind {
                 case .ollama:
                     #if os(iOS)
-                        RemoteServerSetupView(isValid: $isValid)
+                        RemoteMacSetupView(isValid: $isValid)
                     #elseif os(macOS)
                         OllamaSetupView(isValid: $isValid)
                     #endif

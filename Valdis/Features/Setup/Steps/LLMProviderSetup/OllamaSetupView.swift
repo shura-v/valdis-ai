@@ -32,10 +32,21 @@ struct OllamaSetupView: View {
                 self.footer
             }
         }
+        .task(id: vm.isChecking) {
+            if vm.isChecking {
+                self.isValid = false
+            }
+        }
         .task(id: selection.llmProvider?.id) {
-            vm.baseURL = selection.llmProvider?.baseURL ?? ""
-            vm.keychainRef = selection.llmProvider?.keychainRef ?? ""
-            await poke()
+            if let provider = selection.llmProvider {
+                vm.baseURL = provider.baseURL
+                vm.keychainRef = provider.keychainRef
+                do {
+                    let bearer = try SecretRepo.shared.get(for: provider.keychainRef) ?? ""
+                    vm.hasBearerInKeychain = !bearer.isEmpty
+                } catch {}
+                await poke()
+            }
         }
     }
 
@@ -150,7 +161,7 @@ struct OllamaSetupView: View {
         Binding(
             get: {
                 // show a placeholder instead of the real token if it is already stored
-                if !vm.bearer.isEmpty || !vm.keychainRef.isEmpty {
+                if !vm.bearer.isEmpty || vm.hasBearerInKeychain {
                     return bearerMask
                 }
                 return ""
@@ -158,7 +169,7 @@ struct OllamaSetupView: View {
             set: { newValue in
                 // If the user kept the placeholder and we already have a stored secret, do nothing
                 let token = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if token == bearerMask, !vm.bearer.isEmpty || !vm.keychainRef.isEmpty {
+                if token == bearerMask, !vm.bearer.isEmpty || vm.hasBearerInKeychain {
                     return
                 }
                 // Write the new value:
@@ -166,6 +177,7 @@ struct OllamaSetupView: View {
                 //  - empty token     → clear both (remove secret)
                 vm.bearer = token
                 vm.keychainRef = ""
+                vm.hasBearerInKeychain = false
             }
         )
     }
@@ -181,7 +193,8 @@ struct OllamaSetupView: View {
                 kind: .ollama,
                 baseURL: vm.baseURL.normalizedURL(),
                 keychainRef: vm.keychainRef,
-                bearer: vm.bearer
+                bearer: vm.bearer,
+                connectionType: .remote
             )
             vm.status = .ok
             vm.errorMessage = nil
@@ -200,10 +213,11 @@ struct OllamaSetupView: View {
 final class OllamaSetupViewModel {
     enum Status { case none, ok, fail }
 
-    var defaultURL: String = ProviderDefaults.LLM.Ollama.localBaseURL
-    var baseURL: String = ""
-    var bearer: String = ""
-    var keychainRef: String = ""
+    var defaultURL = ProviderDefaults.LLM.Ollama.localBaseURL
+    var baseURL = ""
+    var bearer = ""
+    var keychainRef = ""
+    var hasBearerInKeychain = false
 
     var isChecking: Bool = false
     var status: Status = .none

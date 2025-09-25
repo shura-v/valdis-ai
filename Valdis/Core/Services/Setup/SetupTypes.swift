@@ -18,5 +18,4 @@ struct SetupStatus: Equatable {
     var isBusy: Bool = false
     var isValid: Bool = false
     var errorMessage: String? = nil
-    var hints: [SetupHint] = []
 }

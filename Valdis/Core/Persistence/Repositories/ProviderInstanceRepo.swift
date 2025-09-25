@@ -19,7 +19,7 @@ actor ProviderInstanceRepo {
         return get(id: id)?.providerKind
     }
     
-    func list(capability: Capability? = nil, providerKind: ProviderKind? = nil) -> [ProviderInstance] {
+    func list(capability: Capability? = nil, providerKind: ProviderKind? = nil, connectionType: ConnectionType? = nil) -> [ProviderInstance] {
         var pred: Predicate<ProviderInstance>? = nil
         if let c = capability, let k = providerKind {
             pred = #Predicate { $0.capabilityRaw == c.rawValue && $0.providerKindRaw == k.rawValue }
@@ -27,6 +27,8 @@ actor ProviderInstanceRepo {
             pred = #Predicate { $0.capabilityRaw == c.rawValue }
         } else if let k = providerKind {
             pred = #Predicate { $0.providerKindRaw == k.rawValue }
+        } else if let k = connectionType {
+            pred = #Predicate { $0.connectionTypeRaw == k.rawValue }
         }
         let fd = pred.map { FetchDescriptor<ProviderInstance>(predicate: $0) } ?? FetchDescriptor<ProviderInstance>()
         return (try? modelContext.fetch(fd)) ?? []
@@ -37,12 +39,12 @@ actor ProviderInstanceRepo {
     func create(
         capability: Capability,
         providerKind: ProviderKind,
-        connection: ConnectionType = .local,
+        connection: ConnectionType = .remote,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
         secret: String = "",
-        secretSynchronizable: Bool = true,
+        secretSynchronizable: Bool = false,
         isDeviceBound: Bool = false
     ) -> UUID {
         let inst = ProviderInstance.make(
@@ -87,7 +89,7 @@ actor ProviderInstanceRepo {
         baseURL: String? = nil,
         connection: ConnectionType? = nil,
         secret: String? = nil,
-        secretSynchronizable: Bool = true
+        secretSynchronizable: Bool? = nil
     ) -> UUID? {
         guard let inst = get(id: id) else { return nil }
 
@@ -103,7 +105,7 @@ actor ProviderInstanceRepo {
                 }
             } else {
                 inst.assignKeychainRefIfNeeded()
-                _ = try? SecretRepo.shared.set(s, for: inst.keychainRef, synchronizable: secretSynchronizable)
+                _ = try? SecretRepo.shared.set(s, for: inst.keychainRef)
             }
         }
 

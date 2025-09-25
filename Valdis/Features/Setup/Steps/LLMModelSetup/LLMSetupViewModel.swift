@@ -19,6 +19,7 @@ final class LLMSetupViewModel {
     func fetchModels(setupService: SetupService) async {
         if isLoading { return }
         isLoading = true
+
         defer { isLoading = false }
 
         do {

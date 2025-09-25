@@ -45,28 +45,3 @@ struct SetupFooterView<Content: View>: View {
         }
     }
 }
-
-#Preview {
-    ScrollView {
-        VStack(spacing: 20) {
-            SetupFooterView {
-                VStack(alignment: .center, spacing: 6) {
-                    Text("Multiple lines with a link:")
-                        .font(.headline)
-                    Text("Line 1: Some informative text.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text("Line 2: Additional details here.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Link(
-                        "Visit Apple",
-                        destination: URL(string: "https://apple.com")!
-                    )
-                    .padding(.top, 4)
-                }
-            }
-        }
-        .padding(.vertical, 24)
-    }
-}

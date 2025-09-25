@@ -10,12 +10,14 @@ import Vapor
 final class RealtimeServerManager {
     private var app: Application?
     private let deps: AppDependencies
+    private let selection: SelectionContext
 
     var isRunning: Bool { app != nil }
     
     
-    init(deps: AppDependencies) {
+    init(deps: AppDependencies, selection: SelectionContext) {
         self.deps = deps
+        self.selection = selection
     }
 
     /// Start the embedded Vapor server on the given port.
@@ -38,13 +40,14 @@ final class RealtimeServerManager {
 
             let routes = RealtimeRoutes(
                 deps: deps,
+                selection: selection,
                 threadManager: ThreadManager(),
                 graphRunner: GraphRunner()
             )
             let server = RealtimeServer(app: app, routes: routes)
             try server.boot()
-
             try await app.startup()
+
             print("[Realtime] listening at ws://\(app.http.server.configuration.hostname):\(port)/api/v1/realtime")
         } catch {
             // Ensure clean shutdown on failure to avoid deinit assertions
@@ -52,6 +55,7 @@ final class RealtimeServerManager {
                 print("[Realtime] asyncShutdown after failure error: \(error)")
             }
             self.app = nil
+            print("\(error)")
             throw error
         }
     }

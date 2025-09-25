@@ -17,11 +17,13 @@ import Vapor
 final class RealtimeRoutes {
     private let threadManager: ThreadManager
     private let graphRunner: GraphRunner
+    private let selection: SelectionContext
     private var handlers: [RealtimeEventType: (RealtimeEvent, WebSocket) -> Void] = [:]
 
-    init(deps: AppDependencies, threadManager: ThreadManager, graphRunner: GraphRunner) {
+    init(deps: AppDependencies, selection: SelectionContext, threadManager: ThreadManager, graphRunner: GraphRunner) {
         self.threadManager = threadManager
         self.graphRunner = graphRunner
+        self.selection = selection
 
         handlers[.responseCreate] = { [weak self] ev, ws in
             guard let self, let rc = ev as? ResponseCreateEvent else { return }
@@ -56,36 +58,92 @@ final class RealtimeRoutes {
         handlers[.setupProviderProbeRequest] = { evt, ws in
             guard let req = evt as? SetupProviderProbeRequestEvent else { return }
 
-            switch req.provider_kind {
-            case "ollama":
-                break
-            default:
-                self.sendError(msg: "Unsupported provider_kind", ws: ws, details: ["request_id": req.request_id])
-                return
-            }
+            Task { [deps, weak self] in
+                guard let self else { return }
 
-            let llm = deps.makeLLMFacade(kind: .ollama, baseURL: req.baseURL, keychainRef: req.keychain_ref, credentials: req.bearer)
+                let llmFacade: LLMFacadeType?
+                
+                switch req.provider_kind {
+                case "ollama":
+                    llmFacade = deps.makeLLMFacade(
+                        kind: .ollama,
+                        baseURL: req.baseURL,
+                        keychainRef: req.keychain_ref,
+                        credentials: req.bearer
+                    )
+                default:
+                    self.sendError(
+                        msg: "Unsupported provider_kind",
+                        ws: ws,
+                        details: ["request_id": req.request_id]
+                    )
+                    return
+                }
 
-            Task {
                 do {
-                    let models = try await llm.listModels()
-                    let out = SetupProviderProbeResultEvent(
+                    if let llm = llmFacade {
+                        try await llm.probeConnection()
+                        let out = SetupProviderProbeResultEvent(
+                            request_id: req.request_id,
+                            provider_kind: req.provider_kind,
+                            ok: true,
+                        )
+                        try await ws.send(RealtimeEventCodec.encodeString(out))
+                    } else {
+                        self.sendError(
+                            msg: "Failed to create LLM facade",
+                            ws: ws,
+                            details: ["request_id": req.request_id]
+                        )
+                    }
+                } catch {
+                    self.sendError(
+                        msg: String(describing: error),
+                        ws: ws,
+                        details: ["request_id": req.request_id]
+                    )
+                }
+            }
+        }
+
+        handlers[.modelsListRequest] = { evt, ws in
+            guard let req = evt as? ModelsListRequestEvent else { return }
+            
+            print("ZHOPA", req)
+
+            Task { @MainActor [deps, weak self] in
+                guard let self else { return }
+
+                var modelNames: [String] = []
+
+                if let (llm, _) = deps.acquireCurrentLLM(from: selection) {
+                    modelNames = try await llm.listModels()
+                }
+
+                do {
+                    let out = ModelsListResultEvent(
                         request_id: req.request_id,
-                        provider_kind: req.provider_kind,
-                        ok: true,
-                        capabilities: models
+                        data: modelNames.map { name in
+                            ModelInfo(id: name)
+                        }
                     )
                     try await ws.send(RealtimeEventCodec.encodeString(out))
                 } catch {
-                    self.sendError(msg: String(describing: error), ws: ws, details: ["request_id": req.request_id])
+                    self.sendError(
+                        msg: String(describing: error),
+                        ws: ws,
+                        details: ["request_id": req.request_id]
+                    )
                 }
             }
         }
     }
 
-    private func sendError(msg: String,
-                           ws: WebSocket,
-                           details: [String:String] = [:]) {
+    private func sendError(
+        msg: String,
+        ws: WebSocket,
+        details: [String: String] = [:]
+    ) {
         let err = ErrorEvent(
             message: msg,
             details: details

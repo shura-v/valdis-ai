@@ -136,7 +136,6 @@ struct RootView: View {
         withAnimation(.easeIn(duration: 0.15)) {
             modalRouter.route = .healthCheck
         }
-        Task { await healthCheck.refreshAll(using: selection) }
     }
 
     private func goBack() {

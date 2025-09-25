@@ -12,16 +12,17 @@ enum RealtimeEventType: String, Codable {
     case responseCancel = "response.cancel"
     case sessionUpdate = "session.update"
     case setupProviderProbeRequest = "setup.provider.probe.request"
-
+    case modelsListRequest = "models.list.request"
+    
     // outbound (server → client)
     case error = "error"
-
+    
     case responseError = "response.error"
     case responseCreated = "response.created"
     case responseOutputTextDelta = "response.output_text.delta"
     case responseCompleted = "response.completed"
-
     case setupProviderProbeResult = "setup.provider.probe.result"
+    case modelsListResult = "models.list.result"
 }
 
 struct ErrorEvent: RealtimeEvent {
@@ -101,6 +102,7 @@ struct SetupProviderProbeRequestEvent: RealtimeEvent {
     let baseURL: String
     let bearer: String
     let keychain_ref: String
+    let connection_type: String
 }
 
 struct SetupProviderProbeResultEvent: RealtimeEvent {
@@ -109,5 +111,22 @@ struct SetupProviderProbeResultEvent: RealtimeEvent {
     let request_id: String
     let provider_kind: String
     let ok: Bool
-    let capabilities: [String]
 }
+
+struct ModelsListRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.modelsListRequest
+
+    let request_id: String
+}
+
+struct ModelsListResultEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.modelsListResult
+    
+    let request_id: String
+    let data: [ModelInfo]
+}
+
+struct ModelInfo: Codable {
+    let id: String
+}
+
