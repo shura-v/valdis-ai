@@ -2,14 +2,8 @@
 //  GraphRunner.swift
 //  Valdis
 //
-//  Created by super on 23.09.2025.
-//
-
-
-//  GraphRunner.swift
-//  Valdis
-//
 //  Orchestrates execution pipeline for assistant responses.
+//
 
 import Foundation
 
@@ -50,14 +44,20 @@ enum GraphRunnerError: Error {
 }
 
 final class GraphRunner {
-    private let selectionService: SelectionService
+    private let deps: AppDependencies
+    private let selection: SelectionContext
 
-    init(selectionService: SelectionService) {
-        self.selectionService = selectionService
+    init(deps: AppDependencies, selection: SelectionContext) {
+        self.deps = deps
+        self.selection = selection
     }
 
-    func run(runId: String, userMessage: ChatMessage) async throws -> String {
-        guard let (llm, snapshot) = await selectionService.activeLLM() else {
+    func run(runId _: String, userMessage: ChatMessage) async throws -> String {
+        let selectionSnapshot = await MainActor.run { [deps = self.deps, selection = self.selection] in
+            deps.acquireCurrentLLM(from: selection)
+        }
+
+        guard let (llm, snapshot) = selectionSnapshot else {
             throw GraphRunnerError.llmNotConfigured
         }
 
@@ -66,46 +66,19 @@ final class GraphRunner {
         }
 
         let promptParts = buildPromptParts(userMessage: userMessage)
-        let (streamId, stream) = await llm.startStreamingCompletion(
-            model: snapshot.resourceID,
-            promptParts: promptParts
-        )
-
-        var aggregated = ""
-        let cancelStream = { Task { await llm.cancel(streamId: streamId) } }
 
         do {
-            for try await event in stream {
-                if Task.isCancelled {
-                    cancelStream()
-                    throw GraphRunnerError.cancelled
-                }
-
-                switch event {
-                case .token(let token):
-                    aggregated.append(token.textChunk)
-                case .done:
-                    break
-                }
-            }
+            let response = try await llm.complete(model: snapshot.resourceID, promptParts: promptParts)
+            let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { throw GraphRunnerError.emptyResponse }
+            return trimmed
         } catch is CancellationError {
-            cancelStream()
             throw GraphRunnerError.cancelled
-        } catch let error as GraphRunnerError {
-            cancelStream()
-            throw error
+        } catch let graphError as GraphRunnerError {
+            throw graphError
         } catch {
-            cancelStream()
             throw GraphRunnerError.providerFailed(String(describing: error))
         }
-
-        let trimmed = aggregated.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            throw GraphRunnerError.emptyResponse
-        }
-
-        cancelStream()
-        return trimmed
     }
 
     private func buildPromptParts(userMessage: ChatMessage) -> [String] {

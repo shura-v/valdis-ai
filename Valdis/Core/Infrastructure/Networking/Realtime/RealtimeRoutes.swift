@@ -15,20 +15,22 @@
 import Vapor
 
 final class RealtimeRoutes {
+    private let deps: AppDependencies
+    private let selection: SelectionContext
     private let threadManager: ThreadManager
     private let graphRunner: GraphRunner
-    private let selectionService: SelectionService
     private var handlers: [RealtimeEventType: (RealtimeEvent, WebSocket) -> Void] = [:]
 
     init(
         deps: AppDependencies,
+        selection: SelectionContext,
         threadManager: ThreadManager,
-        graphRunner: GraphRunner,
-        selectionService: SelectionService
+        graphRunner: GraphRunner
     ) {
+        self.deps = deps
+        self.selection = selection
         self.threadManager = threadManager
         self.graphRunner = graphRunner
-        self.selectionService = selectionService
 
         handlers[.responseCreate] = { [weak self] ev, ws in
             guard let self, let rc = ev as? ResponseCreateEvent else { return }
@@ -89,14 +91,14 @@ final class RealtimeRoutes {
         handlers[.setupProviderProbeRequest] = { evt, ws in
             guard let req = evt as? SetupProviderProbeRequestEvent else { return }
 
-            Task { [deps, weak self] in
+            Task { [weak self] in
                 guard let self else { return }
 
                 let llmFacade: LLMFacadeType?
-                
+
                 switch req.provider_kind {
                 case "ollama":
-                    llmFacade = deps.makeLLMFacade(
+                    llmFacade = self.deps.makeLLMFacade(
                         kind: .ollama,
                         baseURL: req.baseURL,
                         keychainRef: req.keychain_ref,
@@ -139,15 +141,17 @@ final class RealtimeRoutes {
 
         handlers[.modelsListRequest] = { evt, ws in
             guard let req = evt as? ModelsListRequestEvent else { return }
-            
-            print("ZHOPA", req)
 
-            Task { @MainActor [deps, weak self] in
+            Task { [weak self] in
                 guard let self else { return }
 
                 var modelNames: [String] = []
 
-                if let (llm, _) = selectionService.activeLLM() {
+                let active = await MainActor.run { [deps = self.deps, selection = self.selection] in
+                    deps.acquireCurrentLLM(from: selection)
+                }
+
+                if let (llm, _) = active {
                     modelNames = try await llm.listModels()
                 }
 
