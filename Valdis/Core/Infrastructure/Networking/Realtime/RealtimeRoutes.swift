@@ -46,15 +46,15 @@ final class RealtimeRoutes {
                         userMessage: rc.message
                     )
                     let textEvent = ResponseOutputTextEvent(response_id: responseId, text: fullText)
-                    try? ws.send(RealtimeEventCodec.encodeString(textEvent))
+                    try? await ws.send(RealtimeEventCodec.encodeString(textEvent))
                     let done = ResponseCompletedEvent(response_id: responseId)
-                    try? ws.send(RealtimeEventCodec.encodeString(done))
+                    try? await ws.send(RealtimeEventCodec.encodeString(done))
                     self.threadManager.finish(runId: responseId)
                 } catch let graphError as GraphRunnerError {
                     switch graphError {
                     case .cancelled:
                         let done = ResponseCompletedEvent(response_id: responseId)
-                        try? ws.send(RealtimeEventCodec.encodeString(done))
+                        try? await ws.send(RealtimeEventCodec.encodeString(done))
                     default:
                         self.sendError(
                             msg: graphError.message,
