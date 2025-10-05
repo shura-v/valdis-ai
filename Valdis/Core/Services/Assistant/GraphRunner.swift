@@ -16,14 +16,12 @@ import Foundation
 final class GraphRunner {
     func run(runId: String,
              userMessage: ChatMessage,
-             onDelta: @escaping (String) -> Void,
-             onCompleted: @escaping () -> Void,
+             onCompleted: @escaping (String) -> Void,
              onError: @escaping (Int, String) -> Void) {
         // TODO: implement actual graph execution
         // Stub: just echo back the message
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-            onDelta("Echo: \(userMessage.text)")
-            onCompleted()
+            onCompleted("Echo: \(userMessage.text)")
         }
     }
 }

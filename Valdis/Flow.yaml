@@ -15,12 +15,12 @@ text_flow:
   - RealtimeRoutes: sends response.created(threadId, runId) back to client
   - GraphRunner: starts pipeline with (threadId, runId, userMessage)
   - SelectionService: resolves active instance/model from ProviderInstanceRepo
-  - LLMFacade: streams tokens from chosen LLM
-  - GraphRunner: forwards each token to callback
-  - RealtimeRoutes: sends response.output_text.delta(runId, chunk) for each token
-  - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.outputTextDelta
-  - AssistantService: aggregates deltas via TextAggregator, updates UI
-  - UI: shows streaming response in chat
+  - LLMFacade: (MVP) returns a single string response
+  - GraphRunner: passes the full response to completion handler
+  - RealtimeRoutes: sends response.output_text(runId, text) once
+  - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.responseOutputText
+  - AssistantService: replaces currentText with the full response
+  - UI: shows the assistant reply after it is fully available
   - GraphRunner: signals completion or error
   - RealtimeRoutes: sends response.completed or response.error
   - RealtimeAgent: decodes and calls appropriate callback
@@ -39,10 +39,10 @@ audio_flow:
   - RealtimeRoutes: sends response.created(threadId, runId) back to client
   - GraphRunner: starts pipeline with (threadId, runId, userMessage)
   - SelectionService: resolves active instance/model from ProviderInstanceRepo
-  - LLMFacade: streams tokens from chosen LLM
-  - RealtimeRoutes: sends response.output_text.delta(runId, chunk) for each token
-  - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.outputTextDelta
-  - AssistantService: aggregates deltas via TextAggregator, updates UI and forwards text to TTSFacade (if Audio mode on)
+  - LLMFacade: (future) may stream tokens from chosen LLM
+  - RealtimeRoutes: for MVP sends response.output_text(runId, text) once
+  - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.responseOutputText
+  - AssistantService: replaces currentText with the full response and forwards text to TTSFacade (if Audio mode on)
   - TTSFacade (optional): speaks assistant text locally (Apple TTS)
   - GraphRunner: signals completion or error
   - RealtimeRoutes: sends response.completed or response.error
@@ -65,7 +65,7 @@ text_flow_with_rag:
   - ComposePromptNode: builds final PromptParts = system + rolling summary + RAG context + user message
   - TokenBudgeterNode: trims to model window
   - LLMFacade: streams tokens from chosen LLM using SelectionService snapshot
-  - RealtimeRoutes: sends response.output_text.delta(runId, chunk) for each token
+  - RealtimeRoutes: sends response.output_text.delta(runId, chunk) for each token (future streaming upgrade)
   - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.outputTextDelta
   - AssistantService: aggregates deltas via TextAggregator, updates UI
   - UI: shows streaming response; (optional) shows "Sources" panel when first citations arrive
