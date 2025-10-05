@@ -1,0 +1,99 @@
+//
+//  OllamaProvider.swift
+//  Valdis
+//
+//  Created by Alexander Vlasov on 13. 8. 2025..
+//
+
+import Foundation
+
+
+struct TagsResponse: Decodable {
+    struct Tag: Decodable { let name: String }
+    let models: [Tag]
+}
+
+final class OllamaProvider: LLMProvider {
+    let baseURL: String
+    private let bearer: String?
+    let secretRepo = SecretRepo.shared
+
+    init(baseURL: String, keychainRef: String = "", credentials: String = "") throws {
+        self.baseURL = baseURL
+        if keychainRef.isEmpty {
+            self.bearer = HTTPAuth.normalizeBearer(credentials)
+        } else {
+            let token = try secretRepo.get(for: keychainRef)
+            self.bearer = HTTPAuth.normalizeBearer(token ?? "")
+        }
+    }
+    
+    private func makeRequest(path: String) -> URLRequest? {
+        guard let url = URL(string: path, relativeTo: URL(string: baseURL)) else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 5
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let header = HTTPAuth.bearerHeader(from: bearer) {
+            req.setValue(header.value, forHTTPHeaderField: header.field)
+        }
+        return req
+    }
+    
+    func listModels() async throws -> [String] {
+        guard let req = makeRequest(path: "/api/tags") else { throw URLError(.badURL) }
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let decoded = try JSONDecoder().decode(TagsResponse.self, from: data)
+        return decoded.models.map { $0.name }.sorted()
+    }
+    
+   
+    func probeConnection() async throws {
+        _ = try await listModels()
+    }
+    
+    func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            Task {
+                struct GenerateRequest: Encodable { let model: String; let prompt: String; let stream: Bool = true }
+                struct GenerateChunk: Decodable { let response: String?; let done: Bool? }
+                do {
+                    guard var req = makeRequest(path: "/api/generate") else { throw URLError(.badURL) }
+                    req.httpMethod = "POST"
+                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    // Streaming requests can take long; override the short default
+                    req.timeoutInterval = 60 * 10
+
+                    let prompt = promptParts.joined(separator: "\n\n")
+                    req.httpBody = try JSONEncoder().encode(GenerateRequest(model: model, prompt: prompt))
+
+                    let (bytes, resp) = try await URLSession.shared.bytes(for: req)
+                    guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                        throw URLError(.badServerResponse)
+                    }
+
+                    for try await line in bytes.lines {
+                        if Task.isCancelled { break }
+                        if line.isEmpty { continue }
+                        guard let data = line.data(using: .utf8) else { continue }
+                        let chunk = try JSONDecoder().decode(GenerateChunk.self, from: data)
+                        if let delta = chunk.response, !delta.isEmpty {
+                            continuation.yield(.token(LLMStreamToken(textChunk: delta)))
+                        }
+                        if chunk.done == true {
+                            continuation.yield(.done)
+                            break
+                        }
+                    }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+}

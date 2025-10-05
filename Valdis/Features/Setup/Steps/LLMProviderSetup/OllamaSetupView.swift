@@ -1,0 +1,225 @@
+//
+//  OllamaSetupView.swift
+//  Valdis
+//
+//  Created by Alexander Vlasov on 12. 8. 2025..
+//
+
+import Foundation
+import Observation
+import SwiftData
+import SwiftUI
+
+struct OllamaSetupView: View {
+    @EnvironmentObject var selection: SelectionContext
+    @EnvironmentObject var setupService: SetupService
+    @State var vm = OllamaSetupViewModel()
+    @Binding var isValid: Bool
+
+    init(isValid: Binding<Bool>) {
+        self._isValid = isValid
+    }
+
+    var body: some View {
+        SetupContainerView {
+            SetupContainerTitle("Poke your llama")
+
+            self.form
+
+            Spacer()
+
+            if vm.status == .fail {
+                self.footer
+            }
+        }
+        .task(id: vm.isChecking) {
+            if vm.isChecking {
+                self.isValid = false
+            }
+        }
+        .task(id: selection.llmProvider?.id) {
+            if let provider = selection.llmProvider {
+                vm.baseURL = provider.baseURL
+                vm.keychainRef = provider.keychainRef
+                do {
+                    let bearer = try SecretRepo.shared.get(for: provider.keychainRef) ?? ""
+                    vm.hasBearerInKeychain = !bearer.isEmpty
+                } catch {}
+                await poke()
+            }
+        }
+    }
+
+    var form: some View {
+        StyledForm {
+            Section {
+                HStack {
+                    TextField("Ollama base URL", text: $vm.baseURL)
+                        .submitLabel(.go)
+                        #if !os(macOS)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled(true)
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                        #endif
+                        .onSubmit {
+                            Task { await poke() }
+                        }
+                    #if os(macOS)
+                        if vm.baseURL != vm.defaultURL {
+                            Button("Set default") {
+                                vm.baseURL = vm.defaultURL
+                            }
+
+                            .font(.caption)
+                            .controlSize(.small)
+                            .foregroundStyle(.secondary)
+                        }
+                    #endif
+                }
+
+                SecureField("Bearer (optional)", text: bearer)
+                    .privacySensitive()
+                    #if !os(macOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                    #endif
+                    .onSubmit {
+                        Task { await poke() }
+                    }
+
+                HStack(spacing: 8) {
+                    Group {
+                        if vm.isChecking {
+                            ProgressView()
+                                #if os(macOS)
+                                    .controlSize(.small)
+                                #else
+                                    .scaleEffect(0.9)
+                                #endif
+                            Text("Let’s see if the beast is awake…")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            switch vm.status {
+                            case .ok:
+                                Label(
+                                    "Llama is awake and ready 🦙✨",
+                                    systemImage: "checkmark.circle.fill"
+                                )
+                                .foregroundStyle(.green)
+                            case .fail:
+                                Label(
+                                    "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(vm.errorMessage ?? "")",
+                                    systemImage: "xmark.octagon.fill"
+                                )
+                                .foregroundStyle(.red)
+                            case .none:
+                                EmptyView()
+                            }
+                        }
+                    }
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.2), value: vm.status)
+
+                    Spacer()
+
+                    Button("Poke") {
+                        Task { await poke() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(vm.isChecking || vm.baseURL.isEmpty)
+                }
+            }
+        }
+    }
+
+    var footer: some View {
+        SetupFooterView {
+            SetupFooterText("Valdis needs a computer running Ollama.")
+
+            #if os(macOS)
+                SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")
+            #endif
+
+            SetupFooterText("On another Mac/PC: keep Ollama running and enter its address here.")
+
+            SetupFooterText("Add a Bearer token if your server requires it.")
+
+            #if os(macOS)
+                SetupFooterLink(
+                    title: "Download Ollama",
+                    url: URL(string: "https://ollama.com/download/mac")!
+                )
+            #endif
+        }
+    }
+
+    // MARK: - Helpers
+    private let bearerMask = "********"
+
+    private var bearer: Binding<String> {
+        Binding(
+            get: {
+                // show a placeholder instead of the real token if it is already stored
+                if !vm.bearer.isEmpty || vm.hasBearerInKeychain {
+                    return bearerMask
+                }
+                return ""
+            },
+            set: { newValue in
+                // If the user kept the placeholder and we already have a stored secret, do nothing
+                let token = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if token == bearerMask, !vm.bearer.isEmpty || vm.hasBearerInKeychain {
+                    return
+                }
+                // Write the new value:
+                //  - non-empty token → use raw bearer and drop keychainRef
+                //  - empty token     → clear both (remove secret)
+                vm.bearer = token
+                vm.keychainRef = ""
+                vm.hasBearerInKeychain = false
+            }
+        )
+    }
+
+    // MARK: - Actions
+    @MainActor
+    private func poke() async {
+        if vm.isChecking { return }
+
+        vm.isChecking = true
+        do {
+            _ = try await setupService.llm.poke(
+                kind: .ollama,
+                baseURL: vm.baseURL.normalizedURL(),
+                keychainRef: vm.keychainRef,
+                bearer: vm.bearer,
+                connectionType: .remote
+            )
+            vm.status = .ok
+            vm.errorMessage = nil
+        } catch {
+            vm.status = .fail
+            vm.errorMessage = error.localizedDescription
+        }
+        vm.isChecking = false
+        
+        isValid = vm.status == .ok
+    }
+}
+
+@MainActor
+@Observable
+final class OllamaSetupViewModel {
+    enum Status { case none, ok, fail }
+
+    var defaultURL = ProviderDefaults.LLM.Ollama.localBaseURL
+    var baseURL = ""
+    var bearer = ""
+    var keychainRef = ""
+    var hasBearerInKeychain = false
+
+    var isChecking: Bool = false
+    var status: Status = .none
+    var errorMessage: String?
+}
