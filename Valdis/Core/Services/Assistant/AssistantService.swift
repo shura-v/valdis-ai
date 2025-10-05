@@ -62,9 +62,9 @@ final class AssistantService: ObservableObject {
             if let ev = event as? ResponseCreatedEvent {
                 currentRunId = ev.response_id
             }
-        case .responseOutputTextDelta:
-            if let ev = event as? OutputTextDeltaEvent {
-                currentText.append(ev.text)
+        case .responseOutputText:
+            if let ev = event as? ResponseOutputTextEvent {
+                currentText = ev.text
             }
         case .responseCompleted:
             state = .idle
