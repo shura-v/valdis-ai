@@ -17,33 +17,64 @@ import Vapor
 final class RealtimeRoutes {
     private let threadManager: ThreadManager
     private let graphRunner: GraphRunner
-    private let selection: SelectionContext
+    private let selectionService: SelectionService
     private var handlers: [RealtimeEventType: (RealtimeEvent, WebSocket) -> Void] = [:]
 
-    init(deps: AppDependencies, selection: SelectionContext, threadManager: ThreadManager, graphRunner: GraphRunner) {
+    init(
+        deps: AppDependencies,
+        threadManager: ThreadManager,
+        graphRunner: GraphRunner,
+        selectionService: SelectionService
+    ) {
         self.threadManager = threadManager
         self.graphRunner = graphRunner
-        self.selection = selection
+        self.selectionService = selectionService
 
         handlers[.responseCreate] = { [weak self] ev, ws in
             guard let self, let rc = ev as? ResponseCreateEvent else { return }
             let responseId = self.threadManager.startRun()
             let created = ResponseCreatedEvent(response_id: responseId)
             try? ws.send(RealtimeEventCodec.encodeString(created))
-            self.graphRunner.run(
-                runId: responseId,
-                userMessage: rc.message
-            ) { chunk in
-                let delta = OutputTextDeltaEvent(response_id: responseId, text: chunk)
-                try? ws.send(RealtimeEventCodec.encodeString(delta))
-            } onCompleted: {
-                let done = ResponseCompletedEvent(response_id: responseId)
-                try? ws.send(RealtimeEventCodec.encodeString(done))
-                self.threadManager.finish(runId: responseId)
-            } onError: { code, msg in
-                self.sendError(msg: msg, ws: ws, details: ["response_id": responseId])
-                self.threadManager.finish(runId: responseId)
+
+            let task = Task { [weak self, ws] in
+                guard let self else { return }
+                do {
+                    let fullText = try await self.graphRunner.run(
+                        runId: responseId,
+                        userMessage: rc.message
+                    )
+                    let textEvent = ResponseOutputTextEvent(response_id: responseId, text: fullText)
+                    try? ws.send(RealtimeEventCodec.encodeString(textEvent))
+                    let done = ResponseCompletedEvent(response_id: responseId)
+                    try? ws.send(RealtimeEventCodec.encodeString(done))
+                    self.threadManager.finish(runId: responseId)
+                } catch let graphError as GraphRunnerError {
+                    switch graphError {
+                    case .cancelled:
+                        let done = ResponseCompletedEvent(response_id: responseId)
+                        try? ws.send(RealtimeEventCodec.encodeString(done))
+                    default:
+                        self.sendError(
+                            msg: graphError.message,
+                            ws: ws,
+                            details: [
+                                "response_id": responseId,
+                                "status": String(graphError.statusCode)
+                            ]
+                        )
+                    }
+                    self.threadManager.finish(runId: responseId)
+                } catch {
+                    self.sendError(
+                        msg: String(describing: error),
+                        ws: ws,
+                        details: ["response_id": responseId]
+                    )
+                    self.threadManager.finish(runId: responseId)
+                }
             }
+
+            self.threadManager.register(runId: responseId, task: task)
         }
 
         handlers[.responseCancel] = { [weak self] ev, _ in
@@ -116,7 +147,7 @@ final class RealtimeRoutes {
 
                 var modelNames: [String] = []
 
-                if let (llm, _) = deps.acquireCurrentLLM(from: selection) {
+                if let (llm, _) = selectionService.activeLLM() {
                     modelNames = try await llm.listModels()
                 }
 

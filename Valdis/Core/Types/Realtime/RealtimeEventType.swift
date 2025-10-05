@@ -19,7 +19,7 @@ enum RealtimeEventType: String, Codable {
     
     case responseError = "response.error"
     case responseCreated = "response.created"
-    case responseOutputTextDelta = "response.output_text.delta"
+    case responseOutputText = "response.output_text"
     case responseCompleted = "response.completed"
     case setupProviderProbeResult = "setup.provider.probe.result"
     case modelsListResult = "models.list.result"
@@ -81,8 +81,8 @@ struct ResponseErrorEvent: RealtimeEvent {
     let response_id: String
 }
 
-struct OutputTextDeltaEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseOutputTextDelta
+struct ResponseOutputTextEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.responseOutputText
 
     let response_id: String
     let text: String

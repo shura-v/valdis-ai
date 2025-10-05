@@ -11,6 +11,9 @@ final class RealtimeServerManager {
     private var app: Application?
     private let deps: AppDependencies
     private let selection: SelectionContext
+    private let threadManager = ThreadManager()
+    private lazy var selectionService = SelectionService(deps: deps, selection: selection)
+    private lazy var graphRunner = GraphRunner(selectionService: selectionService)
 
     var isRunning: Bool { app != nil }
     
@@ -40,9 +43,9 @@ final class RealtimeServerManager {
 
             let routes = RealtimeRoutes(
                 deps: deps,
-                selection: selection,
-                threadManager: ThreadManager(),
-                graphRunner: GraphRunner()
+                threadManager: threadManager,
+                graphRunner: graphRunner,
+                selectionService: selectionService
             )
             let server = RealtimeServer(app: app, routes: routes)
             try server.boot()
