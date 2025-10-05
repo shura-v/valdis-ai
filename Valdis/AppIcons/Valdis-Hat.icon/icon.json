@@ -18,8 +18,8 @@
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
-              27.1171875,
-              -237.09375
+              22.15625,
+              -242.84375
             ]
           }
         },
@@ -33,10 +33,10 @@
           "image-name" : "silhouette.png",
           "name" : "silhouette",
           "position" : {
-            "scale" : 1.05,
+            "scale" : 1,
             "translation-in-points" : [
-              4.4296875,
-              14.875
+              0.109375,
+              -1.7421875
             ]
           }
         }
