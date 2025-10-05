@@ -66,6 +66,11 @@
 			path = ValdisUITests;
 			sourceTree = "<group>";
 		};
+		BF276D032E92112A004DEA37 /* docs */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = docs;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -93,6 +98,7 @@
 		BF2078E32E2BC46200801105 = {
 			isa = PBXGroup;
 			children = (
+				BF276D032E92112A004DEA37 /* docs */,
 				BF2078EE2E2BC46200801105 /* Valdis */,
 				BF2078FF2E2BC46300801105 /* ValdisTests */,
 				BF2079092E2BC46300801105 /* ValdisUITests */,
@@ -125,6 +131,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				BF2078EE2E2BC46200801105 /* Valdis */,
+				BF276D032E92112A004DEA37 /* docs */,
 			);
 			name = Valdis;
 			packageProductDependencies = (
