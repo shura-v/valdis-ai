@@ -104,31 +104,11 @@ struct ValdisApp: App {
 
     @MainActor var body: some Scene {
         Group {
-            WindowGroup("Root", id: "root") {
-                RealtimeConnectorView(server: realtimeServer) {
-                    SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                        RootView()
-                            #if os(macOS)
-                                .overlay(
-                                    ContentPresenterBinder(windowId: "root")
-                                        .allowsHitTesting(false)
-                                )
-                            #else
-                                .sheet(
-                                    isPresented: $presenter.sheetPresented,
-                                    onDismiss: { presenter.handleDismiss() }
-                                ) {
-                                    if let item = presenter.item { item.build() }
-                                }
-                            #endif
-                    }
-                }
-                #if os(macOS)
-                    .frame(minWidth: 600, minHeight: 400)
-                #endif
-            }
             #if os(macOS)
-                Window("", id: "aux") {
+                Window("Valdis", id: "valdis") {
+                    rootView
+                }
+                Window("Settings", id: "aux") {
                     SelectionContextProvider(shouldBootstrapIfNeeded: false) {
                         AuxWindowHost()
                             .environmentObject(presenter)
@@ -137,6 +117,10 @@ struct ValdisApp: App {
                                     .allowsHitTesting(false)
                             )
                     }
+                }
+            #else
+                WindowGroup("Valdis", id: "valdis") {
+                    rootView
                 }
             #endif
         }
@@ -150,5 +134,30 @@ struct ValdisApp: App {
         .environmentObject(setupService)
         .environmentObject(selection)
         .environmentObject(realtimeAgent)
+    }
+
+    var rootView: some SwiftUI.View {
+        RealtimeConnectorView(server: realtimeServer) {
+            SelectionContextProvider(shouldBootstrapIfNeeded: true) {
+                RootView()
+                    #if os(macOS)
+                        .overlay(
+                            ContentPresenterBinder(windowId: "root")
+                                .allowsHitTesting(false)
+                        )
+                    #else
+                        .sheet(
+                            isPresented: $presenter.sheetPresented,
+                            onDismiss: { presenter.handleDismiss() }
+                        ) {
+                            if let item = presenter.item { item.build() }
+                        }
+                    #endif
+            }
+        }
+        #if os(macOS)
+            .frame(minWidth: 600, minHeight: 400)
+        #endif
+
     }
 }
