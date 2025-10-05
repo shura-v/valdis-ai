@@ -33,14 +33,13 @@ final class RealtimeRoutes {
             self.graphRunner.run(
                 runId: responseId,
                 userMessage: rc.message
-            ) { chunk in
-                let delta = OutputTextDeltaEvent(response_id: responseId, text: chunk)
-                try? ws.send(RealtimeEventCodec.encodeString(delta))
-            } onCompleted: {
+            ) { fullText in
+                let textEvent = ResponseOutputTextEvent(response_id: responseId, text: fullText)
+                try? ws.send(RealtimeEventCodec.encodeString(textEvent))
                 let done = ResponseCompletedEvent(response_id: responseId)
                 try? ws.send(RealtimeEventCodec.encodeString(done))
                 self.threadManager.finish(runId: responseId)
-            } onError: { code, msg in
+            } onError: { _, msg in
                 self.sendError(msg: msg, ws: ws, details: ["response_id": responseId])
                 self.threadManager.finish(runId: responseId)
             }
