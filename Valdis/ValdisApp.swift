@@ -76,7 +76,11 @@ struct ValdisApp: App {
             let healthCheck = SetupHealthCheck(deps: appDeps, selection: selection, setupService: setupService)
             _setupHealthCheck = StateObject(wrappedValue: healthCheck)
 
-            let assistantService = AssistantService(deps: appDeps, selection: selection, agent: realtimeAgent)
+            let assistantService = AssistantService(
+                selection: selection,
+                agent: realtimeAgent,
+                historyWriter: appDeps.historyWriter
+            )
             _assistantService = StateObject(wrappedValue: assistantService)
 
             realtimeServer = RealtimeServerManager(deps: appDeps, selection: selection)

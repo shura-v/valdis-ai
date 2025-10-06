@@ -14,15 +14,29 @@
 import Foundation
 
 final class ThreadManager {
+    private var runs: [String: Task<Void, Never>] = [:]
+    private let lock = NSLock()
+
     func startRun() -> String {
-        return UUID().uuidString
+        UUID().uuidString
+    }
+
+    func register(runId: String, task: Task<Void, Never>) {
+        lock.lock()
+        runs[runId] = task
+        lock.unlock()
     }
 
     func finish(runId: String) {
-        // TODO: mark run as finished
+        lock.lock()
+        runs.removeValue(forKey: runId)
+        lock.unlock()
     }
 
     func cancel(runId: String) {
-        // TODO: cancel run
+        lock.lock()
+        let task = runs.removeValue(forKey: runId)
+        lock.unlock()
+        task?.cancel()
     }
 }

@@ -14,7 +14,7 @@ text_flow:
   - ThreadManager: registers new run inside thread
   - RealtimeRoutes: sends response.created(threadId, runId) back to client
   - GraphRunner: starts pipeline with (threadId, runId, userMessage)
-  - SelectionService: resolves active instance/model from ProviderInstanceRepo
+  - AppDependencies.acquireCurrentLLM: resolves active instance/model from ProviderInstanceRepo
   - LLMFacade: (MVP) returns a single string response
   - GraphRunner: passes the full response to completion handler
   - RealtimeRoutes: sends response.output_text(runId, text) once
@@ -38,7 +38,7 @@ audio_flow:
   - ThreadManager: registers new run inside thread
   - RealtimeRoutes: sends response.created(threadId, runId) back to client
   - GraphRunner: starts pipeline with (threadId, runId, userMessage)
-  - SelectionService: resolves active instance/model from ProviderInstanceRepo
+  - AppDependencies.acquireCurrentLLM: resolves active instance/model from ProviderInstanceRepo
   - LLMFacade: (future) may stream tokens from chosen LLM
   - RealtimeRoutes: for MVP sends response.output_text(runId, text) once
   - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.responseOutputText
@@ -62,9 +62,9 @@ text_flow_with_rag:
   - RetrieveNode: computes query embedding via EmbedderService, searches VectorIndexStore.mac (sqlite-vec or brute-force) for top-k candidates
   - RerankNode (optional): applies MMR/RRF or lightweight reranker to refine candidates
   - RAGContextComposer: selects chunks under token budget, formats citations/headers
-  - ComposePromptNode: builds final PromptParts = system + rolling summary + RAG context + user message
+  - ComposePromptNode: builds final PromptParts = system + rolling summary + user message (plus RAG context when available)
   - TokenBudgeterNode: trims to model window
-  - LLMFacade: streams tokens from chosen LLM using SelectionService snapshot
+  - LLMFacade: streams tokens from chosen LLM using the current selection snapshot
   - RealtimeRoutes: sends response.output_text.delta(runId, chunk) for each token (future streaming upgrade)
   - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.outputTextDelta
   - AssistantService: aggregates deltas via TextAggregator, updates UI

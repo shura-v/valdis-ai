@@ -101,10 +101,13 @@ struct MainView: View {
     private var canSendMessage: Bool {
         let trimmed = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        if case .idle = assistantService.state {
+
+        switch assistantService.state {
+        case .speaking, .cancelling:
+            return false
+        case .idle, .error:
             return true
         }
-        return false
     }
 
     private func sendMessage() {
