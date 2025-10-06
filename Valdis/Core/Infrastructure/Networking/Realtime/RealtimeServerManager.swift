@@ -15,8 +15,7 @@ final class RealtimeServerManager {
     private lazy var graphRunner = GraphRunner(deps: deps, selection: selection)
 
     var isRunning: Bool { app != nil }
-    
-    
+   
     init(deps: AppDependencies, selection: SelectionContext) {
         self.deps = deps
         self.selection = selection
