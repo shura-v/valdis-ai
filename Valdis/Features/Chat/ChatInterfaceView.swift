@@ -1,11 +1,11 @@
 import SwiftUI
 
 struct ChatInterfaceView: View {
-    @EnvironmentObject fileprivate var assistantService: AssistantService
-    @State fileprivate var messages: [ChatMessage] = []
-    @State fileprivate var draft: String = ""
-    @State fileprivate var pendingAssistantMessageID: UUID?
-    @FocusState fileprivate var composerIsFocused: Bool
+    @EnvironmentObject var assistantService: AssistantService
+    @State var messages: [ChatMessage] = []
+    @State var draft: String = ""
+    @State var pendingAssistantMessageID: UUID?
+    @FocusState var composerIsFocused: Bool
 
     var body: some View {
         GeometryReader { geometry in
@@ -37,10 +37,10 @@ struct ChatInterfaceView: View {
                 composerIsFocused = true
                 bootstrapFromCurrentState()
             }
-            .onChange(of: assistantService.currentText) { newValue in
+            .onChange(of: assistantService.currentText) { _, newValue in
                 updateStreamingAssistantMessage(with: newValue)
             }
-            .onChange(of: assistantService.state) { newState in
+            .onChange(of: assistantService.state) { _, newState in
                 handleAssistantStateChange(newState)
             }
         }

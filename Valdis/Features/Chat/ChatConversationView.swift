@@ -24,10 +24,10 @@ struct ChatConversationView: View {
                 .padding(.horizontal, 20)
             }
             .background(ChatBackgroundStyle())
-            .onChange(of: messages) { _ in
+            .onChange(of: messages) {
                 scrollToBottom(proxy)
             }
-            .onChange(of: assistantState) { _ in
+            .onChange(of: assistantState) {
                 scrollToBottom(proxy)
             }
             .onAppear {

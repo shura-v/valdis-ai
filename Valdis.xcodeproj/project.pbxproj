@@ -10,6 +10,7 @@
 		BF0BA9342E7F0B6500DCC37D /* WhisperKit in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9332E7F0B6500DCC37D /* WhisperKit */; };
 		BF0BA9372E7F0B7700DCC37D /* LangGraph in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9362E7F0B7700DCC37D /* LangGraph */; };
 		BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9392E7F0BF500DCC37D /* Vapor */; };
+		BF3780B72E9399940048A84D /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = BF3780B62E9399940048A84D /* MarkdownUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -78,6 +79,7 @@
 				BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */,
 				BF0BA9342E7F0B6500DCC37D /* WhisperKit in Frameworks */,
 				BF0BA9372E7F0B7700DCC37D /* LangGraph in Frameworks */,
+				BF3780B72E9399940048A84D /* MarkdownUI in Frameworks */,
 			);
 		};
 		BF2078F92E2BC46300801105 /* Frameworks */ = {
@@ -135,6 +137,7 @@
 				BF0BA9332E7F0B6500DCC37D /* WhisperKit */,
 				BF0BA9362E7F0B7700DCC37D /* LangGraph */,
 				BF0BA9392E7F0BF500DCC37D /* Vapor */,
+				BF3780B62E9399940048A84D /* MarkdownUI */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -218,6 +221,7 @@
 				BF0BA9322E7F0B6500DCC37D /* XCRemoteSwiftPackageReference "WhisperKit" */,
 				BF0BA9352E7F0B7700DCC37D /* XCRemoteSwiftPackageReference "LangGraph-Swift" */,
 				BF0BA9382E7F0BF500DCC37D /* XCRemoteSwiftPackageReference "vapor" */,
+				BF3780B52E9399940048A84D /* XCRemoteSwiftPackageReference "MarkdownUI" */,
 			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
@@ -673,6 +677,14 @@
 				minimumVersion = 4.117.0;
 			};
 		};
+		BF3780B52E9399940048A84D /* XCRemoteSwiftPackageReference "MarkdownUI" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/gonzalezreal/MarkdownUI";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.4.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -690,6 +702,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BF0BA9382E7F0BF500DCC37D /* XCRemoteSwiftPackageReference "vapor" */;
 			productName = Vapor;
+		};
+		BF3780B62E9399940048A84D /* MarkdownUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BF3780B52E9399940048A84D /* XCRemoteSwiftPackageReference "MarkdownUI" */;
+			productName = MarkdownUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
