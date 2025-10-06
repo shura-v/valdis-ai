@@ -1,11 +1,11 @@
 import SwiftUI
 
 struct ChatInterfaceView: View {
-    @EnvironmentObject private var assistantService: AssistantService
-    @State private var messages: [ChatMessage] = []
-    @State private var draft: String = ""
-    @State private var pendingAssistantMessageID: UUID?
-    @FocusState private var composerIsFocused: Bool
+    @EnvironmentObject fileprivate var assistantService: AssistantService
+    @State fileprivate var messages: [ChatMessage] = []
+    @State fileprivate var draft: String = ""
+    @State fileprivate var pendingAssistantMessageID: UUID?
+    @FocusState fileprivate var composerIsFocused: Bool
 
     var body: some View {
         GeometryReader { geometry in
