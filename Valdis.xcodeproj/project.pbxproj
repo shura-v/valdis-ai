@@ -36,6 +36,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		BF37809B2E937B1C0048A84D /* Exceptions for "docs" folder in "Valdis" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"How Valdis Thinks.md",
+			);
+			target = BF2078EB2E2BC46200801105 /* Valdis */;
+		};
 		BF788F5D2E4D92BF007EC724 /* Exceptions for "Valdis" folder in "Valdis" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -46,6 +53,16 @@
 			target = BF2078EB2E2BC46200801105 /* Valdis */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
+		BF37809C2E937B1C0048A84D /* Exceptions for "docs" folder in "Compile Sources" phase from "Valdis" target */ = {
+			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
+			buildPhase = BF2078E82E2BC46200801105 /* Sources */;
+			membershipExceptions = (
+				"How Valdis Thinks.md",
+			);
+		};
+/* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		BF2078EE2E2BC46200801105 /* Valdis */ = {
@@ -68,6 +85,10 @@
 		};
 		BF276D032E92112A004DEA37 /* docs */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				BF37809B2E937B1C0048A84D /* Exceptions for "docs" folder in "Valdis" target */,
+				BF37809C2E937B1C0048A84D /* Exceptions for "docs" folder in "Compile Sources" phase from "Valdis" target */,
+			);
 			path = docs;
 			sourceTree = "<group>";
 		};
