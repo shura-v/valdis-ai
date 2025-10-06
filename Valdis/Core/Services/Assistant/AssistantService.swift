@@ -20,15 +20,21 @@ final class AssistantService: ObservableObject {
     @Published public private(set) var state: State = .idle
     @Published public private(set) var currentText: String = ""
 
-    private let deps: AppDependencies
     private let agent: RealtimeAgent
     private let selection: SelectionContext
+    private let history: HistoryWriter
     private var currentRunId: String?
+    private var pendingUserText: String?
+    private var pendingSelection: RoleSelectionSnapshot<LLMParams>?
 
-    init(deps: AppDependencies, selection: SelectionContext, agent: RealtimeAgent) {
-        self.deps = deps
+    init(
+        selection: SelectionContext,
+        agent: RealtimeAgent,
+        historyWriter: HistoryWriter
+    ) {
         self.agent = agent
         self.selection = selection
+        self.history = historyWriter
 
         agent.onEvent = { [weak self] event in
             Task { @MainActor in
@@ -45,6 +51,8 @@ final class AssistantService: ObservableObject {
     func sendText(_ text: String, threadId: String? = nil) {
         state = .speaking
         currentText = ""
+        pendingUserText = text
+        pendingSelection = selection.llm
         let ev = ResponseCreateEvent(message: ChatMessage(role: .user, text: text))
         agent.send(event: ev)
     }
@@ -69,13 +77,37 @@ final class AssistantService: ObservableObject {
         case .responseCompleted:
             state = .idle
             currentRunId = nil
+            persistHistoryIfNeeded()
         case .error:
             if let ev = event as? ErrorEvent {
                 state = .error(ev.message)
             }
             currentRunId = nil
+            pendingUserText = nil
+            pendingSelection = nil
         default:
             break
+        }
+    }
+
+    private func persistHistoryIfNeeded() {
+        guard let userText = pendingUserText else { return }
+        let assistantText = currentText
+        if assistantText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            pendingUserText = nil
+            pendingSelection = nil
+            return
+        }
+        let selectionSnapshot = pendingSelection
+        pendingUserText = nil
+        pendingSelection = nil
+
+        Task {
+            try? await history.record(
+                userText: userText,
+                assistantText: assistantText,
+                selection: selectionSnapshot
+            )
         }
     }
 }

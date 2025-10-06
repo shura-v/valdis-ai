@@ -16,6 +16,7 @@ protocol LLMFacadeType: Sendable {
     func probeConnection() async throws
     func startStreamingCompletion(model: String, promptParts: [String]) async -> (streamId: UUID, stream: AsyncThrowingStream<LLMStreamEvent, Error>)
     func cancel(streamId: UUID) async
+    func complete(model: String, promptParts: [String]) async throws -> String
 }
 
 /// Thread-safe facade with tiny in-memory cache (to avoid spamming list endpoints during UI updates).
@@ -80,6 +81,33 @@ actor LLMFacade: LLMFacadeType {
     func cancel(streamId: UUID) async {
         inflight[streamId]?.cancel()
         inflight.removeValue(forKey: streamId)
+    }
+
+    func complete(model: String, promptParts: [String]) async throws -> String {
+        let (streamId, stream) = await startStreamingCompletion(model: model, promptParts: promptParts)
+        var aggregated = ""
+
+        do {
+            for try await event in stream {
+                if Task.isCancelled {
+                    throw CancellationError()
+                }
+
+                switch event {
+                case .token(let token):
+                    aggregated.append(token.textChunk)
+                case .done:
+                    await cancel(streamId: streamId)
+                    return aggregated
+                }
+            }
+
+            await cancel(streamId: streamId)
+            return aggregated
+        } catch {
+            await cancel(streamId: streamId)
+            throw error
+        }
     }
 
     // MARK: - Private helpers
