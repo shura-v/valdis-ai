@@ -1,7 +1,7 @@
 import Foundation
 
-struct ChatMessage: Identifiable, Equatable {
-    enum Role {
+struct ChatMessage: Identifiable, Equatable, Codable {
+    enum Role: String, Codable, Equatable {
         case user
         case assistant
     }
