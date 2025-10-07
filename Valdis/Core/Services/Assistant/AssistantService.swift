@@ -96,9 +96,11 @@ final class AssistantService: ObservableObject {
                 currentRunId = nil
                 persistHistoryIfNeeded()
             }
-        case .error:
+        case .error, .responseError:
             if let ev = event as? ErrorEvent {
                 state = .error(ev.message)
+            } else if let ev = event as? ResponseErrorEvent {
+                state = .error("Assistant run failed for response \(ev.response_id)")
             }
             currentRunId = nil
             pendingUserText = nil

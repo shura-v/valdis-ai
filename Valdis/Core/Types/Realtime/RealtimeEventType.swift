@@ -26,7 +26,7 @@ enum RealtimeEventType: String, Codable {
 }
 
 struct ErrorEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseError
+    static let eventType = RealtimeEventType.error
     let message: String
     let details: [String: String]
 }
