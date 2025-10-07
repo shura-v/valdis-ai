@@ -18,7 +18,7 @@ struct ChatConversationView: View {
 
                     ChatStatusLine(state: assistantState)
                         .frame(
-                            minHeight: assistantState == .speaking ? availableHeight * 0.6 : nil,
+                            minHeight: assistantState == .speaking ? availableHeight * 0.4 : nil,
                             alignment: .top
                         )
 
