@@ -27,7 +27,6 @@ private final class ChatInterfacePreviewContainer: ObservableObject {
     private let modelContainer: ModelContainer
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
-    private let historyWriter: HistoryWriter
 
     init() {
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
@@ -38,8 +37,7 @@ private final class ChatInterfacePreviewContainer: ObservableObject {
         )
         conversationRepo = ConversationRepo(modelContainer: modelContainer)
         messageRepo = MessageRepo(modelContainer: modelContainer)
-        historyWriter = HistoryWriter(conversations: conversationRepo, messages: messageRepo)
-        assistantService = AssistantService(selection: selection, agent: agent, historyWriter: historyWriter)
+        assistantService = AssistantService(selection: selection, agent: agent)
     }
 }
 #endif

@@ -78,8 +78,7 @@ struct ValdisApp: App {
 
             let assistantService = AssistantService(
                 selection: selection,
-                agent: realtimeAgent,
-                historyWriter: appDeps.historyWriter
+                agent: realtimeAgent
             )
             _assistantService = StateObject(wrappedValue: assistantService)
 

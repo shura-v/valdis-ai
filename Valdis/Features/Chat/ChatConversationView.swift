@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ChatConversationView: View {
-    @Binding var messages: [ChatMessage]
+    let messages: [ChatMessage]
     let assistantState: AssistantService.State
     let availableWidth: CGFloat
     let availableHeight: CGFloat
@@ -10,9 +10,12 @@ struct ChatConversationView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if messages.isEmpty {
+                        ChatStatusLine(state: assistantState)
+                    }
                     ForEach(messages) { message in
                         let isLast = message == messages.last
-                        
+
                         ChatMessageRowView(message: message, containerWidth: availableWidth)
                             .id(message.id)
 

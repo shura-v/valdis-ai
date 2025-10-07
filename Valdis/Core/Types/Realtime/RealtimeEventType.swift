@@ -8,19 +8,24 @@ import Foundation
 
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
-    case responseCreate = "response.create"
+    case messageSend = "message.send"
+    case conversationHistoryRequest = "conversation.history.request"
     case responseCancel = "response.cancel"
     case sessionUpdate = "session.update"
     case setupProviderProbeRequest = "setup.provider.probe.request"
     case modelsListRequest = "models.list.request"
-    
+
     // outbound (server → client)
     case error = "error"
-    
+
     case responseError = "response.error"
-    case responseCreated = "response.created"
+    case conversationCreated = "conversation.created"
+    case conversationHistoryResult = "conversation.history.result"
+    case messageCreated = "message.created"
+    case messageUpdated = "message.updated"
     case responseOutputText = "response.output_text"
     case responseCompleted = "response.completed"
+    case responseStarted = "response.started"
     case setupProviderProbeResult = "setup.provider.probe.result"
     case modelsListResult = "models.list.result"
 }
@@ -67,10 +72,12 @@ extension RealtimeEvent {
 
 // MARK: - Inbound Events (client → server)
 
-struct ResponseCreateEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseCreate
+struct MessageSendEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.messageSend
 
-    let message: ChatMessage
+    let conversation_id: UUID?
+    let message_id: UUID
+    let text: String
 }
 
 struct ResponseCancelEvent: RealtimeEvent {
@@ -82,21 +89,51 @@ struct ResponseCancelEvent: RealtimeEvent {
 struct SessionUpdateEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.sessionUpdate
 
-    let metadata: [String: String]?
+    let conversation_id: UUID?
+    let after_message_id: UUID?
+}
+
+struct ConversationHistoryRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationHistoryRequest
+
+    let request_id: UUID
+    let conversation_id: UUID
 }
 
 // MARK: - Outbound Events (server → client)
-
-struct ResponseCreatedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseCreated
-
-    let response_id: String
-}
 
 struct ResponseErrorEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseError
 
     let response_id: String
+}
+
+struct ConversationCreatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationCreated
+
+    let conversation_id: UUID
+}
+
+struct ConversationHistoryResultEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationHistoryResult
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let messages: [MessageDTO]
+}
+
+struct MessageCreatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.messageCreated
+
+    let conversation_id: UUID
+    let message: MessageDTO
+}
+
+struct MessageUpdatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.messageUpdated
+
+    let conversation_id: UUID
+    let message: MessageDTO
 }
 
 struct ResponseOutputTextEvent: RealtimeEvent {
@@ -110,6 +147,14 @@ struct ResponseCompletedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseCompleted
 
     let response_id: String
+}
+
+struct ResponseStartedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.responseStarted
+
+    let response_id: String
+    let conversation_id: UUID
+    let assistant_message_id: UUID
 }
 
 struct SetupProviderProbeRequestEvent: RealtimeEvent {
@@ -139,12 +184,84 @@ struct ModelsListRequestEvent: RealtimeEvent {
 
 struct ModelsListResultEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.modelsListResult
-    
+
     let request_id: String
     let data: [ModelInfo]
 }
 
 struct ModelInfo: Codable {
     let id: String
+}
+
+struct MessageDTO: Codable, Equatable {
+    let id: UUID
+    let conversation_id: UUID
+    let role: ChatMessage.Role
+    let text: String
+    let state: ChatMessage.State
+    let created_at: Date
+    let updated_at: Date
+
+    init(id: UUID,
+         conversation_id: UUID,
+         role: ChatMessage.Role,
+         text: String,
+         state: ChatMessage.State,
+         created_at: Date,
+         updated_at: Date) {
+        self.id = id
+        self.conversation_id = conversation_id
+        self.role = role
+        self.text = text
+        self.state = state
+        self.created_at = created_at
+        self.updated_at = updated_at
+    }
+
+    init(snapshot: MessageSnapshot) {
+        self.init(
+            id: snapshot.id,
+            conversation_id: snapshot.conversationId,
+            role: snapshot.role,
+            text: snapshot.text,
+            state: snapshot.state.toChatState(),
+            created_at: snapshot.createdAt,
+            updated_at: snapshot.updatedAt
+        )
+    }
+
+    func toChatMessage() -> ChatMessage {
+        ChatMessage(
+            id: id,
+            conversationId: conversation_id,
+            role: role,
+            text: text,
+            state: state,
+            createdAt: created_at,
+            updatedAt: updated_at
+        )
+    }
+}
+
+extension MessageState {
+    func toChatState() -> ChatMessage.State {
+        switch self {
+        case .streaming: return .streaming
+        case .complete: return .complete
+        case .error: return .error
+        case .cancelled: return .cancelled
+        }
+    }
+}
+
+extension ChatMessage.State {
+    func toDomainState() -> MessageState {
+        switch self {
+        case .streaming: return .streaming
+        case .complete: return .complete
+        case .error: return .error
+        case .cancelled: return .cancelled
+        }
+    }
 }
 
