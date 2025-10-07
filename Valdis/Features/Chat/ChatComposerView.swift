@@ -22,10 +22,11 @@ struct ChatComposerView: View {
                     ZStack {
                         Circle()
                             .fill(colorScheme == .dark ? .white : .black)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 34, height: 34)
 
                         Image(systemName: isResponding ? "square.fill" : "arrow.up")
-                            .font(.system(size: 16, weight: .bold))
+                            .font(.system(size: isResponding ? 14 : 16, weight: .bold))
+                            .opacity(isResponding ? 0.7 : 1)
                     }
                     .foregroundStyle(colorScheme == .dark ? .black : .white)
                 }

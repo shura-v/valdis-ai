@@ -37,6 +37,8 @@ extension ChatInterfaceView {
             beginStreamingAssistantMessage()
         case .error:
             finalizeAssistantMessage(removeIfEmpty: true)
+        default:
+            break
         }
     }
 
@@ -61,7 +63,7 @@ extension ChatInterfaceView {
     var canSendDraft: Bool {
         guard !trimmedDraft.isEmpty else { return false }
         switch assistantService.state {
-        case .idle, .error:
+        case .initial, .idle, .error:
             return true
         case .speaking, .cancelling:
             return false
@@ -72,7 +74,7 @@ extension ChatInterfaceView {
         switch assistantService.state {
         case .speaking, .cancelling:
             return true
-        case .idle, .error:
+        case .initial, .idle, .error:
             return false
         }
     }

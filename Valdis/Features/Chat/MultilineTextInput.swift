@@ -2,7 +2,7 @@ import SwiftUI
 
 struct MultilineTextInput: View {
     @Binding var text: String
-    @State var placeholderText = "Ask a question..."
+    @State var placeholderText = "Ask a question…"
     var isResponding: Bool
     var onSend: () -> Void
     private let maxEditorHeight: CGFloat = 204
@@ -33,7 +33,7 @@ struct MultilineTextInput: View {
                     return .ignored
                 }
                 trySend()
-                return .ignored
+                return .handled
             }
             #endif
             .onSubmit { trySend() }

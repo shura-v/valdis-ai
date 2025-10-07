@@ -77,7 +77,7 @@ final class GraphRunner {
         } catch let graphError as GraphRunnerError {
             throw graphError
         } catch {
-            throw GraphRunnerError.providerFailed(String(describing: error))
+            throw GraphRunnerError.providerFailed(String(describing: error.localizedDescription))
         }
     }
 

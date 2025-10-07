@@ -11,7 +11,7 @@ struct ChatInterfaceView: View {
         VStack(spacing: 0) {
             GeometryReader { geometry in
                 ChatConversationView(
-                    messages: messages,
+                    messages: $messages,
                     assistantState: assistantService.state,
                     availableWidth: geometry.size.width,
                     availableHeight: geometry.size.height

@@ -29,6 +29,24 @@ struct ErrorEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.error
     let message: String
     let details: [String: String]
+    
+    func humanMessage() -> String {
+        // Base sentence (ensure trailing ".")
+        let base = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let head = base.isEmpty ? "Unexpected error" : base
+        let sentence = head.hasSuffix(".") ? head : head + "."
+
+        // No details — возвращаем только базовое сообщение
+        guard details.isEmpty == false else { return sentence }
+
+        // key: value для всех деталей, в стабильном порядке
+        let kv = details.keys.sorted().map { key in
+            let value = details[key]?.isEmpty == false ? details[key] : "-"
+            return "\(key): \(value ?? "-")"
+        }.joined(separator: ", ")
+
+        return "\(sentence) (\(kv))"
+    }
 }
 
 protocol RealtimeEvent: Codable {

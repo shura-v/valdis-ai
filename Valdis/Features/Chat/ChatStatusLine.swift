@@ -17,6 +17,7 @@ struct ChatStatusLine: View {
                 Image(systemName: "xmark.circle.fill")
                 Text(message)
             }
+            .foregroundStyle(.red)
             .font(.system(size: 15))
         default:
             EmptyView()

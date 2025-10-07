@@ -14,6 +14,7 @@ struct ChatMessageRowView: View {
                     FontSize(15)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
         case .user:
             HStack {
                 Spacer()
@@ -26,25 +27,9 @@ struct ChatMessageRowView: View {
                     .background(.gray.opacity(0.2))
                     .cornerRadius(16)
                     .frame(maxWidth: containerWidth * 2 / 3, alignment: .trailing)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 }
 
-#Preview {
-    VStack(spacing: 20) {
-        ChatMessageRowView(
-            message: ChatMessage(role: .assistant, text: "This is a sample assistant message."),
-            containerWidth: 800
-        )
-        ChatMessageRowView(
-            message: ChatMessage(
-                role: .user,
-                text: "And this is a user message that you can use to test different materials or background styles."
-            ),
-            containerWidth: 800
-        )
-    }
-    .padding()
-    .background(Color.gray.opacity(0.1))
-}
