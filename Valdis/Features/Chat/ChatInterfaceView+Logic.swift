@@ -51,31 +51,6 @@ extension ChatInterfaceView {
             messages.append(ChatMessage(role: .assistant, text: assistantText))
         }
     }
-
-    func statusDescriptor(for state: AssistantService.State) -> ChatStatusDescriptor? {
-        switch state {
-        case .idle:
-            return nil
-        case .speaking:
-            return ChatStatusDescriptor(
-                text: "Waiting for response…",
-                systemImage: "hourglass",
-                color: .secondary
-            )
-        case .cancelling:
-            return ChatStatusDescriptor(
-                text: "Cancelling…",
-                systemImage: "stop.circle",
-                color: .secondary
-            )
-        case .error(let message):
-            return ChatStatusDescriptor(
-                text: message,
-                systemImage: "exclamationmark.triangle",
-                color: .red
-            )
-        }
-    }
 }
 
 extension ChatInterfaceView {

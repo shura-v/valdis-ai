@@ -8,41 +8,46 @@ struct ChatInterfaceView: View {
     @FocusState var composerIsFocused: Bool
 
     var body: some View {
-        GeometryReader { geometry in
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            GeometryReader { geometry in
                 ChatConversationView(
                     messages: messages,
                     assistantState: assistantService.state,
-                    status: statusDescriptor(for: assistantService.state),
                     availableWidth: geometry.size.width
                 )
-
-                Divider()
-
-                ChatComposerView(
-                    text: $draft,
-                    isResponding: isResponding,
-                    canSend: canSendDraft,
-                    canCancel: canCancel,
-                    onSend: sendMessage,
-                    onCancel: cancelResponse,
-                    focus: $composerIsFocused
-                )
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(ChatBackgroundStyle())
-            .onAppear {
-                composerIsFocused = true
-                bootstrapFromCurrentState()
-            }
-            .onChange(of: assistantService.currentText) { _, newValue in
-                updateStreamingAssistantMessage(with: newValue)
-            }
-            .onChange(of: assistantService.state) { _, newState in
-                handleAssistantStateChange(newState)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
+        .frame(maxWidth: 960)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 16)
+        .safeAreaInset(edge: .bottom) {
+            ChatComposerView(
+                text: $draft,
+                isResponding: isResponding,
+                canSend: canSendDraft,
+                canCancel: canCancel,
+                onSend: sendMessage,
+                onCancel: cancelResponse,
+                focus: $composerIsFocused
+            )
+            .frame(maxWidth: 960)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            #if os(macOS)
+                .padding(.bottom, 24)
+            #endif
+        }
+        .onAppear {
+            composerIsFocused = true
+            bootstrapFromCurrentState()
+        }
+        .onChange(of: assistantService.currentText) { _, newValue in
+            updateStreamingAssistantMessage(with: newValue)
+        }
+        .onChange(of: assistantService.state) { _, newState in
+            handleAssistantStateChange(newState)
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 }

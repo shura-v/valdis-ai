@@ -1,19 +1,18 @@
 import SwiftUI
 
-struct ChatStatusDescriptor {
-    let text: String
-    let systemImage: String
-    let color: Color
-}
-
 struct ChatStatusLine: View {
-    let descriptor: ChatStatusDescriptor
+    let state: AssistantService.State
 
     var body: some View {
-        Label(descriptor.text, systemImage: descriptor.systemImage)
-            .font(.footnote)
-            .foregroundStyle(descriptor.color)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .lineLimit(nil)
+        switch state {
+        case .speaking:
+            ProgressView()
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+                .frame(width: 16, height: 16)
+        default:
+            EmptyView()
+        }
     }
 }
+ 

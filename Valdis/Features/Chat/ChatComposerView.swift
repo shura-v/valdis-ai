@@ -9,37 +9,38 @@ struct ChatComposerView: View {
     var onCancel: () -> Void
     var focus: FocusState<Bool>.Binding
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        HStack(alignment: .bottom, spacing: 12) {
+        VStack(spacing: 12) {
             MultilineTextInput(text: $text, isResponding: isResponding, onSend: onSend)
-                .frame(minHeight: 36, maxHeight: 140)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(ChatComposerBackgroundColor())
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(ChatComposerStrokeColor())
-                )
                 .focused(focus)
 
-            Button(action: onSend) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 28, height: 28)
-            }
-            .buttonStyle(.borderless)
-            .disabled(!canSend)
-            .keyboardShortcut(.return, modifiers: [.command])
+            HStack(spacing: 12) {
+                Spacer()
+                Button(action: isResponding ? onCancel : onSend) {
+                    ZStack {
+                        Circle()
+                            .fill(colorScheme == .dark ? .white : .black)
+                            .frame(width: 32, height: 32)
 
-            Button(action: onCancel) {
-                Image(systemName: "square.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 28, height: 28)
+                        Image(systemName: isResponding ? "square.fill" : "arrow.up")
+                            .font(.system(size: 16, weight: .bold))
+                    }
+                    .foregroundStyle(colorScheme == .dark ? .black : .white)
+                }
+                .buttonStyle(.plain)
+                .disabled(isResponding ? !canCancel : !canSend)
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(isResponding ? .red : .secondary)
-            .disabled(!canCancel)
         }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.thinMaterial)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.secondary.opacity(0.15), lineWidth: 1)
+        )
     }
 }
