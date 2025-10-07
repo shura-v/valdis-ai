@@ -98,7 +98,7 @@ final class AssistantService: ObservableObject {
             }
         case .error, .responseError:
             if let ev = event as? ErrorEvent {
-                state = .error(ev.message)
+                state = .error(Self.localizedMessage(for: ev))
             } else if let ev = event as? ResponseErrorEvent {
                 state = .error("Assistant run failed for response \(ev.response_id)")
             }
@@ -108,6 +108,26 @@ final class AssistantService: ObservableObject {
         default:
             break
         }
+    }
+
+    private static func localizedMessage(for event: ErrorEvent) -> String {
+        let candidates = [
+            event.details["localized_description"],
+            event.details["localizedDescription"],
+            event.details["message_localized"],
+            event.details["messageLocalized"],
+            event.details["error_description"],
+            event.details["errorDescription"],
+            event.details["message"]
+        ]
+
+        for candidate in candidates {
+            if let value = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+                return value
+            }
+        }
+
+        return event.message
     }
 
     private func persistHistoryIfNeeded() {
