@@ -24,6 +24,7 @@ final class AssistantService: ObservableObject {
     private let selection: SelectionContext
     private let history: HistoryWriter
     private var currentRunId: String?
+    private var cancelledRunIds: Set<String> = []
     private var pendingUserText: String?
     private var pendingSelection: RoleSelectionSnapshot<LLMParams>?
 
@@ -60,24 +61,41 @@ final class AssistantService: ObservableObject {
     func cancel() {
         guard let runId = currentRunId else { return }
         state = .cancelling
+        cancelledRunIds.insert(runId)
+        currentRunId = nil
+        pendingUserText = nil
+        pendingSelection = nil
+        currentText = ""
         let ev = ResponseCancelEvent(response_id: runId)
         agent.send(event: ev)
+        state = .idle
     }
 
     private func handle(event: RealtimeEvent) {
         switch type(of: event).eventType {
         case .responseCreated:
             if let ev = event as? ResponseCreatedEvent {
+                guard cancelledRunIds.contains(ev.response_id) == false else {
+                    cancelledRunIds.remove(ev.response_id)
+                    return
+                }
                 currentRunId = ev.response_id
             }
         case .responseOutputText:
             if let ev = event as? ResponseOutputTextEvent {
+                guard ev.response_id == currentRunId else { return }
                 currentText = ev.text
             }
         case .responseCompleted:
-            state = .idle
-            currentRunId = nil
-            persistHistoryIfNeeded()
+            if let ev = event as? ResponseCompletedEvent {
+                if cancelledRunIds.remove(ev.response_id) != nil {
+                    return
+                }
+                guard ev.response_id == currentRunId else { return }
+                state = .idle
+                currentRunId = nil
+                persistHistoryIfNeeded()
+            }
         case .error:
             if let ev = event as? ErrorEvent {
                 state = .error(ev.message)
