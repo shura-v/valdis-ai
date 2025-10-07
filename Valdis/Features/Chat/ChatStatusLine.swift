@@ -10,6 +10,14 @@ struct ChatStatusLine: View {
                 .progressViewStyle(.circular)
                 .controlSize(.small)
                 .frame(width: 16, height: 16)
+        case .cancelling:
+            Text("Cancelling...")
+        case .error(let message):
+            HStack(spacing: 4) {
+                Image(systemName: "xmark.circle.fill")
+                Text(message)
+            }
+            .font(.system(size: 15))
         default:
             EmptyView()
         }
