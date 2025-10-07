@@ -19,7 +19,7 @@ text_flow:
   - GraphRunner: passes the full response to completion handler
   - RealtimeRoutes: sends response.output_text(runId, text) once
   - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.responseOutputText
-  - AssistantService: replaces currentText with the full response
+  - AssistantService: updates currentMessage.text/state with the full response
   - UI: shows the assistant reply after it is fully available
   - GraphRunner: signals completion or error
   - RealtimeRoutes: sends response.completed or response.error
@@ -42,7 +42,7 @@ audio_flow:
   - LLMFacade: (future) may stream tokens from chosen LLM
   - RealtimeRoutes: for MVP sends response.output_text(runId, text) once
   - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.responseOutputText
-  - AssistantService: replaces currentText with the full response and forwards text to TTSFacade (if Audio mode on)
+  - AssistantService: updates currentMessage.text/state with the full response and forwards text to TTSFacade (if Audio mode on)
   - TTSFacade (optional): speaks assistant text locally (Apple TTS)
   - GraphRunner: signals completion or error
   - RealtimeRoutes: sends response.completed or response.error
@@ -67,7 +67,7 @@ text_flow_with_rag:
   - LLMFacade: streams tokens from chosen LLM using the current selection snapshot
   - RealtimeRoutes: sends response.output_text.delta(runId, chunk) for each token (future streaming upgrade)
   - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.outputTextDelta
-  - AssistantService: aggregates deltas via TextAggregator, updates UI
+  - AssistantService: aggregates deltas via TextAggregator, updates currentMessage and UI
   - UI: shows streaming response; (optional) shows "Sources" panel when first citations arrive
   - GraphRunner: on completion sends used RAG metadata (chunkIds, sourceRefs) for logging/telemetry
   - RealtimeRoutes: sends response.completed or response.error

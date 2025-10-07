@@ -11,7 +11,6 @@ extension ChatInterfaceView {
         composerIsFocused = true
 
         assistantService.sendText(messageText)
-        beginStreamingAssistantMessage()
     }
 
     func cancelResponse() {
@@ -19,39 +18,37 @@ extension ChatInterfaceView {
         composerIsFocused = true
     }
 
-    func updateStreamingAssistantMessage(with text: String) {
-        if pendingAssistantMessageID == nil, isResponding {
-            beginStreamingAssistantMessage(initialText: text)
+    func handleAssistantMessageChange(_ message: ChatMessage?) {
+        guard let message else {
+            finalizeAssistantMessage(removeIfEmpty: true)
+            return
         }
 
-        guard let id = pendingAssistantMessageID,
-              let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        messages[index].text = text
-    }
+        if let pendingId = pendingAssistantMessageID, pendingId != message.id {
+            finalizeAssistantMessage(removeIfEmpty: true)
+        }
 
-    func handleAssistantStateChange(_ state: AssistantService.State) {
-        switch state {
-        case .idle:
-            finalizeAssistantMessage(removeIfEmpty: true)
-        case .speaking, .cancelling:
-            beginStreamingAssistantMessage()
-        case .error:
-            finalizeAssistantMessage(removeIfEmpty: true)
-        default:
-            break
+        if let index = messages.firstIndex(where: { $0.id == message.id }) {
+            messages[index] = message
+        } else {
+            messages.append(message)
+        }
+
+        if message.state?.isActive == true {
+            pendingAssistantMessageID = message.id
+        } else {
+            pendingAssistantMessageID = nil
+            if message.state == .idle,
+               message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                messages.removeAll { $0.id == message.id }
+            }
         }
     }
 
     func bootstrapFromCurrentState() {
         guard messages.isEmpty else { return }
 
-        if isResponding {
-            beginStreamingAssistantMessage(initialText: assistantService.currentText)
-        } else {
-            let assistantText = assistantService.currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !assistantText.isEmpty else { return }
-            messages.append(ChatMessage(role: .assistant, text: assistantText))
-        }
+        handleAssistantMessageChange(assistantService.currentMessage)
     }
 }
 
@@ -62,8 +59,9 @@ extension ChatInterfaceView {
 
     var canSendDraft: Bool {
         guard !trimmedDraft.isEmpty else { return false }
-        switch assistantService.state {
-        case .initial, .idle, .error:
+        guard let state = chatState else { return true }
+        switch state {
+        case .idle, .error:
             return true
         case .speaking, .cancelling:
             return false
@@ -71,28 +69,11 @@ extension ChatInterfaceView {
     }
 
     var isResponding: Bool {
-        switch assistantService.state {
-        case .speaking, .cancelling:
-            return true
-        case .initial, .idle, .error:
-            return false
-        }
+        chatState?.isActive ?? false
     }
 
     var canCancel: Bool {
-        switch assistantService.state {
-        case .speaking:
-            return true
-        default:
-            return false
-        }
-    }
-
-    private func beginStreamingAssistantMessage(initialText: String? = nil) {
-        guard pendingAssistantMessageID == nil else { return }
-        let message = ChatMessage(role: .assistant, text: initialText ?? assistantService.currentText)
-        pendingAssistantMessageID = message.id
-        messages.append(message)
+        chatState == .speaking
     }
 
     private func finalizeAssistantMessage(removeIfEmpty: Bool) {
@@ -107,5 +88,9 @@ extension ChatInterfaceView {
             messages.remove(at: index)
         }
         pendingAssistantMessageID = nil
+    }
+
+    private var chatState: ChatMessage.State? {
+        messages.last?.state
     }
 }

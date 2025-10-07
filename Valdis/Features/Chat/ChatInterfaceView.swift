@@ -12,7 +12,7 @@ struct ChatInterfaceView: View {
             GeometryReader { geometry in
                 ChatConversationView(
                     messages: $messages,
-                    assistantState: assistantService.state,
+                    lastMessageState: messages.last?.state,
                     availableWidth: geometry.size.width,
                     availableHeight: geometry.size.height
                 )
@@ -43,11 +43,8 @@ struct ChatInterfaceView: View {
             composerIsFocused = true
             bootstrapFromCurrentState()
         }
-        .onChange(of: assistantService.currentText) { _, newValue in
-            updateStreamingAssistantMessage(with: newValue)
-        }
-        .onChange(of: assistantService.state) { _, newState in
-            handleAssistantStateChange(newState)
+        .onChange(of: assistantService.currentMessage) { _, newMessage in
+            handleAssistantMessageChange(newMessage)
         }
         .scrollDismissesKeyboard(.interactively)
     }
