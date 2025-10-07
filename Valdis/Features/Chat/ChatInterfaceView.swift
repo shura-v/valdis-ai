@@ -13,7 +13,8 @@ struct ChatInterfaceView: View {
                 ChatConversationView(
                     messages: messages,
                     assistantState: assistantService.state,
-                    availableWidth: geometry.size.width
+                    availableWidth: geometry.size.width,
+                    availableHeight: geometry.size.height
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }

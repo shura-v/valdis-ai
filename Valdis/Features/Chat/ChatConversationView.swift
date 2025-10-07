@@ -4,6 +4,8 @@ struct ChatConversationView: View {
     let messages: [ChatMessage]
     let assistantState: AssistantService.State
     let availableWidth: CGFloat
+    let availableHeight: CGFloat
+    let spacerId = UUID()
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -15,8 +17,13 @@ struct ChatConversationView: View {
                     }
 
                     ChatStatusLine(state: assistantState)
+                        .frame(
+                            minHeight: assistantState == .speaking ? availableHeight * 0.6 : nil,
+                            alignment: .top
+                        )
 
                     Spacer(minLength: 16)
+                        .id(spacerId)
                 }
                 .frame(maxHeight: .infinity)
                 .padding(.top, 20)
@@ -35,13 +42,12 @@ struct ChatConversationView: View {
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
-        guard let lastUserMessage = messages.last(where: { $0.role == .user }) else { return }
         if animated {
             withAnimation(.easeInOut(duration: 0.2)) {
-                proxy.scrollTo(lastUserMessage.id, anchor: .top)
+                proxy.scrollTo(spacerId, anchor: .bottom)
             }
         } else {
-            proxy.scrollTo(lastUserMessage.id, anchor: .top)
+            proxy.scrollTo(spacerId, anchor: .bottom)
         }
     }
 }
