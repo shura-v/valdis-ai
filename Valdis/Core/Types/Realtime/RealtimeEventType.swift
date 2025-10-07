@@ -8,19 +8,23 @@ import Foundation
 
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
-    case responseCreate = "response.create"
-    case responseCancel = "response.cancel"
+    case messageSend = "message.send"
+    case conversationHistoryRequest = "conversation.history.request"
     case sessionUpdate = "session.update"
+    case responseCancel = "response.cancel"
     case setupProviderProbeRequest = "setup.provider.probe.request"
     case modelsListRequest = "models.list.request"
-    
+
     // outbound (server → client)
     case error = "error"
-    
-    case responseError = "response.error"
-    case responseCreated = "response.created"
+    case conversationCreated = "conversation.created"
+    case conversationHistoryResult = "conversation.history.result"
+    case messageCreated = "message.created"
+    case messageUpdated = "message.updated"
+    case responseStarted = "response.started"
     case responseOutputText = "response.output_text"
     case responseCompleted = "response.completed"
+    case responseError = "response.error"
     case setupProviderProbeResult = "setup.provider.probe.result"
     case modelsListResult = "models.list.result"
 }
@@ -67,10 +71,26 @@ extension RealtimeEvent {
 
 // MARK: - Inbound Events (client → server)
 
-struct ResponseCreateEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseCreate
+struct MessageSendEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.messageSend
 
-    let message: ChatMessage
+    let conversation_id: UUID?
+    let message_id: UUID
+    let text: String
+}
+
+struct ConversationHistoryRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationHistoryRequest
+
+    let request_id: String
+    let conversation_id: UUID
+}
+
+struct SessionUpdateEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.sessionUpdate
+
+    let conversation_id: UUID?
+    let after_message_id: UUID?
 }
 
 struct ResponseCancelEvent: RealtimeEvent {
@@ -79,24 +99,42 @@ struct ResponseCancelEvent: RealtimeEvent {
     let response_id: String
 }
 
-struct SessionUpdateEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.sessionUpdate
-
-    let metadata: [String: String]?
-}
-
 // MARK: - Outbound Events (server → client)
 
-struct ResponseCreatedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseCreated
+struct ConversationCreatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationCreated
 
-    let response_id: String
+    let conversation_id: UUID
 }
 
-struct ResponseErrorEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseError
+struct ConversationHistoryResultEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationHistoryResult
+
+    let request_id: String
+    let conversation_id: UUID
+    let messages: [MessageDTO]
+}
+
+struct MessageCreatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.messageCreated
+
+    let conversation_id: UUID
+    let message: MessageDTO
+}
+
+struct MessageUpdatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.messageUpdated
+
+    let conversation_id: UUID
+    let message: MessageDTO
+}
+
+struct ResponseStartedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.responseStarted
 
     let response_id: String
+    let conversation_id: UUID
+    let assistant_message_id: UUID
 }
 
 struct ResponseOutputTextEvent: RealtimeEvent {
@@ -108,6 +146,12 @@ struct ResponseOutputTextEvent: RealtimeEvent {
 
 struct ResponseCompletedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseCompleted
+
+    let response_id: String
+}
+
+struct ResponseErrorEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.responseError
 
     let response_id: String
 }

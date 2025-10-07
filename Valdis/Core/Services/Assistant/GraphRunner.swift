@@ -52,7 +52,7 @@ final class GraphRunner {
         self.selection = selection
     }
 
-    func run(runId _: String, userMessage: ChatMessage) async throws -> String {
+    func run(conversationId _: UUID, userMessage: MessageDTO) async throws -> String {
         let selectionSnapshot = await MainActor.run { [deps = self.deps, selection = self.selection] in
             deps.acquireCurrentLLM(from: selection)
         }
@@ -81,7 +81,7 @@ final class GraphRunner {
         }
     }
 
-    private func buildPromptParts(userMessage: ChatMessage) -> [String] {
+    private func buildPromptParts(userMessage: MessageDTO) -> [String] {
         [userMessage.text]
     }
 }

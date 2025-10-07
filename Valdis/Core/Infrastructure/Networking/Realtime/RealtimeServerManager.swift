@@ -11,8 +11,13 @@ final class RealtimeServerManager {
     private var app: Application?
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let threadManager = ThreadManager()
+    private let clientHub = ClientHub()
+    private let responses = ResponseContextStore()
     private lazy var graphRunner = GraphRunner(deps: deps, selection: selection)
+    private lazy var conversationService = ConversationService(
+        conversations: deps.conversations,
+        messages: deps.messages
+    )
 
     var isRunning: Bool { app != nil }
    
@@ -39,11 +44,15 @@ final class RealtimeServerManager {
             app.http.server.configuration.hostname = "127.0.0.1" // loopback
             app.http.server.configuration.port = port
 
+            await conversationService.recoverStreamingMessages()
+
             let routes = RealtimeRoutes(
                 deps: deps,
                 selection: selection,
-                threadManager: threadManager,
-                graphRunner: graphRunner
+                graphRunner: graphRunner,
+                conversationService: conversationService,
+                clientHub: clientHub,
+                responses: responses
             )
             let server = RealtimeServer(app: app, routes: routes)
             try server.boot()

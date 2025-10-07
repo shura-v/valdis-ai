@@ -32,12 +32,14 @@ struct RealtimeServer {
     func boot() throws {
         app.webSocket("api","v1","realtime") { req, ws in
             req.logger.info("WS connected")
+            let connectionId = UUID()
+            self.routes.register(connectionId: connectionId, ws: ws)
 
             ws.onText { ws, text in
                 do {
                     let data = Data(text.utf8)
                     let event = try RealtimeEventCodec.decode(data)
-                    try routes.handleInbound(event: event, ws: ws)
+                    self.routes.handleInbound(event: event, connectionId: connectionId)
                 } catch {
                     req.logger.error("WS decode error: \(error)")
                     ws.close(promise: nil)
@@ -46,6 +48,7 @@ struct RealtimeServer {
 
             ws.onClose.whenComplete { _ in
                 req.logger.info("WS disconnected")
+                self.routes.unregister(connectionId: connectionId)
             }
         }
     }

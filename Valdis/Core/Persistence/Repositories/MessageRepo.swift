@@ -15,18 +15,17 @@ public struct MessagePage {
 
 @ModelActor
 actor MessageRepo {
-    func getSnapshot(_ id: UUID) throws -> MessageSnapshot? {
+    func getSnapshot(_ id: UUID) async throws -> MessageSnapshot? {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == id })
         return try modelContext.fetch(fetch).first?.toSnapshot()
     }
-    
+
     func insert(_ value: Message) async throws {
         modelContext.insert(value)
         try modelContext.save()
     }
-    
+
     func update(_ value: Message) async throws {
-        // Update managed if exists, else insert
         let messageId = value.id
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageId })
         if let existing = try modelContext.fetch(fetch).first {
@@ -34,12 +33,67 @@ actor MessageRepo {
             existing.state = value.state
             existing.role = value.role
             existing.createdAt = value.createdAt
-            existing.retryOfMessageId = value.retryOfMessageId
-            existing.usedInstanceId = value.usedInstanceId
-            existing.usedResourceId = value.usedResourceId
+            existing.updatedAt = value.updatedAt
             existing.conversationId = value.conversationId
         } else {
             modelContext.insert(value)
+        }
+        try modelContext.save()
+    }
+
+    func history(conversationId: UUID) async throws -> [MessageSnapshot] {
+        var fetch = FetchDescriptor<Message>(
+            predicate: #Predicate { $0.conversationId == conversationId },
+            sortBy: [
+                SortDescriptor(\.createdAt, order: .forward),
+                SortDescriptor(\.id, order: .forward)
+            ]
+        )
+        let result = try modelContext.fetch(fetch)
+        return result.map { $0.toSnapshot() }
+    }
+
+    func messages(after messageId: UUID, conversationId: UUID) async throws -> [MessageSnapshot] {
+        guard let anchor = try await getSnapshot(messageId) else { return [] }
+        let anchorDate = anchor.createdAt
+        let anchorId = anchor.id
+
+        var fetch = FetchDescriptor<Message>(
+            predicate: #Predicate {
+                $0.conversationId == conversationId && (
+                    $0.createdAt > anchorDate ||
+                    ($0.createdAt == anchorDate && $0.id != anchorId)
+                )
+            },
+            sortBy: [
+                SortDescriptor(\.createdAt, order: .forward),
+                SortDescriptor(\.id, order: .forward)
+            ]
+        )
+
+        let result = try modelContext.fetch(fetch)
+        return result.map { $0.toSnapshot() }
+    }
+
+    func lastMessage(in conversationId: UUID) async throws -> MessageSnapshot? {
+        var fetch = FetchDescriptor<Message>(
+            predicate: #Predicate { $0.conversationId == conversationId },
+            sortBy: [
+                SortDescriptor(\.createdAt, order: .reverse),
+                SortDescriptor(\.id, order: .reverse)
+            ]
+        )
+        fetch.fetchLimit = 1
+        return try modelContext.fetch(fetch).first?.toSnapshot()
+    }
+
+    func cancelStreamingMessages(now: Date = Date()) async throws {
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.state == .streaming })
+        let stale = try modelContext.fetch(fetch)
+        guard stale.isEmpty == false else { return }
+        for message in stale {
+            message.state = .cancelled
+            message.updatedAt = now
         }
         try modelContext.save()
     }

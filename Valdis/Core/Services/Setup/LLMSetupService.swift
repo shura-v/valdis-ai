@@ -176,7 +176,7 @@ final class LLMSetupService {
             guard let result = event as? SetupProviderProbeResultEvent
             else { return }
             onProbeResult(result)
-        case .responseError:
+        case .error:
             guard let err = event as? ErrorEvent else { return }
             onProbeError(err)
         default:
