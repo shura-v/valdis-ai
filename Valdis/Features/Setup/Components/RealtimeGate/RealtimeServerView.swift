@@ -84,16 +84,23 @@ struct RealtimeServerView<Content: View>: View {
                 }
 
                 Section {
-                    HStack {
-                        Label(
-                            "Cannot start server… 🦙 "
-                                + (lastErrorText ?? connectionError.map {
-                                    userFacingError($0, attemptedPort: lastAttemptPort)
-                                } ?? ""),
-                            systemImage: "xmark.octagon.fill"
-                        )
-                        .foregroundStyle(.red)
-                        .foregroundStyle(.red)
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "xmark.octagon.fill")
+                            .foregroundStyle(.red)
+                            .font(.title3)
+                            .padding(.top, 2)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(primaryErrorText)
+                                .foregroundStyle(.red)
+                                .font(.body.weight(.semibold))
+
+                            if let detailedErrorText {
+                                Text(detailedErrorText)
+                                    .foregroundStyle(.secondary)
+                                    .font(.footnote)
+                            }
+                        }
 
                         Spacer()
 
@@ -175,6 +182,29 @@ struct RealtimeServerView<Content: View>: View {
         }
         // Fallback to a clean localized description
         return ns.localizedDescription
+    }
+
+    private var primaryErrorText: String {
+        lastErrorText
+            ?? connectionError.map { userFacingError($0, attemptedPort: lastAttemptPort) }
+            ?? "Cannot start server."
+    }
+
+    private var detailedErrorText: String? {
+        guard let error = connectionError else { return nil }
+
+        // Pull the most specific localized description we can.
+        let nsError = error as NSError
+
+        if let localized = (error as? LocalizedError)?.errorDescription, !localized.isEmpty,
+           localized != primaryErrorText {
+            return localized
+        }
+
+        let detailed = nsError.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        if detailed.isEmpty || detailed == primaryErrorText { return nil }
+
+        return detailed
     }
 
     @MainActor private func connect() async {
