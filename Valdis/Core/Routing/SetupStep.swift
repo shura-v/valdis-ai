@@ -7,5 +7,5 @@
 
 
 enum SetupStep: Int, CaseIterable, Hashable {
-    case provider, model, stt, tts
+    case server, provider, model, stt, tts
 }

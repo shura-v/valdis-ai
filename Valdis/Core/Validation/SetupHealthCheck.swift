@@ -80,21 +80,19 @@ public final class SetupHealthCheck: ObservableObject {
     deinit { task?.cancel() }
 
     private func makeItems() -> [SetupHealthItem] {
-        let firstItem: SetupHealthItem
-        #if os(macOS)
-        firstItem = SetupHealthItem(title: "LLM provider", symbolSystemName: "compass.drawing") { [weak self] in
+        let serverItem = SetupHealthItem(title: "Realtime server", symbolSystemName: "macmini.fill") { [weak self] in
+            guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
+            return await self.checkServer()
+        }
+
+        let providerItem = SetupHealthItem(title: "LLM provider", symbolSystemName: "compass.drawing") { [weak self] in
             guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
             return await self.checkProvider()
         }
-        #else
-        firstItem = SetupHealthItem(title: "Mac server", symbolSystemName: "macmini.fill") { [weak self] in
-            guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
-            return await self.checkProvider()
-        }
-        #endif
 
         return [
-            firstItem,
+            serverItem,
+            providerItem,
             SetupHealthItem(title: "Model", symbolSystemName: "brain.fill") { [weak self] in
                 guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
                 return await self.checkModel()
@@ -116,6 +114,31 @@ public final class SetupHealthCheck: ObservableObject {
         }
         do {
             _ = try await setupService.llm.getCurrentModels()
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    func checkServer() async -> Result<Void, Error> {
+        if deps.settings.isUsingLocalRealtimeServer {
+            let port = deps.settings.realtimeLocalServerPort
+            guard (1...65535).contains(port) else {
+                return .failure(HCError(message: "Invalid local port"))
+            }
+            return .success(())
+        }
+
+        guard !deps.settings.realtimeRemoteServerHost.isEmpty else {
+            return .failure(HCError(message: "Remote host is empty"))
+        }
+
+        guard let url = deps.settings.realtimeWebSocketURL else {
+            return .failure(HCError(message: "Remote endpoint is invalid"))
+        }
+
+        do {
+            try await ping(url: url)
             return .success(())
         } catch {
             return .failure(error)
@@ -180,6 +203,45 @@ public final class SetupHealthCheck: ObservableObject {
             return String(lower[..<idx])
         }
         return lower
+    }
+
+    private func ping(url: URL) async throws {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 5
+        cfg.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: cfg)
+        let task = session.webSocketTask(with: url)
+        task.resume()
+        defer { task.cancel(with: .goingAway, reason: nil) }
+
+        try await withTimeout(seconds: 4) {
+            try await sendPingAsync(task: task)
+        }
+    }
+
+    private func withTimeout<T>(seconds: Double, _ op: @escaping () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await op() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                throw URLError(.timedOut)
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private func sendPingAsync(task: URLSessionWebSocketTask) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            task.sendPing { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
     }
     // MARK: - Control
 

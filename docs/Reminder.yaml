@@ -247,16 +247,17 @@ architecture:
 
   setup_flow:
     SetupStep:
-      cases: ["welcome","call_llama","choose_models","done"]   # UI text in English
+      cases: ["server","provider","model","stt","tts"]
       transitions:
-        welcome: { to: "call_llama", via: "Poke the LLaMA" }
-        call_llama: { to: "choose_models", condition: "connected == true" }
-        choose_models: { to: "done", condition: "RoleSelection.llm saved" }
-        done: { to: "main", effect: "DefaultsService.isInitialSetupComplete = true" }
+        server: { to: "provider", condition: "transport.valid" }
+        provider: { to: "model", condition: "selection.llmProvider != null" }
+        model: { to: "stt", condition: "selection.llm != null" }
+        stt: { to: "tts", condition: "selection.stt != null" }
+        tts: { to: "main", effect: "DefaultsService.isInitialSetupComplete = true" }
 
     SetupHealthCheck:
       checks:
-        - id: "ollama.reachable"
+        - id: "realtime.transport.reachable"
         - id: "ollama.models.listed"
         - id: "storage.writeable"
         - id: "whisperkit.available"

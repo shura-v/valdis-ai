@@ -140,23 +140,25 @@ struct ValdisApp: App {
     }
 
     var rootView: some SwiftUI.View {
-        RealtimeGateView(server: realtimeServer) {
-            RealtimeAgentView {
-                SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                    RootView()
-                        #if os(macOS)
-                            .overlay(
-                                ContentPresenterBinder(windowId: "root")
-                                    .allowsHitTesting(false)
-                            )
-                        #else
-                            .sheet(
-                                isPresented: $presenter.sheetPresented,
-                                onDismiss: { presenter.handleDismiss() }
-                            ) {
-                                if let item = presenter.item { item.build() }
-                            }
-                        #endif
+        ServerConnector(server: realtimeServer) {
+            RealtimeGateView {
+                RealtimeAgentView {
+                    SelectionContextProvider(shouldBootstrapIfNeeded: true) {
+                        RootView()
+                            #if os(macOS)
+                                .overlay(
+                                    ContentPresenterBinder(windowId: "root")
+                                        .allowsHitTesting(false)
+                                )
+                            #else
+                                .sheet(
+                                    isPresented: $presenter.sheetPresented,
+                                    onDismiss: { presenter.handleDismiss() }
+                                ) {
+                                    if let item = presenter.item { item.build() }
+                                }
+                            #endif
+                    }
                 }
             }
         }
