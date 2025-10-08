@@ -60,7 +60,7 @@ public final class Message {
 
 // MARK: - Sendable snapshot for cross-actor use
 
-public struct MessageSnapshot: Sendable {
+public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let id: UUID
     public let conversationId: UUID
     public let role: MessageRole

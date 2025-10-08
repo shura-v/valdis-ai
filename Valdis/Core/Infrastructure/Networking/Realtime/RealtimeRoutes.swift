@@ -203,7 +203,7 @@ final class RealtimeRoutes {
             updatedAt: Date()
         )
         let now = Date()
-        let cancelled = Message(
+        let cancelledMessage = Message(
             id: base.id,
             conversationId: base.conversationId,
             role: base.role,
@@ -212,11 +212,11 @@ final class RealtimeRoutes {
             createdAt: base.createdAt,
             updatedAt: now
         )
-        try await deps.messages.upsert(cancelled)
-        let dto = MessageDTO(snapshot: cancelled.toSnapshot())
+        try await deps.messages.upsert(cancelledMessage)
+        let dto = MessageDTO(snapshot: cancelledMessage.toSnapshot())
         try await broadcastMessageUpdate(dto, conversationId: context.conversationId)
-        let cancelled = ResponseCancelledEvent(response_id: event.response_id)
-        try await broadcast(event: cancelled, conversationId: context.conversationId)
+        let cancelledEvent = ResponseCancelledEvent(response_id: event.response_id)
+        try await broadcast(event: cancelledEvent, conversationId: context.conversationId)
         _ = await responseStore.remove(responseId: event.response_id)
     }
 

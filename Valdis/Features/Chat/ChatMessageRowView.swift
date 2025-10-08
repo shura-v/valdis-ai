@@ -2,12 +2,12 @@ import MarkdownUI
 import SwiftUI
 
 struct ChatMessageRowView: View {
-    let message: ChatMessage
+    let message: MessageSnapshot
     let containerWidth: CGFloat
 
     var body: some View {
         switch message.role {
-        case .assistant:
+        case .assistant, .system:
             Markdown(message.text)
                 .markdownTheme(.docC)
                 .markdownTextStyle {

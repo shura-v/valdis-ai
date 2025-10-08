@@ -25,7 +25,7 @@ final class AssistantService: ObservableObject {
 
     @Published private(set) var state: State = .initial
     @Published private(set) var currentConversationId: UUID?
-    @Published private(set) var messages: [ChatMessage] = []
+    @Published private(set) var messages: [MessageSnapshot] = []
 
     private let agent: RealtimeAgent
 
@@ -140,7 +140,7 @@ final class AssistantService: ObservableObject {
             guard result.conversation_id == currentConversationId else { return }
             pendingHistoryRequestId = nil
             messages = result.messages
-                .map { $0.toChatMessage() }
+                .map { $0.toSnapshot() }
                 .sorted(by: Self.compareMessages)
             if let lastId = messages.last?.id {
                 subscribe(to: result.conversation_id, after: lastId)
@@ -149,11 +149,11 @@ final class AssistantService: ObservableObject {
         case .messageCreated:
             guard let created = event as? MessageCreatedEvent else { return }
             guard created.conversation_id == currentConversationId else { return }
-            upsertMessage(created.message.toChatMessage())
+            upsertMessage(created.message.toSnapshot())
         case .messageUpdated:
             guard let updated = event as? MessageUpdatedEvent else { return }
             guard updated.conversation_id == currentConversationId else { return }
-            let message = updated.message.toChatMessage()
+            let message = updated.message.toSnapshot()
             upsertMessage(message)
             if message.role == .assistant, let active = activeResponse, active.assistantMessageId == message.id {
                 switch message.state {
@@ -213,7 +213,7 @@ final class AssistantService: ObservableObject {
         }
     }
 
-    private func upsertMessage(_ message: ChatMessage) {
+    private func upsertMessage(_ message: MessageSnapshot) {
         if let index = messages.firstIndex(where: { $0.id == message.id }) {
             messages[index] = message
         } else {
@@ -224,11 +224,19 @@ final class AssistantService: ObservableObject {
 
     private func updateAssistantMessageText(messageId: UUID, text: String) {
         guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return }
-        messages[index].text = text
-        messages[index].updatedAt = Date()
+        let original = messages[index]
+        messages[index] = MessageSnapshot(
+            id: original.id,
+            conversationId: original.conversationId,
+            role: original.role,
+            text: text,
+            state: original.state,
+            createdAt: original.createdAt,
+            updatedAt: Date()
+        )
     }
 
-    private static func compareMessages(_ lhs: ChatMessage, _ rhs: ChatMessage) -> Bool {
+    private static func compareMessages(_ lhs: MessageSnapshot, _ rhs: MessageSnapshot) -> Bool {
         if lhs.createdAt == rhs.createdAt {
             return lhs.id.uuidString < rhs.id.uuidString
         }

@@ -203,19 +203,21 @@ struct ModelInfo: Codable {
 struct MessageDTO: Codable, Equatable {
     let id: UUID
     let conversation_id: UUID
-    let role: ChatMessage.Role
+    let role: MessageRole
     let text: String
-    let state: ChatMessage.State
+    let state: MessageState
     let created_at: Date
     let updated_at: Date
 
-    init(id: UUID,
-         conversation_id: UUID,
-         role: ChatMessage.Role,
-         text: String,
-         state: ChatMessage.State,
-         created_at: Date,
-         updated_at: Date) {
+    init(
+        id: UUID,
+        conversation_id: UUID,
+        role: MessageRole,
+        text: String,
+        state: MessageState,
+        created_at: Date,
+        updated_at: Date
+    ) {
         self.id = id
         self.conversation_id = conversation_id
         self.role = role
@@ -231,14 +233,14 @@ struct MessageDTO: Codable, Equatable {
             conversation_id: snapshot.conversationId,
             role: snapshot.role,
             text: snapshot.text,
-            state: snapshot.state.toChatState(),
+            state: snapshot.state,
             created_at: snapshot.createdAt,
             updated_at: snapshot.updatedAt
         )
     }
 
-    func toChatMessage() -> ChatMessage {
-        ChatMessage(
+    func toSnapshot() -> MessageSnapshot {
+        MessageSnapshot(
             id: id,
             conversationId: conversation_id,
             role: role,
@@ -247,28 +249,6 @@ struct MessageDTO: Codable, Equatable {
             createdAt: created_at,
             updatedAt: updated_at
         )
-    }
-}
-
-extension MessageState {
-    func toChatState() -> ChatMessage.State {
-        switch self {
-        case .streaming: return .streaming
-        case .complete: return .complete
-        case .error: return .error
-        case .cancelled: return .cancelled
-        }
-    }
-}
-
-extension ChatMessage.State {
-    func toDomainState() -> MessageState {
-        switch self {
-        case .streaming: return .streaming
-        case .complete: return .complete
-        case .error: return .error
-        case .cancelled: return .cancelled
-        }
     }
 }
 

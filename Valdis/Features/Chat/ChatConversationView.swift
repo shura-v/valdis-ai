@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ChatConversationView: View {
-    let messages: [ChatMessage]
+    let messages: [MessageSnapshot]
     let assistantState: AssistantService.State
     let availableWidth: CGFloat
     let availableHeight: CGFloat
