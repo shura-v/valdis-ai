@@ -218,11 +218,6 @@ struct ServerSetupView: View {
             SetupFooterView {
                 SetupFooterText("Valdis will run the Realtime server locally.")
                 SetupFooterText("Choose a free port if \(defaultLocalPort) is taken.")
-            }
-        case .remote:
-            SetupFooterView {
-                SetupFooterText("Keep Valdis running on a Mac and expose its Realtime server.")
-                SetupFooterText("Enter its IP or hostname and port, then tap “Poke”.")
                 HStack(spacing: 12) {
                     Link("Tailscale website", destination: URL(string: "https://tailscale.com/")!)
                         .font(.footnote)
@@ -244,6 +239,11 @@ struct ServerSetupView: View {
                         }
                     }
                 }
+            }
+        case .remote:
+            SetupFooterView {
+                SetupFooterText("Keep Valdis running on a Mac and expose its Realtime server.")
+                SetupFooterText("Enter its IP or hostname and port, then tap “Poke”.")
             }
         }
     }
