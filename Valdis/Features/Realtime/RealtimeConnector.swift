@@ -102,32 +102,26 @@ struct RealtimeConnector<Content: View>: View {
             #endif
         }()
 
-        if usingLocal {
-            context.setConnecting(attemptedPort: attemptedPort)
-        } else {
-            context.setIdle()
-        }
-
-        do {
-            #if os(macOS)
-                if usingLocal {
-                    let port = deps.settings.realtimeLocalServerPort
-                    try await realtimeServer.restart(port: port)
-                    context.setIdle()
-                } else {
-                    await realtimeServer.shutdown()
-                    context.setIdle()
-                }
-            #else
-                await realtimeServer.shutdown()
-                context.setIdle()
-            #endif
-        } catch {
+        #if os(macOS)
             if usingLocal {
-                context.setError(error, attemptedPort: attemptedPort)
-            } else {
-                context.setIdle()
+                let port = deps.settings.realtimeLocalServerPort
+
+                context.setConnecting(attemptedPort: attemptedPort)
+
+                do {
+                    try await realtimeServer.restart(port: port)
+                    guard !Task.isCancelled else { return }
+                    context.setIdle()
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    context.setError(error, attemptedPort: attemptedPort)
+                }
+                return
             }
-        }
+        #endif
+
+        await realtimeServer.shutdown()
+        guard !Task.isCancelled else { return }
+        context.setIdle()
     }
 }
