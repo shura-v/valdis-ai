@@ -9,9 +9,9 @@ import Foundation
 import SwiftUI
 
 #if os(macOS)
-import AppKit
+    import AppKit
 #elseif os(iOS)
-import UIKit
+    import UIKit
 #endif
 
 private enum ServerDefaults {
@@ -47,6 +47,7 @@ struct ServerSetupView: View {
     @State private var remoteStatus: RemoteStatus = .idle
     @State private var remoteError: String?
     @State private var isShowingLocalTailscaleHelp = false
+    @State private var isShowingRemoteTailscaleHelp = false
 
     private var defaultLocalPort: Int { ServerDefaults.defaultPort }
     private var defaultLocalPortString: String { String(defaultLocalPort) }
@@ -133,11 +134,51 @@ struct ServerSetupView: View {
                 HStack(spacing: 8) {
                     Spacer()
 
+                    Button {
+                        isShowingLocalTailscaleHelp.toggle()
+                    } label: {
+                        Image(systemName: "questionmark.circle.fill")
+                            .font(.title)
+                            .symbolRenderingMode(.hierarchical)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Tailscale serve help")
+                    .help(remoteHelpCommand)
+                    .popover(isPresented: $isShowingLocalTailscaleHelp) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Expose your local Realtime server via HTTPS with Tailscale Serve.")
+                                .font(.headline)
+
+                            Text(remoteHelpCommand)
+                                .font(.system(.body, design: .monospaced))
+                                .textSelection(.enabled)
+
+                            Button {
+                                copyToPasteboard(remoteHelpCommand)
+                                isShowingLocalTailscaleHelp = false
+                            } label: {
+                                Label("Copy command", systemImage: "doc.on.doc")
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(16)
+                        .frame(minWidth: 260)
+                    }
+
                     Button("Apply") { applyChanges() }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canApplyLocal)
                 }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("We recommend Tailscale to access your Realtime server from iPhone or another Mac.")
+                        .foregroundStyle(.secondary)
+                    Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
+                        .foregroundStyle(.secondary)
+                    Link("Download Tailscale", destination: URL(string: "https://tailscale.com/download")!)
+                }
+                .padding(.top, 8)
             }
         }
         .onChange(of: localPort) { _, _ in
@@ -219,41 +260,6 @@ struct ServerSetupView: View {
             SetupFooterView {
                 SetupFooterText("Valdis will run the Realtime server locally.")
                 SetupFooterText("Choose a free port if \(defaultLocalPort) is taken.")
-                HStack(spacing: 12) {
-                    Link("Tailscale website", destination: URL(string: "https://tailscale.com/")!)
-                        .font(.footnote)
-
-                    Button {
-                        isShowingLocalTailscaleHelp.toggle()
-                    } label: {
-                        Image(systemName: "questionmark.circle.fill")
-                            .font(.title3)
-                            .symbolRenderingMode(.hierarchical)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Tailscale serve help")
-                    .help(remoteHelpCommand)
-                    .popover(isPresented: $isShowingLocalTailscaleHelp) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Expose your local Realtime server via HTTPS with Tailscale Serve.")
-                                .font(.headline)
-
-                            Text(remoteHelpCommand)
-                                .font(.system(.body, design: .monospaced))
-                                .textSelection(.enabled)
-
-                            Button {
-                                copyToPasteboard(remoteHelpCommand)
-                                isShowingLocalTailscaleHelp = false
-                            } label: {
-                                Label("Copy command", systemImage: "doc.on.doc")
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                        .padding(16)
-                        .frame(minWidth: 260)
-                    }
-                }
             }
         case .remote:
             SetupFooterView {
