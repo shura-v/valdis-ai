@@ -17,7 +17,7 @@ struct ChatStatusLine: View {
             }
         case .error(let message):
             HStack(spacing: 4) {
-                Image(systemName: "xmark.circle.fill")
+                Image(systemName: "xmark.octagon.fill")
                 Text(message)
             }
             .foregroundStyle(.red)

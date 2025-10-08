@@ -163,17 +163,11 @@ struct ServerSetupView: View {
                             Label("Server is awake ✨", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                         case .fail:
-                            Label("No response from server. Maybe it’s chewing grass… 🦙🌱", systemImage: "xmark.octagon.fill")
+                            Label(remoteError ?? "No response from server.", systemImage: "xmark.octagon.fill")
                                 .foregroundStyle(.red)
                         }
                     }
                     .animation(.easeInOut(duration: 0.2), value: remoteStatus)
-
-                    if let remoteError, remoteStatus == .fail {
-                        Text(remoteError)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
 
                     Spacer()
 
