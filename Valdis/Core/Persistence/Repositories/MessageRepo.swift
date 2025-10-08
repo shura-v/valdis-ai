@@ -21,7 +21,8 @@ actor MessageRepo {
     }
 
     func upsert(_ value: Message) async throws {
-        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == value.id })
+        let messageId = value.id
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.text = value.text
             existing.state = value.state
@@ -57,7 +58,7 @@ actor MessageRepo {
 
     func latestAssistant(conversationId: UUID) async throws -> MessageSnapshot? {
         let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId && $0.role == .assistant },
+            predicate: #Predicate { $0.conversationId == conversationId && $0.role == MessageRole.assistant },
             sortBy: [
                 SortDescriptor(\.createdAt, order: .reverse),
                 SortDescriptor(\.id, order: .reverse)
@@ -69,7 +70,7 @@ actor MessageRepo {
     }
 
     func markStreamingAsCancelled() async throws {
-        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.state == .streaming })
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.state == MessageState.streaming })
         let streaming = try modelContext.fetch(fetch)
         guard streaming.isEmpty == false else { return }
         let now = Date()

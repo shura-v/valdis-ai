@@ -7,7 +7,7 @@ struct ChatMessageRowView: View {
 
     var body: some View {
         switch message.role {
-        case .assistant, .system:
+        case .assistant:
             Markdown(message.text)
                 .markdownTheme(.docC)
                 .markdownTextStyle {
