@@ -97,8 +97,8 @@ final class RealtimeRoutes: @unchecked Sendable {
                     role: .assistant,
                     text: "",
                     state: .streaming,
-                    createdAt: now,
-                    updatedAt: now
+                    createdAt: now.addingTimeInterval(0.001),
+                    updatedAt: now.addingTimeInterval(0.001)
                 )
                 try await deps.messages.insert(userMessage)
                 try await deps.messages.insert(assistantMessage)
@@ -130,8 +130,8 @@ final class RealtimeRoutes: @unchecked Sendable {
                     role: .assistant,
                     text: "",
                     state: .streaming,
-                    createdAt: now,
-                    updatedAt: now
+                    createdAt: now.addingTimeInterval(0.001),
+                    updatedAt: now.addingTimeInterval(0.001)
                 )
                 try await deps.messages.insert(userMessage)
                 try await deps.messages.insert(assistantMessage)

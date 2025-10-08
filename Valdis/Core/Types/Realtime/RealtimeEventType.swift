@@ -62,12 +62,41 @@ protocol RealtimeEvent: Codable {
 }
 
 extension RealtimeEvent {
+    private static var decoder: JSONDecoder {
+        let d = JSONDecoder()
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        d.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let string = try container.decode(String.self)
+            if let date = f.date(from: string) {
+                return date
+            }
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Invalid ISO8601 date: \(string)"
+            )
+        }
+        return d
+    }
+
+    private static var encoder: JSONEncoder {
+        let e = JSONEncoder()
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        e.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(f.string(from: date))
+        }
+        return e
+    }
+
     static func fromJSON(_ data: Data) throws -> Self {
-        return try JSONDecoder().decode(Self.self, from: data)
+        try decoder.decode(Self.self, from: data)
     }
 
     func toJSON() throws -> Data {
-        return try JSONEncoder().encode(self)
+        try Self.encoder.encode(self)
     }
 }
 
