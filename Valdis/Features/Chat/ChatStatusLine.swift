@@ -5,13 +5,16 @@ struct ChatStatusLine: View {
 
     var body: some View {
         switch state {
-        case .speaking:
-            ProgressView()
-                .progressViewStyle(.circular)
-                .controlSize(.small)
-                .frame(width: 16, height: 16)
-        case .cancelling:
-            Text("Cancelling...")
+        case .loading:
+            HStack(spacing: 8) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+
+                Text("Loading conversation…")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+            }
         case .error(let message):
             HStack(spacing: 4) {
                 Image(systemName: "xmark.circle.fill")

@@ -11,7 +11,6 @@ enum GraphRunnerError: Error {
     case llmNotConfigured
     case modelNotSelected
     case providerFailed(String)
-    case emptyResponse
     case cancelled
 
     var statusCode: Int {
@@ -20,8 +19,6 @@ enum GraphRunnerError: Error {
             return 400
         case .providerFailed:
             return 500
-        case .emptyResponse:
-            return 204
         case .cancelled:
             return 499
         }
@@ -35,8 +32,6 @@ enum GraphRunnerError: Error {
             return "No model selected for the active LLM provider"
         case .providerFailed(let description):
             return description
-        case .emptyResponse:
-            return "The provider returned an empty response"
         case .cancelled:
             return "Run cancelled"
         }
@@ -70,9 +65,13 @@ final class GraphRunner {
         do {
             let response = try await llm.complete(model: snapshot.resourceID, promptParts: promptParts)
             let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { throw GraphRunnerError.emptyResponse }
+            guard !trimmed.isEmpty else { throw GraphRunnerError.cancelled }
             return trimmed
         } catch is CancellationError {
+            throw GraphRunnerError.cancelled
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw GraphRunnerError.cancelled
+        } catch let nsError as NSError where nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
             throw GraphRunnerError.cancelled
         } catch let graphError as GraphRunnerError {
             throw graphError

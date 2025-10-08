@@ -373,10 +373,9 @@ swiftdata_icloud_policy:
     components:
       client:
         AssistantService:
-          deps: [RealtimeAgent, TextAggregator, TTSFacade, STTFacade, HistoryWriter]
+          deps: [RealtimeAgent, TTSFacade, STTFacade, HistoryWriter]
           state: [idle, speaking, cancelling, error]
         RealtimeAgent: "WebSocket клиент"
-        TextAggregator: "Дельты → фразы"
         TTSFacade: "Apple TTS (локально)"
         STTFacade: "WhisperKit (локально)"
         HistoryWriter: "SwiftData"
@@ -451,8 +450,6 @@ dependencies:
         - RealtimeEventCodec (encode/decode WS events)
         - RealtimeSessionConfig (URL, timeouts, backoff, auth)
         - BackoffPolicy (exponential with jitter)
-        - TextAggregator (merge output_text.delta → text/phrases)
-        - HistoryWriter (SwiftData persistence for Conversation/Message)
         - AssistantErrorMapper (normalize server/network errors)
         - RealtimeTypes / AssistantIDs / AppNotifications (DTOs & typed IDs)
       server:

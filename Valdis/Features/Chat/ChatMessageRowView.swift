@@ -8,13 +8,56 @@ struct ChatMessageRowView: View {
     var body: some View {
         switch message.role {
         case .assistant:
-            Markdown(message.text)
-                .markdownTheme(.docC)
-                .markdownTextStyle {
-                    FontSize(15)
+            switch message.state {
+            case .cancelled:
+                Text("Response was cancelled")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .streaming:
+                VStack(alignment: .leading, spacing: 8) {
+                    if message.text.isEmpty == false {
+                        assistantMarkdown(message.text)
+                    }
+
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .controlSize(.small)
+
+                        Text("Generating response…")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
+            case .error:
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "xmark.circle.fill")
+                        Text(message.error?.message ?? "Assistant run failed")
+                    }
+
+                    if let details = message.error?.details, details.isEmpty == false {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(details.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
+                                Text("\(pair.key): \(pair.value)")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.leading, 26)
+                    }
+                }
+                .foregroundStyle(.red)
+                .font(.system(size: 15))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            default:
+                assistantMarkdown(message.text)
+            }
         case .user:
             HStack {
                 Spacer()
@@ -30,6 +73,19 @@ struct ChatMessageRowView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+private extension ChatMessageRowView {
+    @ViewBuilder
+    func assistantMarkdown(_ text: String) -> some View {
+        Markdown(text)
+            .markdownTheme(.docC)
+            .markdownTextStyle {
+                FontSize(15)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

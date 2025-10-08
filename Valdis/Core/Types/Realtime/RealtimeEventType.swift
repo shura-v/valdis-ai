@@ -31,21 +31,22 @@ enum RealtimeEventType: String, Codable {
     case modelsListResult = "models.list.result"
 }
 
-struct ErrorEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.error
+struct RealtimeErrorPayload: Codable, Equatable, Sendable {
     let message: String
     let details: [String: String]
-    
+
+    init(message: String, details: [String: String] = [:]) {
+        self.message = message
+        self.details = details
+    }
+
     func humanMessage() -> String {
-        // Base sentence (ensure trailing ".")
         let base = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let head = base.isEmpty ? "Unexpected error" : base
         let sentence = head.hasSuffix(".") ? head : head + "."
 
-        // No details — возвращаем только базовое сообщение
         guard details.isEmpty == false else { return sentence }
 
-        // key: value для всех деталей, в стабильном порядке
         let kv = details.keys.sorted().map { key in
             let value = details[key]?.isEmpty == false ? details[key] : "-"
             return "\(key): \(value ?? "-")"
@@ -53,6 +54,11 @@ struct ErrorEvent: RealtimeEvent {
 
         return "\(sentence) (\(kv))"
     }
+}
+
+struct ErrorEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.error
+    let error: RealtimeErrorPayload
 }
 
 protocol RealtimeEvent: Codable {
@@ -136,6 +142,7 @@ struct ResponseErrorEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseError
 
     let response_id: String
+    let error: RealtimeErrorPayload
 }
 
 struct ConversationCreatedEvent: RealtimeEvent {
@@ -237,6 +244,7 @@ struct MessageDTO: Codable, Equatable {
     let state: MessageState
     let created_at: Date
     let updated_at: Date
+    let error: MessageError?
 
     init(
         id: UUID,
@@ -245,7 +253,8 @@ struct MessageDTO: Codable, Equatable {
         text: String,
         state: MessageState,
         created_at: Date,
-        updated_at: Date
+        updated_at: Date,
+        error: MessageError?
     ) {
         self.id = id
         self.conversation_id = conversation_id
@@ -254,6 +263,7 @@ struct MessageDTO: Codable, Equatable {
         self.state = state
         self.created_at = created_at
         self.updated_at = updated_at
+        self.error = error
     }
 
     init(snapshot: MessageSnapshot) {
@@ -264,7 +274,8 @@ struct MessageDTO: Codable, Equatable {
             text: snapshot.text,
             state: snapshot.state,
             created_at: snapshot.createdAt,
-            updated_at: snapshot.updatedAt
+            updated_at: snapshot.updatedAt,
+            error: snapshot.error
         )
     }
 
@@ -276,7 +287,8 @@ struct MessageDTO: Codable, Equatable {
             text: text,
             state: state,
             createdAt: created_at,
-            updatedAt: updated_at
+            updatedAt: updated_at,
+            error: error
         )
     }
 }
