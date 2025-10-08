@@ -34,9 +34,22 @@ struct ChatMessageRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             case .error:
-                HStack(spacing: 6) {
-                    Image(systemName: "xmark.circle.fill")
-                    Text(message.text.isEmpty ? "Assistant run failed" : message.text)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "xmark.circle.fill")
+                        Text(message.error?.message ?? "Assistant run failed")
+                    }
+
+                    if let details = message.error?.details, details.isEmpty == false {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(details.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
+                                Text("\(pair.key): \(pair.value)")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.leading, 26)
+                    }
                 }
                 .foregroundStyle(.red)
                 .font(.system(size: 15))

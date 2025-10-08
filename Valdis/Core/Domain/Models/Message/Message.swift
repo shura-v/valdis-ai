@@ -10,6 +10,16 @@ import SwiftData
 
 
 @Model
+public struct MessageError: Codable, Equatable, Sendable {
+    public let message: String
+    public let details: [String: String]
+
+    public init(message: String, details: [String: String] = [:]) {
+        self.message = message
+        self.details = details
+    }
+}
+
 public final class Message {
     /// Stable app-level ID (distinct from SwiftData's internal ID)
     public var id: UUID = UUID.null
@@ -36,6 +46,19 @@ public final class Message {
         set { stateRaw = newValue.rawValue }
     }
 
+    /// Serialized payload for `MessageError`
+    public var errorPayload: Data? = nil
+
+    public var error: MessageError? {
+        get {
+            guard let errorPayload else { return nil }
+            return try? JSONDecoder().decode(MessageError.self, from: errorPayload)
+        }
+        set {
+            errorPayload = newValue.flatMap { try? JSONEncoder().encode($0) }
+        }
+    }
+
     /// Creation timestamp (UTC)
     public var createdAt: Date = Date()
 
@@ -49,7 +72,8 @@ public final class Message {
         text: String,
         state: MessageState,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        error: MessageError? = nil
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -58,6 +82,7 @@ public final class Message {
         self.stateRaw = state.rawValue
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.error = error
     }
 
     // MARK: - Simple state helpers (optional)
@@ -78,6 +103,7 @@ public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let state: MessageState
     public let createdAt: Date
     public let updatedAt: Date
+    public let error: MessageError?
 }
 
 public extension Message {
@@ -89,7 +115,8 @@ public extension Message {
             text: self.text,
             state: self.state,
             createdAt: self.createdAt,
-            updatedAt: self.updatedAt
+            updatedAt: self.updatedAt,
+            error: self.error
         )
     }
 }

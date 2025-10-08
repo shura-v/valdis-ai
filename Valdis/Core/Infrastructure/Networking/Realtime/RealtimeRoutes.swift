@@ -200,7 +200,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             text: "",
             state: .streaming,
             createdAt: Date(),
-            updatedAt: Date()
+            updatedAt: Date(),
+            error: nil
         )
         let now = Date()
         let cancelledMessage = Message(
@@ -312,6 +313,13 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleInferenceFailure(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date, error: Error) async {
         let now = Date()
+        let errorPayload = RealtimeErrorPayload(
+            message: "Assistant run failed",
+            details: [
+                "response_id": responseId,
+                "description": String(describing: error)
+            ]
+        )
         let failed = Message(
             id: assistantId,
             conversationId: conversationId,
@@ -319,20 +327,18 @@ final class RealtimeRoutes: @unchecked Sendable {
             text: "",
             state: .error,
             createdAt: assistantCreatedAt,
-            updatedAt: now
+            updatedAt: now,
+            error: MessageError(message: errorPayload.message, details: errorPayload.details)
         )
         try? await deps.messages.upsert(failed)
         let dto = MessageDTO(snapshot: failed.toSnapshot())
         try? await broadcastMessageUpdate(dto, conversationId: conversationId)
-        let err = ResponseErrorEvent(response_id: responseId)
+        let err = ResponseErrorEvent(response_id: responseId, error: errorPayload)
         try? await broadcast(event: err, conversationId: conversationId)
         await sendError(
-            msg: "Inference failed",
+            msg: errorPayload.message,
             ws: nil,
-            details: [
-                "response_id": responseId,
-                "description": String(describing: error)
-            ]
+            details: errorPayload.details
         )
     }
 
@@ -372,13 +378,14 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     private func sendError(msg: String, ws: WebSocket?, details: [String: String]) async {
-        let error = ErrorEvent(message: msg, details: details)
-        let payload = (try? RealtimeEventCodec.encodeString(error)) ?? ""
+        let errorPayload = RealtimeErrorPayload(message: msg, details: details)
+        let error = ErrorEvent(error: errorPayload)
+        let encoded = (try? RealtimeEventCodec.encodeString(error)) ?? ""
         if let ws {
-            try? await ws.send(payload)
+            try? await ws.send(encoded)
         } else {
             for socket in sockets.values {
-                try? await socket.send(payload)
+                try? await socket.send(encoded)
             }
         }
     }

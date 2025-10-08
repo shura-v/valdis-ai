@@ -91,7 +91,6 @@ final class AssistantService: ObservableObject {
         agent.send(event: ResponseCancelEvent(response_id: active.responseId))
         activeResponse = nil
         awaitingResponse = false
-        state = .idle
     }
 
     var isResponding: Bool {
@@ -159,11 +158,9 @@ final class AssistantService: ObservableObject {
                     case .complete, .cancelled:
                         activeResponse = nil
                         awaitingResponse = false
-                        state = .idle
                     case .error:
                         activeResponse = nil
                         awaitingResponse = false
-                        state = .error("Assistant run failed")
                     case .streaming:
                         break
                     }
@@ -171,10 +168,8 @@ final class AssistantService: ObservableObject {
                     switch message.state {
                     case .complete, .cancelled:
                         awaitingResponse = false
-                        state = .idle
                     case .error:
                         awaitingResponse = false
-                        state = .error("Assistant run failed")
                     case .streaming:
                         break
                     }
@@ -206,7 +201,6 @@ final class AssistantService: ObservableObject {
                     activeResponse = nil
                 }
                 awaitingResponse = false
-                state = .idle
             }
         case .responseCancelled:
             guard let cancelled = event as? ResponseCancelledEvent else { return }
@@ -217,7 +211,6 @@ final class AssistantService: ObservableObject {
                     activeResponse = nil
                 }
                 awaitingResponse = false
-                state = .idle
             }
         case .responseError:
             guard let error = event as? ResponseErrorEvent else { return }
@@ -225,15 +218,17 @@ final class AssistantService: ObservableObject {
             responseConversation.removeValue(forKey: error.response_id)
             if conversationId == currentConversationId {
                 if let active = activeResponse, active.responseId == error.response_id {
+                    applyError(payload: error.error, to: active.assistantMessageId)
                     activeResponse = nil
                 }
                 awaitingResponse = false
-                state = .error("Assistant run failed")
             }
         case .error:
             guard let err = event as? ErrorEvent else { return }
-            awaitingResponse = false
-            state = .error(err.humanMessage())
+            if state == .loading {
+                awaitingResponse = false
+                state = .error(err.error.humanMessage())
+            }
         default:
             break
         }
@@ -258,7 +253,24 @@ final class AssistantService: ObservableObject {
             text: text,
             state: original.state,
             createdAt: original.createdAt,
-            updatedAt: Date()
+            updatedAt: Date(),
+            error: original.error
+        )
+    }
+
+    private func applyError(payload: RealtimeErrorPayload, to messageId: UUID) {
+        guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        let original = messages[index]
+        let error = MessageError(message: payload.message, details: payload.details)
+        messages[index] = MessageSnapshot(
+            id: original.id,
+            conversationId: original.conversationId,
+            role: original.role,
+            text: original.text,
+            state: .error,
+            createdAt: original.createdAt,
+            updatedAt: Date(),
+            error: error
         )
     }
 
