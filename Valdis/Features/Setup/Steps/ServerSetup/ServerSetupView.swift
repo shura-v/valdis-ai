@@ -1,0 +1,478 @@
+//
+//  ServerSetupView.swift
+//  Valdis
+//
+//  Created by OpenAI Assistant on 2025-10-??.
+//
+
+import Foundation
+import SwiftUI
+
+#if os(macOS)
+import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
+
+private enum ServerDefaults {
+    static let remoteHelpCommand = "tailscale serve --bg --https 13434 127.0.0.1:13434"
+}
+
+struct ServerSetupView: View {
+    enum Mode: String, CaseIterable, Identifiable {
+        case local
+        case remote
+
+        var id: String { rawValue }
+    }
+
+    enum RemoteStatus {
+        case idle
+        case checking
+        case ok
+        case fail
+    }
+
+    @Binding var isValid: Bool
+    @EnvironmentObject private var deps: AppDependencies
+
+    @State private var mode: Mode = .local
+    @State private var localPort: String = ""
+    @State private var remoteHost: String = ""
+    @State private var remotePort: String = ""
+    @State private var remoteStatus: RemoteStatus = .idle
+    @State private var remoteError: String?
+
+    init(isValid: Binding<Bool> = .constant(true)) {
+        self._isValid = isValid
+    }
+
+    var body: some View {
+        SetupContainerView {
+            SetupContainerTitle("Realtime server")
+
+            modePicker
+                .padding(.horizontal)
+                .padding(.top, 16)
+
+            Group {
+                switch mode {
+                case .local:
+                    localForm
+                case .remote:
+                    remoteForm
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: mode)
+
+            applyButton
+                .padding(.horizontal)
+                .padding(.top, 12)
+
+            Spacer()
+
+            footer
+        }
+        .onAppear(perform: bootstrap)
+    }
+
+    private var modePicker: some View {
+        Picker("Server mode", selection: $mode) {
+            Text("On this device").tag(Mode.local)
+            Text("Remote Mac").tag(Mode.remote)
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: mode) { _, newValue in
+            handleModeChange(newValue)
+        }
+    }
+
+    private var localForm: some View {
+        StyledForm {
+            Section {
+                TextField("Port", text: $localPort)
+                    .submitLabel(.done)
+                    #if os(iOS)
+                        .keyboardType(.numberPad)
+                    #endif
+                    .onChange(of: localPort) { _, new in
+                        localPort = new.filter { $0.isNumber }
+                    }
+            }
+        }
+        .onChange(of: localPort) { _, _ in
+            refreshValidity()
+        }
+    }
+
+    private var remoteForm: some View {
+        StyledForm {
+            Section {
+                TextField("Server host", text: $remoteHost)
+                    .submitLabel(.next)
+                    .disableAutocorrection(true)
+                    #if os(iOS)
+                        .autocapitalization(.none)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                    #endif
+                    .onChange(of: remoteHost) { oldValue, newValue in
+                        if sanitizeHost(oldValue) != sanitizeHost(newValue) {
+                            resetRemoteStatus()
+                        }
+                    }
+
+                TextField("Port", text: $remotePort)
+                    .submitLabel(.done)
+                    #if os(iOS)
+                        .keyboardType(.numberPad)
+                    #endif
+                    .onChange(of: remotePort) { oldValue, newValue in
+                        let filtered = newValue.filter { $0.isNumber }
+                        if filtered != newValue {
+                            remotePort = filtered
+                        }
+                        if filtered != oldValue.filter({ $0.isNumber }) {
+                            resetRemoteStatus()
+                        }
+                    }
+
+                HStack(spacing: 8) {
+                    Group {
+                        switch remoteStatus {
+                        case .idle:
+                            EmptyView()
+                        case .checking:
+                            ProgressView()
+                            Text("Checking if server is awake…")
+                                .foregroundStyle(.secondary)
+                        case .ok:
+                            Label("Server is awake ✨", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        case .fail:
+                            Label("No response from server. Maybe it’s chewing grass… 🦙🌱", systemImage: "xmark.octagon.fill")
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.2), value: remoteStatus)
+
+                    if let remoteError, remoteStatus == .fail {
+                        Text(remoteError)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Button("Poke") {
+                        Task { await checkRemoteServer() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(remoteStatus == .checking || sanitizedRemoteHost.isEmpty || remotePort.isEmpty)
+                }
+            }
+        }
+        .onChange(of: remoteStatus) { _, _ in
+            refreshValidity()
+        }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        switch mode {
+        case .local:
+            SetupFooterView {
+                SetupFooterText("Valdis will run the Realtime server locally.")
+                SetupFooterText("Choose a free port if 13434 is taken.")
+            }
+        case .remote:
+            SetupFooterView {
+                SetupFooterText("Keep Valdis running on a Mac and expose its Realtime server.")
+                SetupFooterText("Enter its IP or hostname and port, then tap “Poke”.")
+                HStack(spacing: 12) {
+                    Link("Tailscale website", destination: URL(string: "https://tailscale.com/")!)
+                        .font(.footnote)
+
+                    Button {
+                        // no-op; contextual menu provides actions
+                    } label: {
+                        Label("Tailscale serve help", systemImage: "questionmark.circle")
+                            .font(.footnote)
+                    }
+                    .help(ServerDefaults.remoteHelpCommand)
+                    .contextMenu {
+                        Text("Expose local Realtime server via HTTPS:")
+                        Text("\n\(ServerDefaults.remoteHelpCommand)")
+                            .font(.system(.footnote, design: .monospaced))
+                        Divider()
+                        Button("Copy command") {
+                            copyToPasteboard(ServerDefaults.remoteHelpCommand)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Lifecycle
+    @MainActor
+    private func bootstrap() {
+        let usingLocal = deps.settings.isUsingLocalRealtimeServer
+        mode = usingLocal ? .local : .remote
+        localPort = String(deps.settings.realtimeLocalServerPort)
+        remoteHost = deps.settings.realtimeRemoteServerHost
+        remotePort = String(deps.settings.realtimeRemoteServerPort)
+
+        handleModeChange(mode)
+
+        if !usingLocal, !remoteHost.isEmpty {
+            Task { await checkRemoteServer() }
+        } else {
+            refreshValidity()
+        }
+    }
+
+    @MainActor
+    private func handleModeChange(_ mode: Mode) {
+        switch mode {
+        case .local:
+            remoteStatus = .idle
+            remoteError = nil
+        case .remote:
+            break
+        }
+        refreshValidity()
+    }
+
+    private var applyButton: some View {
+        HStack {
+            Spacer()
+            Button("Apply") { applyChanges() }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canApply)
+        }
+    }
+
+    private var canApply: Bool {
+        baseValidity && hasPendingChanges
+    }
+
+    private var sanitizedRemoteHost: String {
+        sanitizeHost(remoteHost)
+    }
+
+    private var baseValidity: Bool {
+        switch mode {
+        case .local:
+            return validateLocalPort() != nil
+        case .remote:
+            return remoteStatus == .ok
+        }
+    }
+
+    private var hasPendingChanges: Bool {
+        switch mode {
+        case .local:
+            guard let port = validateLocalPort() else { return true }
+            return !deps.settings.isUsingLocalRealtimeServer
+                || deps.settings.realtimeLocalServerPort != port
+        case .remote:
+            guard let port = Int(remotePort), (1...65535).contains(port) else { return true }
+            let host = sanitizedRemoteHost
+            return deps.settings.isUsingLocalRealtimeServer
+                || deps.settings.realtimeRemoteServerHost != host
+                || deps.settings.realtimeRemoteServerPort != port
+        }
+    }
+
+    @MainActor
+    private func refreshValidity() {
+        isValid = baseValidity && !hasPendingChanges
+    }
+
+    @MainActor
+    private func applyChanges() {
+        switch mode {
+        case .local:
+            guard let port = validateLocalPort() else {
+                refreshValidity()
+                return
+            }
+            deps.settings.isUsingLocalRealtimeServer = true
+            deps.settings.realtimeLocalServerPort = port
+            refreshValidity()
+        case .remote:
+            let host = sanitizedRemoteHost
+            guard !host.isEmpty else {
+                refreshValidity()
+                return
+            }
+            guard let port = Int(remotePort), (1...65535).contains(port) else {
+                refreshValidity()
+                return
+            }
+            deps.settings.isUsingLocalRealtimeServer = false
+            deps.settings.realtimeRemoteServerHost = host
+            deps.settings.realtimeRemoteServerPort = port
+            refreshValidity()
+        }
+    }
+
+    private func validateLocalPort() -> Int? {
+        return validateLocalPort(from: localPort)
+    }
+
+    private func validateLocalPort(from string: String) -> Int? {
+        guard let port = Int(string), (1...65535).contains(port) else { return nil }
+        return port
+    }
+
+    @MainActor
+    private func checkRemoteServer() async {
+        remoteStatus = .checking
+        remoteError = nil
+
+        let host = sanitizedRemoteHost
+        if remoteHost != host {
+            remoteHost = host
+        }
+        guard !host.isEmpty else {
+            remoteStatus = .fail
+            remoteError = "Remote host is empty"
+            refreshValidity()
+            return
+        }
+
+        guard let port = Int(remotePort), (1...65535).contains(port) else {
+            remoteStatus = .fail
+            remoteError = "Invalid port"
+            refreshValidity()
+            return
+        }
+
+        guard let url = makeRealtimeURL(host: host, port: port) else {
+            remoteStatus = .fail
+            remoteError = "Endpoint is incomplete"
+            refreshValidity()
+            return
+        }
+
+        do {
+            try await ping(url: url)
+            guard !Task.isCancelled else { return }
+            remoteStatus = .ok
+            remoteError = nil
+            refreshValidity()
+        } catch {
+            remoteStatus = .fail
+            remoteError = error.localizedDescription
+            refreshValidity()
+        }
+    }
+
+    @MainActor
+    private func resetRemoteStatus() {
+        remoteStatus = .idle
+        remoteError = nil
+        refreshValidity()
+    }
+
+    private func makeRealtimeURL(host raw: String, port: Int) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let parseTarget = trimmed.contains("://") ? trimmed : ("placeholder://" + trimmed)
+        guard let parsed = URLComponents(string: parseTarget) else { return nil }
+
+        let host = parsed.host ?? trimmed
+        guard !host.isEmpty else { return nil }
+
+        let path = parsed.path
+        let embeddedPort = parsed.port
+
+        let local = isLocalHost(host)
+        let finalScheme = local ? "ws" : "wss"
+        let finalPort = embeddedPort ?? port
+
+        var comps = URLComponents()
+        comps.scheme = finalScheme
+        comps.host = host
+        comps.port = finalPort
+        comps.path = joinedPath(path, "/api/v1/realtime")
+
+        return comps.url
+    }
+
+    private func joinedPath(_ lhs: String, _ rhs: String) -> String {
+        if lhs.isEmpty { return rhs }
+        if rhs.isEmpty { return lhs }
+        let lhsEndsWithSlash = lhs.hasSuffix("/")
+        let rhsStartsWithSlash = rhs.hasPrefix("/")
+        if lhsEndsWithSlash && rhsStartsWithSlash { return lhs + rhs.dropFirst() }
+        if !lhsEndsWithSlash && !rhsStartsWithSlash { return lhs + "/" + rhs }
+        return lhs + rhs
+    }
+
+    private func isLocalHost(_ host: String) -> Bool {
+        switch host {
+        case "localhost", "127.0.0.1", "0.0.0.0":
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func sanitizeHost(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func ping(url: URL) async throws {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 5
+        cfg.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: cfg)
+        let task = session.webSocketTask(with: url)
+        task.resume()
+        defer { task.cancel(with: .goingAway, reason: nil) }
+
+        try await withTimeout(seconds: 4) {
+            try await sendPingAsync(task: task)
+        }
+    }
+
+    private func withTimeout<T>(seconds: Double, _ op: @escaping () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await op() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+                throw URLError(.timedOut)
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private func sendPingAsync(task: URLSessionWebSocketTask) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            task.sendPing { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+}
+
+private func copyToPasteboard(_ value: String) {
+    #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+    #elseif os(iOS)
+        UIPasteboard.general.string = value
+    #endif
+}

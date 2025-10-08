@@ -227,36 +227,35 @@ architecture:
         - "Never log secrets"
 
   presentation:
-    AuxWindowHost:
-      responsibility: "Manage secondary windows/scenes."
-      operations: ["present(view,id?)","dismiss(id)","focus(id)"]
+    AppRootContainer:
+      responsibility: "Wrap realtime connectivity and host modal overlays."
+      operations: ["observe ModalRouter","render SetupHealthCard","dismiss overlays"]
       notes:
-        - "macOS: NSWindow/Scene; iOS: sheets/fullScreenCover"
+        - "Sits above ServerConnector so health-check UI survives reconnects"
 
-    ContentPresenter:
-      responsibility: "High-level router (Setup ↔ Main)."
-      state: { appMode: "setup|main", setupStep: "see SetupStep" }
-      operations: ["present(mode)","advanceSetup()","showMain()"]
-
-    ContentPresenterBinder:
-      responsibility: "Bind Presenter with ViewModels & DI."
-      binds:
-        - "inject dependencies from AppDependencies"
-        - "subscribe to repo/service changes and update UI"
-      guarantees: ["@MainActor UI", "no retain cycles"]
+    SetupPresentationController:
+      responsibility: "Drive SetupTabsView presentation on each platform."
+      state:
+        isSheetPresented: "iOS only"
+        defaultDismissHandler: "set by RootView to trigger health check"
+      operations: ["present(onDismiss?)","handleDismiss()"]
+      notes:
+        - "macOS: opens native Settings window (⌘+,)"
+        - "iOS: toggles sheet bound in ValdisApp"
 
   setup_flow:
     SetupStep:
-      cases: ["welcome","call_llama","choose_models","done"]   # UI text in English
+      cases: ["server","provider","model","stt","tts"]
       transitions:
-        welcome: { to: "call_llama", via: "Poke the LLaMA" }
-        call_llama: { to: "choose_models", condition: "connected == true" }
-        choose_models: { to: "done", condition: "RoleSelection.llm saved" }
-        done: { to: "main", effect: "DefaultsService.isInitialSetupComplete = true" }
+        server: { to: "provider", condition: "transport.valid" }
+        provider: { to: "model", condition: "selection.llmProvider != null" }
+        model: { to: "stt", condition: "selection.llm != null" }
+        stt: { to: "tts", condition: "selection.stt != null" }
+        tts: { to: "main", effect: "DefaultsService.isInitialSetupComplete = true" }
 
     SetupHealthCheck:
       checks:
-        - id: "ollama.reachable"
+        - id: "realtime.transport.reachable"
         - id: "ollama.models.listed"
         - id: "storage.writeable"
         - id: "whisperkit.available"
@@ -281,7 +280,7 @@ architecture:
         - "DefaultsService in Environment"
       scenes:
         - "Main window: Chat (last N, 'Load older')"
-        - "Aux windows via AuxWindowHost"
+        - "Settings scene hosting SetupTabsView"
 
   boot_sequence:
     - "AppDependencies.init()"
@@ -296,7 +295,7 @@ architecture:
     quick_actions: ["Show setup view"]
 
   threading:
-    main_actor: ["ContentPresenter","ContentPresenterBinder","UI-facing repos/services"]
+    main_actor: ["SetupPresentationController","ModalRouter","UI-facing repos/services"]
     background: ["health checks","listAvailable models","network IO","persistence"]
     guarantees:
       - "Repo writes serialized; emit change notifications for UI subscribers"
