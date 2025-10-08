@@ -170,7 +170,7 @@ final class RealtimeRoutes {
         }
     }
 
-    private func handleSessionUpdate(_ event: SessionUpdateEvent, connectionId: UUID, ws: WebSocket) async throws {
+    private func handleSessionUpdate(_ event: SessionUpdateEvent, connectionId: UUID, ws _: WebSocket) async throws {
         let change = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
         if let conversationId = event.conversation_id {
             if let after = event.after_message_id {
@@ -180,14 +180,6 @@ final class RealtimeRoutes {
                         try await sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
                     }
                 }
-            }
-            if let context = await responseStore.context(for: conversationId) {
-                let started = ResponseStartedEvent(
-                    response_id: context.responseId,
-                    conversation_id: conversationId,
-                    assistant_message_id: context.assistantMessageId
-                )
-                try await send(event: started, to: connectionId)
             }
             if change.becameFirstSubscriber {
                 if let pair = try await activeStreamingPair(conversationId: conversationId) {
@@ -328,12 +320,6 @@ final class RealtimeRoutes {
         }
         try await broadcast(event: event, conversationId: conversationId, excluding: initiating)
     }
-
-    private func send(event: RealtimeEvent, to connectionId: UUID) async throws {
-        guard let socket = sockets[connectionId] else { return }
-        try await socket.send(RealtimeEventCodec.encodeString(event))
-    }
-
     private func broadcastMessageUpdate(_ dto: MessageDTO, conversationId: UUID) async throws {
         let event = MessageUpdatedEvent(conversation_id: conversationId, message: dto)
         try await broadcast(event: event, conversationId: conversationId)
