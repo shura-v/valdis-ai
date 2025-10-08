@@ -9,7 +9,7 @@ import SwiftUI
 
 public struct SetupHealthCheckView: View {
     @EnvironmentObject private var vm: SetupHealthCheck
-    @EnvironmentObject private var presenter: ContentPresenter
+    @EnvironmentObject private var setupPresentation: SetupPresentationController
 
     public var body: some View {
         VStack(spacing: 12) {
@@ -26,11 +26,7 @@ public struct SetupHealthCheckView: View {
     }
 
     private func openSettings() {
-        presenter.present(onDismiss: {
-            vm.start()
-        }) {
-            SetupTabsView()
-        }
+        setupPresentation.present()
     }
     
     private var shouldShowOpenSettings: Bool {

@@ -36,7 +36,7 @@ struct ChatMessageRowView: View {
             case .error:
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Image(systemName: "xmark.circle.fill")
+                        Image(systemName: "xmark.octagon.fill")
                         Text(message.error?.message ?? "Assistant run failed")
                     }
 

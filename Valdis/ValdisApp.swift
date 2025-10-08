@@ -21,7 +21,7 @@ struct ValdisApp: App {
     @StateObject private var router: AppRouter
     @StateObject private var modalRouter: ModalRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
-    @StateObject private var presenter = ContentPresenter()
+    @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var assistantService: AssistantService
     @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
@@ -106,62 +106,67 @@ struct ValdisApp: App {
     }
 
     @MainActor var body: some Scene {
-        Group {
-            #if os(macOS)
-                Window("Valdis", id: "valdis") {
-                    rootView
-                }
-                Window("Settings", id: "aux") {
-                    SelectionContextProvider(shouldBootstrapIfNeeded: false) {
-                        AuxWindowHost()
-                            .environmentObject(presenter)
-                            .overlay(
-                                ContentPresenterBinder(windowId: "aux")
-                                    .allowsHitTesting(false)
-                            )
-                    }
-                }
-            #else
-                WindowGroup("Valdis", id: "valdis") {
-                    rootView
-                }
-            #endif
-        }
-        .modelContainer(modelContainer)
-        .environmentObject(deps)
-        .environmentObject(router)
-        .environmentObject(modalRouter)
-        .environmentObject(setupHealthCheck)
-        .environmentObject(presenter)
-        .environmentObject(assistantService)
-        .environmentObject(setupService)
-        .environmentObject(selection)
-        .environmentObject(realtimeAgent)
+        #if os(macOS)
+            Window("Valdis", id: "valdis") {
+                applyAppEnvironment(rootView)
+            }
+            Settings {
+                applyAppEnvironment(setupTabs)
+            }
+        #else
+            WindowGroup("Valdis", id: "valdis") {
+                applyAppEnvironment(rootView)
+            }
+        #endif
     }
 
+    @ViewBuilder
     var rootView: some SwiftUI.View {
-        RealtimeGateView(server: realtimeServer) {
-            RealtimeAgentView {
-                SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                    RootView()
-                        #if os(macOS)
-                            .overlay(
-                                ContentPresenterBinder(windowId: "root")
-                                    .allowsHitTesting(false)
-                            )
-                        #else
-                            .sheet(
-                                isPresented: $presenter.sheetPresented,
-                                onDismiss: { presenter.handleDismiss() }
-                            ) {
-                                if let item = presenter.item { item.build() }
-                            }
-                        #endif
+        AppRootContainer {
+            ServerConnector(server: realtimeServer) {
+                RealtimeGateView {
+                    RealtimeAgentView {
+                        SelectionContextProvider(shouldBootstrapIfNeeded: true) {
+                            RootView()
+                        }
+                    }
                 }
             }
         }
+        #if os(iOS)
+            .sheet(isPresented: $setupPresentation.isSheetPresented) {
+                applyAppEnvironment(
+                    SelectionContextProvider(shouldBootstrapIfNeeded: false) {
+                        SetupTabsView()
+                            .presentationDetents([.medium, .large])
+                    }
+                )
+            }
+        #endif
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
+    }
+
+    private var setupTabs: some SwiftUI.View {
+        SelectionContextProvider(shouldBootstrapIfNeeded: false) {
+            SetupTabsView()
+                .frame(minWidth: 600, minHeight: 400)
+        }
+    }
+
+    @ViewBuilder
+    private func applyAppEnvironment<Content: SwiftUI.View>(_ content: Content) -> some SwiftUI.View {
+        content
+            .modelContainer(modelContainer)
+            .environmentObject(deps)
+            .environmentObject(router)
+            .environmentObject(modalRouter)
+            .environmentObject(setupHealthCheck)
+            .environmentObject(assistantService)
+            .environmentObject(setupService)
+            .environmentObject(selection)
+            .environmentObject(realtimeAgent)
+            .environmentObject(setupPresentation)
     }
 }

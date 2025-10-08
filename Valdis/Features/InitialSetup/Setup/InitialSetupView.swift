@@ -63,6 +63,8 @@ struct InitialSetupView: View {
     @ViewBuilder
     private func stepView(for step: SetupStep) -> some View {
         switch step {
+        case .server:
+            ServerSetupView(isValid: $currentIsValid)
         case .provider:
             LLMProviderSetupView(isValid: $currentIsValid)
         case .model:
