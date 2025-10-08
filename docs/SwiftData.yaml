@@ -1,0 +1,25 @@
+data_layer:
+    model_policy:
+      no_optionals: true
+      defaults_required: true
+      uniqueness_attributes: "disallowed"       # не использовать @Attribute(.unique)
+      domain_qualified_defaults: true           # enum defaults только в виде Type.case
+      examples:
+        - "MessageRole.user"
+        - "MessageState.complete"
+        - "Date()"             # функции-конструкторы ок
+      ​sentinels:
+        uuid_null: "00000000-0000-0000-0000-000000000000"
+      rationale: >
+        SwiftData + CloudKit требуют дефолтов для всех хранимых полей;
+        macro 'Model' требует fully-qualified enum defaults;
+        уникальные атрибуты конфликтуют с CloudKit.
+    rules:
+      - Enum поля всегда реализуются через raw storage (String или Int)
+      - Никогда не использовать enum напрямую в #Predicate
+      - Пример:
+        model:
+          stateRaw: String
+          state: MessageState { get/set через stateRaw }
+      - Во всех SwiftData моделях enum-поля должны иметь raw-поля для хранения и вычисляемые свойства для доступа.
+      - В #Predicate и FetchDescriptor использовать только raw-поля (например, $0.stateRaw == MessageState.streaming.rawValue)
