@@ -10,29 +10,19 @@ import SwiftUI
 struct SetupTabsView: View {
     @State private var selected: SetupStep = .server
     @EnvironmentObject private var setupPresentation: SetupPresentationController
+    @EnvironmentObject private var deps: AppDependencies
+
+    private var availableSteps: [SetupStep] {
+        SetupStep.ordered(usingLocalRealtimeServer: deps.settings.isUsingLocalRealtimeServer)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            TabView(selection: $selected) {
-                ServerSetupView()
-                    .tabItem { Label("Server", systemImage: "macmini.fill") }
-                    .tag(SetupStep.server)
-
-                LLMProviderSetupView()
-                    .tabItem { Label("Provider", systemImage: "compass.drawing") }
-                    .tag(SetupStep.provider)
-
-                LLMModelSetupView()
-                    .tabItem { Label("Model", systemImage: "brain") }
-                    .tag(SetupStep.model)
-
-                STTSetupView()
-                    .tabItem { Label("STT", systemImage: "waveform") }
-                    .tag(SetupStep.stt)
-
-                TTSSetupView()
-                    .tabItem { Label("TTS", systemImage: "mouth.fill") }
-                    .tag(SetupStep.tts)
+            TabView(selection: selectionBinding) {
+                ForEach(availableSteps, id: \.self) { step in
+                    tab(for: step)
+                        .tag(step)
+                }
             }
             .tabViewStyle(.automatic)
             .animation(.easeInOut(duration: 0.2), value: selected)
@@ -44,6 +34,58 @@ struct SetupTabsView: View {
         .setupDisplayContext(.settings)
         .onDisappear {
             setupPresentation.handleDismiss()
+        }
+        .onAppear {
+            syncSelection()
+        }
+        .onChange(of: deps.settings.isUsingLocalRealtimeServer) { _, _ in
+            syncSelection()
+        }
+    }
+}
+
+private extension SetupTabsView {
+    private var selectionBinding: Binding<SetupStep> {
+        Binding(
+            get: {
+                let steps = availableSteps
+                guard let first = steps.first else { return selected }
+                if steps.contains(selected) {
+                    return selected
+                }
+                return first
+            },
+            set: { newValue in
+                selected = newValue
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func tab(for step: SetupStep) -> some View {
+        switch step {
+        case .server:
+            ServerSetupView()
+                .tabItem { Label("Server", systemImage: "macmini.fill") }
+        case .provider:
+            LLMProviderSetupView()
+                .tabItem { Label("Provider", systemImage: "compass.drawing") }
+        case .model:
+            LLMModelSetupView()
+                .tabItem { Label("Model", systemImage: "brain") }
+        case .stt:
+            STTSetupView()
+                .tabItem { Label("STT", systemImage: "waveform") }
+        case .tts:
+            TTSSetupView()
+                .tabItem { Label("TTS", systemImage: "mouth.fill") }
+        }
+    }
+
+    private func syncSelection() {
+        guard let first = availableSteps.first else { return }
+        if !availableSteps.contains(selected) {
+            selected = first
         }
     }
 }
