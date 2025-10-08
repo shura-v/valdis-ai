@@ -29,6 +29,8 @@ final class AssistantService: ObservableObject {
 
     @Published private var activeResponse: ActiveResponse?
     @Published private var awaitingResponse = false
+    private var awaitingResponseTimeoutTask: Task<Void, Never>?
+    private var pendingCancellationConversationIds: Set<UUID> = []
     private var pendingHistoryRequestId: UUID?
     private var responseConversation: [String: UUID] = [:]
 
@@ -57,6 +59,8 @@ final class AssistantService: ObservableObject {
 
         activeResponse = nil
         awaitingResponse = false
+        cancelAwaitingTimeout()
+        pendingCancellationConversationIds.removeAll()
         messages = []
         currentConversationId = id
 
@@ -77,6 +81,10 @@ final class AssistantService: ObservableObject {
 
         let messageId = UUID()
         awaitingResponse = true
+        if let conversationId = currentConversationId {
+            pendingCancellationConversationIds.remove(conversationId)
+        }
+        scheduleAwaitingTimeout(for: currentConversationId)
 
         let event = MessageSendEvent(
             conversation_id: currentConversationId,
@@ -87,10 +95,23 @@ final class AssistantService: ObservableObject {
     }
 
     func cancel() {
-        guard let active = activeResponse else { return }
-        agent.send(event: ResponseCancelEvent(response_id: active.responseId))
-        activeResponse = nil
+        cancelAwaitingTimeout()
+
+        if let active = activeResponse {
+            agent.send(event: ResponseCancelEvent(response_id: active.responseId))
+            activeResponse = nil
+            awaitingResponse = false
+            if let conversationId = currentConversationId {
+                pendingCancellationConversationIds.remove(conversationId)
+            }
+            return
+        }
+
+        guard awaitingResponse else { return }
         awaitingResponse = false
+        if let conversationId = currentConversationId {
+            pendingCancellationConversationIds.insert(conversationId)
+        }
     }
 
     var isResponding: Bool {
@@ -98,7 +119,7 @@ final class AssistantService: ObservableObject {
     }
 
     var canCancel: Bool {
-        activeResponse != nil
+        awaitingResponse || activeResponse != nil
     }
 
     private func requestHistory(for conversationId: UUID) {
@@ -158,9 +179,11 @@ final class AssistantService: ObservableObject {
                     case .complete, .cancelled:
                         activeResponse = nil
                         awaitingResponse = false
+                        cancelAwaitingTimeout()
                     case .error:
                         activeResponse = nil
                         awaitingResponse = false
+                        cancelAwaitingTimeout()
                     case .streaming:
                         break
                     }
@@ -168,8 +191,10 @@ final class AssistantService: ObservableObject {
                     switch message.state {
                     case .complete, .cancelled:
                         awaitingResponse = false
+                        cancelAwaitingTimeout()
                     case .error:
                         awaitingResponse = false
+                        cancelAwaitingTimeout()
                     case .streaming:
                         break
                     }
@@ -184,6 +209,10 @@ final class AssistantService: ObservableObject {
                     assistantMessageId: started.assistant_message_id
                 )
                 awaitingResponse = false
+                cancelAwaitingTimeout()
+                if pendingCancellationConversationIds.remove(started.conversation_id) != nil {
+                    cancel()
+                }
             }
         case .responseOutputText:
             guard let output = event as? ResponseOutputTextEvent else { return }
@@ -201,6 +230,8 @@ final class AssistantService: ObservableObject {
                     activeResponse = nil
                 }
                 awaitingResponse = false
+                cancelAwaitingTimeout()
+                pendingCancellationConversationIds.remove(conversationId)
             }
         case .responseCancelled:
             guard let cancelled = event as? ResponseCancelledEvent else { return }
@@ -211,6 +242,10 @@ final class AssistantService: ObservableObject {
                     activeResponse = nil
                 }
                 awaitingResponse = false
+                cancelAwaitingTimeout()
+                if let conversationId {
+                    pendingCancellationConversationIds.remove(conversationId)
+                }
             }
         case .responseError:
             guard let error = event as? ResponseErrorEvent else { return }
@@ -222,6 +257,10 @@ final class AssistantService: ObservableObject {
                     activeResponse = nil
                 }
                 awaitingResponse = false
+                cancelAwaitingTimeout()
+                if let conversationId {
+                    pendingCancellationConversationIds.remove(conversationId)
+                }
             }
         case .error:
             guard let err = event as? ErrorEvent else { return }
@@ -272,6 +311,26 @@ final class AssistantService: ObservableObject {
             updatedAt: Date(),
             error: error
         )
+    }
+
+    private func scheduleAwaitingTimeout(for conversationId: UUID?) {
+        awaitingResponseTimeoutTask?.cancel()
+        awaitingResponseTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 5 * 1_000_000_000)
+            await MainActor.run {
+                guard let self, self.awaitingResponse else { return }
+                self.awaitingResponse = false
+                if let conversationId {
+                    self.pendingCancellationConversationIds.remove(conversationId)
+                }
+                self.awaitingResponseTimeoutTask = nil
+            }
+        }
+    }
+
+    private func cancelAwaitingTimeout() {
+        awaitingResponseTimeoutTask?.cancel()
+        awaitingResponseTimeoutTask = nil
     }
 
     private static func compareMessages(_ lhs: MessageSnapshot, _ rhs: MessageSnapshot) -> Bool {
