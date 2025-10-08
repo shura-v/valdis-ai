@@ -74,6 +74,10 @@ final class GraphRunner {
             return trimmed
         } catch is CancellationError {
             throw GraphRunnerError.cancelled
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw GraphRunnerError.cancelled
+        } catch let nsError as NSError where nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            throw GraphRunnerError.cancelled
         } catch let graphError as GraphRunnerError {
             throw graphError
         } catch {
