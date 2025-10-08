@@ -78,8 +78,7 @@ struct ValdisApp: App {
 
             let assistantService = AssistantService(
                 selection: selection,
-                agent: realtimeAgent,
-                historyWriter: appDeps.historyWriter
+                agent: realtimeAgent
             )
             _assistantService = StateObject(wrappedValue: assistantService)
 
@@ -141,27 +140,28 @@ struct ValdisApp: App {
     }
 
     var rootView: some SwiftUI.View {
-        RealtimeConnectorView(server: realtimeServer) {
-            SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                RootView()
-                    #if os(macOS)
-                        .overlay(
-                            ContentPresenterBinder(windowId: "root")
-                                .allowsHitTesting(false)
-                        )
-                    #else
-                        .sheet(
-                            isPresented: $presenter.sheetPresented,
-                            onDismiss: { presenter.handleDismiss() }
-                        ) {
-                            if let item = presenter.item { item.build() }
-                        }
-                    #endif
+        RealtimeGateView(server: realtimeServer) {
+            RealtimeAgentView {
+                SelectionContextProvider(shouldBootstrapIfNeeded: true) {
+                    RootView()
+                        #if os(macOS)
+                            .overlay(
+                                ContentPresenterBinder(windowId: "root")
+                                    .allowsHitTesting(false)
+                            )
+                        #else
+                            .sheet(
+                                isPresented: $presenter.sheetPresented,
+                                onDismiss: { presenter.handleDismiss() }
+                            ) {
+                                if let item = presenter.item { item.build() }
+                            }
+                        #endif
+                }
             }
         }
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
-
     }
 }

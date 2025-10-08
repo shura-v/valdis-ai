@@ -1,194 +1,451 @@
-//
-//  RealtimeRoutes.swift
-//  Valdis
-//
-//  Created by super on 21.09.2025.
-//
-//
-//  RealtimeRoutes is the server-side event router.
-//  Responsibilities:
-//   - Keep a map from RealtimeEventType → handler closure
-//   - Handle inbound events from WebSocket and dispatch to correct handler
-//   - Manage lifecycle of runs (via ThreadManager)
-//   - Stream responses from GraphRunner back to the client
-
 import Vapor
 
-final class RealtimeRoutes {
+final class RealtimeRoutes: @unchecked Sendable {
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let threadManager: ThreadManager
     private let graphRunner: GraphRunner
-    private var handlers: [RealtimeEventType: (RealtimeEvent, WebSocket) -> Void] = [:]
+    private let clientHub = ClientHub()
+    private let responseStore = ResponseContextStore()
+
+    private var sockets: [UUID: WebSocket] = [:]
 
     init(
         deps: AppDependencies,
         selection: SelectionContext,
-        threadManager: ThreadManager,
         graphRunner: GraphRunner
     ) {
         self.deps = deps
         self.selection = selection
-        self.threadManager = threadManager
         self.graphRunner = graphRunner
+    }
 
-        handlers[.responseCreate] = { [weak self] ev, ws in
-            guard let self, let rc = ev as? ResponseCreateEvent else { return }
-            let responseId = self.threadManager.startRun()
-            let created = ResponseCreatedEvent(response_id: responseId)
-            try? ws.send(RealtimeEventCodec.encodeString(created))
+    func registerConnection(ws: WebSocket) async -> (connectionId: UUID, clientId: UUID) {
+        let ids = await clientHub.register()
+        sockets[ids.connectionId] = ws
+        return ids
+    }
 
-            let task = Task { [weak self, ws] in
-                guard let self else { return }
-                do {
-                    let fullText = try await self.graphRunner.run(
-                        runId: responseId,
-                        userMessage: rc.message
+    func unregisterConnection(connectionId: UUID) async {
+        sockets.removeValue(forKey: connectionId)
+        _ = await clientHub.unregister(connectionId: connectionId)
+    }
+
+    func handleInbound(text: String, ws: WebSocket, connectionId: UUID) async {
+        do {
+            let data = Data(text.utf8)
+            let event = try RealtimeEventCodec.decode(data)
+            try await handleInbound(event: event, ws: ws, connectionId: connectionId)
+        } catch {
+            await sendError(
+                msg: "Failed to decode event",
+                ws: ws,
+                details: ["error": String(describing: error)]
+            )
+        }
+    }
+
+    private func handleInbound(event: RealtimeEvent, ws: WebSocket, connectionId: UUID) async throws {
+        switch type(of: event).eventType {
+        case .messageSend:
+            guard let ev = event as? MessageSendEvent else { return }
+            try await handleMessageSend(ev, ws: ws, connectionId: connectionId)
+        case .conversationHistoryRequest:
+            guard let ev = event as? ConversationHistoryRequestEvent else { return }
+            try await handleHistoryRequest(ev, ws: ws)
+        case .sessionUpdate:
+            guard let ev = event as? SessionUpdateEvent else { return }
+            try await handleSessionUpdate(ev, connectionId: connectionId, ws: ws)
+        case .responseCancel:
+            guard let ev = event as? ResponseCancelEvent else { return }
+            try await handleResponseCancel(ev, connectionId: connectionId)
+        case .setupProviderProbeRequest, .modelsListRequest:
+            try await legacyHandle(event: event, ws: ws)
+        default:
+            break
+        }
+    }
+
+    private func legacyHandle(event: RealtimeEvent, ws: WebSocket) async throws {
+        switch type(of: event).eventType {
+        case .setupProviderProbeRequest:
+            guard let req = event as? SetupProviderProbeRequestEvent else { return }
+            try await handleProbe(req, ws: ws)
+        case .modelsListRequest:
+            guard let req = event as? ModelsListRequestEvent else { return }
+            try await handleModelsList(req, ws: ws)
+        default:
+            break
+        }
+    }
+
+    private func handleMessageSend(_ event: MessageSendEvent, ws: WebSocket, connectionId: UUID) async throws {
+        let now = Date()
+        do {
+            if let conversationId = event.conversation_id {
+                try await deps.conversations.markActivity(conversationId: conversationId, at: now)
+                let userMessage = Message(
+                    id: event.message_id,
+                    conversationId: conversationId,
+                    role: .user,
+                    text: event.text,
+                    state: .complete,
+                    createdAt: now,
+                    updatedAt: now
+                )
+                let assistantMessage = Message(
+                    conversationId: conversationId,
+                    role: .assistant,
+                    text: "",
+                    state: .streaming,
+                    createdAt: now.addingTimeInterval(0.001),
+                    updatedAt: now.addingTimeInterval(0.001)
+                )
+                try await deps.messages.insert(userMessage)
+                try await deps.messages.insert(assistantMessage)
+                let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
+                let assistantDTO = MessageDTO(snapshot: assistantMessage.toSnapshot())
+                try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
+                try await sendMessageCreated(assistantDTO, conversationId: conversationId, initiating: connectionId)
+                let subscribers = await clientHub.subscriberCount(for: conversationId)
+                if subscribers > 0 {
+                    try await startInference(
+                        conversationId: conversationId,
+                        user: userDTO,
+                        assistant: assistantDTO
                     )
-                    let textEvent = ResponseOutputTextEvent(response_id: responseId, text: fullText)
-                    try? await ws.send(RealtimeEventCodec.encodeString(textEvent))
-                    let done = ResponseCompletedEvent(response_id: responseId)
-                    try? await ws.send(RealtimeEventCodec.encodeString(done))
-                    self.threadManager.finish(runId: responseId)
-                } catch let graphError as GraphRunnerError {
-                    switch graphError {
-                    case .cancelled:
-                        let done = ResponseCompletedEvent(response_id: responseId)
-                        try? await ws.send(RealtimeEventCodec.encodeString(done))
-                    default:
-                        self.sendError(
-                            msg: graphError.message,
-                            ws: ws,
-                            details: [
-                                "response_id": responseId,
-                                "status": String(graphError.statusCode)
-                            ]
-                        )
+                }
+            } else {
+                let conversationId = try await deps.conversations.create(createdAt: now)
+                let userMessage = Message(
+                    id: event.message_id,
+                    conversationId: conversationId,
+                    role: .user,
+                    text: event.text,
+                    state: .complete,
+                    createdAt: now,
+                    updatedAt: now
+                )
+                let assistantMessage = Message(
+                    conversationId: conversationId,
+                    role: .assistant,
+                    text: "",
+                    state: .streaming,
+                    createdAt: now.addingTimeInterval(0.001),
+                    updatedAt: now.addingTimeInterval(0.001)
+                )
+                try await deps.messages.insert(userMessage)
+                try await deps.messages.insert(assistantMessage)
+                let created = ConversationCreatedEvent(conversation_id: conversationId)
+                try await ws.send(RealtimeEventCodec.encodeString(created))
+                let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
+                let assistantDTO = MessageDTO(snapshot: assistantMessage.toSnapshot())
+                try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
+                try await sendMessageCreated(assistantDTO, conversationId: conversationId, initiating: connectionId)
+            }
+        } catch {
+            await sendError(
+                msg: "Failed to handle message.send",
+                ws: ws,
+                details: ["error": String(describing: error)]
+            )
+        }
+    }
+
+    private func handleHistoryRequest(_ event: ConversationHistoryRequestEvent, ws: WebSocket) async throws {
+        do {
+            let snapshots = try await deps.messages.orderedMessages(conversationId: event.conversation_id)
+            let dto = snapshots.map(MessageDTO.init)
+            let result = ConversationHistoryResultEvent(
+                request_id: event.request_id,
+                conversation_id: event.conversation_id,
+                messages: dto
+            )
+            try await ws.send(RealtimeEventCodec.encodeString(result))
+        } catch {
+            await sendError(
+                msg: "Failed to load history",
+                ws: ws,
+                details: ["conversation_id": event.conversation_id.uuidString]
+            )
+        }
+    }
+
+    private func handleSessionUpdate(_ event: SessionUpdateEvent, connectionId: UUID, ws _: WebSocket) async throws {
+        let change = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
+        if let conversationId = event.conversation_id {
+            if let after = event.after_message_id {
+                let snapshots = try await deps.messages.messages(after: after, conversationId: conversationId)
+                if snapshots.isEmpty == false {
+                    for snapshot in snapshots {
+                        try await sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
                     }
-                    self.threadManager.finish(runId: responseId)
-                } catch {
-                    self.sendError(
-                        msg: String(describing: error),
-                        ws: ws,
-                        details: ["response_id": responseId]
-                    )
-                    self.threadManager.finish(runId: responseId)
                 }
             }
-
-            self.threadManager.register(runId: responseId, task: task)
+            if change.becameFirstSubscriber {
+                if let pair = try await activeStreamingPair(conversationId: conversationId) {
+                    try await startInference(conversationId: conversationId, user: MessageDTO(snapshot: pair.user), assistant: MessageDTO(snapshot: pair.assistant))
+                }
+            }
         }
+    }
 
-        handlers[.responseCancel] = { [weak self] ev, _ in
-            guard let self, let rc = ev as? ResponseCancelEvent else { return }
-            self.threadManager.cancel(runId: rc.response_id)
+    private func handleResponseCancel(_ event: ResponseCancelEvent, connectionId: UUID) async throws {
+        await responseStore.cancel(responseId: event.response_id)
+        guard let context = await responseStore.context(responseId: event.response_id) else { return }
+        let snapshot = try await deps.messages.getSnapshot(context.assistantMessageId)
+        let base = snapshot ?? MessageSnapshot(
+            id: context.assistantMessageId,
+            conversationId: context.conversationId,
+            role: .assistant,
+            text: "",
+            state: .streaming,
+            createdAt: Date(),
+            updatedAt: Date(),
+            error: nil
+        )
+        let now = Date()
+        let cancelledMessage = Message(
+            id: base.id,
+            conversationId: base.conversationId,
+            role: base.role,
+            text: base.text,
+            state: .cancelled,
+            createdAt: base.createdAt,
+            updatedAt: now
+        )
+        try await deps.messages.upsert(cancelledMessage)
+        let dto = MessageDTO(snapshot: cancelledMessage.toSnapshot())
+        try await broadcastMessageUpdate(dto, conversationId: context.conversationId)
+        let cancelledEvent = ResponseCancelledEvent(response_id: event.response_id)
+        try await broadcast(event: cancelledEvent, conversationId: context.conversationId)
+        _ = await responseStore.remove(responseId: event.response_id)
+    }
+
+    private func startInference(conversationId: UUID, user: MessageDTO, assistant: MessageDTO) async throws {
+        if await responseStore.context(for: conversationId) != nil {
+            return
         }
+        let responseId = UUID().uuidString
+        await responseStore.store(responseId: responseId, conversationId: conversationId, assistantMessageId: assistant.id)
+        let started = ResponseStartedEvent(response_id: responseId, conversation_id: conversationId, assistant_message_id: assistant.id)
+        try await broadcast(event: started, conversationId: conversationId)
 
-        handlers[.sessionUpdate] = { _, _ in
-            // noop MVP
-        }
-
-        handlers[.setupProviderProbeRequest] = { evt, ws in
-            guard let req = evt as? SetupProviderProbeRequestEvent else { return }
-
-            Task { [weak self] in
-                guard let self else { return }
-
-                let llmFacade: LLMFacadeType?
-
-                switch req.provider_kind {
-                case "ollama":
-                    llmFacade = self.deps.makeLLMFacade(
-                        kind: .ollama,
-                        baseURL: req.baseURL,
-                        keychainRef: req.keychain_ref,
-                        credentials: req.bearer
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let text = try await self.graphRunner.run(
+                    runId: responseId,
+                    conversationId: conversationId,
+                    userText: user.text
+                )
+                let now = Date()
+                let completedMessage = Message(
+                    id: assistant.id,
+                    conversationId: conversationId,
+                    role: .assistant,
+                    text: text,
+                    state: .complete,
+                    createdAt: assistant.created_at,
+                    updatedAt: now
+                )
+                try await self.deps.messages.upsert(completedMessage)
+                let dto = MessageDTO(snapshot: completedMessage.toSnapshot())
+                let output = ResponseOutputTextEvent(response_id: responseId, text: text)
+                try await self.broadcast(event: output, conversationId: conversationId)
+                try await self.broadcastMessageUpdate(dto, conversationId: conversationId)
+                let completed = ResponseCompletedEvent(response_id: responseId)
+                try await self.broadcast(event: completed, conversationId: conversationId)
+            } catch let error as GraphRunnerError {
+                switch error {
+                case .cancelled:
+                    await self.handleInferenceCancelled(
+                        responseId: responseId,
+                        conversationId: conversationId,
+                        assistantId: assistant.id,
+                        assistantCreatedAt: assistant.created_at
                     )
                 default:
-                    self.sendError(
-                        msg: "Unsupported provider_kind",
-                        ws: ws,
-                        details: ["request_id": req.request_id]
-                    )
-                    return
-                }
-
-                do {
-                    if let llm = llmFacade {
-                        try await llm.probeConnection()
-                        let out = SetupProviderProbeResultEvent(
-                            request_id: req.request_id,
-                            provider_kind: req.provider_kind,
-                            ok: true,
-                        )
-                        try await ws.send(RealtimeEventCodec.encodeString(out))
-                    } else {
-                        self.sendError(
-                            msg: "Failed to create LLM facade",
-                            ws: ws,
-                            details: ["request_id": req.request_id]
-                        )
-                    }
-                } catch {
-                    self.sendError(
-                        msg: String(describing: error),
-                        ws: ws,
-                        details: ["request_id": req.request_id]
+                    await self.handleInferenceFailure(
+                        responseId: responseId,
+                        conversationId: conversationId,
+                        assistantId: assistant.id,
+                        assistantCreatedAt: assistant.created_at,
+                        error: error
                     )
                 }
+            } catch {
+                await self.handleInferenceFailure(
+                    responseId: responseId,
+                    conversationId: conversationId,
+                    assistantId: assistant.id,
+                    assistantCreatedAt: assistant.created_at,
+                    error: error
+                )
             }
+            _ = await self.responseStore.remove(responseId: responseId)
         }
-
-        handlers[.modelsListRequest] = { evt, ws in
-            guard let req = evt as? ModelsListRequestEvent else { return }
-
-            Task { [weak self] in
-                guard let self else { return }
-
-                var modelNames: [String] = []
-
-                let active = await MainActor.run { [deps = self.deps, selection = self.selection] in
-                    deps.acquireCurrentLLM(from: selection)
-                }
-
-                if let (llm, _) = active {
-                    modelNames = try await llm.listModels()
-                }
-
-                do {
-                    let out = ModelsListResultEvent(
-                        request_id: req.request_id,
-                        data: modelNames.map { name in
-                            ModelInfo(id: name)
-                        }
-                    )
-                    try await ws.send(RealtimeEventCodec.encodeString(out))
-                } catch {
-                    self.sendError(
-                        msg: String(describing: error),
-                        ws: ws,
-                        details: ["request_id": req.request_id]
-                    )
-                }
-            }
-        }
+        await responseStore.attachTask(responseId: responseId, task: task)
     }
 
-    private func sendError(
-        msg: String,
-        ws: WebSocket,
-        details: [String: String] = [:]
-    ) {
-        let err = ErrorEvent(
-            message: msg,
-            details: details
+    private func handleInferenceCancelled(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date) async {
+        let existing = try? await deps.messages.getSnapshot(assistantId)
+        if let snapshot = existing, snapshot.state == .cancelled {
+            return
+        }
+
+        let now = Date()
+        let cancelled = Message(
+            id: assistantId,
+            conversationId: existing?.conversationId ?? conversationId,
+            role: .assistant,
+            text: existing?.text ?? "",
+            state: .cancelled,
+            createdAt: existing?.createdAt ?? assistantCreatedAt,
+            updatedAt: now
         )
-        try? ws.send(RealtimeEventCodec.encodeString(err))
+
+        try? await deps.messages.upsert(cancelled)
+        let dto = MessageDTO(snapshot: cancelled.toSnapshot())
+        try? await broadcastMessageUpdate(dto, conversationId: cancelled.conversationId)
+        let cancelledEvent = ResponseCancelledEvent(response_id: responseId)
+        try? await broadcast(event: cancelledEvent, conversationId: cancelled.conversationId)
     }
 
-    func handleInbound(event: RealtimeEvent, ws: WebSocket) throws {
-        if let handler = handlers[type(of: event).eventType] {
-            handler(event, ws)
+    private func handleInferenceFailure(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date, error: Error) async {
+        let now = Date()
+        let errorPayload = RealtimeErrorPayload(
+            message: "Assistant run failed",
+            details: [
+                "response_id": responseId,
+                "description": String(describing: error)
+            ]
+        )
+        let failed = Message(
+            id: assistantId,
+            conversationId: conversationId,
+            role: .assistant,
+            text: "",
+            state: .error,
+            createdAt: assistantCreatedAt,
+            updatedAt: now,
+            error: MessageError(message: errorPayload.message, details: errorPayload.details)
+        )
+        try? await deps.messages.upsert(failed)
+        let dto = MessageDTO(snapshot: failed.toSnapshot())
+        try? await broadcastMessageUpdate(dto, conversationId: conversationId)
+        let err = ResponseErrorEvent(response_id: responseId, error: errorPayload)
+        try? await broadcast(event: err, conversationId: conversationId)
+        await sendError(
+            msg: errorPayload.message,
+            ws: nil,
+            details: errorPayload.details
+        )
+    }
+
+    private func activeStreamingPair(conversationId: UUID) async throws -> (user: MessageSnapshot, assistant: MessageSnapshot)? {
+        let messages = try await deps.messages.orderedMessages(conversationId: conversationId)
+        guard let assistant = messages.last(where: { $0.role == .assistant && $0.state == .streaming }) else {
+            return nil
+        }
+        guard let user = messages.last(where: { $0.role == .user && $0.createdAt <= assistant.createdAt }) else {
+            return nil
+        }
+        return (user: user, assistant: assistant)
+    }
+
+    private func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID, initiating: UUID) async throws {
+        let event = MessageCreatedEvent(conversation_id: conversationId, message: dto)
+        if let ws = sockets[initiating] {
+            try await ws.send(RealtimeEventCodec.encodeString(event))
+        }
+        try await broadcast(event: event, conversationId: conversationId, excluding: initiating)
+    }
+    private func broadcastMessageUpdate(_ dto: MessageDTO, conversationId: UUID) async throws {
+        let event = MessageUpdatedEvent(conversation_id: conversationId, message: dto)
+        try await broadcast(event: event, conversationId: conversationId)
+    }
+
+    private func broadcast(event: RealtimeEvent, conversationId: UUID, excluding: UUID? = nil) async throws {
+        let ids = await clientHub.subscribers(for: conversationId)
+        guard ids.isEmpty == false else { return }
+        let payload = try RealtimeEventCodec.encodeString(event)
+        for connectionId in ids {
+            if excluding == connectionId { continue }
+            if let socket = sockets[connectionId] {
+                try await socket.send(payload)
+            }
+        }
+    }
+
+    private func sendError(msg: String, ws: WebSocket?, details: [String: String]) async {
+        let errorPayload = RealtimeErrorPayload(message: msg, details: details)
+        let error = ErrorEvent(error: errorPayload)
+        let encoded = (try? RealtimeEventCodec.encodeString(error)) ?? ""
+        if let ws {
+            try? await ws.send(encoded)
+        } else {
+            for socket in sockets.values {
+                try? await socket.send(encoded)
+            }
+        }
+    }
+
+    private func handleProbe(_ req: SetupProviderProbeRequestEvent, ws: WebSocket) async throws {
+        let llmFacade: LLMFacadeType?
+
+        switch req.provider_kind {
+        case "ollama":
+            llmFacade = deps.makeLLMFacade(
+                kind: .ollama,
+                baseURL: req.baseURL,
+                keychainRef: req.keychain_ref,
+                credentials: req.bearer
+            )
+        default:
+            await sendError(msg: "Unsupported provider", ws: ws, details: ["provider_kind": req.provider_kind])
+            return
+        }
+
+        do {
+            try await llmFacade?.probeConnection()
+            let out = SetupProviderProbeResultEvent(
+                request_id: req.request_id,
+                provider_kind: req.provider_kind,
+                ok: true
+            )
+            try await ws.send(RealtimeEventCodec.encodeString(out))
+        } catch {
+            await sendError(
+                msg: "Probe failed",
+                ws: ws,
+                details: [
+                    "provider_kind": req.provider_kind,
+                    "error": String(describing: error)
+                ]
+            )
+        }
+    }
+
+    private func handleModelsList(_ req: ModelsListRequestEvent, ws: WebSocket) async throws {
+        do {
+            let active = await MainActor.run { [deps = deps, selection = selection] in
+                deps.acquireCurrentLLM(from: selection)
+            }
+            var modelNames: [String] = []
+            if let (llm, _) = active {
+                modelNames = try await llm.listModels()
+            }
+            let out = ModelsListResultEvent(
+                request_id: req.request_id,
+                data: modelNames.map { ModelInfo(id: $0) }
+            )
+            try await ws.send(RealtimeEventCodec.encodeString(out))
+        } catch {
+            await sendError(
+                msg: "Failed to load models",
+                ws: ws,
+                details: ["error": String(describing: error)]
+            )
         }
     }
 }
