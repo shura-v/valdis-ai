@@ -3,6 +3,7 @@ import SwiftUI
 struct ChatComposerView: View {
     @Binding var text: String
     var isResponding: Bool
+    var isAwaitingResponse: Bool
     var canSend: Bool
     var canCancel: Bool
     var onSend: () -> Void
@@ -13,7 +14,12 @@ struct ChatComposerView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            MultilineTextInput(text: $text, isResponding: isResponding, onSend: onSend)
+            MultilineTextInput(
+                text: $text,
+                isResponding: isResponding,
+                isAwaitingResponse: isAwaitingResponse,
+                onSend: onSend
+            )
                 .focused(focus)
 
             HStack(spacing: 12) {

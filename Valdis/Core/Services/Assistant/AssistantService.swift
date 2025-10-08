@@ -22,7 +22,8 @@ final class AssistantService: ObservableObject {
 
     private let agent: RealtimeAgent
 
-    @Published private var awaitingResponse = false
+    @Published private(set) var awaitingResponse = false
+    @Published private(set) var latestResponseId: String?
     private var awaitingResponseTimeoutTask: Task<Void, Never>?
     private var pendingCancellationConversationIds: Set<UUID> = []
     private var pendingHistoryRequestId: UUID?
@@ -47,6 +48,7 @@ final class AssistantService: ObservableObject {
         agent.onClose = { [weak self] in
             Task { @MainActor in
                 self?.awaitingResponse = false
+                self?.latestResponseId = nil
                 self?.state = .idle
                 self?.responseConversation.removeAll()
                 self?.responseAssistantMessages.removeAll()
@@ -63,6 +65,7 @@ final class AssistantService: ObservableObject {
         pendingCancellationConversationIds.removeAll()
         messages = []
         currentConversationId = id
+        latestResponseId = nil
         responseConversation.removeAll()
         responseAssistantMessages.removeAll()
         assistantMessageResponses.removeAll()
@@ -195,6 +198,7 @@ final class AssistantService: ObservableObject {
             assistantMessageResponses[started.assistant_message_id] = started.response_id
             if started.conversation_id == currentConversationId {
                 awaitingResponse = false
+                latestResponseId = started.response_id
                 cancelAwaitingTimeout()
                 if pendingCancellationConversationIds.remove(started.conversation_id) != nil {
                     cancel()

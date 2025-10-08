@@ -4,6 +4,8 @@ struct ChatInterfaceView: View {
     @EnvironmentObject var assistantService: AssistantService
     @State var draft: String = ""
     @FocusState var composerIsFocused: Bool
+    @State private var shouldClearDraftOnResponse = false
+    @State private var lastClearedResponseId: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,6 +30,7 @@ struct ChatInterfaceView: View {
             ChatComposerView(
                 text: $draft,
                 isResponding: assistantService.isResponding,
+                isAwaitingResponse: assistantService.awaitingResponse,
                 canSend: canSendDraft,
                 canCancel: assistantService.canCancel,
                 onSend: sendMessage,
@@ -42,6 +45,15 @@ struct ChatInterfaceView: View {
             #endif
         }
         .onAppear { composerIsFocused = true }
+        .onChange(of: assistantService.latestResponseId) { responseId in
+            guard shouldClearDraftOnResponse, let responseId, responseId != lastClearedResponseId else { return }
+            draft = ""
+            shouldClearDraftOnResponse = false
+            lastClearedResponseId = responseId
+        }
+        .onChange(of: assistantService.currentConversationId) { _ in
+            lastClearedResponseId = nil
+        }
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -49,11 +61,12 @@ struct ChatInterfaceView: View {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         assistantService.sendText(trimmed)
-        draft = ""
+        shouldClearDraftOnResponse = true
         composerIsFocused = true
     }
 
     private func cancelResponse() {
+        shouldClearDraftOnResponse = false
         assistantService.cancel()
     }
 
