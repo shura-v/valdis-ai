@@ -39,6 +39,7 @@ struct ServerSetupView: View {
 
     @Binding var isValid: Bool
     @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var realtimeConnection: RealtimeConnectionContext
 
     @State private var mode: Mode = .local
     @State private var localPort: String = ""
@@ -88,6 +89,9 @@ struct ServerSetupView: View {
             footer
         }
         .onAppear(perform: bootstrap)
+        .onChange(of: realtimeConnection.status) { _, _ in
+            refreshValidity()
+        }
     }
 
     @ViewBuilder
@@ -109,17 +113,17 @@ struct ServerSetupView: View {
     private var localForm: some View {
         StyledForm {
             Section {
-                HStack {
-                    TextField("Port", text: $localPort)
-                        .submitLabel(.done)
-                        #if os(iOS)
-                            .keyboardType(.numberPad)
-                        #endif
-                        .onChange(of: localPort) { _, new in
-                            localPort = new.filter { $0.isNumber }
-                        }
+                LabeledContent {
+                    HStack() {
+                        TextField("", text: $localPort)
+                            .submitLabel(.done)
+                            #if os(iOS)
+                                .keyboardType(.numberPad)
+                            #endif
+                            .onChange(of: localPort) { _, new in
+                                localPort = new.filter { $0.isNumber }
+                            }
 
-                    #if os(macOS)
                         if localPort != defaultLocalPortString {
                             Button("Set default") {
                                 localPort = defaultLocalPortString
@@ -127,49 +131,57 @@ struct ServerSetupView: View {
                             .font(.caption)
                             .controlSize(.small)
                             .foregroundStyle(.secondary)
+                            .padding(.trailing, 4)
                         }
-                    #endif
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Port")
+
+                        Button {
+                            isShowingLocalTailscaleHelp.toggle()
+                        } label: {
+                            Image(systemName: "questionmark.circle.fill")
+                                .font(.title3)
+                                .symbolRenderingMode(.hierarchical)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Tailscale serve help")
+                        .help(remoteHelpCommand)
+                        .popover(isPresented: $isShowingLocalTailscaleHelp) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Expose your local Realtime server via HTTPS with Tailscale Serve.")
+                                    .font(.headline)
+
+                                Text(remoteHelpCommand)
+                                    .font(.system(.body, design: .monospaced))
+                                    .textSelection(.enabled)
+
+                                Button {
+                                    copyToPasteboard(remoteHelpCommand)
+                                    isShowingLocalTailscaleHelp = false
+                                } label: {
+                                    Label("Copy command", systemImage: "doc.on.doc")
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            .padding(16)
+                            .frame(minWidth: 260)
+                        }
+                    }
                 }
 
                 HStack(spacing: 8) {
+                    localStatusIndicator
+
                     Spacer()
-
-                    Button {
-                        isShowingLocalTailscaleHelp.toggle()
-                    } label: {
-                        Image(systemName: "questionmark.circle.fill")
-                            .font(.title)
-                            .symbolRenderingMode(.hierarchical)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Tailscale serve help")
-                    .help(remoteHelpCommand)
-                    .popover(isPresented: $isShowingLocalTailscaleHelp) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Expose your local Realtime server via HTTPS with Tailscale Serve.")
-                                .font(.headline)
-
-                            Text(remoteHelpCommand)
-                                .font(.system(.body, design: .monospaced))
-                                .textSelection(.enabled)
-
-                            Button {
-                                copyToPasteboard(remoteHelpCommand)
-                                isShowingLocalTailscaleHelp = false
-                            } label: {
-                                Label("Copy command", systemImage: "doc.on.doc")
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                        .padding(16)
-                        .frame(minWidth: 260)
-                    }
 
                     Button("Apply") { applyChanges() }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!canApplyLocal)
+                        .disabled(!canSubmitLocal)
                 }
+                .animation(.easeInOut(duration: 0.2), value: realtimeConnection.status)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("We recommend Tailscale to access your Realtime server from iPhone or another Mac.")
@@ -226,13 +238,15 @@ struct ServerSetupView: View {
                             EmptyView()
                         case .checking:
                             ProgressView()
+                                .progressViewStyle(.circular)
+                                .controlSize(.small)
                             Text("Checking if server is awake…")
                                 .foregroundStyle(.secondary)
                         case .ok:
                             Label("Server is awake ✨", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(.green)
                         case .fail:
-                            Label(remoteError ?? "No response from server.", systemImage: "xmark.octagon.fill")
+                            Label(remoteFailureMessage, systemImage: "xmark.octagon.fill")
                                 .foregroundStyle(.red)
                         }
                     }
@@ -250,6 +264,36 @@ struct ServerSetupView: View {
         }
         .onChange(of: remoteStatus) { _, _ in
             refreshValidity()
+        }
+    }
+
+    @ViewBuilder
+    private var localStatusIndicator: some View {
+        switch realtimeConnection.status {
+        case .idle:
+            EmptyView()
+        case .connecting:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                Text("Starting server…")
+                    .foregroundStyle(.secondary)
+            }
+            .contentTransition(.opacity)
+        case .error:
+            VStack(alignment: .leading, spacing: 4) {
+                if let primary = localPrimaryErrorText {
+                    Label(primary, systemImage: "xmark.octagon.fill")
+                        .foregroundStyle(.red)
+                }
+                if let detail = localDetailedErrorText {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .contentTransition(.opacity)
         }
     }
 
@@ -300,18 +344,52 @@ struct ServerSetupView: View {
         refreshValidity()
     }
 
-    private var canApplyLocal: Bool {
-        validateLocalPort() != nil && hasPendingLocalChanges
+    private var canSubmitLocal: Bool {
+        if realtimeConnection.status == .connecting { return false }
+        return hasPendingLocalChanges || realtimeConnection.status == .error
+    }
+
+    private var localConnectionError: Error? {
+        realtimeConnection.status == .error ? realtimeConnection.lastError : nil
+    }
+
+    private var localPrimaryErrorText: String? {
+        guard let error = localConnectionError else { return nil }
+        return userFacingLocalError(error, attemptedPort: realtimeConnection.lastAttemptPort)
+    }
+
+    private var localDetailedErrorText: String? {
+        guard let error = localConnectionError else { return nil }
+        let nsError = error as NSError
+
+        if let localized = (error as? LocalizedError)?.errorDescription,
+            !localized.isEmpty,
+            localized != localPrimaryErrorText
+        {
+            return localized
+        }
+
+        let detailed = nsError.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        if detailed.isEmpty || detailed == localPrimaryErrorText { return nil }
+
+        return detailed
     }
 
     private var sanitizedRemoteHost: String {
         sanitizeHost(remoteHost)
     }
 
+    private var remoteFailureMessage: String {
+        if let remoteError, !remoteError.isEmpty {
+            return "No response from server. \(remoteError)"
+        }
+        return "No response from server."
+    }
+
     private var baseValidity: Bool {
         switch mode {
         case .local:
-            return validateLocalPort() != nil
+            return validateLocalPort() != nil && realtimeConnection.status == .idle
         case .remote:
             return remoteStatus == .ok
         }
@@ -357,28 +435,63 @@ struct ServerSetupView: View {
     private func applyChanges() {
         switch mode {
         case .local:
-            guard let port = validateLocalPort() else {
-                refreshValidity()
-                return
-            }
-            deps.settings.isUsingLocalRealtimeServer = true
-            deps.settings.realtimeLocalServerPort = port
+            let portToStore = storageLocalPortValue()
+            persistLocalConfiguration(port: portToStore)
+            realtimeConnection.retry()
             refreshValidity()
         case .remote:
             let host = sanitizedRemoteHost
-            guard !host.isEmpty else {
-                refreshValidity()
-                return
-            }
-            guard let port = Int(remotePort), (1...65535).contains(port) else {
-                refreshValidity()
-                return
-            }
-            deps.settings.isUsingLocalRealtimeServer = false
-            deps.settings.realtimeRemoteServerHost = host
-            deps.settings.realtimeRemoteServerPort = port
+            let portToStore = storageRemotePortValue()
+            persistRemoteConfiguration(host: host, port: portToStore)
             refreshValidity()
         }
+    }
+
+    private func userFacingLocalError(_ error: Error, attemptedPort: Int?) -> String {
+        let ns = error as NSError
+        let currentPort: Int =
+            attemptedPort
+            ?? Int(localPort)
+            ?? deps.settings.realtimeLocalServerPort
+
+        if let desc = (error as? LocalizedError)?.errorDescription, !desc.isEmpty {
+            return desc
+        }
+
+        if ns.domain == "NIOCore.IOError" {
+            switch ns.code {
+            case Int(EADDRINUSE):
+                return "Port \(currentPort) is already in use. Quit the other Valdis instance or change the port."
+            case Int(EPERM):
+                return
+                    "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
+            case Int(EACCES):
+                return "Permission denied for port \(currentPort). Try a port above 1024."
+            case Int(ECONNREFUSED):
+                return "Connection refused. The server on port \(currentPort) didn’t accept connections."
+            case Int(ETIMEDOUT):
+                return "Timed out while trying to connect to port \(currentPort)."
+            default:
+                break
+            }
+        }
+
+        if ns.domain == NSPOSIXErrorDomain {
+            switch ns.code {
+            case Int(EADDRINUSE):
+                return "Port \(currentPort) is already in use. Quit the other Valdis instance or change the port."
+            case Int(EACCES):
+                return "Permission denied for port \(currentPort). Try a port above 1024."
+            case Int(ECONNREFUSED):
+                return "Connection refused. The server on port \(currentPort) didn’t accept connections."
+            case Int(ETIMEDOUT):
+                return "Timed out while trying to connect to port \(currentPort)."
+            default:
+                break
+            }
+        }
+
+        return ns.localizedDescription
     }
 
     private func validateLocalPort() -> Int? {
@@ -399,6 +512,8 @@ struct ServerSetupView: View {
         if remoteHost != host {
             remoteHost = host
         }
+        persistRemoteConfiguration(host: host, port: storageRemotePortValue())
+
         guard !host.isEmpty else {
             remoteStatus = .fail
             remoteError = "Remote host is empty"
@@ -408,7 +523,7 @@ struct ServerSetupView: View {
 
         guard let port = Int(remotePort), (1...65535).contains(port) else {
             remoteStatus = .fail
-            remoteError = "Invalid port"
+            remoteError = "Port must be between 1 and 65535"
             refreshValidity()
             return
         }
@@ -431,6 +546,30 @@ struct ServerSetupView: View {
             remoteError = error.localizedDescription
             refreshValidity()
         }
+    }
+
+    private func storageLocalPortValue() -> Int {
+        if let valid = validateLocalPort() {
+            return valid
+        }
+        return Int(localPort) ?? 0
+    }
+
+    private func storageRemotePortValue() -> Int {
+        Int(remotePort) ?? 0
+    }
+
+    @MainActor
+    private func persistLocalConfiguration(port: Int) {
+        deps.settings.isUsingLocalRealtimeServer = true
+        deps.settings.realtimeLocalServerPort = port
+    }
+
+    @MainActor
+    private func persistRemoteConfiguration(host: String, port: Int) {
+        deps.settings.isUsingLocalRealtimeServer = false
+        deps.settings.realtimeRemoteServerHost = host
+        deps.settings.realtimeRemoteServerPort = port
     }
 
     @MainActor
