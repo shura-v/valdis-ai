@@ -181,6 +181,14 @@ final class RealtimeRoutes {
                     }
                 }
             }
+            if let context = await responseStore.context(for: conversationId) {
+                let started = ResponseStartedEvent(
+                    response_id: context.responseId,
+                    conversation_id: conversationId,
+                    assistant_message_id: context.assistantMessageId
+                )
+                try await send(event: started, to: connectionId)
+            }
             if change.becameFirstSubscriber {
                 if let pair = try await activeStreamingPair(conversationId: conversationId) {
                     try await startInference(conversationId: conversationId, user: MessageDTO(snapshot: pair.user), assistant: MessageDTO(snapshot: pair.assistant))
@@ -319,6 +327,11 @@ final class RealtimeRoutes {
             try await ws.send(RealtimeEventCodec.encodeString(event))
         }
         try await broadcast(event: event, conversationId: conversationId, excluding: initiating)
+    }
+
+    private func send(event: RealtimeEvent, to connectionId: UUID) async throws {
+        guard let socket = sockets[connectionId] else { return }
+        try await socket.send(RealtimeEventCodec.encodeString(event))
     }
 
     private func broadcastMessageUpdate(_ dto: MessageDTO, conversationId: UUID) async throws {
