@@ -52,7 +52,7 @@ final class GraphRunner {
         self.selection = selection
     }
 
-    func run(runId _: String, userMessage: ChatMessage) async throws -> String {
+    func run(runId _: String, conversationId _: UUID, userText: String) async throws -> String {
         let selectionSnapshot = await MainActor.run { [deps = self.deps, selection = self.selection] in
             deps.acquireCurrentLLM(from: selection)
         }
@@ -65,7 +65,7 @@ final class GraphRunner {
             throw GraphRunnerError.modelNotSelected
         }
 
-        let promptParts = buildPromptParts(userMessage: userMessage)
+        let promptParts = buildPromptParts(userText: userText)
 
         do {
             let response = try await llm.complete(model: snapshot.resourceID, promptParts: promptParts)
@@ -81,7 +81,7 @@ final class GraphRunner {
         }
     }
 
-    private func buildPromptParts(userMessage: ChatMessage) -> [String] {
-        [userMessage.text]
+    private func buildPromptParts(userText: String) -> [String] {
+        [userText]
     }
 }

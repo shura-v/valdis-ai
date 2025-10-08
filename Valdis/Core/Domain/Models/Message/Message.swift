@@ -29,14 +29,8 @@ public final class Message {
     /// Creation timestamp (UTC)
     public var createdAt: Date = Date()
 
-    /// Optional back-reference for retries
-    public var retryOfMessageId: UUID = UUID.null
-
-    /// Snapshot of ProviderInstance used when the message started (for reproducible retries)
-    public var usedInstanceId: UUID = UUID.null
-
-    /// Snapshot of resource/model identifier used when the message started
-    public var usedResourceId: String = ""
+    /// Last update timestamp (UTC)
+    public var updatedAt: Date = Date()
 
     public init(
         id: UUID = UUID(),
@@ -45,9 +39,7 @@ public final class Message {
         text: String,
         state: MessageState,
         createdAt: Date,
-        retryOfMessageId: UUID = UUID.null,
-        usedInstanceId: UUID = UUID.null,
-        usedResourceId: String = ""
+        updatedAt: Date
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -55,9 +47,7 @@ public final class Message {
         self.text = text
         self.state = state
         self.createdAt = createdAt
-        self.retryOfMessageId = retryOfMessageId
-        self.usedInstanceId = usedInstanceId
-        self.usedResourceId = usedResourceId
+        self.updatedAt = updatedAt
     }
 
     // MARK: - Simple state helpers (optional)
@@ -70,16 +60,14 @@ public final class Message {
 
 // MARK: - Sendable snapshot for cross-actor use
 
-public struct MessageSnapshot: Sendable {
+public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let id: UUID
     public let conversationId: UUID
     public let role: MessageRole
     public let text: String
     public let state: MessageState
     public let createdAt: Date
-    public let retryOfMessageId: UUID
-    public let usedInstanceId: UUID
-    public let usedResourceId: String
+    public let updatedAt: Date
 }
 
 public extension Message {
@@ -91,9 +79,7 @@ public extension Message {
             text: self.text,
             state: self.state,
             createdAt: self.createdAt,
-            retryOfMessageId: self.retryOfMessageId,
-            usedInstanceId: self.usedInstanceId,
-            usedResourceId: self.usedResourceId
+            updatedAt: self.updatedAt
         )
     }
 }
