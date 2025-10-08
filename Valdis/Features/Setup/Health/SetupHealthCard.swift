@@ -28,7 +28,7 @@ struct SetupHealthCard: View {
                 vm.cancel()
                 onClose()
             }) {
-                Image(systemName: "xmark.circle.fill")
+                Image(systemName: "xmark.octagon.fill")
                     .font(.title2)
                     .foregroundStyle(.secondary)
                     .padding(12)

@@ -1,14 +1,13 @@
 //
-//  RealtimeServerView.swift
+//  ServerConnector.swift
 //  Valdis
 //
-//  Created by super on 06.10.2025.
+//  Created by OpenAI Assistant on 2025-10-??.
 //
-
 
 import SwiftUI
 
-struct RealtimeServerView<Content: View>: View {
+struct ServerConnector<Content: View>: View {
     @EnvironmentObject private var deps: AppDependencies
     private let realtimeServer: RealtimeServerManager
     @State private var isConnecting = false
@@ -54,6 +53,19 @@ struct RealtimeServerView<Content: View>: View {
                     uiPort = String(deps.settings.realtimeRemoteServerPort)
                 }
                 uiInitialized = true
+            }
+        }
+        .onChange(of: deps.settings.isUsingLocalRealtimeServer) { _, _ in
+            uiPort = String(deps.settings.isUsingLocalRealtimeServer ? deps.settings.realtimeLocalServerPort : deps.settings.realtimeRemoteServerPort)
+        }
+        .onChange(of: deps.settings.realtimeLocalServerPort) { _, newValue in
+            if deps.settings.isUsingLocalRealtimeServer {
+                uiPort = String(newValue)
+            }
+        }
+        .onChange(of: deps.settings.realtimeRemoteServerPort) { _, newValue in
+            if !deps.settings.isUsingLocalRealtimeServer {
+                uiPort = String(newValue)
             }
         }
     }
@@ -104,7 +116,6 @@ struct RealtimeServerView<Content: View>: View {
 
                         Spacer()
 
-                        // Retry button on the right (prominent)
                         Button("Retry") {
                             lastErrorText = nil
                             applyUIToSettings()
@@ -136,24 +147,20 @@ struct RealtimeServerView<Content: View>: View {
 
     private func userFacingError(_ error: Error, attemptedPort: Int? = nil) -> String {
         let ns = error as NSError
-        // Determine current port from UI or settings
         let currentPort: Int =
             attemptedPort
             ?? Int(uiPort)
             ?? (deps.settings.isUsingLocalRealtimeServer
                 ? deps.settings.realtimeLocalServerPort : deps.settings.realtimeRemoteServerPort)
 
-        // Prefer LocalizedError text if it exists
         if let desc = (error as? LocalizedError)?.errorDescription, !desc.isEmpty { return desc }
 
-        // Map SwiftNIO IOError domain explicitly (it carries errno as code)
         if ns.domain == "NIOCore.IOError" {
             switch ns.code {
             case Int(EADDRINUSE):
                 return "Port \(currentPort) is already in use. Quit the other Valdis instance or change the port."
             case Int(EPERM):
-                return
-                    "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
+                return "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
             case Int(EACCES):
                 return "Permission denied for port \(currentPort). Try a port above 1024."
             case Int(ECONNREFUSED):
@@ -165,7 +172,6 @@ struct RealtimeServerView<Content: View>: View {
             }
         }
 
-        // Map common POSIX errors to friendly messages
         if ns.domain == NSPOSIXErrorDomain {
             switch ns.code {
             case Int(EADDRINUSE):
@@ -180,7 +186,6 @@ struct RealtimeServerView<Content: View>: View {
                 break
             }
         }
-        // Fallback to a clean localized description
         return ns.localizedDescription
     }
 
@@ -192,8 +197,6 @@ struct RealtimeServerView<Content: View>: View {
 
     private var detailedErrorText: String? {
         guard let error = connectionError else { return nil }
-
-        // Pull the most specific localized description we can.
         let nsError = error as NSError
 
         if let localized = (error as? LocalizedError)?.errorDescription, !localized.isEmpty,
@@ -240,14 +243,13 @@ struct RealtimeServerView<Content: View>: View {
                 lastErrorText = userFacingError(error, attemptedPort: lastAttemptPort)
                 connectionError = error
             } else {
-                // Suppress errors in remote mode: no UI error, let downstream handle it later
                 lastErrorText = nil
                 connectionError = nil
             }
         }
     }
 
-    private var key: RealtimeServerKey {
+    private var key: ServerConnectorKey {
         .init(
             isLocal: deps.settings.isUsingLocalRealtimeServer,
             localPort: deps.settings.realtimeLocalServerPort,
@@ -260,7 +262,7 @@ struct RealtimeServerView<Content: View>: View {
         "\(key.isLocal)-\(key.localPort)-\(key.remoteHost)-\(key.remotePort)-\(connectNonce)"
     }
 
-    private struct RealtimeServerKey: Equatable {
+    private struct ServerConnectorKey: Equatable {
         let isLocal: Bool
         let localPort: Int
         let remoteHost: String
