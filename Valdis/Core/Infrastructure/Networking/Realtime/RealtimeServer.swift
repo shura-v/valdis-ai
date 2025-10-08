@@ -20,7 +20,7 @@
 
 import Vapor
 
-struct RealtimeServer:  {
+struct RealtimeServer {
     let app: Application
     let routes: RealtimeRoutes
 
@@ -36,16 +36,18 @@ struct RealtimeServer:  {
             Task {
                 let ids = await routes.registerConnection(ws: ws)
 
-                ws.onText { ws, text in
-                    Task {
-                        await routes.handleInbound(text: text, ws: ws, connectionId: ids.connectionId)
+                ws.eventLoop.execute {
+                    ws.onText { ws, text in
+                        Task {
+                            await routes.handleInbound(text: text, ws: ws, connectionId: ids.connectionId)
+                        }
                     }
-                }
 
-                ws.onClose.whenComplete { _ in
-                    req.logger.info("WS disconnected")
-                    Task {
-                        await routes.unregisterConnection(connectionId: ids.connectionId)
+                    ws.onClose.whenComplete { _ in
+                        req.logger.info("WS disconnected")
+                        Task {
+                            await routes.unregisterConnection(connectionId: ids.connectionId)
+                        }
                     }
                 }
             }
