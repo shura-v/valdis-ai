@@ -6,7 +6,7 @@ struct RootView: View {
     @EnvironmentObject private var deps: AppDependencies
     @EnvironmentObject private var healthCheck: SetupHealthCheck
     @EnvironmentObject private var selection: SelectionContext
-    @EnvironmentObject private var presenter: ContentPresenter
+    @EnvironmentObject private var setupPresentation: SetupPresentationController
 
     var body: some View {
         NavigationStack {
@@ -35,7 +35,20 @@ struct RootView: View {
         }
         .id(appRouter.route)
         .animation(.easeInOut, value: appRouter.route)
-        .overlay(alignment: .center) { modalContent }
+        .onAppear {
+            let modalRouter = self.modalRouter
+            let healthCheck = self.healthCheck
+            setupPresentation.defaultDismissHandler = { [weak modalRouter, weak healthCheck] in
+                guard let modalRouter, let healthCheck else { return }
+                DispatchQueue.main.async {
+                    modalRouter.present(.healthCheck)
+                    healthCheck.start(restart: true)
+                }
+            }
+        }
+        .onDisappear {
+            setupPresentation.defaultDismissHandler = nil
+        }
     }
 
     private var navigationButtons: some View {
@@ -82,31 +95,6 @@ struct RootView: View {
         }
     }
 
-    @ViewBuilder
-    private var modalContent: some View {
-        if let route = modalRouter.route {
-            ZStack {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-
-                switch route {
-                case .healthCheck:
-                    SetupHealthCard(onClose: {
-                        modalRouter.dismiss()
-                    }) {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                            modalRouter.route = nil
-                        }
-                    }
-                    .transition(.scale.combined(with: .opacity))
-                    .shadow(radius: 24)
-                }
-            }
-        }
-    }
-
     // MARK: - Toolbar state
     private var title: String {
         switch appRouter.route {
@@ -133,9 +121,7 @@ struct RootView: View {
     // MARK: - Actions
     private func startHealthCheck() {
         // Present modal first so the user sees progress, then refresh
-        withAnimation(.easeIn(duration: 0.15)) {
-            modalRouter.route = .healthCheck
-        }
+        modalRouter.present(.healthCheck)
     }
 
     private func goBack() {
@@ -149,10 +135,6 @@ struct RootView: View {
 
     // MARK: - Settings opener
     private func openSettings() {
-        presenter.present(onDismiss: {
-            startHealthCheck()
-        }) {
-            SetupTabsView()
-        }
+        setupPresentation.present()
     }
 }

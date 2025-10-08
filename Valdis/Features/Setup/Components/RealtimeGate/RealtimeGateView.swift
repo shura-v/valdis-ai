@@ -10,22 +10,13 @@ import SwiftUI
 
 
 struct RealtimeGateView<Content: View>: View {
-    @EnvironmentObject private var deps: AppDependencies
-    private let server: RealtimeServerManager
-     let content: () -> Content
+    private let content: () -> Content
 
-    init(server: RealtimeServerManager, @ViewBuilder content: @escaping () -> Content) {
-        self.server = server
+    init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
     }
 
     var body: some View {
-        if deps.settings.isUsingLocalRealtimeServer {
-            RealtimeServerView(server: server) {
-                content()
-            }
-        } else {
-            content()
-        }
+        content()
     }
 }

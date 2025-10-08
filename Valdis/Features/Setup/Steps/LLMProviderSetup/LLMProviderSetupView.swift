@@ -19,11 +19,7 @@ struct LLMProviderSetupView: View {
             if let kind = selection.llmProvider?.providerKind {
                 switch kind {
                 case .ollama:
-                    #if os(iOS)
-                        RemoteMacSetupView(isValid: $isValid)
-                    #elseif os(macOS)
-                        OllamaSetupView(isValid: $isValid)
-                    #endif
+                    OllamaSetupView(isValid: $isValid)
                 default:
                     Text("Unsupported LLM provider: \(kind.rawValue)").foregroundColor(.red)
                 }
