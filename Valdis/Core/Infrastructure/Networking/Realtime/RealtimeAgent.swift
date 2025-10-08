@@ -14,7 +14,11 @@
 
 
 import Foundation
+import Network
 import os
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @MainActor
 final class RealtimeAgent: ObservableObject {
@@ -24,6 +28,14 @@ final class RealtimeAgent: ObservableObject {
     private var reconnectAttempts = 0
     private var reconnectWorkItem: DispatchWorkItem?
     private var lastURL: URL?
+    private let pathMonitor = NWPathMonitor()
+    private let pathMonitorQueue = DispatchQueue(label: "RealtimeAgent.pathMonitor")
+    private var lastPathSignature: String?
+    private var hasSeenInitialPathUpdate = false
+    private var lastForegroundReconnectAt: Date?
+#if canImport(UIKit)
+    private var foregroundObservers: [NSObjectProtocol] = []
+#endif
 
     var onEvent: ((RealtimeEvent) -> Void)?
     var onClose: (() -> Void)?
@@ -37,6 +49,40 @@ final class RealtimeAgent: ObservableObject {
         let cont: CheckedContinuation<RealtimeEvent, Error>
     }
     private var ackWaiters: [UUID: AckWaiter] = [:]
+
+    init() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            Task { @MainActor in
+                self.handlePathChange(path)
+            }
+        }
+        pathMonitor.start(queue: pathMonitorQueue)
+
+#if canImport(UIKit)
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            UIApplication.willEnterForegroundNotification,
+            UIApplication.didBecomeActiveNotification
+        ]
+        foregroundObservers = names.map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                self.handleAppForegrounded()
+            }
+        }
+#endif
+    }
+
+    deinit {
+        pathMonitor.cancel()
+#if canImport(UIKit)
+        let center = NotificationCenter.default
+        for observer in foregroundObservers {
+            center.removeObserver(observer)
+        }
+#endif
+    }
 
     func send(event: RealtimeEvent) {
         guard let text = try? RealtimeEventCodec.encodeString(event) else { return }
@@ -97,7 +143,7 @@ final class RealtimeAgent: ObservableObject {
     private func scheduleReconnect(url: URL) {
         reconnectWorkItem?.cancel()
         reconnectAttempts += 1
-        let delay = min(Double(reconnectAttempts) * 2.0, 30.0) // exponential backoff, max 30s
+        let delay = 2.0
         let work = DispatchWorkItem { [weak self] in
             self?.connect(url: url)
         }
@@ -107,12 +153,14 @@ final class RealtimeAgent: ObservableObject {
     }
 
     private func listen() {
-        task?.receive { [weak self] result in
+        guard let task else { return }
+        task.receive { [weak self] result in
             Task { @MainActor in
                 guard let self = self else { return }
+                guard task === self.task else { return }
                 switch result {
                 case .failure(_):
-                    self.task?.cancel()
+                    task.cancel()
                     self.onClose?()
                     if let url = self.lastURL, self.manualDisconnect == false {
                         self.scheduleReconnect(url: url)
@@ -186,6 +234,9 @@ final class RealtimeAgent: ObservableObject {
     func disconnect() {
         manualDisconnect = true
         task?.cancel(with: .goingAway, reason: nil)
+        task = nil
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
         onClose?()
         if !ackWaiters.isEmpty {
             let waiters = ackWaiters
@@ -193,5 +244,80 @@ final class RealtimeAgent: ObservableObject {
             let err = NSError(domain: "RealtimeAgent", code: -2, userInfo: [NSLocalizedDescriptionKey: "WebSocket disconnected"])
             waiters.values.forEach { $0.cont.resume(throwing: err) }
         }
+    }
+
+    private func handleAppForegrounded() {
+        guard manualDisconnect == false else { return }
+        guard let url = lastURL else { return }
+        let now = Date()
+        if let last = lastForegroundReconnectAt, now.timeIntervalSince(last) < 1 { return }
+        lastForegroundReconnectAt = now
+        reconnectWorkItem?.cancel()
+        reconnectAttempts = 0
+        restartConnection(with: url)
+    }
+
+    private func handlePathChange(_ path: NWPath) {
+        let signature = makePathSignature(path)
+        if hasSeenInitialPathUpdate == false {
+            hasSeenInitialPathUpdate = true
+            lastPathSignature = signature
+            return
+        }
+        if signature == lastPathSignature { return }
+        lastPathSignature = signature
+
+        guard manualDisconnect == false else { return }
+        guard let url = lastURL else { return }
+
+        if path.status == .satisfied {
+            reconnectWorkItem?.cancel()
+            reconnectAttempts = 0
+            restartConnection(with: url)
+        }
+    }
+
+    private func restartConnection(with url: URL) {
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
+        let previousTask = task
+        manualDisconnect = true
+        previousTask?.cancel(with: .goingAway, reason: nil)
+        manualDisconnect = false
+        cancelAckWaitersDueToReconnect()
+        lastURL = url
+        task = session.webSocketTask(with: url)
+        task?.resume()
+        listen()
+    }
+
+    private func makePathSignature(_ path: NWPath) -> String {
+        let interfaces = path.availableInterfaces.map { interface in
+            switch interface.type {
+            case .other: return "other"
+            case .wifi: return "wifi"
+            case .cellular: return "cellular"
+            case .wiredEthernet: return "ethernet"
+            case .loopback: return "loopback"
+            case .vpn: return "vpn"
+            @unknown default: return "unknown"
+            }
+        }.sorted()
+        let status: String
+        switch path.status {
+        case .requiresConnection: status = "requires"
+        case .satisfied: status = "satisfied"
+        case .unsatisfied: status = "unsatisfied"
+        @unknown default: status = "unknown"
+        }
+        return "\(status)-\(path.isExpensive ? 1 : 0)-\(path.isConstrained ? 1 : 0)-\(interfaces.joined(separator: ","))"
+    }
+
+    private func cancelAckWaitersDueToReconnect() {
+        guard !ackWaiters.isEmpty else { return }
+        let waiters = ackWaiters
+        ackWaiters.removeAll()
+        let err = NSError(domain: "RealtimeAgent", code: -3, userInfo: [NSLocalizedDescriptionKey: "WebSocket reconnecting due to network change"])
+        waiters.values.forEach { $0.cont.resume(throwing: err) }
     }
 }
