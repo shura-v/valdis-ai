@@ -20,7 +20,7 @@
 
 import Vapor
 
-struct RealtimeServer {
+struct RealtimeServer:  {
     let app: Application
     let routes: RealtimeRoutes
 

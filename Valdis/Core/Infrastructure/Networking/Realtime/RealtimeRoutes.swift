@@ -1,6 +1,6 @@
 import Vapor
 
-final class RealtimeRoutes {
+final class RealtimeRoutes: @unchecked Sendable {
     private let deps: AppDependencies
     private let selection: SelectionContext
     private let graphRunner: GraphRunner

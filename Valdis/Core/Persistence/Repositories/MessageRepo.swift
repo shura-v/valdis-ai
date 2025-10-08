@@ -57,8 +57,9 @@ actor MessageRepo {
     }
 
     func latestAssistant(conversationId: UUID) async throws -> MessageSnapshot? {
+        let assistantRaw = MessageRole.assistant.rawValue
         let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId && $0.role == MessageRole.assistant },
+            predicate: #Predicate { $0.conversationId == conversationId && $0.roleRaw == assistantRaw },
             sortBy: [
                 SortDescriptor(\.createdAt, order: .reverse),
                 SortDescriptor(\.id, order: .reverse)
@@ -70,7 +71,8 @@ actor MessageRepo {
     }
 
     func markStreamingAsCancelled() async throws {
-        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.state == MessageState.streaming })
+        let streamingState = MessageState.streaming.rawValue
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.stateRaw == streamingState })
         let streaming = try modelContext.fetch(fetch)
         guard streaming.isEmpty == false else { return }
         let now = Date()

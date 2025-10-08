@@ -17,14 +17,24 @@ public final class Message {
     /// Foreign key → Conversation.id
     public var conversationId: UUID = UUID.null
 
+    /// Backing storage for MessageRole
+    public var roleRaw: String = MessageRole.user.rawValue
     /// "user" | "assistant" | "system"
-    public var role: MessageRole = MessageRole.user
+    public var role: MessageRole {
+        get { MessageRole(rawValue: roleRaw) ?? .user }
+        set { roleRaw = newValue.rawValue }
+    }
 
     /// Message content (streamed into during generation)
     public var text: String = ""
 
+    /// Backing storage for MessageState
+    public var stateRaw: String = MessageState.complete.rawValue
     /// "streaming" | "complete" | "error" | "cancelled"
-    public var state: MessageState = MessageState.complete
+    public var state: MessageState {
+        get { MessageState(rawValue: stateRaw) ?? .complete }
+        set { stateRaw = newValue.rawValue }
+    }
 
     /// Creation timestamp (UTC)
     public var createdAt: Date = Date()
@@ -43,9 +53,9 @@ public final class Message {
     ) {
         self.id = id
         self.conversationId = conversationId
-        self.role = role
+        self.roleRaw = role.rawValue
         self.text = text
-        self.state = state
+        self.stateRaw = state.rawValue
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }

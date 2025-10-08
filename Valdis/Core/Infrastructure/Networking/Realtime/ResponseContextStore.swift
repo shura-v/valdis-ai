@@ -36,7 +36,7 @@ actor ResponseContextStore {
     }
 
     func cancel(responseId: String) {
-        guard let conversationId = conversationByResponse[responseId], var context = contextsByConversation[conversationId] else {
+        guard let conversationId = conversationByResponse[responseId], let context = contextsByConversation[conversationId] else {
             return
         }
         context.task?.cancel()
