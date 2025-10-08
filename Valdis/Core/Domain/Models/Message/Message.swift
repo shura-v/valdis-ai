@@ -6,10 +6,9 @@
 //
 
 import Foundation
-import SwiftData
+@preconcurrency import SwiftData
 
 
-@Model
 public struct MessageError: Codable, Equatable, Sendable {
     public let message: String
     public let details: [String: String]
@@ -20,6 +19,7 @@ public struct MessageError: Codable, Equatable, Sendable {
     }
 }
 
+@Model
 public final class Message {
     /// Stable app-level ID (distinct from SwiftData's internal ID)
     public var id: UUID = UUID.null
