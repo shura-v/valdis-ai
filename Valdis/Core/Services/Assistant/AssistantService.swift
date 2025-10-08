@@ -11,10 +11,8 @@ import Foundation
 @MainActor
 final class AssistantService: ObservableObject {
     enum State: Equatable {
-        case initial
         case idle
-        case speaking
-        case cancelling
+        case loading
         case error(String)
     }
 
@@ -23,13 +21,14 @@ final class AssistantService: ObservableObject {
         let assistantMessageId: UUID
     }
 
-    @Published private(set) var state: State = .initial
+    @Published private(set) var state: State = .idle
     @Published private(set) var currentConversationId: UUID?
     @Published private(set) var messages: [MessageSnapshot] = []
 
     private let agent: RealtimeAgent
 
     private var activeResponse: ActiveResponse?
+    private var awaitingResponse = false
     private var pendingHistoryRequestId: UUID?
     private var responseConversation: [String: UUID] = [:]
 
@@ -46,6 +45,8 @@ final class AssistantService: ObservableObject {
         }
         agent.onClose = { [weak self] in
             Task { @MainActor in
+                self?.activeResponse = nil
+                self?.awaitingResponse = false
                 self?.state = .idle
             }
         }
@@ -55,11 +56,12 @@ final class AssistantService: ObservableObject {
         guard id != currentConversationId else { return }
 
         activeResponse = nil
+        awaitingResponse = false
         messages = []
         currentConversationId = id
 
         if let id {
-            state = .idle
+            state = .loading
             subscribe(to: id, after: nil)
             requestHistory(for: id)
         } else {
@@ -74,7 +76,7 @@ final class AssistantService: ObservableObject {
         guard !isResponding else { return }
 
         let messageId = UUID()
-        state = .speaking
+        awaitingResponse = true
 
         let event = MessageSendEvent(
             conversation_id: currentConversationId,
@@ -88,16 +90,12 @@ final class AssistantService: ObservableObject {
         guard let active = activeResponse else { return }
         agent.send(event: ResponseCancelEvent(response_id: active.responseId))
         activeResponse = nil
+        awaitingResponse = false
         state = .idle
     }
 
     var isResponding: Bool {
-        switch state {
-        case .speaking, .cancelling:
-            return true
-        case .initial, .idle, .error:
-            return false
-        }
+        awaitingResponse || activeResponse != nil
     }
 
     var canCancel: Bool {
@@ -131,7 +129,7 @@ final class AssistantService: ObservableObject {
         case .conversationCreated:
             guard let created = event as? ConversationCreatedEvent else { return }
             currentConversationId = created.conversation_id
-            state = .speaking
+            state = .loading
             subscribe(to: created.conversation_id, after: nil)
             requestHistory(for: created.conversation_id)
         case .conversationHistoryResult:
@@ -145,7 +143,7 @@ final class AssistantService: ObservableObject {
             if let lastId = messages.last?.id {
                 subscribe(to: result.conversation_id, after: lastId)
             }
-            if state == .initial { state = .idle }
+            state = .idle
         case .messageCreated:
             guard let created = event as? MessageCreatedEvent else { return }
             guard created.conversation_id == currentConversationId else { return }
@@ -155,19 +153,31 @@ final class AssistantService: ObservableObject {
             guard updated.conversation_id == currentConversationId else { return }
             let message = updated.message.toSnapshot()
             upsertMessage(message)
-            if message.role == .assistant, let active = activeResponse, active.assistantMessageId == message.id {
-                switch message.state {
-                case .complete:
-                    activeResponse = nil
-                    state = .idle
-                case .cancelled:
-                    activeResponse = nil
-                    state = .idle
-                case .error:
-                    activeResponse = nil
-                    state = .error("Assistant run failed")
-                case .streaming:
-                    break
+            if message.role == .assistant {
+                if let active = activeResponse, active.assistantMessageId == message.id {
+                    switch message.state {
+                    case .complete, .cancelled:
+                        activeResponse = nil
+                        awaitingResponse = false
+                        state = .idle
+                    case .error:
+                        activeResponse = nil
+                        awaitingResponse = false
+                        state = .error("Assistant run failed")
+                    case .streaming:
+                        break
+                    }
+                } else if awaitingResponse {
+                    switch message.state {
+                    case .complete, .cancelled:
+                        awaitingResponse = false
+                        state = .idle
+                    case .error:
+                        awaitingResponse = false
+                        state = .error("Assistant run failed")
+                    case .streaming:
+                        break
+                    }
                 }
             }
         case .responseStarted:
@@ -178,7 +188,7 @@ final class AssistantService: ObservableObject {
                     responseId: started.response_id,
                     assistantMessageId: started.assistant_message_id
                 )
-                state = .speaking
+                awaitingResponse = false
             }
         case .responseOutputText:
             guard let output = event as? ResponseOutputTextEvent else { return }
@@ -191,22 +201,38 @@ final class AssistantService: ObservableObject {
             guard let completed = event as? ResponseCompletedEvent else { return }
             guard let conversationId = responseConversation[completed.response_id] else { return }
             responseConversation.removeValue(forKey: completed.response_id)
-            if conversationId == currentConversationId, let active = activeResponse, active.responseId == completed.response_id {
-                activeResponse = nil
+            if conversationId == currentConversationId {
+                if let active = activeResponse, active.responseId == completed.response_id {
+                    activeResponse = nil
+                }
+                awaitingResponse = false
                 state = .idle
             }
         case .responseCancelled:
             guard let cancelled = event as? ResponseCancelledEvent else { return }
+            let conversationId = responseConversation[cancelled.response_id]
             responseConversation.removeValue(forKey: cancelled.response_id)
+            if conversationId == currentConversationId {
+                if let active = activeResponse, active.responseId == cancelled.response_id {
+                    activeResponse = nil
+                }
+                awaitingResponse = false
+                state = .idle
+            }
         case .responseError:
             guard let error = event as? ResponseErrorEvent else { return }
+            let conversationId = responseConversation[error.response_id]
             responseConversation.removeValue(forKey: error.response_id)
-            if let active = activeResponse, active.responseId == error.response_id {
-                activeResponse = nil
+            if conversationId == currentConversationId {
+                if let active = activeResponse, active.responseId == error.response_id {
+                    activeResponse = nil
+                }
+                awaitingResponse = false
                 state = .error("Assistant run failed")
             }
         case .error:
             guard let err = event as? ErrorEvent else { return }
+            awaitingResponse = false
             state = .error(err.humanMessage())
         default:
             break

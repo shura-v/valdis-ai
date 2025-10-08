@@ -255,13 +255,23 @@ final class RealtimeRoutes: @unchecked Sendable {
                 let completed = ResponseCompletedEvent(response_id: responseId)
                 try await self.broadcast(event: completed, conversationId: conversationId)
             } catch let error as GraphRunnerError {
-                await self.handleInferenceFailure(
-                    responseId: responseId,
-                    conversationId: conversationId,
-                    assistantId: assistant.id,
-                    assistantCreatedAt: assistant.created_at,
-                    error: error
-                )
+                switch error {
+                case .cancelled:
+                    await self.handleInferenceCancelled(
+                        responseId: responseId,
+                        conversationId: conversationId,
+                        assistantId: assistant.id,
+                        assistantCreatedAt: assistant.created_at
+                    )
+                default:
+                    await self.handleInferenceFailure(
+                        responseId: responseId,
+                        conversationId: conversationId,
+                        assistantId: assistant.id,
+                        assistantCreatedAt: assistant.created_at,
+                        error: error
+                    )
+                }
             } catch {
                 await self.handleInferenceFailure(
                     responseId: responseId,
@@ -274,6 +284,30 @@ final class RealtimeRoutes: @unchecked Sendable {
             _ = await self.responseStore.remove(responseId: responseId)
         }
         await responseStore.attachTask(responseId: responseId, task: task)
+    }
+
+    private func handleInferenceCancelled(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date) async {
+        let existing = try? await deps.messages.getSnapshot(assistantId)
+        if let snapshot = existing, snapshot.state == .cancelled {
+            return
+        }
+
+        let now = Date()
+        let cancelled = Message(
+            id: assistantId,
+            conversationId: existing?.conversationId ?? conversationId,
+            role: .assistant,
+            text: existing?.text ?? "",
+            state: .cancelled,
+            createdAt: existing?.createdAt ?? assistantCreatedAt,
+            updatedAt: now
+        )
+
+        try? await deps.messages.upsert(cancelled)
+        let dto = MessageDTO(snapshot: cancelled.toSnapshot())
+        try? await broadcastMessageUpdate(dto, conversationId: cancelled.conversationId)
+        let cancelledEvent = ResponseCancelledEvent(response_id: responseId)
+        try? await broadcast(event: cancelledEvent, conversationId: cancelled.conversationId)
     }
 
     private func handleInferenceFailure(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date, error: Error) async {
