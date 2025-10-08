@@ -27,8 +27,8 @@ final class AssistantService: ObservableObject {
 
     private let agent: RealtimeAgent
 
-    private var activeResponse: ActiveResponse?
-    private var awaitingResponse = false
+    @Published private var activeResponse: ActiveResponse?
+    @Published private var awaitingResponse = false
     private var pendingHistoryRequestId: UUID?
     private var responseConversation: [String: UUID] = [:]
 
