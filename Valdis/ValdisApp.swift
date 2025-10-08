@@ -25,6 +25,7 @@ struct ValdisApp: App {
     @StateObject private var assistantService: AssistantService
     @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
+    @StateObject private var realtimeConnection: RealtimeConnectionContext
     @StateObject private var selection: SelectionContext
 
     private let realtimeServer: RealtimeServerManager
@@ -60,6 +61,8 @@ struct ValdisApp: App {
 
             let realtimeAgent = RealtimeAgent()
             _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
+            let connectionContext = RealtimeConnectionContext()
+            _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
             let appRouter = AppRouter(settings: appDeps.settings)
             _router = StateObject(wrappedValue: appRouter)
@@ -111,7 +114,12 @@ struct ValdisApp: App {
                 applyAppEnvironment(rootView)
             }
             Settings {
-                applyAppEnvironment(setupTabs)
+                applyAppEnvironment(
+                    SelectionContextProvider(shouldBootstrapIfNeeded: false) {
+                        SetupTabsView()
+                            .frame(minWidth: 600, minHeight: 400)
+                    }
+                )
             }
         #else
             WindowGroup("Valdis", id: "valdis") {
@@ -123,8 +131,8 @@ struct ValdisApp: App {
     @ViewBuilder
     var rootView: some SwiftUI.View {
         AppRootContainer {
-            ServerConnector(server: realtimeServer) {
-                RealtimeAgentView {
+            RealtimeConnector(server: realtimeServer, context: realtimeConnection) {
+                RealtimeAgentConnector {
                     SelectionContextProvider(shouldBootstrapIfNeeded: true) {
                         RootView()
                     }
@@ -146,13 +154,6 @@ struct ValdisApp: App {
         #endif
     }
 
-    private var setupTabs: some SwiftUI.View {
-        SelectionContextProvider(shouldBootstrapIfNeeded: false) {
-            SetupTabsView()
-                .frame(minWidth: 600, minHeight: 400)
-        }
-    }
-
     @ViewBuilder
     private func applyAppEnvironment<Content: SwiftUI.View>(_ content: Content) -> some SwiftUI.View {
         content
@@ -165,6 +166,7 @@ struct ValdisApp: App {
             .environmentObject(setupService)
             .environmentObject(selection)
             .environmentObject(realtimeAgent)
+            .environmentObject(realtimeConnection)
             .environmentObject(setupPresentation)
     }
 }

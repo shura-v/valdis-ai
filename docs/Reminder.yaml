@@ -231,7 +231,7 @@ architecture:
       responsibility: "Wrap realtime connectivity and host modal overlays."
       operations: ["observe ModalRouter","render SetupHealthCard","dismiss overlays"]
       notes:
-        - "Sits above ServerConnector so health-check UI survives reconnects"
+        - "Sits above RealtimeConnector so health-check UI survives reconnects"
 
     SetupPresentationController:
       responsibility: "Drive SetupTabsView presentation on each platform."

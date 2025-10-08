@@ -91,6 +91,8 @@ struct WhisperSetupView: View {
     var modelPreloader: some View {
         VStack(spacing: 12) {
             ProgressView()
+                .progressViewStyle(.circular)
+                .controlSize(.small)
             Text("Loading available models…")
                 .foregroundStyle(.secondary)
             Button("Reload") {

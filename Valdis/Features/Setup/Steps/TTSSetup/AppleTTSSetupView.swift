@@ -76,6 +76,8 @@ struct AppleTTSSetupView: View {
             if vm.isLoadingVoices {
                 HStack(spacing: 8) {
                     ProgressView()
+                        .progressViewStyle(.circular)
+                        .controlSize(.small)
                     Text("Refreshing available voices…")
                         .foregroundStyle(.secondary)
                 }

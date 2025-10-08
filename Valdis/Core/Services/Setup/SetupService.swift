@@ -14,13 +14,11 @@ import Observation
 @MainActor
 @Observable
 final class SetupService: ObservableObject {
-    let transport: TransportSetupService
     let llm: LLMSetupService
     let stt: STTSetupService
     let tts: TTSSetupService
 
     init(deps: AppDependencies, selection: SelectionContext, agent: RealtimeAgent) {
-        self.transport = TransportSetupService()
         self.llm = LLMSetupService(deps: deps, selection: selection, agent: agent)
         self.stt = STTSetupService()
         self.tts = TTSSetupService()
