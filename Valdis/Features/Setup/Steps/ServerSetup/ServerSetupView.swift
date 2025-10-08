@@ -15,7 +15,11 @@ import UIKit
 #endif
 
 private enum ServerDefaults {
-    static let remoteHelpCommand = "tailscale serve --bg --https 13434 127.0.0.1:13434"
+    static var defaultPort: Int { ProviderDefaults.Transport.Realtime.defaultPort }
+
+    static func remoteHelpCommand(port: Int) -> String {
+        "tailscale serve --bg --https \(port) 127.0.0.1:\(port)"
+    }
 }
 
 struct ServerSetupView: View {
@@ -42,6 +46,16 @@ struct ServerSetupView: View {
     @State private var remotePort: String = ""
     @State private var remoteStatus: RemoteStatus = .idle
     @State private var remoteError: String?
+
+    private var defaultLocalPort: Int { ServerDefaults.defaultPort }
+    private var defaultLocalPortString: String { String(defaultLocalPort) }
+    private var appliedServerPort: Int {
+        if deps.settings.isUsingLocalRealtimeServer {
+            return deps.settings.realtimeLocalServerPort
+        }
+        return deps.settings.realtimeRemoteServerPort
+    }
+    private var remoteHelpCommand: String { ServerDefaults.remoteHelpCommand(port: appliedServerPort) }
 
     init(isValid: Binding<Bool> = .constant(true)) {
         self._isValid = isValid
@@ -93,14 +107,27 @@ struct ServerSetupView: View {
     private var localForm: some View {
         StyledForm {
             Section {
-                TextField("Port", text: $localPort)
-                    .submitLabel(.done)
-                    #if os(iOS)
-                        .keyboardType(.numberPad)
+                HStack {
+                    TextField("Port", text: $localPort)
+                        .submitLabel(.done)
+                        #if os(iOS)
+                            .keyboardType(.numberPad)
+                        #endif
+                        .onChange(of: localPort) { _, new in
+                            localPort = new.filter { $0.isNumber }
+                        }
+
+                    #if os(macOS)
+                        if localPort != defaultLocalPortString {
+                            Button("Set default") {
+                                localPort = defaultLocalPortString
+                            }
+                            .font(.caption)
+                            .controlSize(.small)
+                            .foregroundStyle(.secondary)
+                        }
                     #endif
-                    .onChange(of: localPort) { _, new in
-                        localPort = new.filter { $0.isNumber }
-                    }
+                }
 
                 HStack(spacing: 8) {
                     Spacer()
@@ -190,7 +217,7 @@ struct ServerSetupView: View {
         case .local:
             SetupFooterView {
                 SetupFooterText("Valdis will run the Realtime server locally.")
-                SetupFooterText("Choose a free port if 13434 is taken.")
+                SetupFooterText("Choose a free port if \(defaultLocalPort) is taken.")
             }
         case .remote:
             SetupFooterView {
@@ -206,14 +233,14 @@ struct ServerSetupView: View {
                         Label("Tailscale serve help", systemImage: "questionmark.circle")
                             .font(.footnote)
                     }
-                    .help(ServerDefaults.remoteHelpCommand)
+                    .help(remoteHelpCommand)
                     .contextMenu {
                         Text("Expose local Realtime server via HTTPS:")
-                        Text("\n\(ServerDefaults.remoteHelpCommand)")
+                        Text("\n\(remoteHelpCommand)")
                             .font(.system(.footnote, design: .monospaced))
                         Divider()
                         Button("Copy command") {
-                            copyToPasteboard(ServerDefaults.remoteHelpCommand)
+                            copyToPasteboard(remoteHelpCommand)
                         }
                     }
                 }
