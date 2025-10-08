@@ -26,8 +26,11 @@ final class AssistantService: ObservableObject {
     private var awaitingResponseTimeoutTask: Task<Void, Never>?
     private var pendingCancellationConversationIds: Set<UUID> = []
     private var pendingHistoryRequestId: UUID?
+    /// Maps a response id to the conversation it belongs to so we can resolve cancel events.
     private var responseConversation: [String: UUID] = [:]
+    /// Maps a response id to the assistant message streaming that response for quick lookups.
     private var responseAssistantMessages: [String: UUID] = [:]
+    /// Reverse lookup to find the active response id for a given assistant message id.
     private var assistantMessageResponses: [UUID: String] = [:]
 
     init(
