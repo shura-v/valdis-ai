@@ -46,6 +46,7 @@ struct ServerSetupView: View {
     @State private var remotePort: String = ""
     @State private var remoteStatus: RemoteStatus = .idle
     @State private var remoteError: String?
+    @State private var isShowingLocalTailscaleHelp = false
 
     private var defaultLocalPort: Int { ServerDefaults.defaultPort }
     private var defaultLocalPortString: String { String(defaultLocalPort) }
@@ -223,20 +224,34 @@ struct ServerSetupView: View {
                         .font(.footnote)
 
                     Button {
-                        // no-op; contextual menu provides actions
+                        isShowingLocalTailscaleHelp.toggle()
                     } label: {
-                        Label("Tailscale serve help", systemImage: "questionmark.circle")
-                            .font(.footnote)
+                        Image(systemName: "questionmark.circle.fill")
+                            .font(.title3)
+                            .symbolRenderingMode(.hierarchical)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Tailscale serve help")
                     .help(remoteHelpCommand)
-                    .contextMenu {
-                        Text("Expose local Realtime server via HTTPS:")
-                        Text("\n\(remoteHelpCommand)")
-                            .font(.system(.footnote, design: .monospaced))
-                        Divider()
-                        Button("Copy command") {
-                            copyToPasteboard(remoteHelpCommand)
+                    .popover(isPresented: $isShowingLocalTailscaleHelp) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Expose your local Realtime server via HTTPS with Tailscale Serve.")
+                                .font(.headline)
+
+                            Text(remoteHelpCommand)
+                                .font(.system(.body, design: .monospaced))
+                                .textSelection(.enabled)
+
+                            Button {
+                                copyToPasteboard(remoteHelpCommand)
+                                isShowingLocalTailscaleHelp = false
+                            } label: {
+                                Label("Copy command", systemImage: "doc.on.doc")
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
+                        .padding(16)
+                        .frame(minWidth: 260)
                     }
                 }
             }
