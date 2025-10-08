@@ -124,11 +124,9 @@ struct ValdisApp: App {
     var rootView: some SwiftUI.View {
         AppRootContainer {
             ServerConnector(server: realtimeServer) {
-                RealtimeGateView {
-                    RealtimeAgentView {
-                        SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                            RootView()
-                        }
+                RealtimeAgentView {
+                    SelectionContextProvider(shouldBootstrapIfNeeded: true) {
+                        RootView()
                     }
                 }
             }
