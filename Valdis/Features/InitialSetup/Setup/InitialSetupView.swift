@@ -25,11 +25,30 @@ struct InitialSetupView: View {
         }
     }
 
-    private var steps: [SetupStep] { SetupStep.allCases }
-    private var currentStep: SetupStep { steps[stepIndex] }
+    private var steps: [SetupStep] {
+        SetupStep.ordered(usingLocalRealtimeServer: deps.settings.isUsingLocalRealtimeServer)
+    }
 
-    private var isFirstStep: Bool { currentStep == steps.first }
-    private var isLastStep: Bool { currentStep == steps.last }
+    private var safeStepIndex: Int {
+        guard !steps.isEmpty else { return 0 }
+        let lastIndex = steps.count - 1
+        return min(stepIndex, lastIndex)
+    }
+
+    private var currentStep: SetupStep {
+        guard !steps.isEmpty else { return .server }
+        return steps[safeStepIndex]
+    }
+
+    private var isFirstStep: Bool {
+        guard !steps.isEmpty else { return true }
+        return safeStepIndex == steps.startIndex
+    }
+
+    private var isLastStep: Bool {
+        guard !steps.isEmpty else { return true }
+        return safeStepIndex == steps.count - 1
+    }
 
     var body: some View {
         ZStack() {
@@ -58,6 +77,10 @@ struct InitialSetupView: View {
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
+        .onAppear(perform: syncStepIndex)
+        .onChange(of: deps.settings.isUsingLocalRealtimeServer) { _, _ in
+            syncStepIndex()
+        }
     }
 
     @ViewBuilder
@@ -78,9 +101,9 @@ struct InitialSetupView: View {
 
     private func goNext() {
         guard currentIsValid else { return }
-        if stepIndex < steps.count - 1 {
+        if safeStepIndex < steps.count - 1 {
             navDirection = .forward
-            withAnimation(.easeInOut(duration: 0.28)) { stepIndex += 1 }
+            withAnimation(.easeInOut(duration: 0.28)) { stepIndex = safeStepIndex + 1 }
         } else {
             deps.settings.isInitialSetupComplete = true
             router.toMain()
@@ -88,9 +111,20 @@ struct InitialSetupView: View {
     }
 
     private func goPrev() {
-        if stepIndex > 0 {
+        if safeStepIndex > 0 {
             navDirection = .backward
-            withAnimation(.easeInOut(duration: 0.28)) { stepIndex -= 1 }
+            withAnimation(.easeInOut(duration: 0.28)) { stepIndex = safeStepIndex - 1 }
+        }
+    }
+
+    private func syncStepIndex() {
+        guard !steps.isEmpty else {
+            stepIndex = 0
+            return
+        }
+        let lastIndex = steps.count - 1
+        if stepIndex > lastIndex {
+            stepIndex = lastIndex
         }
     }
 }
