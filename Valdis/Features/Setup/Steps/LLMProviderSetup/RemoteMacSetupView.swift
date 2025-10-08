@@ -164,7 +164,7 @@ struct RemoteMacSetupView: View {
             isValid = false
             return
         }
-
+        
         // Session with short timeouts to avoid hanging
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 5

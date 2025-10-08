@@ -1,15 +1,15 @@
 //
-//  RealtimeConnectorView.swift
+//  RealtimeServerView.swift
 //  Valdis
 //
-//  Created by super on 25.09.2025.
+//  Created by super on 06.10.2025.
 //
+
 
 import SwiftUI
 
-struct RealtimeConnectorView<Content: View>: View {
+struct RealtimeServerView<Content: View>: View {
     @EnvironmentObject private var deps: AppDependencies
-    @EnvironmentObject private var realtimeAgent: RealtimeAgent
     private let realtimeServer: RealtimeServerManager
     @State private var isConnecting = false
     @State private var connectionError: Error?
@@ -26,13 +26,19 @@ struct RealtimeConnectorView<Content: View>: View {
     }
 
     var body: some View {
-        SetupContainerView {
-            if isConnecting {
-                ProgressView("Connecting…")
-                    .progressViewStyle(CircularProgressViewStyle())
-                    .padding()
-            } else if connectionError != nil {
-                errorForm
+        Group {
+            if deps.settings.isUsingLocalRealtimeServer {
+                SetupContainerView {
+                    if isConnecting {
+                        ProgressView("Connecting…")
+                            .progressViewStyle(CircularProgressViewStyle())
+                            .padding()
+                    } else if connectionError != nil {
+                        errorForm
+                    } else {
+                        content()
+                    }
+                }
             } else {
                 content()
             }
@@ -49,9 +55,6 @@ struct RealtimeConnectorView<Content: View>: View {
                 }
                 uiInitialized = true
             }
-        }
-        .onDisappear {
-            realtimeAgent.disconnect()
         }
     }
 
@@ -81,14 +84,23 @@ struct RealtimeConnectorView<Content: View>: View {
                 }
 
                 Section {
-                    HStack {
-                        Label(
-                            "Cannot start server… 🦙 " +
-                            (lastErrorText ?? connectionError.map { userFacingError($0, attemptedPort: lastAttemptPort) } ?? ""),
-                            systemImage: "xmark.octagon.fill"
-                        )
-                        .foregroundStyle(.red)
-                        .foregroundStyle(.red)
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "xmark.octagon.fill")
+                            .foregroundStyle(.red)
+                            .font(.title3)
+                            .padding(.top, 2)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(primaryErrorText)
+                                .foregroundStyle(.red)
+                                .font(.body.weight(.semibold))
+
+                            if let detailedErrorText {
+                                Text(detailedErrorText)
+                                    .foregroundStyle(.secondary)
+                                    .font(.footnote)
+                            }
+                        }
 
                         Spacer()
 
@@ -172,6 +184,29 @@ struct RealtimeConnectorView<Content: View>: View {
         return ns.localizedDescription
     }
 
+    private var primaryErrorText: String {
+        lastErrorText
+            ?? connectionError.map { userFacingError($0, attemptedPort: lastAttemptPort) }
+            ?? "Cannot start server."
+    }
+
+    private var detailedErrorText: String? {
+        guard let error = connectionError else { return nil }
+
+        // Pull the most specific localized description we can.
+        let nsError = error as NSError
+
+        if let localized = (error as? LocalizedError)?.errorDescription, !localized.isEmpty,
+           localized != primaryErrorText {
+            return localized
+        }
+
+        let detailed = nsError.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        if detailed.isEmpty || detailed == primaryErrorText { return nil }
+
+        return detailed
+    }
+
     @MainActor private func connect() async {
         if isConnecting { return }
         do {
@@ -189,8 +224,6 @@ struct RealtimeConnectorView<Content: View>: View {
             isConnecting = true
             defer { isConnecting = false }
 
-            realtimeAgent.disconnect()
-
             #if os(macOS)
                 if deps.settings.isUsingLocalRealtimeServer {
                     try await realtimeServer.restart(port: deps.settings.realtimeLocalServerPort)
@@ -202,14 +235,15 @@ struct RealtimeConnectorView<Content: View>: View {
             #endif
 
             if Task.isCancelled { throw RealtimeStartupError.cancelled }
-            guard let url = deps.settings.realtimeWebSocketURL else {
-                throw RealtimeStartupError.missingURL
-            }
-
-            realtimeAgent.connect(url: url)
         } catch {
-            lastErrorText = userFacingError(error, attemptedPort: lastAttemptPort)
-            connectionError = error
+            if deps.settings.isUsingLocalRealtimeServer {
+                lastErrorText = userFacingError(error, attemptedPort: lastAttemptPort)
+                connectionError = error
+            } else {
+                // Suppress errors in remote mode: no UI error, let downstream handle it later
+                lastErrorText = nil
+                connectionError = nil
+            }
         }
     }
 
@@ -235,11 +269,9 @@ struct RealtimeConnectorView<Content: View>: View {
 
     private enum RealtimeStartupError: LocalizedError {
         case cancelled
-        case missingURL
         var errorDescription: String? {
             switch self {
             case .cancelled: return "Realtime connect cancelled."
-            case .missingURL: return "Realtime WebSocket URL is missing."
             }
         }
     }

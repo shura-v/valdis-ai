@@ -67,7 +67,7 @@ text_flow_with_rag:
   - LLMFacade: streams tokens from chosen LLM using the current selection snapshot
   - RealtimeRoutes: sends response.output_text.delta(runId, chunk) for each token (future streaming upgrade)
   - RealtimeAgent: receives JSON, decodes into RealtimeOutboundEvent.outputTextDelta
-  - AssistantService: aggregates deltas via TextAggregator, updates UI
+  - AssistantService: updates UI
   - UI: shows streaming response; (optional) shows "Sources" panel when first citations arrive
   - GraphRunner: on completion sends used RAG metadata (chunkIds, sourceRefs) for logging/telemetry
   - RealtimeRoutes: sends response.completed or response.error

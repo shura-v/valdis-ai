@@ -20,7 +20,7 @@
 
 import Vapor
 
-struct RealtimeServer {
+struct RealtimeServer: Sendable {
     let app: Application
     let routes: RealtimeRoutes
 
@@ -30,22 +30,26 @@ struct RealtimeServer {
     }
 
     func boot() throws {
-        app.webSocket("api","v1","realtime") { req, ws in
+        app.webSocket("api", "v1", "realtime") { req, ws in
             req.logger.info("WS connected")
 
-            ws.onText { ws, text in
-                do {
-                    let data = Data(text.utf8)
-                    let event = try RealtimeEventCodec.decode(data)
-                    try routes.handleInbound(event: event, ws: ws)
-                } catch {
-                    req.logger.error("WS decode error: \(error)")
-                    ws.close(promise: nil)
-                }
-            }
+            Task {
+                let ids = await routes.registerConnection(ws: ws)
 
-            ws.onClose.whenComplete { _ in
-                req.logger.info("WS disconnected")
+                ws.eventLoop.execute {
+                    ws.onText { ws, text in
+                        Task {
+                            await routes.handleInbound(text: text, ws: ws, connectionId: ids.connectionId)
+                        }
+                    }
+
+                    ws.onClose.whenComplete { _ in
+                        req.logger.info("WS disconnected")
+                        Task {
+                            await routes.unregisterConnection(connectionId: ids.connectionId)
+                        }
+                    }
+                }
             }
         }
     }

@@ -11,12 +11,10 @@ final class RealtimeServerManager {
     private var app: Application?
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let threadManager = ThreadManager()
     private lazy var graphRunner = GraphRunner(deps: deps, selection: selection)
 
     var isRunning: Bool { app != nil }
-    
-    
+   
     init(deps: AppDependencies, selection: SelectionContext) {
         self.deps = deps
         self.selection = selection
@@ -40,10 +38,11 @@ final class RealtimeServerManager {
             app.http.server.configuration.hostname = "127.0.0.1" // loopback
             app.http.server.configuration.port = port
 
+            try await deps.messages.markStreamingAsCancelled()
+
             let routes = RealtimeRoutes(
                 deps: deps,
                 selection: selection,
-                threadManager: threadManager,
                 graphRunner: graphRunner
             )
             let server = RealtimeServer(app: app, routes: routes)
