@@ -61,8 +61,6 @@ public final class SetupHealthCheck: ObservableObject {
     private let setupService: SetupService
     private let selection: SelectionContext
 
-    @Published var invalidSteps: Set<SetupStep> = []
-
     public let minStepDuration: Duration
 
     private var task: Task<Void, Never>?

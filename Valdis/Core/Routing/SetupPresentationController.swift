@@ -25,6 +25,7 @@ final class SetupPresentationController: ObservableObject {
         #if os(iOS)
             isSheetPresented = true
         #else
+            NSApp.activate(ignoringOtherApps: true)
             NSApp.sendAction(#selector(NSApplication.showPreferencesWindow(_:)), to: nil, from: nil)
         #endif
     }

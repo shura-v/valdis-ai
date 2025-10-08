@@ -9,9 +9,6 @@ import SwiftUI
 
 struct SetupTabsView: View {
     @State private var selected: SetupStep = .server
-    @State private var currentIsValid: Bool = false
-    @EnvironmentObject private var deps: AppDependencies
-    @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var setupPresentation: SetupPresentationController
 
     var body: some View {
