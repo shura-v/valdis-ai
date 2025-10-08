@@ -108,33 +108,20 @@ struct ValdisApp: App {
     @MainActor var body: some Scene {
         #if os(macOS)
             Window("Valdis", id: "valdis") {
-                rootView
+                applyAppEnvironment(rootView)
             }
             Settings {
-                SelectionContextProvider(shouldBootstrapIfNeeded: false) {
-                    SetupTabsView()
-                        .frame(minWidth: 600, minHeight: 400)
-                }
+                applyAppEnvironment(setupTabs)
             }
         #else
             WindowGroup("Valdis", id: "valdis") {
-                rootView
+                applyAppEnvironment(rootView)
             }
         #endif
-        .modelContainer(modelContainer)
-        .environmentObject(deps)
-        .environmentObject(router)
-        .environmentObject(modalRouter)
-        .environmentObject(setupHealthCheck)
-        .environmentObject(assistantService)
-        .environmentObject(setupService)
-        .environmentObject(selection)
-        .environmentObject(realtimeAgent)
-        .environmentObject(setupPresentation)
     }
 
     @ViewBuilder
-    var rootView: some View {
+    var rootView: some SwiftUI.View {
         AppRootContainer {
             ServerConnector(server: realtimeServer) {
                 RealtimeGateView {
@@ -148,14 +135,38 @@ struct ValdisApp: App {
         }
         #if os(iOS)
             .sheet(isPresented: $setupPresentation.isSheetPresented) {
-                SelectionContextProvider(shouldBootstrapIfNeeded: false) {
-                    SetupTabsView()
-                        .presentationDetents([.medium, .large])
-                }
+                applyAppEnvironment(
+                    SelectionContextProvider(shouldBootstrapIfNeeded: false) {
+                        SetupTabsView()
+                            .presentationDetents([.medium, .large])
+                    }
+                )
             }
         #endif
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
+    }
+
+    private var setupTabs: some SwiftUI.View {
+        SelectionContextProvider(shouldBootstrapIfNeeded: false) {
+            SetupTabsView()
+                .frame(minWidth: 600, minHeight: 400)
+        }
+    }
+
+    @ViewBuilder
+    private func applyAppEnvironment<Content: SwiftUI.View>(_ content: Content) -> some SwiftUI.View {
+        content
+            .modelContainer(modelContainer)
+            .environmentObject(deps)
+            .environmentObject(router)
+            .environmentObject(modalRouter)
+            .environmentObject(setupHealthCheck)
+            .environmentObject(assistantService)
+            .environmentObject(setupService)
+            .environmentObject(selection)
+            .environmentObject(realtimeAgent)
+            .environmentObject(setupPresentation)
     }
 }
