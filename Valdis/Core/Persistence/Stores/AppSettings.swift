@@ -65,9 +65,11 @@ final class AppSettings: AppSettingsType {
             self.isUsingLocalRealtimeServer = false
         #endif
 
-        self.realtimeLocalServerPort = defaults.get(Int.self, forKey: .realtimeLocalServerPort) ?? 13434
+        self.realtimeLocalServerPort = defaults.get(Int.self, forKey: .realtimeLocalServerPort)
+            ?? ProviderDefaults.Transport.Realtime.defaultPort
         self.realtimeRemoteServerHost = defaults.get(String.self, forKey: .realtimeRemoteServerHost) ?? ""
-        self.realtimeRemoteServerPort = defaults.get(Int.self, forKey: .realtimeRemoteServerPort) ?? 13434
+        self.realtimeRemoteServerPort = defaults.get(Int.self, forKey: .realtimeRemoteServerPort)
+            ?? ProviderDefaults.Transport.Realtime.defaultPort
     }
 
     private func makeRealtimeWebSocketURL(base: String, port: Int?, apiPath: String) -> URL? {
