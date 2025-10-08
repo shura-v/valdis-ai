@@ -231,11 +231,7 @@ struct ServerSetupView: View {
     @MainActor
     private func bootstrap() {
         let usingLocal = deps.settings.isUsingLocalRealtimeServer
-        #if os(iOS)
-            let resolvedMode: Mode = .remote
-        #else
-            let resolvedMode: Mode = usingLocal ? .local : .remote
-        #endif
+        let resolvedMode: Mode = usingLocal ? .local : .remote
         mode = resolvedMode
         localPort = String(deps.settings.realtimeLocalServerPort)
         remoteHost = deps.settings.realtimeRemoteServerHost
