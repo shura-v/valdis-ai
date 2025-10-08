@@ -41,6 +41,7 @@ struct SetupTabsView: View {
             .navigationTitle("Assemble the squad")
             .frame(minWidth: 600, minHeight: 400)
         #endif
+        .setupDisplayContext(.settings)
         .onDisappear {
             setupPresentation.handleDismiss()
         }

@@ -213,7 +213,7 @@ public final class SetupHealthCheck: ObservableObject {
         defer { task.cancel(with: .goingAway, reason: nil) }
 
         try await withTimeout(seconds: 4) {
-            try await sendPingAsync(task: task)
+            try await self.sendPingAsync(task: task)
         }
     }
 
