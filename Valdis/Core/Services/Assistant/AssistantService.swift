@@ -86,8 +86,9 @@ final class AssistantService: ObservableObject {
 
     func cancel() {
         guard let active = activeResponse else { return }
-        state = .cancelling
         agent.send(event: ResponseCancelEvent(response_id: active.responseId))
+        activeResponse = nil
+        state = .idle
     }
 
     var isResponding: Bool {
@@ -194,6 +195,9 @@ final class AssistantService: ObservableObject {
                 activeResponse = nil
                 state = .idle
             }
+        case .responseCancelled:
+            guard let cancelled = event as? ResponseCancelledEvent else { return }
+            responseConversation.removeValue(forKey: cancelled.response_id)
         case .responseError:
             guard let error = event as? ResponseErrorEvent else { return }
             responseConversation.removeValue(forKey: error.response_id)

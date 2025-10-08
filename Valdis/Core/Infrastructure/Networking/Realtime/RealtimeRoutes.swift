@@ -215,8 +215,8 @@ final class RealtimeRoutes {
         try await deps.messages.upsert(cancelled)
         let dto = MessageDTO(snapshot: cancelled.toSnapshot())
         try await broadcastMessageUpdate(dto, conversationId: context.conversationId)
-        let error = ResponseErrorEvent(response_id: event.response_id)
-        try await broadcast(event: error, conversationId: context.conversationId)
+        let cancelled = ResponseCancelledEvent(response_id: event.response_id)
+        try await broadcast(event: cancelled, conversationId: context.conversationId)
         _ = await responseStore.remove(responseId: event.response_id)
     }
 

@@ -25,6 +25,7 @@ enum RealtimeEventType: String, Codable {
     case messageUpdated = "message.updated"
     case responseOutputText = "response.output_text"
     case responseCompleted = "response.completed"
+    case responseCancelled = "response.cancelled"
     case responseStarted = "response.started"
     case setupProviderProbeResult = "setup.provider.probe.result"
     case modelsListResult = "models.list.result"
@@ -145,6 +146,12 @@ struct ResponseOutputTextEvent: RealtimeEvent {
 
 struct ResponseCompletedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseCompleted
+
+    let response_id: String
+}
+
+struct ResponseCancelledEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.responseCancelled
 
     let response_id: String
 }
