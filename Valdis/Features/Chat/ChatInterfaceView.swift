@@ -30,7 +30,7 @@ struct ChatInterfaceView: View {
             ChatComposerView(
                 text: $draft,
                 isResponding: assistantService.isResponding,
-                isAwaitingResponse: assistantService.awaitingResponse,
+                isAwaitingResponse: assistantService.isAwaitingResponse,
                 canSend: canSendDraft,
                 canCancel: assistantService.canCancel,
                 onSend: sendMessage,
