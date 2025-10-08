@@ -345,7 +345,6 @@ struct ServerSetupView: View {
     }
 
     private var canSubmitLocal: Bool {
-        guard validateLocalPort() != nil else { return false }
         if realtimeConnection.status == .connecting { return false }
         return hasPendingLocalChanges || realtimeConnection.status == .error
     }
@@ -436,27 +435,14 @@ struct ServerSetupView: View {
     private func applyChanges() {
         switch mode {
         case .local:
-            guard let port = validateLocalPort() else {
-                refreshValidity()
-                return
-            }
-            deps.settings.isUsingLocalRealtimeServer = true
-            deps.settings.realtimeLocalServerPort = port
+            let portToStore = storageLocalPortValue()
+            persistLocalConfiguration(port: portToStore)
             realtimeConnection.retry()
             refreshValidity()
         case .remote:
             let host = sanitizedRemoteHost
-            guard !host.isEmpty else {
-                refreshValidity()
-                return
-            }
-            guard let port = Int(remotePort), (1...65535).contains(port) else {
-                refreshValidity()
-                return
-            }
-            deps.settings.isUsingLocalRealtimeServer = false
-            deps.settings.realtimeRemoteServerHost = host
-            deps.settings.realtimeRemoteServerPort = port
+            let portToStore = storageRemotePortValue()
+            persistRemoteConfiguration(host: host, port: portToStore)
             refreshValidity()
         }
     }
@@ -526,6 +512,8 @@ struct ServerSetupView: View {
         if remoteHost != host {
             remoteHost = host
         }
+        persistRemoteConfiguration(host: host, port: storageRemotePortValue())
+
         guard !host.isEmpty else {
             remoteStatus = .fail
             remoteError = "Remote host is empty"
@@ -535,7 +523,7 @@ struct ServerSetupView: View {
 
         guard let port = Int(remotePort), (1...65535).contains(port) else {
             remoteStatus = .fail
-            remoteError = "Invalid port"
+            remoteError = "Port must be between 1 and 65535"
             refreshValidity()
             return
         }
@@ -558,6 +546,30 @@ struct ServerSetupView: View {
             remoteError = error.localizedDescription
             refreshValidity()
         }
+    }
+
+    private func storageLocalPortValue() -> Int {
+        if let valid = validateLocalPort() {
+            return valid
+        }
+        return Int(localPort) ?? 0
+    }
+
+    private func storageRemotePortValue() -> Int {
+        Int(remotePort) ?? 0
+    }
+
+    @MainActor
+    private func persistLocalConfiguration(port: Int) {
+        deps.settings.isUsingLocalRealtimeServer = true
+        deps.settings.realtimeLocalServerPort = port
+    }
+
+    @MainActor
+    private func persistRemoteConfiguration(host: String, port: Int) {
+        deps.settings.isUsingLocalRealtimeServer = false
+        deps.settings.realtimeRemoteServerHost = host
+        deps.settings.realtimeRemoteServerPort = port
     }
 
     @MainActor
