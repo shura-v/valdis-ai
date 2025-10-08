@@ -1,14 +1,13 @@
 //
-//  RealtimeAgentView.swift
+//  RealtimeAgentConnector.swift
 //  Valdis
 //
-//  Created by super on 06.10.2025.
+//  Created by OpenAI Assistant on 2024-03-31.
 //
-
 
 import SwiftUI
 
-struct RealtimeAgentView<Content: View>: View {
+struct RealtimeAgentConnector<Content: View>: View {
     @EnvironmentObject private var realtimeAgent: RealtimeAgent
     @EnvironmentObject private var deps: AppDependencies
     let content: () -> Content
