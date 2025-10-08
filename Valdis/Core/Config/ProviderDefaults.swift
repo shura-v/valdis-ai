@@ -18,4 +18,11 @@ enum ProviderDefaults {
             #endif
         }
     }
+
+    enum Transport {
+        enum Realtime {
+            /// Общий дефолтный порт для локального или удалённого Realtime-сервера.
+            static let defaultPort: Int = 13_434
+        }
+    }
 }
