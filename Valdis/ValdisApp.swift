@@ -114,7 +114,12 @@ struct ValdisApp: App {
                 applyAppEnvironment(rootView)
             }
             Settings {
-                applyAppEnvironment(setupTabs)
+                applyAppEnvironment(
+                    SelectionContextProvider(shouldBootstrapIfNeeded: false) {
+                        SetupTabsView()
+                            .frame(minWidth: 600, minHeight: 400)
+                    }
+                )
             }
         #else
             WindowGroup("Valdis", id: "valdis") {
@@ -147,13 +152,6 @@ struct ValdisApp: App {
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
-    }
-
-    private var setupTabs: some SwiftUI.View {
-        SelectionContextProvider(shouldBootstrapIfNeeded: false) {
-            SetupTabsView()
-                .frame(minWidth: 600, minHeight: 400)
-        }
     }
 
     @ViewBuilder
