@@ -92,11 +92,8 @@ struct OllamaSetupView: View {
                     Group {
                         if vm.isChecking {
                             ProgressView()
-                                #if os(macOS)
-                                    .controlSize(.small)
-                                #else
-                                    .scaleEffect(0.9)
-                                #endif
+                                .progressViewStyle(.circular)
+                                .controlSize(.small)
                             Text("Let’s see if the beast is awake…")
                                 .foregroundStyle(.secondary)
                         } else {

@@ -113,17 +113,17 @@ struct ServerSetupView: View {
     private var localForm: some View {
         StyledForm {
             Section {
-                HStack {
-                    TextField("Port", text: $localPort)
-                        .submitLabel(.done)
-                        #if os(iOS)
-                            .keyboardType(.numberPad)
-                        #endif
-                        .onChange(of: localPort) { _, new in
-                            localPort = new.filter { $0.isNumber }
-                        }
+                LabeledContent {
+                    HStack() {
+                        TextField("", text: $localPort)
+                            .submitLabel(.done)
+                            #if os(iOS)
+                                .keyboardType(.numberPad)
+                            #endif
+                            .onChange(of: localPort) { _, new in
+                                localPort = new.filter { $0.isNumber }
+                            }
 
-                    #if os(macOS)
                         if localPort != defaultLocalPortString {
                             Button("Set default") {
                                 localPort = defaultLocalPortString
@@ -131,45 +131,50 @@ struct ServerSetupView: View {
                             .font(.caption)
                             .controlSize(.small)
                             .foregroundStyle(.secondary)
+                            .padding(.trailing, 4)
                         }
-                    #endif
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Port")
+
+                        Button {
+                            isShowingLocalTailscaleHelp.toggle()
+                        } label: {
+                            Image(systemName: "questionmark.circle.fill")
+                                .font(.title3)
+                                .symbolRenderingMode(.hierarchical)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Tailscale serve help")
+                        .help(remoteHelpCommand)
+                        .popover(isPresented: $isShowingLocalTailscaleHelp) {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text("Expose your local Realtime server via HTTPS with Tailscale Serve.")
+                                    .font(.headline)
+
+                                Text(remoteHelpCommand)
+                                    .font(.system(.body, design: .monospaced))
+                                    .textSelection(.enabled)
+
+                                Button {
+                                    copyToPasteboard(remoteHelpCommand)
+                                    isShowingLocalTailscaleHelp = false
+                                } label: {
+                                    Label("Copy command", systemImage: "doc.on.doc")
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
+                            .padding(16)
+                            .frame(minWidth: 260)
+                        }
+                    }
                 }
 
                 HStack(spacing: 8) {
-                    Spacer()
-
-                    Button {
-                        isShowingLocalTailscaleHelp.toggle()
-                    } label: {
-                        Image(systemName: "questionmark.circle.fill")
-                            .font(.title)
-                            .symbolRenderingMode(.hierarchical)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Tailscale serve help")
-                    .help(remoteHelpCommand)
-                    .popover(isPresented: $isShowingLocalTailscaleHelp) {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Expose your local Realtime server via HTTPS with Tailscale Serve.")
-                                .font(.headline)
-
-                            Text(remoteHelpCommand)
-                                .font(.system(.body, design: .monospaced))
-                                .textSelection(.enabled)
-
-                            Button {
-                                copyToPasteboard(remoteHelpCommand)
-                                isShowingLocalTailscaleHelp = false
-                            } label: {
-                                Label("Copy command", systemImage: "doc.on.doc")
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                        .padding(16)
-                        .frame(minWidth: 260)
-                    }
-
                     localStatusIndicator
+
+                    Spacer()
 
                     Button("Apply") { applyChanges() }
                         .buttonStyle(.borderedProminent)
@@ -233,6 +238,8 @@ struct ServerSetupView: View {
                             EmptyView()
                         case .checking:
                             ProgressView()
+                                .progressViewStyle(.circular)
+                                .controlSize(.small)
                             Text("Checking if server is awake…")
                                 .foregroundStyle(.secondary)
                         case .ok:
@@ -268,11 +275,8 @@ struct ServerSetupView: View {
         case .connecting:
             HStack(spacing: 6) {
                 ProgressView()
-                    #if os(macOS)
-                        .controlSize(.small)
-                    #else
-                        .scaleEffect(0.85)
-                    #endif
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
                 Text("Starting server…")
                     .foregroundStyle(.secondary)
             }
@@ -360,8 +364,9 @@ struct ServerSetupView: View {
         let nsError = error as NSError
 
         if let localized = (error as? LocalizedError)?.errorDescription,
-           !localized.isEmpty,
-           localized != localPrimaryErrorText {
+            !localized.isEmpty,
+            localized != localPrimaryErrorText
+        {
             return localized
         }
 
@@ -458,7 +463,8 @@ struct ServerSetupView: View {
 
     private func userFacingLocalError(_ error: Error, attemptedPort: Int?) -> String {
         let ns = error as NSError
-        let currentPort: Int = attemptedPort
+        let currentPort: Int =
+            attemptedPort
             ?? Int(localPort)
             ?? deps.settings.realtimeLocalServerPort
 
@@ -471,7 +477,8 @@ struct ServerSetupView: View {
             case Int(EADDRINUSE):
                 return "Port \(currentPort) is already in use. Quit the other Valdis instance or change the port."
             case Int(EPERM):
-                return "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
+                return
+                    "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
             case Int(EACCES):
                 return "Permission denied for port \(currentPort). Try a port above 1024."
             case Int(ECONNREFUSED):
