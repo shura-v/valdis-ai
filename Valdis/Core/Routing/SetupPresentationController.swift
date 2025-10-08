@@ -26,7 +26,7 @@ final class SetupPresentationController: ObservableObject {
             isSheetPresented = true
         #else
             NSApp.activate(ignoringOtherApps: true)
-            NSApp.sendAction(#selector(NSApplication.showPreferencesWindow(_:)), to: nil, from: nil)
+            NSApp.mainMenu?.items.first?.submenu?.performActionForItem(at: 2)
         #endif
     }
 

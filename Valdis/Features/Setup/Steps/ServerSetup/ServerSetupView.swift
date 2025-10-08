@@ -51,9 +51,11 @@ struct ServerSetupView: View {
         SetupContainerView {
             SetupContainerTitle("Realtime server")
 
-            modePicker
-                .padding(.horizontal)
-                .padding(.top, 16)
+            if showsModePicker {
+                modePicker
+                    .padding(.horizontal)
+                    .padding(.top, 16)
+            }
 
             Group {
                 switch mode {
@@ -65,10 +67,6 @@ struct ServerSetupView: View {
             }
             .animation(.easeInOut(duration: 0.2), value: mode)
 
-            applyButton
-                .padding(.horizontal)
-                .padding(.top, 12)
-
             Spacer()
 
             footer
@@ -76,15 +74,20 @@ struct ServerSetupView: View {
         .onAppear(perform: bootstrap)
     }
 
+    @ViewBuilder
     private var modePicker: some View {
-        Picker("Server mode", selection: $mode) {
-            Text("On this device").tag(Mode.local)
-            Text("Remote Mac").tag(Mode.remote)
-        }
-        .pickerStyle(.segmented)
-        .onChange(of: mode) { _, newValue in
-            handleModeChange(newValue)
-        }
+        #if os(iOS)
+            EmptyView()
+        #else
+            Picker("Server mode", selection: $mode) {
+                Text("On this device").tag(Mode.local)
+                Text("Remote Mac").tag(Mode.remote)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: mode) { _, newValue in
+                handleModeChange(newValue)
+            }
+        #endif
     }
 
     private var localForm: some View {
@@ -98,6 +101,15 @@ struct ServerSetupView: View {
                     .onChange(of: localPort) { _, new in
                         localPort = new.filter { $0.isNumber }
                     }
+
+                HStack(spacing: 8) {
+                    Spacer()
+
+                    Button("Apply") { applyChanges() }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!canApplyLocal)
+                }
             }
         }
         .onChange(of: localPort) { _, _ in
@@ -219,14 +231,19 @@ struct ServerSetupView: View {
     @MainActor
     private func bootstrap() {
         let usingLocal = deps.settings.isUsingLocalRealtimeServer
-        mode = usingLocal ? .local : .remote
+        #if os(iOS)
+            let resolvedMode: Mode = .remote
+        #else
+            let resolvedMode: Mode = usingLocal ? .local : .remote
+        #endif
+        mode = resolvedMode
         localPort = String(deps.settings.realtimeLocalServerPort)
         remoteHost = deps.settings.realtimeRemoteServerHost
         remotePort = String(deps.settings.realtimeRemoteServerPort)
 
-        handleModeChange(mode)
+        handleModeChange(resolvedMode)
 
-        if !usingLocal, !remoteHost.isEmpty {
+        if resolvedMode == .remote, !remoteHost.isEmpty {
             Task { await checkRemoteServer() }
         } else {
             refreshValidity()
@@ -245,18 +262,8 @@ struct ServerSetupView: View {
         refreshValidity()
     }
 
-    private var applyButton: some View {
-        HStack {
-            Spacer()
-            Button("Apply") { applyChanges() }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canApply)
-        }
-    }
-
-    private var canApply: Bool {
-        baseValidity && hasPendingChanges
+    private var canApplyLocal: Bool {
+        validateLocalPort() != nil && hasPendingLocalChanges
     }
 
     private var sanitizedRemoteHost: String {
@@ -275,16 +282,32 @@ struct ServerSetupView: View {
     private var hasPendingChanges: Bool {
         switch mode {
         case .local:
-            guard let port = validateLocalPort() else { return true }
-            return !deps.settings.isUsingLocalRealtimeServer
-                || deps.settings.realtimeLocalServerPort != port
+            return hasPendingLocalChanges
         case .remote:
-            guard let port = Int(remotePort), (1...65535).contains(port) else { return true }
-            let host = sanitizedRemoteHost
-            return deps.settings.isUsingLocalRealtimeServer
-                || deps.settings.realtimeRemoteServerHost != host
-                || deps.settings.realtimeRemoteServerPort != port
+            return hasPendingRemoteChanges
         }
+    }
+
+    private var hasPendingLocalChanges: Bool {
+        guard let port = validateLocalPort() else { return true }
+        return !deps.settings.isUsingLocalRealtimeServer
+            || deps.settings.realtimeLocalServerPort != port
+    }
+
+    private var hasPendingRemoteChanges: Bool {
+        guard let port = Int(remotePort), (1...65535).contains(port) else { return true }
+        let host = sanitizedRemoteHost
+        return deps.settings.isUsingLocalRealtimeServer
+            || deps.settings.realtimeRemoteServerHost != host
+            || deps.settings.realtimeRemoteServerPort != port
+    }
+
+    private var showsModePicker: Bool {
+        #if os(iOS)
+            return false
+        #else
+            return true
+        #endif
     }
 
     @MainActor
@@ -364,7 +387,7 @@ struct ServerSetupView: View {
             guard !Task.isCancelled else { return }
             remoteStatus = .ok
             remoteError = nil
-            refreshValidity()
+            applyChanges()
         } catch {
             remoteStatus = .fail
             remoteError = error.localizedDescription
