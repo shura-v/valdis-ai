@@ -68,7 +68,9 @@ final class RealtimeAgent: ObservableObject {
         foregroundObservers = names.map { name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 guard let self else { return }
-                self.handleAppForegrounded()
+                Task { @MainActor in
+                    self.handleAppForegrounded()
+                }
             }
         }
 #endif
@@ -299,7 +301,6 @@ final class RealtimeAgent: ObservableObject {
             case .cellular: return "cellular"
             case .wiredEthernet: return "ethernet"
             case .loopback: return "loopback"
-            case .vpn: return "vpn"
             @unknown default: return "unknown"
             }
         }.sorted()
