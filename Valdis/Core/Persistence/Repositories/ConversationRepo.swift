@@ -17,11 +17,35 @@ actor ConversationRepo {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == targetId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.title = value.title
-            existing.updatedAt = value.updatedAt
-            existing.summary = value.summary
+            existing.lastActivityAt = value.lastActivityAt
             try modelContext.save()
         } else {
             modelContext.insert(value)
+            try modelContext.save()
+        }
+    }
+
+    public func create(title: String? = nil, createdAt: Date = Date()) async throws -> UUID {
+        let conversation = Conversation(
+            id: UUID(),
+            title: title,
+            createdAt: createdAt,
+            lastActivityAt: createdAt
+        )
+        modelContext.insert(conversation)
+        try modelContext.save()
+        return conversation.id
+    }
+
+    public func find(_ id: UUID) async throws -> Conversation? {
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
+        return try modelContext.fetch(fetch).first
+    }
+
+    public func markActivity(conversationId: UUID, at date: Date) async throws {
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == conversationId })
+        if let existing = try modelContext.fetch(fetch).first {
+            existing.lastActivityAt = date
             try modelContext.save()
         }
     }

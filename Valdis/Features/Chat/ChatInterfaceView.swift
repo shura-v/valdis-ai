@@ -2,21 +2,23 @@ import SwiftUI
 
 struct ChatInterfaceView: View {
     @EnvironmentObject var assistantService: AssistantService
-    @State var messages: [ChatMessage] = []
     @State var draft: String = ""
-    @State var pendingAssistantMessageID: UUID?
     @FocusState var composerIsFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            GeometryReader { geometry in
-                ChatConversationView(
-                    messages: $messages,
-                    assistantState: assistantService.state,
-                    availableWidth: geometry.size.width,
-                    availableHeight: geometry.size.height
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            if assistantService.currentConversationId != nil {
+                GeometryReader { geometry in
+                    ChatConversationView(
+                        messages: assistantService.messages,
+                        assistantState: assistantService.state,
+                        availableWidth: geometry.size.width,
+                        availableHeight: geometry.size.height
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
+            } else {
+                Spacer()
             }
         }
         .frame(maxWidth: 960)
@@ -25,9 +27,9 @@ struct ChatInterfaceView: View {
         .safeAreaInset(edge: .bottom) {
             ChatComposerView(
                 text: $draft,
-                isResponding: isResponding,
+                isResponding: assistantService.isResponding,
                 canSend: canSendDraft,
-                canCancel: canCancel,
+                canCancel: assistantService.canCancel,
                 onSend: sendMessage,
                 onCancel: cancelResponse,
                 focus: $composerIsFocused
@@ -39,16 +41,25 @@ struct ChatInterfaceView: View {
                 .padding(.bottom, 24)
             #endif
         }
-        .onAppear {
-            composerIsFocused = true
-            bootstrapFromCurrentState()
-        }
-        .onChange(of: assistantService.currentText) { _, newValue in
-            updateStreamingAssistantMessage(with: newValue)
-        }
-        .onChange(of: assistantService.state) { _, newState in
-            handleAssistantStateChange(newState)
-        }
+        .onAppear { composerIsFocused = true }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func sendMessage() {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        assistantService.sendText(trimmed)
+        draft = ""
+        composerIsFocused = true
+    }
+
+    private func cancelResponse() {
+        assistantService.cancel()
+    }
+
+    private var canSendDraft: Bool {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return assistantService.isResponding == false
     }
 }

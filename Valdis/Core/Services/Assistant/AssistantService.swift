@@ -11,32 +11,32 @@ import Foundation
 @MainActor
 final class AssistantService: ObservableObject {
     enum State: Equatable {
-        case initial
         case idle
-        case speaking
-        case cancelling
+        case loading
         case error(String)
     }
 
-    @Published public private(set) var state: State = .initial
-    @Published public private(set) var currentText: String = ""
+    struct ActiveResponse {
+        let responseId: String
+        let assistantMessageId: UUID
+    }
+
+    @Published private(set) var state: State = .idle
+    @Published private(set) var currentConversationId: UUID?
+    @Published private(set) var messages: [MessageSnapshot] = []
 
     private let agent: RealtimeAgent
-    private let selection: SelectionContext
-    private let history: HistoryWriter
-    private var currentRunId: String?
-    private var cancelledRunIds: Set<String> = []
-    private var pendingUserText: String?
-    private var pendingSelection: RoleSelectionSnapshot<LLMParams>?
+
+    @Published private var activeResponse: ActiveResponse?
+    @Published private var awaitingResponse = false
+    private var pendingHistoryRequestId: UUID?
+    private var responseConversation: [String: UUID] = [:]
 
     init(
-        selection: SelectionContext,
-        agent: RealtimeAgent,
-        historyWriter: HistoryWriter
+        selection _: SelectionContext,
+        agent: RealtimeAgent
     ) {
         self.agent = agent
-        self.selection = selection
-        self.history = historyWriter
 
         agent.onEvent = { [weak self] event in
             Task { @MainActor in
@@ -45,90 +45,239 @@ final class AssistantService: ObservableObject {
         }
         agent.onClose = { [weak self] in
             Task { @MainActor in
+                self?.activeResponse = nil
+                self?.awaitingResponse = false
                 self?.state = .idle
             }
         }
     }
 
-    func sendText(_ text: String, threadId: String? = nil) {
-        state = .speaking
-        currentText = ""
-        pendingUserText = text
-        pendingSelection = selection.llm
-        let ev = ResponseCreateEvent(message: ChatMessage(role: .user, text: text))
-        agent.send(event: ev)
+    func setConversationId(_ id: UUID?) {
+        guard id != currentConversationId else { return }
+
+        activeResponse = nil
+        awaitingResponse = false
+        messages = []
+        currentConversationId = id
+
+        if let id {
+            state = .loading
+            subscribe(to: id, after: nil)
+            requestHistory(for: id)
+        } else {
+            state = .idle
+            sendSessionUpdate(conversationId: nil, after: nil)
+        }
+    }
+
+    func sendText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard !isResponding else { return }
+
+        let messageId = UUID()
+        awaitingResponse = true
+
+        let event = MessageSendEvent(
+            conversation_id: currentConversationId,
+            message_id: messageId,
+            text: trimmed
+        )
+        agent.send(event: event)
     }
 
     func cancel() {
-        guard let runId = currentRunId else { return }
-        state = .cancelling
-        cancelledRunIds.insert(runId)
-        currentRunId = nil
-        pendingUserText = nil
-        pendingSelection = nil
-        currentText = ""
-        let ev = ResponseCancelEvent(response_id: runId)
-        agent.send(event: ev)
-        state = .idle
+        guard let active = activeResponse else { return }
+        agent.send(event: ResponseCancelEvent(response_id: active.responseId))
+        activeResponse = nil
+        awaitingResponse = false
+    }
+
+    var isResponding: Bool {
+        awaitingResponse || activeResponse != nil
+    }
+
+    var canCancel: Bool {
+        activeResponse != nil
+    }
+
+    private func requestHistory(for conversationId: UUID) {
+        let requestId = UUID()
+        pendingHistoryRequestId = requestId
+        let event = ConversationHistoryRequestEvent(
+            request_id: requestId,
+            conversation_id: conversationId
+        )
+        agent.send(event: event)
+    }
+
+    private func subscribe(to conversationId: UUID, after messageId: UUID?) {
+        sendSessionUpdate(conversationId: conversationId, after: messageId)
+    }
+
+    private func sendSessionUpdate(conversationId: UUID?, after: UUID?) {
+        let event = SessionUpdateEvent(
+            conversation_id: conversationId,
+            after_message_id: after
+        )
+        agent.send(event: event)
     }
 
     private func handle(event: RealtimeEvent) {
         switch type(of: event).eventType {
-        case .responseCreated:
-            if let ev = event as? ResponseCreatedEvent {
-                guard cancelledRunIds.contains(ev.response_id) == false else {
-                    cancelledRunIds.remove(ev.response_id)
-                    return
+        case .conversationCreated:
+            guard let created = event as? ConversationCreatedEvent else { return }
+            currentConversationId = created.conversation_id
+            state = .loading
+            subscribe(to: created.conversation_id, after: nil)
+            requestHistory(for: created.conversation_id)
+        case .conversationHistoryResult:
+            guard let result = event as? ConversationHistoryResultEvent else { return }
+            guard result.request_id == pendingHistoryRequestId else { return }
+            guard result.conversation_id == currentConversationId else { return }
+            pendingHistoryRequestId = nil
+            messages = result.messages
+                .map { $0.toSnapshot() }
+                .sorted(by: Self.compareMessages)
+            if let lastId = messages.last?.id {
+                subscribe(to: result.conversation_id, after: lastId)
+            }
+            state = .idle
+        case .messageCreated:
+            guard let created = event as? MessageCreatedEvent else { return }
+            guard created.conversation_id == currentConversationId else { return }
+            upsertMessage(created.message.toSnapshot())
+        case .messageUpdated:
+            guard let updated = event as? MessageUpdatedEvent else { return }
+            guard updated.conversation_id == currentConversationId else { return }
+            let message = updated.message.toSnapshot()
+            upsertMessage(message)
+            if message.role == .assistant {
+                if let active = activeResponse, active.assistantMessageId == message.id {
+                    switch message.state {
+                    case .complete, .cancelled:
+                        activeResponse = nil
+                        awaitingResponse = false
+                    case .error:
+                        activeResponse = nil
+                        awaitingResponse = false
+                    case .streaming:
+                        break
+                    }
+                } else if awaitingResponse {
+                    switch message.state {
+                    case .complete, .cancelled:
+                        awaitingResponse = false
+                    case .error:
+                        awaitingResponse = false
+                    case .streaming:
+                        break
+                    }
                 }
-                currentRunId = ev.response_id
+            }
+        case .responseStarted:
+            guard let started = event as? ResponseStartedEvent else { return }
+            responseConversation[started.response_id] = started.conversation_id
+            if started.conversation_id == currentConversationId {
+                activeResponse = ActiveResponse(
+                    responseId: started.response_id,
+                    assistantMessageId: started.assistant_message_id
+                )
+                awaitingResponse = false
             }
         case .responseOutputText:
-            if let ev = event as? ResponseOutputTextEvent {
-                guard ev.response_id == currentRunId else { return }
-                currentText = ev.text
+            guard let output = event as? ResponseOutputTextEvent else { return }
+            guard let conversationId = responseConversation[output.response_id], conversationId == currentConversationId else {
+                return
             }
+            guard let active = activeResponse, active.responseId == output.response_id else { return }
+            updateAssistantMessageText(messageId: active.assistantMessageId, text: output.text)
         case .responseCompleted:
-            if let ev = event as? ResponseCompletedEvent {
-                if cancelledRunIds.remove(ev.response_id) != nil {
-                    return
+            guard let completed = event as? ResponseCompletedEvent else { return }
+            guard let conversationId = responseConversation[completed.response_id] else { return }
+            responseConversation.removeValue(forKey: completed.response_id)
+            if conversationId == currentConversationId {
+                if let active = activeResponse, active.responseId == completed.response_id {
+                    activeResponse = nil
                 }
-                guard ev.response_id == currentRunId else { return }
-                state = .idle
-                currentRunId = nil
-                persistHistoryIfNeeded()
+                awaitingResponse = false
             }
-        case .error, .responseError:
-            if let ev = event as? ErrorEvent {
-                state = .error(ev.humanMessage())
-            } else if let ev = event as? ResponseErrorEvent {
-                state = .error("Assistant run failed for response \(ev.response_id)")
+        case .responseCancelled:
+            guard let cancelled = event as? ResponseCancelledEvent else { return }
+            let conversationId = responseConversation[cancelled.response_id]
+            responseConversation.removeValue(forKey: cancelled.response_id)
+            if conversationId == currentConversationId {
+                if let active = activeResponse, active.responseId == cancelled.response_id {
+                    activeResponse = nil
+                }
+                awaitingResponse = false
             }
-            currentRunId = nil
-            pendingUserText = nil
-            pendingSelection = nil
+        case .responseError:
+            guard let error = event as? ResponseErrorEvent else { return }
+            let conversationId = responseConversation[error.response_id]
+            responseConversation.removeValue(forKey: error.response_id)
+            if conversationId == currentConversationId {
+                if let active = activeResponse, active.responseId == error.response_id {
+                    applyError(payload: error.error, to: active.assistantMessageId)
+                    activeResponse = nil
+                }
+                awaitingResponse = false
+            }
+        case .error:
+            guard let err = event as? ErrorEvent else { return }
+            if state == .loading {
+                awaitingResponse = false
+                state = .error(err.error.humanMessage())
+            }
         default:
             break
         }
     }
 
-    private func persistHistoryIfNeeded() {
-        guard let userText = pendingUserText else { return }
-        let assistantText = currentText
-        if assistantText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            pendingUserText = nil
-            pendingSelection = nil
-            return
+    private func upsertMessage(_ message: MessageSnapshot) {
+        if let index = messages.firstIndex(where: { $0.id == message.id }) {
+            messages[index] = message
+        } else {
+            messages.append(message)
         }
-        let selectionSnapshot = pendingSelection
-        pendingUserText = nil
-        pendingSelection = nil
+        messages.sort(by: Self.compareMessages)
+    }
 
-        Task {
-            try? await history.record(
-                userText: userText,
-                assistantText: assistantText,
-                selection: selectionSnapshot
-            )
+    private func updateAssistantMessageText(messageId: UUID, text: String) {
+        guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        let original = messages[index]
+        messages[index] = MessageSnapshot(
+            id: original.id,
+            conversationId: original.conversationId,
+            role: original.role,
+            text: text,
+            state: original.state,
+            createdAt: original.createdAt,
+            updatedAt: Date(),
+            error: original.error
+        )
+    }
+
+    private func applyError(payload: RealtimeErrorPayload, to messageId: UUID) {
+        guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        let original = messages[index]
+        let error = MessageError(message: payload.message, details: payload.details)
+        messages[index] = MessageSnapshot(
+            id: original.id,
+            conversationId: original.conversationId,
+            role: original.role,
+            text: original.text,
+            state: .error,
+            createdAt: original.createdAt,
+            updatedAt: Date(),
+            error: error
+        )
+    }
+
+    private static func compareMessages(_ lhs: MessageSnapshot, _ rhs: MessageSnapshot) -> Bool {
+        if lhs.createdAt == rhs.createdAt {
+            return lhs.id.uuidString < rhs.id.uuidString
         }
+        return lhs.createdAt < rhs.createdAt
     }
 }

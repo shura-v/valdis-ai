@@ -75,13 +75,13 @@ final class LLMSetupService {
                     case let ok as ModelsListResultEvent:
                         return ok.request_id == requestId
                     case let er as ErrorEvent:
-                        return er.details["request_id"] == requestId
+                        return er.error.details["request_id"] == requestId
                     default:
                         return false
                     }
                 },
                 mapError: { ev in
-                    if let er = ev as? ErrorEvent, er.details["request_id"] == requestId {
+                    if let er = ev as? ErrorEvent, er.error.details["request_id"] == requestId {
                         return SetupProbeError.generic
                     }
                     return nil
@@ -147,13 +147,13 @@ final class LLMSetupService {
                 case let ok as SetupProviderProbeResultEvent:
                     return ok.request_id == requestId
                 case let er as ErrorEvent:
-                    return er.details["request_id"] == requestId
+                    return er.error.details["request_id"] == requestId
                 default:
                     return false
                 }
             },
             mapError: { ev in
-                if let er = ev as? ErrorEvent, er.details["request_id"] == requestId {
+                if let er = ev as? ErrorEvent, er.error.details["request_id"] == requestId {
                     return SetupProbeError.generic
                 }
                 return nil
@@ -176,7 +176,7 @@ final class LLMSetupService {
             guard let result = event as? SetupProviderProbeResultEvent
             else { return }
             onProbeResult(result)
-        case .responseError:
+        case .error:
             guard let err = event as? ErrorEvent else { return }
             onProbeError(err)
         default:
@@ -207,11 +207,11 @@ final class LLMSetupService {
     }
 
     private func onProbeError(_ err: ErrorEvent) {
-        Self.log.error("Setup ERROR msg=\(err.message, privacy: .public)")
+        Self.log.error("Setup ERROR msg=\(err.error.message, privacy: .public)")
         status.phase = .error
         status.isBusy = false
         status.isValid = false
-        status.errorMessage = err.message
+        status.errorMessage = err.error.humanMessage()
         inflightRequestId = nil
     }
 

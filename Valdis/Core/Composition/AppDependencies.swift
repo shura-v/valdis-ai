@@ -30,11 +30,6 @@ final class AppDependencies: ObservableObject {
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
 
-    lazy var historyWriter = HistoryWriter(
-        conversations: conversations,
-        messages: messages
-    )
-
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
         if selection.llmProvider == nil {
             let connection: ConnectionType
