@@ -434,8 +434,6 @@ final class AssistantService: ObservableObject {
         case .responseCompleted:
             guard let completed = event as? ResponseCompletedEvent else { return }
             let conversationId = conversationId(for: completed.response_id)
-            if let messageId = responseAssistantMessages.removeValue(forKey: completed.response_id) {
-            }
             clearRequestContext(forResponseId: completed.response_id)
             if conversationMatchesCurrent(conversationId) {
                 clearAwaitingResponse(for: conversationId)
@@ -444,8 +442,6 @@ final class AssistantService: ObservableObject {
         case .responseCancelled:
             guard let cancelled = event as? ResponseCancelledEvent else { return }
             let conversationId = conversationId(for: cancelled.response_id)
-            if let messageId = responseAssistantMessages.removeValue(forKey: cancelled.response_id) {
-            }
             clearRequestContext(forResponseId: cancelled.response_id)
             if conversationMatchesCurrent(conversationId) {
                 clearAwaitingResponse(for: conversationId)
