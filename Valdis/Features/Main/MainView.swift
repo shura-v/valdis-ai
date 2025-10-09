@@ -53,12 +53,34 @@ struct MainView: View {
         #endif
     }
 
+    @ViewBuilder
     private var sidebarToggleButton: some View {
-        ToggleSidebarButton {
-            Image(systemName: isSidebarVisible ? "sidebar.leading" : "sidebar.trailing")
+        if #available(iOS 17.0, *) {
+            ToggleSidebarButton {
+                sidebarToggleLabel
+            }
+            .accessibilityLabel("Toggle sidebar")
+        } else {
+            Button(action: toggleSidebarVisibility) {
+                sidebarToggleLabel
+            }
+            .accessibilityLabel("Toggle sidebar")
         }
-        .accessibilityLabel("Toggle sidebar")
-        .help("Toggle sidebar")
+    }
+
+    private var sidebarToggleLabel: some View {
+        Image(systemName: isSidebarVisible ? "sidebar.leading" : "sidebar.trailing")
+    }
+
+    private func toggleSidebarVisibility() {
+        withAnimation {
+            switch columnVisibility {
+            case .all:
+                columnVisibility = .detailOnly
+            default:
+                columnVisibility = .all
+            }
+        }
     }
 
     private func configureInitialVisibility() {
