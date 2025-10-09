@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct ChatListView: View {
-    @EnvironmentObject private var assistantService: AssistantService
+    @Environment(\.assistantService) private var assistantService
+    @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
+    @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
     @State private var renamingConversation: AssistantService.ConversationSummary?
     @State private var deletingConversation: AssistantService.ConversationSummary?
     
@@ -53,10 +55,10 @@ struct ChatListView: View {
 
     @ViewBuilder
     private var content: some View {
-        let conversations = assistantService.conversations
+        let conversations = conversationListStore.conversations
 
         if conversations.isEmpty {
-            switch assistantService.conversationListState {
+            switch conversationListStore.state {
             case .loading:
                 loadingState
             case .error(let message):
@@ -70,7 +72,7 @@ struct ChatListView: View {
                     ForEach(conversations, id: \.id) { conversation in
                         ChatListRow(
                             conversation: conversation,
-                            isSelected: assistantService.currentConversationId == conversation.id,
+                            isSelected: conversationStore.currentConversationId == conversation.id,
                             onSelect: {
                                 assistantService.setConversationId(conversation.id)
                                 #if os(iOS)
@@ -88,7 +90,7 @@ struct ChatListView: View {
                 }
                 .padding(.vertical, 4)
                 .overlay(alignment: .top) {
-                    if case .loading = assistantService.conversationListState {
+                    if case .loading = conversationListStore.state {
                         ProgressView()
                             .progressViewStyle(.circular)
                             .padding(.top, 8)

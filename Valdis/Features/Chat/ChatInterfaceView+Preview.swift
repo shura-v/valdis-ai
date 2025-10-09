@@ -13,7 +13,10 @@ struct ChatInterfaceView_Previews: PreviewProvider {
 
         var body: some View {
             ChatInterfaceView()
-                .environmentObject(container.assistantService)
+                .environment(\.assistantService, container.assistantService)
+                .environmentObject(container.conversationStore)
+                .environmentObject(container.conversationListStore)
+                .environmentObject(container.composerStore)
         }
     }
 }
@@ -21,6 +24,9 @@ struct ChatInterfaceView_Previews: PreviewProvider {
 @MainActor
 private final class ChatInterfacePreviewContainer: ObservableObject {
     let assistantService: AssistantService
+    let conversationStore: AssistantService.ConversationStore
+    let conversationListStore: AssistantService.ConversationListStore
+    let composerStore: AssistantService.ComposerStore
 
     private let selection = SelectionContext()
     private let agent = RealtimeAgent()
@@ -37,7 +43,19 @@ private final class ChatInterfacePreviewContainer: ObservableObject {
         )
         conversationRepo = ConversationRepo(modelContainer: modelContainer)
         messageRepo = MessageRepo(modelContainer: modelContainer)
-        assistantService = AssistantService(selection: selection, agent: agent)
+        let conversationStore = AssistantService.ConversationStore()
+        let conversationListStore = AssistantService.ConversationListStore()
+        let composerStore = AssistantService.ComposerStore()
+        assistantService = AssistantService(
+            selection: selection,
+            agent: agent,
+            conversationStore: conversationStore,
+            conversationListStore: conversationListStore,
+            composerStore: composerStore
+        )
+        self.conversationStore = conversationStore
+        self.conversationListStore = conversationListStore
+        self.composerStore = composerStore
     }
 }
 #endif

@@ -11,7 +11,8 @@ struct MainView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var modalRouter: ModalRouter
     @EnvironmentObject private var setupPresentation: SetupPresentationController
-    @EnvironmentObject private var assistantService: AssistantService
+    @Environment(\.assistantService) private var assistantService
+    @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
     @EnvironmentObject private var healthCheck: SetupHealthCheck
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -148,7 +149,7 @@ struct MainView: View {
     // MARK: - Computed Properties
     
     private var hasActiveConversation: Bool {
-        assistantService.currentConversationId != nil
+        conversationStore.currentConversationId != nil
     }
 
     // MARK: - Helper Methods
