@@ -1,46 +1,61 @@
-import SwiftData
 import SwiftUI
 
 struct ChatListView: View {
     @EnvironmentObject private var assistantService: AssistantService
 
-    @Query(
-        sort: [
-            SortDescriptor(\Conversation.lastActivityAt, order: .reverse),
-            SortDescriptor(\Conversation.createdAt, order: .reverse)
-        ]
-    )
-    private var conversations: [Conversation]
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
 
-            if conversations.isEmpty {
-                emptyState
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(conversations, id: \.id) { conversation in
-                            ChatListRow(
-                                conversation: conversation,
-                                isSelected: assistantService.currentConversationId == conversation.id
-                            ) {
-                                assistantService.setConversationId(conversation.id)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
+            content
         }
         .padding(.horizontal, 16)
+        .task {
+            assistantService.loadConversationListIfNeeded()
+        }
     }
 
     private var header: some View {
         Text("Chats")
             .font(.headline)
             .foregroundStyle(.primary)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        let conversations = assistantService.conversations
+
+        if conversations.isEmpty {
+            switch assistantService.conversationListState {
+            case .loading:
+                loadingState
+            case .error(let message):
+                errorState(message: message)
+            case .idle:
+                emptyState
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(conversations, id: \.id) { conversation in
+                        ChatListRow(
+                            conversation: conversation,
+                            isSelected: assistantService.currentConversationId == conversation.id
+                        ) {
+                            assistantService.setConversationId(conversation.id)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                .overlay(alignment: .top) {
+                    if case .loading = assistantService.conversationListState {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .padding(.top, 8)
+                    }
+                }
+            }
+        }
     }
 
     private var emptyState: some View {
@@ -55,10 +70,38 @@ struct ChatListView: View {
         }
         .padding(.vertical, 12)
     }
+
+    private var loadingState: some View {
+        VStack(alignment: .center, spacing: 8) {
+            ProgressView()
+                .progressViewStyle(.circular)
+            Text("Loading conversations…")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+    }
+
+    private func errorState(message: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+
+            Button("Retry") {
+                assistantService.reloadConversationList()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+    }
 }
 
 private struct ChatListRow: View {
-    let conversation: Conversation
+    let conversation: AssistantService.ConversationSummary
     let isSelected: Bool
     let onSelect: () -> Void
 

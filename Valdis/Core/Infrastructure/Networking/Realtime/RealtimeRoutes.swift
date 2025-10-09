@@ -54,6 +54,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .sessionUpdate:
             guard let ev = event as? SessionUpdateEvent else { return }
             try await handleSessionUpdate(ev, connectionId: connectionId, ws: ws)
+        case .conversationsListRequest:
+            guard let ev = event as? ConversationsListRequestEvent else { return }
+            try await handleConversationsListRequest(ev, ws: ws)
         case .responseCancel:
             guard let ev = event as? ResponseCancelEvent else { return }
             try await handleResponseCancel(ev, connectionId: connectionId)
@@ -162,8 +165,19 @@ final class RealtimeRoutes: @unchecked Sendable {
                     conversationId: conversationId,
                     assistantMessageId: assistantMessage.id
                 )
-                let created = ConversationCreatedEvent(conversation_id: conversationId)
+                let snapshot = try await deps.conversations.snapshot(conversationId)
+                    ?? ConversationSnapshot(
+                        id: conversationId,
+                        title: nil,
+                        createdAt: now,
+                        lastActivityAt: now
+                    )
+                let created = ConversationCreatedEvent(
+                    conversation_id: conversationId,
+                    conversation: ConversationDTO(snapshot: snapshot)
+                )
                 try await ws.send(RealtimeEventCodec.encodeString(created))
+                await broadcastToAllConnections(created, excluding: connectionId)
                 let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
                 let assistantDTO = MessageDTO(snapshot: assistantMessage.toSnapshot())
                 try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
@@ -193,6 +207,28 @@ final class RealtimeRoutes: @unchecked Sendable {
                 msg: "Failed to load history",
                 ws: ws,
                 details: ["conversation_id": event.conversation_id.uuidString]
+            )
+        }
+    }
+
+    private func handleConversationsListRequest(_ event: ConversationsListRequestEvent, ws: WebSocket) async throws {
+        do {
+            let snapshots = try await deps.conversations.listOrderedByActivity()
+            let dto = snapshots.map(ConversationDTO.init)
+            let result = ConversationsListResultEvent(
+                request_id: event.request_id,
+                conversations: dto
+            )
+            try await ws.send(RealtimeEventCodec.encodeString(result))
+        } catch {
+            await sendError(
+                msg: "Failed to list conversations",
+                ws: ws,
+                details: [
+                    "error": String(describing: error),
+                    "request_id": event.request_id.uuidString,
+                    "type": RealtimeEventType.conversationsListRequest.rawValue
+                ]
             )
         }
     }
@@ -433,6 +469,19 @@ final class RealtimeRoutes: @unchecked Sendable {
                 } catch {
                     await socketStore.remove(id: connectionId)
                 }
+            }
+        }
+    }
+
+    private func broadcastToAllConnections(_ event: RealtimeEvent, excluding: UUID? = nil) async {
+        guard let payload = try? RealtimeEventCodec.encodeString(event) else { return }
+        let sockets = await socketStore.allSockets()
+        for (connectionId, socket) in sockets {
+            if let excluding, excluding == connectionId { continue }
+            do {
+                try await socket.send(payload)
+            } catch {
+                await socketStore.remove(id: connectionId)
             }
         }
     }
