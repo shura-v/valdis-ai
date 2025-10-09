@@ -1,5 +1,5 @@
 //
-//  RealtimeConnector.swift
+//  RealtimeServerConnector.swift
 //  Valdis
 //
 //  Created by OpenAI Assistant on 2024-03-31.
@@ -7,49 +7,10 @@
 
 import SwiftUI
 
-@MainActor
-final class RealtimeConnectionContext: ObservableObject {
-    enum Status: Equatable {
-        case idle
-        case connecting
-        case error
-    }
 
-    @Published private(set) var status: Status = .idle
-    @Published private(set) var lastError: Error?
-    @Published private(set) var lastAttemptPort: Int?
-
-    fileprivate var retryAction: (() -> Void)?
-
-    func retry() {
-        retryAction?()
-    }
-
-    fileprivate func setConnecting(attemptedPort: Int?) {
-        status = .connecting
-        lastError = nil
-        lastAttemptPort = attemptedPort
-    }
-
-    fileprivate func setIdle() {
-        status = .idle
-        lastError = nil
-    }
-
-    fileprivate func setError(_ error: Error, attemptedPort: Int?) {
-        status = .error
-        lastError = error
-        lastAttemptPort = attemptedPort
-    }
-
-    fileprivate func clearRetryAction() {
-        retryAction = nil
-    }
-}
-
-struct RealtimeConnector<Content: View>: View {
+struct RealtimeServerConnector<Content: View>: View {
     @EnvironmentObject private var deps: AppDependencies
-    @ObservedObject private var context: RealtimeConnectionContext
+    @ObservedObject private var context: RealtimeServerConnectionContext
     private let realtimeServer: RealtimeServerManager
     private let content: () -> Content
 
@@ -58,7 +19,7 @@ struct RealtimeConnector<Content: View>: View {
 
     init(
         server: RealtimeServerManager,
-        context: RealtimeConnectionContext,
+        context: RealtimeServerConnectionContext,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.realtimeServer = server

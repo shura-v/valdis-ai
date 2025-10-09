@@ -25,7 +25,7 @@ struct ValdisApp: App {
     @StateObject private var assistantService: AssistantService
     @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
-    @StateObject private var realtimeConnection: RealtimeConnectionContext
+    @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
 
     private let realtimeServer: RealtimeServerManager
@@ -61,7 +61,7 @@ struct ValdisApp: App {
 
             let realtimeAgent = RealtimeAgent()
             _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
-            let connectionContext = RealtimeConnectionContext()
+            let connectionContext = RealtimeServerConnectionContext()
             _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
             let appRouter = AppRouter(settings: appDeps.settings)
@@ -131,7 +131,7 @@ struct ValdisApp: App {
     @ViewBuilder
     var rootView: some SwiftUI.View {
         AppRootContainer {
-            RealtimeConnector(server: realtimeServer, context: realtimeConnection) {
+            RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
                 RealtimeAgentConnector {
                     SelectionContextProvider(shouldBootstrapIfNeeded: true) {
                         RootView()

@@ -1,0 +1,47 @@
+//
+//  RealtimeServerConnectionContext.swift
+//  Valdis
+//
+//  Created by super on 09.10.2025.
+//
+import SwiftUI
+
+@MainActor
+final class RealtimeServerConnectionContext: ObservableObject {
+    enum Status: Equatable {
+        case idle
+        case connecting
+        case error
+    }
+
+    @Published private(set) var status: Status = .idle
+    @Published private(set) var lastError: Error?
+    @Published private(set) var lastAttemptPort: Int?
+
+    var retryAction: (() -> Void)?
+
+    func retry() {
+        retryAction?()
+    }
+
+    func setConnecting(attemptedPort: Int?) {
+        status = .connecting
+        lastError = nil
+        lastAttemptPort = attemptedPort
+    }
+
+    func setIdle() {
+        status = .idle
+        lastError = nil
+    }
+
+    func setError(_ error: Error, attemptedPort: Int?) {
+        status = .error
+        lastError = error
+        lastAttemptPort = attemptedPort
+    }
+
+    func clearRetryAction() {
+        retryAction = nil
+    }
+}
