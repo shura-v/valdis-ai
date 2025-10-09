@@ -158,9 +158,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
     private func scheduleReconnect(url: URL) {
         reconnectWorkItem?.cancel()
         reconnectAttempts += 1
-        let exponent = max(0, reconnectAttempts - 1)
-        let maxDelay: Double = 30
-        let delay = min(pow(2.0, Double(exponent)), maxDelay)
+        let delay: Double = 2
         let work = DispatchWorkItem { [weak self] in
             self?.connect(url: url)
         }
