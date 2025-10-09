@@ -78,9 +78,14 @@ public final class SetupHealthCheck: ObservableObject {
     deinit { task?.cancel() }
 
     private func makeItems() -> [SetupHealthItem] {
-        let serverItem = SetupHealthItem(title: "Realtime server", symbolSystemName: "macmini.fill") { [weak self] in
-            guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
-            return await self.checkServer()
+        var items: [SetupHealthItem] = []
+
+        if deps.settings.isUsingLocalRealtimeServer {
+            let serverItem = SetupHealthItem(title: "Realtime server", symbolSystemName: "macmini.fill") { [weak self] in
+                guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
+                return await self.checkServer()
+            }
+            items.append(serverItem)
         }
 
         let providerItem = SetupHealthItem(title: "LLM provider", symbolSystemName: "compass.drawing") { [weak self] in
@@ -88,8 +93,7 @@ public final class SetupHealthCheck: ObservableObject {
             return await self.checkProvider()
         }
 
-        return [
-            serverItem,
+        items.append(contentsOf: [
             providerItem,
             SetupHealthItem(title: "Model", symbolSystemName: "brain.fill") { [weak self] in
                 guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
@@ -103,7 +107,9 @@ public final class SetupHealthCheck: ObservableObject {
                 guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
                 return await self.checkTTS()
             }
-        ]
+        ])
+
+        return items
     }
 
     func checkProvider() async -> Result<Void, Error> {
