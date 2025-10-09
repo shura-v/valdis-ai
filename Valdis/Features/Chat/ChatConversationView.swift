@@ -7,8 +7,6 @@ struct ChatConversationView: View {
     let onRetry: (MessageSnapshot) -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
 
-    @State private var hasInitiallyScrolled = false
-
     var body: some View {
         Group {
             switch assistantState {
@@ -60,13 +58,9 @@ struct ChatConversationView: View {
                 .background(.clear)
                 .onChange(of: messages.last?.id) { previousId, newId in
                     guard let newId, newId != previousId else { return }
-                    withAnimation(.easeOut(duration: 0.3)) {
-                        proxy.scrollTo(newId, anchor: .bottom)
-                    }
+                    proxy.scrollTo(newId, anchor: .bottom)
                 }
                 .onAppear {
-                    guard hasInitiallyScrolled == false else { return }
-                    hasInitiallyScrolled = true
                     proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                 }
             }
