@@ -9,7 +9,10 @@
 import SwiftUI
 
 struct MainView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
 
     private var isSidebarVisible: Bool {
         columnVisibility != .detailOnly
@@ -23,6 +26,10 @@ struct MainView: View {
             ChatInterfaceView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .navigationTitle("Chat")
+        }
+        .onAppear(perform: configureInitialVisibility)
+        .onChange(of: horizontalSizeClass) { newValue in
+            configureInitialVisibility(for: newValue)
         }
         .toolbar { toolbarContent }
     }
@@ -49,5 +56,21 @@ struct MainView: View {
         }
         .accessibilityLabel("Toggle sidebar")
         .help("Toggle sidebar")
+    }
+
+    private func configureInitialVisibility() {
+        configureInitialVisibility(for: horizontalSizeClass)
+    }
+
+    private func configureInitialVisibility(for sizeClass: UserInterfaceSizeClass?) {
+        guard lastConfiguredSizeClass != sizeClass else { return }
+
+        lastConfiguredSizeClass = sizeClass
+
+        if sizeClass == .compact {
+            columnVisibility = .detailOnly
+        } else {
+            columnVisibility = .all
+        }
     }
 }
