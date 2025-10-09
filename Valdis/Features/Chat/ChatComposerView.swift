@@ -40,13 +40,19 @@ struct ChatComposerView: View {
                 .disabled(isResponding ? !canCancel : !canSend)
             }
         }
-        .padding(12)
+        #if os(iOS)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+        #else
+        .padding(.vertical, 12)
+        #endif
+        .padding(.horizontal, 12)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.thinMaterial)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.regularMaterial)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.secondary.opacity(0.15), lineWidth: 1)
         )
     }

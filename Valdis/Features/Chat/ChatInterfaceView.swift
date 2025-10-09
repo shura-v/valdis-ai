@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatInterfaceView: View {
     @EnvironmentObject var assistantService: AssistantService
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var drafts: [DraftKey: String] = [:]
     @FocusState var composerIsFocused: Bool
 
@@ -47,6 +48,20 @@ struct ChatInterfaceView: View {
         }
         .onAppear { composerIsFocused = true }
         .scrollDismissesKeyboard(.interactively)
+        .if(shouldShowTitle) { view in
+            view.navigationTitle(assistantService.currentConversationTitle)
+        }
+        #if !os(macOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private var shouldShowTitle: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return horizontalSizeClass != .compact
+        #endif
     }
 
     private func sendMessage() {
@@ -103,5 +118,16 @@ extension ChatInterfaceView {
     fileprivate enum DraftKey: Hashable {
         case existing(UUID)
         case newConversation
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func `if`<Content: View>(_ condition: Bool, transform: (Self) -> Content) -> some View {
+        if condition {
+            transform(self)
+        } else {
+            self
+        }
     }
 }

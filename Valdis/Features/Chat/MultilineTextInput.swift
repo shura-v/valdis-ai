@@ -22,6 +22,7 @@ struct MultilineTextInput: View {
     @ViewBuilder
     private func baseEditor(textBinding: Binding<String>, disabled: Bool) -> some View {
         TextEditor(text: textBinding)
+            .padding(0)
             .font(.system(size: 15))
             .lineSpacing(4)
             .scrollContentBackground(.hidden)
