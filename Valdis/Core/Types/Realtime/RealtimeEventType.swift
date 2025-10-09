@@ -113,6 +113,8 @@ struct MessageSendEvent: RealtimeEvent {
 
     let conversation_id: UUID?
     let message_id: UUID
+    let assistant_message_id: UUID
+    let response_id: String
     let text: String
 }
 

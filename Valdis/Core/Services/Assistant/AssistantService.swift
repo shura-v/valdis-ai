@@ -10,6 +10,8 @@ import Foundation
 
 @MainActor
 final class AssistantService: ObservableObject {
+    /// This service orchestrates realtime interactions for multiple conversations at once,
+    /// so every piece of transient state must be scoped per conversation (e.g. stored in maps).
     enum State: Equatable {
         case idle
         case loading
@@ -28,16 +30,17 @@ final class AssistantService: ObservableObject {
     }
 
     @Published private var awaitingResponseKeys: Set<AwaitingKey> = []
-    @Published private(set) var latestResponseId: String?
-    private var awaitingResponseTimeoutTask: Task<Void, Never>?
-    private var pendingCancellationConversationIds: Set<UUID> = []
+    private var awaitingResponseTimeoutTasks: [AwaitingKey: Task<Void, Never>] = [:]
     private var pendingHistoryRequestId: UUID?
-    /// Maps a response id to the conversation it belongs to so we can resolve cancel events.
-    private var responseConversation: [String: UUID] = [:]
+    private struct RequestContext {
+        var conversationId: UUID?
+        let userMessageId: UUID
+        let assistantMessageId: UUID
+        let userText: String
+    }
+    private var requestContextsByResponseId: [String: RequestContext] = [:]
     /// Maps a response id to the assistant message streaming that response for quick lookups.
     private var responseAssistantMessages: [String: UUID] = [:]
-    /// Reverse lookup to find the active response id for a given assistant message id.
-    private var assistantMessageResponses: [UUID: String] = [:]
 
     init(
         selection _: SelectionContext,
@@ -53,11 +56,9 @@ final class AssistantService: ObservableObject {
         agent.onClose = { [weak self] in
             Task { @MainActor in
                 self?.clearAllAwaitingResponses()
-                self?.latestResponseId = nil
                 self?.state = .idle
-                self?.responseConversation.removeAll()
                 self?.responseAssistantMessages.removeAll()
-                self?.assistantMessageResponses.removeAll()
+                self?.requestContextsByResponseId.removeAll()
             }
         }
     }
@@ -66,14 +67,10 @@ final class AssistantService: ObservableObject {
         guard id != currentConversationId else { return }
 
         clearAllAwaitingResponses()
-        cancelAwaitingTimeout()
-        pendingCancellationConversationIds.removeAll()
         messages = []
         currentConversationId = id
-        latestResponseId = nil
-        responseConversation.removeAll()
         responseAssistantMessages.removeAll()
-        assistantMessageResponses.removeAll()
+        requestContextsByResponseId.removeAll()
 
         if let id {
             state = .loading
@@ -90,38 +87,129 @@ final class AssistantService: ObservableObject {
         guard !trimmed.isEmpty else { return }
         guard !isResponding else { return }
 
-        let messageId = UUID()
-        markAwaitingResponse(for: currentConversationId)
-        if let conversationId = currentConversationId {
-            pendingCancellationConversationIds.remove(conversationId)
-        }
-        scheduleAwaitingTimeout(for: currentConversationId)
+        let userMessageId = UUID()
+        let assistantMessageId = UUID()
+        let responseId = UUID().uuidString
+        let now = Date()
+        let assistantCreatedAt = now.addingTimeInterval(0.001)
+        let conversationId = currentConversationId
+        let snapshotConversationId = conversationId ?? .null
+
+        let userSnapshot = MessageSnapshot(
+            id: userMessageId,
+            conversationId: snapshotConversationId,
+            role: .user,
+            text: trimmed,
+            state: .complete,
+            createdAt: now,
+            updatedAt: now,
+            error: nil
+        )
+        let assistantSnapshot = MessageSnapshot(
+            id: assistantMessageId,
+            conversationId: snapshotConversationId,
+            role: .assistant,
+            text: "",
+            state: .streaming,
+            createdAt: assistantCreatedAt,
+            updatedAt: assistantCreatedAt,
+            error: nil
+        )
+
+        upsertMessage(userSnapshot)
+        upsertMessage(assistantSnapshot)
+
+        markAwaitingResponse(for: conversationId)
+        scheduleAwaitingTimeout(for: conversationId)
+
+        responseAssistantMessages[responseId] = assistantMessageId
+
+        requestContextsByResponseId[responseId] = RequestContext(
+            conversationId: conversationId,
+            userMessageId: userMessageId,
+            assistantMessageId: assistantMessageId,
+            userText: trimmed
+        )
 
         let event = MessageSendEvent(
-            conversation_id: currentConversationId,
-            message_id: messageId,
+            conversation_id: conversationId,
+            message_id: userMessageId,
+            assistant_message_id: assistantMessageId,
+            response_id: responseId,
             text: trimmed
         )
         agent.send(event: event)
     }
 
     func cancel() {
-        cancelAwaitingTimeout()
+        cancelAwaitingTimeout(for: currentConversationId)
 
-        if let responseId = currentStreamingResponseId ?? currentConversationResponseId {
-            agent.send(event: ResponseCancelEvent(response_id: responseId))
-            clearAwaitingResponse(for: currentConversationId)
-            if let conversationId = currentConversationId {
-                pendingCancellationConversationIds.remove(conversationId)
+        let assistantId = currentStreamingAssistantMessageId
+            ?? currentConversationResponseId.flatMap { responseAssistantMessages[$0] }
+
+        guard let assistantId else {
+            if isAwaitingResponse {
+                clearAwaitingResponse(for: currentConversationId)
             }
             return
         }
 
-        guard isAwaitingResponse else { return }
-        clearAwaitingResponse(for: currentConversationId)
-        if let conversationId = currentConversationId {
-            pendingCancellationConversationIds.insert(conversationId)
+        let responseId = responseId(forAssistantMessage: assistantId)
+            ?? currentConversationResponseId
+
+        guard let responseId else {
+            clearAwaitingResponse(for: currentConversationId)
+            return
         }
+
+        updateAssistantMessageState(messageId: assistantId, state: .cancelled)
+        clearAwaitingResponse(for: currentConversationId)
+        agent.send(event: ResponseCancelEvent(response_id: responseId))
+
+        requestContextsByResponseId.removeValue(forKey: responseId)
+    }
+
+
+    func retry(assistantMessageId: UUID) {
+        guard !isResponding else { return }
+        guard let responseId = responseId(forAssistantMessage: assistantMessageId),
+              var context = requestContextsByResponseId[responseId] else { return }
+
+        let conversationId = context.conversationId ?? currentConversationId
+        guard let conversationId, conversationId == currentConversationId else { return }
+
+        context.conversationId = conversationId
+        requestContextsByResponseId[responseId] = context
+
+        let now = Date()
+        updateAssistantMessageState(messageId: assistantMessageId, state: .streaming, error: nil)
+        if let index = messages.firstIndex(where: { $0.id == context.userMessageId }) {
+            let original = messages[index]
+            messages[index] = MessageSnapshot(
+                id: original.id,
+                conversationId: original.conversationId,
+                role: original.role,
+                text: original.text,
+                state: original.state,
+                createdAt: original.createdAt,
+                updatedAt: now,
+                error: original.error
+            )
+        }
+
+        responseAssistantMessages[responseId] = assistantMessageId
+
+        markAwaitingResponse(for: conversationId)
+        scheduleAwaitingTimeout(for: conversationId)
+
+        let event = MessageSendEvent(
+            conversation_id: conversationId,
+            message_id: context.userMessageId,
+            assistant_message_id: assistantMessageId,
+            response_id: responseId,
+            text: context.userText
+        )
+        agent.send(event: event)
     }
 
     var isResponding: Bool {
@@ -159,8 +247,14 @@ final class AssistantService: ObservableObject {
         case .conversationCreated:
             guard let created = event as? ConversationCreatedEvent else { return }
             currentConversationId = created.conversation_id
+            for (responseId, context) in requestContextsByResponseId where context.conversationId == nil {
+                var updated = context
+                updated.conversationId = created.conversation_id
+                requestContextsByResponseId[responseId] = updated
+            }
             if awaitingResponseKeys.contains(.newConversation) {
                 awaitingResponseKeys.remove(.newConversation)
+                cancelAwaitingTimeout(for: nil)
                 awaitingResponseKeys.insert(.existing(created.conversation_id))
                 scheduleAwaitingTimeout(for: created.conversation_id)
             }
@@ -192,77 +286,63 @@ final class AssistantService: ObservableObject {
                 switch message.state {
                 case .streaming:
                     clearAwaitingResponse(for: message.conversationId)
-                    cancelAwaitingTimeout()
-                    if pendingCancellationConversationIds.remove(message.conversationId) != nil {
-                        cancel()
-                    }
+                    cancelAwaitingTimeout(for: message.conversationId)
                 case .complete, .cancelled, .error:
                     clearAwaitingResponse(for: message.conversationId)
-                    cancelAwaitingTimeout()
+                    cancelAwaitingTimeout(for: message.conversationId)
                 }
             }
         case .responseStarted:
             guard let started = event as? ResponseStartedEvent else { return }
-            responseConversation[started.response_id] = started.conversation_id
             responseAssistantMessages[started.response_id] = started.assistant_message_id
-            assistantMessageResponses[started.assistant_message_id] = started.response_id
-            if started.conversation_id == currentConversationId {
+            if var context = requestContextsByResponseId[started.response_id] {
+                context.conversationId = started.conversation_id
+                requestContextsByResponseId[started.response_id] = context
+            }
+            if conversationMatchesCurrent(started.conversation_id) {
                 clearAwaitingResponse(for: started.conversation_id)
-                latestResponseId = started.response_id
-                cancelAwaitingTimeout()
-                if pendingCancellationConversationIds.remove(started.conversation_id) != nil {
-                    cancel()
-                }
+                cancelAwaitingTimeout(for: started.conversation_id)
             }
         case .responseOutputText:
             guard let output = event as? ResponseOutputTextEvent else { return }
-            guard let conversationId = responseConversation[output.response_id], conversationId == currentConversationId else {
-                return
-            }
+            guard responseBelongsToCurrentConversation(output.response_id) else { return }
             guard let messageId = responseAssistantMessages[output.response_id] else { return }
             updateAssistantMessageText(messageId: messageId, text: output.text)
         case .responseCompleted:
             guard let completed = event as? ResponseCompletedEvent else { return }
-            guard let conversationId = responseConversation[completed.response_id] else { return }
-            responseConversation.removeValue(forKey: completed.response_id)
+            let conversationId = conversationId(for: completed.response_id)
             if let messageId = responseAssistantMessages.removeValue(forKey: completed.response_id) {
-                assistantMessageResponses.removeValue(forKey: messageId)
             }
-            if conversationId == currentConversationId {
+            clearRequestContext(forResponseId: completed.response_id)
+            if conversationMatchesCurrent(conversationId) {
                 clearAwaitingResponse(for: conversationId)
-                cancelAwaitingTimeout()
-                pendingCancellationConversationIds.remove(conversationId)
+                cancelAwaitingTimeout(for: conversationId)
             }
         case .responseCancelled:
             guard let cancelled = event as? ResponseCancelledEvent else { return }
-            let conversationId = responseConversation[cancelled.response_id]
-            responseConversation.removeValue(forKey: cancelled.response_id)
+            let conversationId = conversationId(for: cancelled.response_id)
             if let messageId = responseAssistantMessages.removeValue(forKey: cancelled.response_id) {
-                assistantMessageResponses.removeValue(forKey: messageId)
             }
-            if conversationId == currentConversationId {
+            clearRequestContext(forResponseId: cancelled.response_id)
+            if conversationMatchesCurrent(conversationId) {
                 clearAwaitingResponse(for: conversationId)
-                cancelAwaitingTimeout()
-                if let conversationId {
-                    pendingCancellationConversationIds.remove(conversationId)
-                }
+                cancelAwaitingTimeout(for: conversationId)
             }
         case .responseError:
             guard let error = event as? ResponseErrorEvent else { return }
-            let conversationId = responseConversation[error.response_id]
-            responseConversation.removeValue(forKey: error.response_id)
+            let conversationId = conversationId(for: error.response_id)
             if let messageId = responseAssistantMessages.removeValue(forKey: error.response_id) {
-                assistantMessageResponses.removeValue(forKey: messageId)
-                if conversationId == currentConversationId {
+                if conversationMatchesCurrent(conversationId) {
                     applyError(payload: error.error, to: messageId)
                 }
             }
-            if conversationId == currentConversationId {
+            if let conversationId, var context = requestContextsByResponseId[error.response_id] {
+                context.conversationId = conversationId
+                requestContextsByResponseId[error.response_id] = context
+            }
+            if conversationMatchesCurrent(conversationId) {
                 clearAwaitingResponse(for: conversationId)
-                cancelAwaitingTimeout()
-                if let conversationId {
-                    pendingCancellationConversationIds.remove(conversationId)
-                }
+                cancelAwaitingTimeout(for: conversationId)
             }
         case .error:
             guard let err = event as? ErrorEvent else { return }
@@ -299,6 +379,25 @@ final class AssistantService: ObservableObject {
         )
     }
 
+    private func updateAssistantMessageState(messageId: UUID, state: MessageState, text: String? = nil, error: MessageError? = nil) {
+        guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return }
+        let original = messages[index]
+        messages[index] = MessageSnapshot(
+            id: original.id,
+            conversationId: original.conversationId,
+            role: original.role,
+            text: text ?? original.text,
+            state: state,
+            createdAt: original.createdAt,
+            updatedAt: Date(),
+            error: error
+        )
+    }
+
+    private func clearRequestContext(forResponseId responseId: String) {
+        _ = requestContextsByResponseId.removeValue(forKey: responseId)
+    }
+
     private func applyError(payload: RealtimeErrorPayload, to messageId: UUID) {
         guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return }
         let original = messages[index]
@@ -330,34 +429,72 @@ final class AssistantService: ObservableObject {
 
     private var currentStreamingResponseId: String? {
         guard let messageId = currentStreamingAssistantMessageId else { return nil }
-        return assistantMessageResponses[messageId]
+        return responseId(forAssistantMessage: messageId)
     }
 
     private var currentConversationResponseId: String? {
-        guard let conversationId = currentConversationId else { return nil }
-        return responseConversation.first(where: { $0.value == conversationId })?.key
+        if let conversationId = currentConversationId {
+            for (responseId, messageId) in responseAssistantMessages {
+                if let message = messages.first(where: { $0.id == messageId }) {
+                    if message.conversationId == conversationId {
+                        return responseId
+                    }
+                    if message.conversationId == .null,
+                       let context = requestContextsByResponseId[responseId],
+                       context.conversationId == conversationId {
+                        return responseId
+                    }
+                } else if let context = requestContextsByResponseId[responseId],
+                          context.conversationId == conversationId {
+                    return responseId
+                }
+            }
+        } else {
+            for (responseId, messageId) in responseAssistantMessages {
+                if let message = messages.first(where: { $0.id == messageId }),
+                   message.conversationId == .null {
+                    return responseId
+                }
+                if let context = requestContextsByResponseId[responseId],
+                   context.conversationId == nil {
+                    return responseId
+                }
+            }
+        }
+        return nil
     }
 
     private func scheduleAwaitingTimeout(for conversationId: UUID?) {
-        awaitingResponseTimeoutTask?.cancel()
-        awaitingResponseTimeoutTask = Task { [weak self] in
+        let key = awaitingKey(for: conversationId)
+        awaitingResponseTimeoutTasks[key]?.cancel()
+        awaitingResponseTimeoutTasks[key] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 5 * 1_000_000_000)
             await MainActor.run {
                 guard let self else { return }
-                let key = self.awaitingKey(for: conversationId)
-                guard self.awaitingResponseKeys.contains(key) else { return }
-                self.clearAwaitingResponse(for: conversationId)
-                if let conversationId {
-                    self.pendingCancellationConversationIds.remove(conversationId)
+                guard self.awaitingResponseKeys.contains(key) else {
+                    self.awaitingResponseTimeoutTasks[key] = nil
+                    return
                 }
-                self.awaitingResponseTimeoutTask = nil
+                if self.conversationMatchesCurrent(conversationId),
+                   let assistantId = self.currentStreamingAssistantMessageId {
+                    let error = MessageError(message: "Request timed out", details: [:])
+                    self.updateAssistantMessageState(messageId: assistantId, state: .error, error: error)
+                }
+                self.clearAwaitingResponse(for: conversationId)
+                self.awaitingResponseTimeoutTasks[key] = nil
             }
         }
     }
 
-    private func cancelAwaitingTimeout() {
-        awaitingResponseTimeoutTask?.cancel()
-        awaitingResponseTimeoutTask = nil
+    private func cancelAwaitingTimeout(for conversationId: UUID?) {
+        let key = awaitingKey(for: conversationId)
+        awaitingResponseTimeoutTasks[key]?.cancel()
+        awaitingResponseTimeoutTasks[key] = nil
+    }
+
+    private func cancelAllAwaitingTimeouts() {
+        awaitingResponseTimeoutTasks.values.forEach { $0.cancel() }
+        awaitingResponseTimeoutTasks.removeAll()
     }
 
     private func markAwaitingResponse(for conversationId: UUID?) {
@@ -370,10 +507,11 @@ final class AssistantService: ObservableObject {
 
     private func clearAllAwaitingResponses() {
         awaitingResponseKeys.removeAll()
+        cancelAllAwaitingTimeouts()
     }
 
     private func awaitingKey(for conversationId: UUID?) -> AwaitingKey {
-        if let conversationId {
+        if let conversationId, conversationId != .null {
             return .existing(conversationId)
         }
         return .newConversation
@@ -381,6 +519,62 @@ final class AssistantService: ObservableObject {
 
     var isAwaitingResponse: Bool {
         awaitingResponseKeys.contains(awaitingKey(for: currentConversationId))
+    }
+
+    private func conversationMatchesCurrent(_ conversationId: UUID?) -> Bool {
+        if let conversationId {
+            if let currentConversationId {
+                return conversationId == currentConversationId
+            }
+            return awaitingResponseKeys.contains(.newConversation)
+        }
+        return currentConversationId == nil
+    }
+
+    private func conversationId(for responseId: String) -> UUID? {
+        if let context = requestContextsByResponseId[responseId] {
+            return context.conversationId
+        }
+        if let messageId = responseAssistantMessages[responseId],
+           let message = messages.first(where: { $0.id == messageId }),
+           message.conversationId != .null {
+            return message.conversationId
+        }
+        return nil
+    }
+
+    private func responseBelongsToCurrentConversation(_ responseId: String) -> Bool {
+        if let currentConversationId {
+            if let context = requestContextsByResponseId[responseId],
+               context.conversationId == currentConversationId {
+                return true
+            }
+            if let messageId = responseAssistantMessages[responseId],
+               let message = messages.first(where: { $0.id == messageId }) {
+                if message.conversationId == currentConversationId {
+                    return true
+                }
+                if message.conversationId == .null,
+                   let context = requestContextsByResponseId[responseId],
+                   context.conversationId == currentConversationId {
+                    return true
+                }
+            }
+            return false
+        } else {
+            if let context = requestContextsByResponseId[responseId] {
+                return context.conversationId == nil
+            }
+            if let messageId = responseAssistantMessages[responseId],
+               let message = messages.first(where: { $0.id == messageId }) {
+                return message.conversationId == .null
+            }
+            return false
+        }
+    }
+
+    private func responseId(forAssistantMessage messageId: UUID) -> String? {
+        responseAssistantMessages.first { $0.value == messageId }?.key
     }
 
     private static func compareMessages(_ lhs: MessageSnapshot, _ rhs: MessageSnapshot) -> Bool {

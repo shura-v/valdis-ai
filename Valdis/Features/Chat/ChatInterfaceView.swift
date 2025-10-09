@@ -4,8 +4,6 @@ struct ChatInterfaceView: View {
     @EnvironmentObject var assistantService: AssistantService
     @State private var drafts: [DraftKey: String] = [:]
     @FocusState var composerIsFocused: Bool
-    @State private var pendingClearDraftKey: DraftKey?
-    @State private var lastClearedResponseId: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,7 +13,10 @@ struct ChatInterfaceView: View {
                         messages: assistantService.messages,
                         assistantState: assistantService.state,
                         availableWidth: geometry.size.width,
-                        availableHeight: geometry.size.height
+                        availableHeight: geometry.size.height,
+                        onRetry: { message in
+                            assistantService.retry(assistantMessageId: message.id)
+                        }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
@@ -45,21 +46,6 @@ struct ChatInterfaceView: View {
             #endif
         }
         .onAppear { composerIsFocused = true }
-        .onChange(of: assistantService.latestResponseId) { responseId in
-            guard
-                let pendingKey = pendingClearDraftKey,
-                let responseId,
-                responseId != lastClearedResponseId
-            else { return }
-
-            setDraft("", for: pendingKey)
-            pendingClearDraftKey = nil
-            lastClearedResponseId = responseId
-        }
-        .onChange(of: assistantService.currentConversationId) { _ in
-            lastClearedResponseId = nil
-            migrateDraftIfNeeded()
-        }
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -67,12 +53,11 @@ struct ChatInterfaceView: View {
         let trimmed = currentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         assistantService.sendText(trimmed)
-        pendingClearDraftKey = draftKey
+        setDraft("", for: draftKey)
         composerIsFocused = true
     }
 
     private func cancelResponse() {
-        pendingClearDraftKey = nil
         assistantService.cancel()
     }
 
@@ -112,18 +97,6 @@ struct ChatInterfaceView: View {
         }
     }
 
-    private func migrateDraftIfNeeded() {
-        guard
-            let id = assistantService.currentConversationId,
-            pendingClearDraftKey == .newConversation,
-            let pending = drafts[.newConversation],
-            !pending.isEmpty
-        else { return }
-
-        drafts[.existing(id)] = pending
-        drafts.removeValue(forKey: .newConversation)
-        pendingClearDraftKey = .existing(id)
-    }
 }
 
 extension ChatInterfaceView {

@@ -4,6 +4,17 @@ import SwiftUI
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let containerWidth: CGFloat
+    let onRetry: (() -> Void)?
+
+    init(
+        message: MessageSnapshot,
+        containerWidth: CGFloat,
+        onRetry: (() -> Void)? = nil
+    ) {
+        self.message = message
+        self.containerWidth = containerWidth
+        self.onRetry = onRetry
+    }
 
     var body: some View {
         switch message.role {
@@ -49,6 +60,15 @@ struct ChatMessageRowView: View {
                             }
                         }
                         .padding(.leading, 26)
+                    }
+
+                    if let onRetry {
+                        Button("Retry", action: onRetry)
+                            .font(.system(size: 13, weight: .semibold))
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .tint(.accentColor)
+                            .padding(.top, 4)
                     }
                 }
                 .foregroundStyle(.red)
