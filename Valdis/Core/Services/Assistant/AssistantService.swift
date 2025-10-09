@@ -64,6 +64,7 @@ final class AssistantService: ObservableObject {
     private var awaitingResponseTimeoutTasks: [AwaitingKey: Task<Void, Never>] = [:]
     private var pendingHistoryRequestId: UUID?
     private var pendingConversationListRequestId: UUID?
+    private var shouldRequestConversationListOnConnect = false
     private struct RequestContext {
         var conversationId: UUID?
         let userMessageId: UUID
@@ -87,6 +88,11 @@ final class AssistantService: ObservableObject {
                 self?.handle(event: event)
             }
         }
+        agent.onOpen = { [weak self] in
+            Task { @MainActor in
+                self?.handleAgentOpened()
+            }
+        }
         agent.onClose = { [weak self] in
             Task { @MainActor in
                 self?.clearAllAwaitingResponses()
@@ -97,6 +103,7 @@ final class AssistantService: ObservableObject {
                 self?.conversationListState = .idle
                 self?.hasLoadedConversationList = false
                 self?.cancelConversationListTimeout()
+                self?.shouldRequestConversationListOnConnect = false
             }
         }
     }
@@ -104,11 +111,24 @@ final class AssistantService: ObservableObject {
     func loadConversationListIfNeeded() {
         guard pendingConversationListRequestId == nil else { return }
         guard hasLoadedConversationList == false else { return }
+        if agent.connectionState != .connected {
+            if conversationListState == .idle {
+                conversationListState = .loading
+            }
+            shouldRequestConversationListOnConnect = true
+            return
+        }
         requestConversationList()
     }
 
     func reloadConversationList() {
         guard pendingConversationListRequestId == nil else { return }
+        if agent.connectionState != .connected {
+            conversationListState = .loading
+            shouldRequestConversationListOnConnect = true
+            hasLoadedConversationList = false
+            return
+        }
         requestConversationList()
     }
 
@@ -298,12 +318,20 @@ final class AssistantService: ObservableObject {
     }
 
     private func requestConversationList() {
+        shouldRequestConversationListOnConnect = false
         conversationListState = .loading
         let requestId = UUID()
         pendingConversationListRequestId = requestId
         scheduleConversationListTimeout(for: requestId)
         let event = ConversationsListRequestEvent(request_id: requestId)
         agent.send(event: event)
+    }
+
+    private func handleAgentOpened() {
+        guard pendingConversationListRequestId == nil else { return }
+        guard agent.connectionState == .connected else { return }
+        if hasLoadedConversationList && !shouldRequestConversationListOnConnect { return }
+        requestConversationList()
     }
 
     private func subscribe(to conversationId: UUID, after messageId: UUID?) {
