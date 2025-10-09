@@ -17,7 +17,7 @@ struct ChatConversationView: View {
                     ProgressView()
                         .progressViewStyle(.circular)
                         .controlSize(.small)
-                    
+
                     Text("Loading conversation…")
                         .font(.system(size: 15))
                         .foregroundStyle(.secondary)
@@ -32,7 +32,7 @@ struct ChatConversationView: View {
             }
         }
     }
-    
+
     var conversations: some View {
         // Основной контент чата
         ScrollViewReader { proxy in
@@ -59,6 +59,14 @@ struct ChatConversationView: View {
                 .onChange(of: messages.last?.id) { previousId, newId in
                     guard let newId, newId != previousId else { return }
                     proxy.scrollTo(newId, anchor: .bottom)
+                }
+                .onChange(of: messages.last?.state) { previousState, newState in
+                    guard let lastMessage = messages.last,
+                        lastMessage.role == .assistant,
+                        lastMessage.state == .complete
+                    else { return }
+
+                    print(lastMessage.text)
                 }
                 .onAppear {
                     proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)

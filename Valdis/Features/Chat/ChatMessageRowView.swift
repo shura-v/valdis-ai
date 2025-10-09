@@ -6,7 +6,7 @@ struct ChatMessageRowView: View {
     let containerWidth: CGFloat
     let onRetry: (() -> Void)?
     
-    @State private var showToolbar = false
+    @State private var showToolbar: Bool
 
     init(
         message: MessageSnapshot,
@@ -16,10 +16,12 @@ struct ChatMessageRowView: View {
         self.message = message
         self.containerWidth = containerWidth
         self.onRetry = onRetry
+        self.showToolbar = message.role == .assistant
     }
 
     var body: some View {
-        VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 0) {
+        let isAssistant = message.role == .assistant
+        VStack(alignment: isAssistant ? .leading : .trailing, spacing: isAssistant ? 4 : 0) {
             messageContent
             
             if shouldShowToolbar {
@@ -27,8 +29,6 @@ struct ChatMessageRowView: View {
                     .opacity(showToolbar ? 1 : 0)
                     .animation(.easeInOut(duration: 0.2), value: showToolbar)
             }
-            
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(
@@ -38,6 +38,7 @@ struct ChatMessageRowView: View {
                 .contentShape(Rectangle())
         )
         .onHover { isHovering in
+            guard message.role == .user else { return }
             showToolbar = isHovering
         }
     }
@@ -147,14 +148,12 @@ struct ChatMessageRowView: View {
                 copyButton
             }
         }
-        .padding(.horizontal, -6)
-        .padding(.bottom, -6)
     }
     
     @ViewBuilder
     private var copyButton: some View {
         Button(action: copyToClipboard) {
-            Image(systemName: "doc.on.doc")
+            Image(systemName: "list.clipboard")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .padding(6) // Увеличиваем область клика
