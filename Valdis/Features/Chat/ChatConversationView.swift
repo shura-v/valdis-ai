@@ -4,12 +4,11 @@ struct ChatConversationView: View {
     let messages: [MessageSnapshot]
     let assistantState: AssistantService.State
     let availableWidth: CGFloat
-    let availableHeight: CGFloat
     let onRetry: (MessageSnapshot) -> Void
-    let bottomId: UUID = UUID()
-    
+    private static let bottomAnchor = "chat-conversation-bottom-anchor"
+
     @State private var hasInitiallyScrolled = false
-    
+
     var body: some View {
         Group {
             switch assistantState {
@@ -42,11 +41,8 @@ struct ChatConversationView: View {
             ScrollView {
                 VStack {
                     Spacer(minLength: 20)
-                    LazyVStack {
-                        let precedingMessages = Array(messages.dropLast())
-                        let lastMessage = messages.last
-
-                        ForEach(precedingMessages, id: \.id) { message in
+                    LazyVStack(spacing: 0) {
+                        ForEach(messages, id: \.id) { message in
                             ChatMessageRowView(
                                 message: message,
                                 containerWidth: availableWidth,
@@ -54,33 +50,24 @@ struct ChatConversationView: View {
                             )
                             .id(message.id)
                         }
-
-                        if let lastMessage {
-                            ChatMessageRowView(
-                                message: lastMessage,
-                                containerWidth: availableWidth,
-                                onRetry: { onRetry(lastMessage) }
-                            )
-                            .frame(minHeight: lastMessage.role == .assistant ? max(0, availableHeight - 100) : 0)
-                            .id(lastMessage.id)
-                        }
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.bottomAnchor)
                     }
-                    .id(bottomId)
                 }
                 .padding(.trailing, 12)
                 .padding(.leading, 24)
                 .background(.clear)
-                .onChange(of: messages.count) { previousMessageCount, newCount in
-                    if newCount > previousMessageCount, let lastMessage = messages.last {
-                        withAnimation(.easeOut(duration: 0.3)) {
-                            proxy.scrollTo(lastMessage.id, anchor: .bottom)
-                        }
+                .onChange(of: messages.last?.id) { previousId, newId in
+                    guard let newId, newId != previousId else { return }
+                    withAnimation(.easeOut(duration: 0.3)) {
+                        proxy.scrollTo(newId, anchor: .bottom)
                     }
                 }
                 .onAppear {
-                    Task {
-                        proxy.scrollTo(bottomId, anchor: .bottom)
-                    }
+                    guard hasInitiallyScrolled == false else { return }
+                    hasInitiallyScrolled = true
+                    proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                 }
             }
         }
