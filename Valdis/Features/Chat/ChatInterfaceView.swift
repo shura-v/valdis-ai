@@ -19,7 +19,7 @@ struct ChatInterfaceView: View {
                             assistantService.retry(assistantMessageId: message.id)
                         }
                     )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 Spacer()
@@ -27,7 +27,7 @@ struct ChatInterfaceView: View {
         }
         .frame(maxWidth: 960)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 16)
+        .padding(.trailing, 12)
         .safeAreaInset(edge: .bottom) {
             ChatComposerView(
                 text: draftBinding,
@@ -41,9 +41,9 @@ struct ChatInterfaceView: View {
             )
             .frame(maxWidth: 960)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
             #if os(macOS)
-                .padding(.bottom, 24)
+                .padding(.bottom, 16)
             #endif
         }
         .onAppear { composerIsFocused = true }
