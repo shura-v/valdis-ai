@@ -42,19 +42,27 @@ struct ChatConversationView: View {
             ScrollView {
                 VStack {
                     Spacer(minLength: 20)
-                    VStack {
-                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                            let isLastMessage = message.id == messages.last?.id
-                            let isLastAssistantMessage = isLastMessage && message.role == .assistant
-                            let minHeight = isLastAssistantMessage ? max(0, availableHeight - 100) : 0
-                            
+                    LazyVStack {
+                        let precedingMessages = Array(messages.dropLast())
+                        let lastMessage = messages.last
+
+                        ForEach(precedingMessages, id: \.id) { message in
                             ChatMessageRowView(
                                 message: message,
                                 containerWidth: availableWidth,
                                 onRetry: { onRetry(message) }
                             )
-                            .frame(minHeight: message.role == .assistant ? minHeight : 0)
                             .id(message.id)
+                        }
+
+                        if let lastMessage {
+                            ChatMessageRowView(
+                                message: lastMessage,
+                                containerWidth: availableWidth,
+                                onRetry: { onRetry(lastMessage) }
+                            )
+                            .frame(minHeight: lastMessage.role == .assistant ? max(0, availableHeight - 100) : 0)
+                            .id(lastMessage.id)
                         }
                     }
                     .id(bottomId)
@@ -62,8 +70,8 @@ struct ChatConversationView: View {
                 .padding(.trailing, 12)
                 .padding(.leading, 24)
                 .background(.clear)
-                .onChange(of: messages.count) { previousCount, newCount in
-                    if newCount > previousCount, let lastMessage = messages.last {
+                .onChange(of: messages.count) { previousMessageCount, newCount in
+                    if newCount > previousMessageCount, let lastMessage = messages.last {
                         withAnimation(.easeOut(duration: 0.3)) {
                             proxy.scrollTo(lastMessage.id, anchor: .bottom)
                         }
