@@ -9,6 +9,7 @@ struct ChatConversationView: View {
     let bottomId: UUID = UUID()
     
     @State private var hasInitiallyScrolled = false
+    @State private var previousMessageCount = 0
     
     var body: some View {
         Group {
@@ -70,17 +71,21 @@ struct ChatConversationView: View {
                 .padding(.trailing, 12)
                 .padding(.leading, 24)
                 .background(.clear)
-                .onChange(of: messages.count) { previousCount, newCount in
-                    if newCount > previousCount, let lastMessage = messages.last {
+                .onChange(of: messages.count) { newCount in
+                    if newCount > previousMessageCount, let lastMessage = messages.last {
                         withAnimation(.easeOut(duration: 0.3)) {
                             proxy.scrollTo(lastMessage.id, anchor: .bottom)
                         }
                     }
+
+                    previousMessageCount = newCount
                 }
                 .onAppear {
                     Task {
                         proxy.scrollTo(bottomId, anchor: .bottom)
                     }
+
+                    previousMessageCount = messages.count
                 }
             }
         }
