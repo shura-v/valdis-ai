@@ -9,27 +9,22 @@
 import SwiftUI
 
 struct MainView: View {
-    @State private var isSidebarVisible = true
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+
+    private var isSidebarVisible: Bool {
+        columnVisibility != .detailOnly
+    }
 
     var body: some View {
-        HStack(spacing: 0) {
-            if isSidebarVisible {
-                ChatSidebarView()
-                    .frame(width: 280)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
-            }
-
-            if isSidebarVisible {
-                Divider()
-            }
-
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            ChatSidebarView()
+                .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
+        } detail: {
             ChatInterfaceView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle("Chat")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle("Chat")
         .toolbar { toolbarContent }
-        .animation(.easeInOut(duration: 0.2), value: isSidebarVisible)
     }
 
     @ToolbarContentBuilder
@@ -48,7 +43,7 @@ struct MainView: View {
     private var sidebarToggleButton: some View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) {
-                isSidebarVisible.toggle()
+                columnVisibility = isSidebarVisible ? .detailOnly : .all
             }
         } label: {
             Image(systemName: isSidebarVisible ? "sidebar.leading" : "sidebar.trailing")
