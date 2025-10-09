@@ -37,9 +37,50 @@ actor ConversationRepo {
         return conversation.id
     }
 
+    @discardableResult
+    public func rename(_ id: UUID, title: String?) async throws -> ConversationSnapshot? {
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
+        guard let conversation = try modelContext.fetch(fetch).first else {
+            return nil
+        }
+
+        conversation.title = title
+        try modelContext.save()
+
+        return conversation.toSnapshot()
+    }
+
+    @discardableResult
+    public func delete(_ id: UUID) async throws -> ConversationSnapshot? {
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
+        guard let conversation = try modelContext.fetch(fetch).first else {
+            return nil
+        }
+
+        let snapshot = conversation.toSnapshot()
+        modelContext.delete(conversation)
+        try modelContext.save()
+        return snapshot
+    }
+
     public func find(_ id: UUID) async throws -> Conversation? {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
         return try modelContext.fetch(fetch).first
+    }
+
+    public func snapshot(_ id: UUID) async throws -> ConversationSnapshot? {
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
+        return try modelContext.fetch(fetch).first?.toSnapshot()
+    }
+
+    public func listOrderedByActivity() async throws -> [ConversationSnapshot] {
+        let fetch = FetchDescriptor<Conversation>(
+            sortBy: [
+                SortDescriptor(\Conversation.lastActivityAt, order: .reverse),
+                SortDescriptor(\Conversation.createdAt, order: .reverse)
+            ]
+        )
+        return try modelContext.fetch(fetch).map { $0.toSnapshot() }
     }
 
     public func markActivity(conversationId: UUID, at date: Date) async throws {

@@ -13,6 +13,7 @@
 
 
 
+import Combine
 import Foundation
 import Network
 import os
@@ -21,9 +22,19 @@ import UIKit
 #endif
 
 @MainActor
-final class RealtimeAgent: ObservableObject {
+final class RealtimeAgent: NSObject, ObservableObject {
+    enum ConnectionState {
+        case disconnected
+        case connecting
+        case connected
+    }
+
+    @Published private(set) var connectionState: ConnectionState = .disconnected
     private var task: URLSessionWebSocketTask?
-    private let session = URLSession(configuration: .default)
+    private lazy var session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        return URLSession(configuration: configuration, delegate: self, delegateQueue: OperationQueue.main)
+    }()
     private var manualDisconnect = false
     private var reconnectAttempts = 0
     private var reconnectWorkItem: DispatchWorkItem?
@@ -38,6 +49,7 @@ final class RealtimeAgent: ObservableObject {
 #endif
 
     var onEvent: ((RealtimeEvent) -> Void)?
+    var onOpen: (() -> Void)?
     var onClose: (() -> Void)?
 
     private let log = Logger(subsystem: "Valdis", category: "RealtimeAgent")
@@ -50,7 +62,8 @@ final class RealtimeAgent: ObservableObject {
     }
     private var ackWaiters: [UUID: AckWaiter] = [:]
 
-    init() {
+    override init() {
+        super.init()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             Task { @MainActor in
@@ -161,12 +174,8 @@ final class RealtimeAgent: ObservableObject {
                 guard let self = self else { return }
                 guard task === self.task else { return }
                 switch result {
-                case .failure(_):
+                case .failure:
                     task.cancel()
-                    self.onClose?()
-                    if let url = self.lastURL, self.manualDisconnect == false {
-                        self.scheduleReconnect(url: url)
-                    }
                 case .success(let message):
                     switch message {
                     case .string(let text):
@@ -224,12 +233,14 @@ final class RealtimeAgent: ObservableObject {
         reconnectAttempts = 0
         guard let wsURL = normalizeWebSocketURL(url) else {
             print("RealtimeAgent: invalid URL (expected ws/wss/http/https): \(url)")
+            connectionState = .disconnected
             onClose?()
             return
         }
         lastURL = wsURL
         task = session.webSocketTask(with: wsURL)
         task?.resume()
+        connectionState = .connecting
         listen()
     }
 
@@ -239,6 +250,7 @@ final class RealtimeAgent: ObservableObject {
         task = nil
         reconnectWorkItem?.cancel()
         reconnectWorkItem = nil
+        connectionState = .disconnected
         onClose?()
         if !ackWaiters.isEmpty {
             let waiters = ackWaiters
@@ -290,6 +302,7 @@ final class RealtimeAgent: ObservableObject {
         lastURL = url
         task = session.webSocketTask(with: url)
         task?.resume()
+        connectionState = .connecting
         listen()
     }
 
@@ -320,5 +333,33 @@ final class RealtimeAgent: ObservableObject {
         ackWaiters.removeAll()
         let err = NSError(domain: "RealtimeAgent", code: -3, userInfo: [NSLocalizedDescriptionKey: "WebSocket reconnecting due to network change"])
         waiters.values.forEach { $0.cont.resume(throwing: err) }
+    }
+}
+
+// MARK: - URLSession Delegate
+
+extension RealtimeAgent: URLSessionWebSocketDelegate {
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        guard webSocketTask === task else { return }
+        connectionState = .connected
+        onOpen?()
+    }
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        guard webSocketTask === task else { return }
+        task = nil
+        connectionState = .disconnected
+
+        if manualDisconnect {
+            manualDisconnect = false
+            return
+        }
+
+        cancelAckWaitersDueToReconnect()
+        onClose?()
+
+        if let url = lastURL {
+            scheduleReconnect(url: url)
+        }
     }
 }

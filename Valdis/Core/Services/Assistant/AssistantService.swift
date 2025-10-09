@@ -18,9 +18,40 @@ final class AssistantService: ObservableObject {
         case error(String)
     }
 
+    struct ConversationSummary: Identifiable, Equatable {
+        let id: UUID
+        var title: String?
+        var createdAt: Date
+        var lastActivityAt: Date
+
+        init(id: UUID, title: String?, createdAt: Date, lastActivityAt: Date) {
+            self.id = id
+            self.title = title
+            self.createdAt = createdAt
+            self.lastActivityAt = lastActivityAt
+        }
+
+        init(dto: ConversationDTO) {
+            self.init(
+                id: dto.id,
+                title: dto.title,
+                createdAt: dto.created_at,
+                lastActivityAt: dto.last_activity_at
+            )
+        }
+    }
+
+    enum ConversationListState: Equatable {
+        case idle
+        case loading
+        case error(String)
+    }
+
     @Published private(set) var state: State = .idle
     @Published private(set) var currentConversationId: UUID?
     @Published private(set) var messages: [MessageSnapshot] = []
+    @Published private(set) var conversations: [ConversationSummary] = []
+    @Published private(set) var conversationListState: ConversationListState = .idle
 
     private let agent: RealtimeAgent
 
@@ -32,6 +63,8 @@ final class AssistantService: ObservableObject {
     @Published private var awaitingResponseKeys: Set<AwaitingKey> = []
     private var awaitingResponseTimeoutTasks: [AwaitingKey: Task<Void, Never>] = [:]
     private var pendingHistoryRequestId: UUID?
+    private var pendingConversationListRequestId: UUID?
+    private var shouldRequestConversationListOnConnect = false
     private struct RequestContext {
         var conversationId: UUID?
         let userMessageId: UUID
@@ -41,6 +74,8 @@ final class AssistantService: ObservableObject {
     private var requestContextsByResponseId: [String: RequestContext] = [:]
     /// Maps a response id to the assistant message streaming that response for quick lookups.
     private var responseAssistantMessages: [String: UUID] = [:]
+    private var hasLoadedConversationList = false
+    private var conversationListTimeoutTask: Task<Void, Never>?
 
     init(
         selection _: SelectionContext,
@@ -53,14 +88,66 @@ final class AssistantService: ObservableObject {
                 self?.handle(event: event)
             }
         }
+        agent.onOpen = { [weak self] in
+            Task { @MainActor in
+                self?.handleAgentOpened()
+            }
+        }
         agent.onClose = { [weak self] in
             Task { @MainActor in
                 self?.clearAllAwaitingResponses()
                 self?.state = .idle
                 self?.responseAssistantMessages.removeAll()
                 self?.requestContextsByResponseId.removeAll()
+                self?.pendingConversationListRequestId = nil
+                self?.conversationListState = .idle
+                self?.hasLoadedConversationList = false
+                self?.cancelConversationListTimeout()
+                self?.shouldRequestConversationListOnConnect = false
             }
         }
+    }
+
+    func loadConversationListIfNeeded() {
+        guard pendingConversationListRequestId == nil else { return }
+        guard hasLoadedConversationList == false else { return }
+        if agent.connectionState != .connected {
+            if conversationListState == .idle {
+                conversationListState = .loading
+            }
+            shouldRequestConversationListOnConnect = true
+            return
+        }
+        requestConversationList()
+    }
+
+    func reloadConversationList() {
+        guard pendingConversationListRequestId == nil else { return }
+        if agent.connectionState != .connected {
+            conversationListState = .loading
+            shouldRequestConversationListOnConnect = true
+            hasLoadedConversationList = false
+            return
+        }
+        requestConversationList()
+    }
+
+    func renameConversation(_ conversationId: UUID, title: String?) {
+        let normalized: String?
+        if let title {
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            normalized = trimmed.isEmpty ? nil : trimmed
+        } else {
+            normalized = nil
+        }
+
+        let event = ConversationRenameRequestEvent(conversation_id: conversationId, title: normalized)
+        agent.send(event: event)
+    }
+
+    func deleteConversation(_ conversationId: UUID) {
+        let event = ConversationDeleteRequestEvent(conversation_id: conversationId)
+        agent.send(event: event)
     }
 
     func setConversationId(_ id: UUID?) {
@@ -230,6 +317,23 @@ final class AssistantService: ObservableObject {
         agent.send(event: event)
     }
 
+    private func requestConversationList() {
+        shouldRequestConversationListOnConnect = false
+        conversationListState = .loading
+        let requestId = UUID()
+        pendingConversationListRequestId = requestId
+        scheduleConversationListTimeout(for: requestId)
+        let event = ConversationsListRequestEvent(request_id: requestId)
+        agent.send(event: event)
+    }
+
+    private func handleAgentOpened() {
+        guard pendingConversationListRequestId == nil else { return }
+        guard agent.connectionState == .connected else { return }
+        if hasLoadedConversationList && !shouldRequestConversationListOnConnect { return }
+        requestConversationList()
+    }
+
     private func subscribe(to conversationId: UUID, after messageId: UUID?) {
         sendSessionUpdate(conversationId: conversationId, after: messageId)
     }
@@ -246,6 +350,11 @@ final class AssistantService: ObservableObject {
         switch type(of: event).eventType {
         case .conversationCreated:
             guard let created = event as? ConversationCreatedEvent else { return }
+            if let dto = created.conversation {
+                upsertConversation(ConversationSummary(dto: dto))
+            } else if hasLoadedConversationList {
+                reloadConversationList()
+            }
             currentConversationId = created.conversation_id
             for (responseId, context) in requestContextsByResponseId where context.conversationId == nil {
                 var updated = context
@@ -261,6 +370,9 @@ final class AssistantService: ObservableObject {
             state = .loading
             subscribe(to: created.conversation_id, after: nil)
             requestHistory(for: created.conversation_id)
+        case .conversationUpdated:
+            guard let updated = event as? ConversationUpdatedEvent else { return }
+            upsertConversation(ConversationSummary(dto: updated.conversation))
         case .conversationHistoryResult:
             guard let result = event as? ConversationHistoryResultEvent else { return }
             guard result.request_id == pendingHistoryRequestId else { return }
@@ -275,10 +387,18 @@ final class AssistantService: ObservableObject {
             state = .idle
         case .messageCreated:
             guard let created = event as? MessageCreatedEvent else { return }
+            markConversationActivity(
+                conversationId: created.conversation_id,
+                lastActivityAt: created.message.updated_at
+            )
             guard created.conversation_id == currentConversationId else { return }
             upsertMessage(created.message.toSnapshot())
         case .messageUpdated:
             guard let updated = event as? MessageUpdatedEvent else { return }
+            markConversationActivity(
+                conversationId: updated.conversation_id,
+                lastActivityAt: updated.message.updated_at
+            )
             guard updated.conversation_id == currentConversationId else { return }
             let message = updated.message.toSnapshot()
             upsertMessage(message)
@@ -292,6 +412,9 @@ final class AssistantService: ObservableObject {
                     cancelAwaitingTimeout(for: message.conversationId)
                 }
             }
+        case .conversationDeleted:
+            guard let deleted = event as? ConversationDeletedEvent else { return }
+            handleConversationDeleted(deleted.conversation_id)
         case .responseStarted:
             guard let started = event as? ResponseStartedEvent else { return }
             responseAssistantMessages[started.response_id] = started.assistant_message_id
@@ -346,10 +469,28 @@ final class AssistantService: ObservableObject {
             }
         case .error:
             guard let err = event as? ErrorEvent else { return }
+            if let requestIdString = err.error.details["request_id"],
+               let requestId = UUID(uuidString: requestIdString),
+               requestId == pendingConversationListRequestId,
+               err.error.details["type"] == RealtimeEventType.conversationsListRequest.rawValue {
+                pendingConversationListRequestId = nil
+                cancelConversationListTimeout()
+                conversationListState = .error(err.error.humanMessage())
+                hasLoadedConversationList = false
+                return
+            }
             if state == .loading {
                 clearAllAwaitingResponses()
                 state = .error(err.error.humanMessage())
             }
+        case .conversationsListResult:
+            guard let result = event as? ConversationsListResultEvent else { return }
+            guard result.request_id == pendingConversationListRequestId else { return }
+            pendingConversationListRequestId = nil
+            hasLoadedConversationList = true
+            applyConversationList(result.conversations)
+            cancelConversationListTimeout()
+            conversationListState = .idle
         default:
             break
         }
@@ -582,5 +723,95 @@ final class AssistantService: ObservableObject {
             return lhs.id.uuidString < rhs.id.uuidString
         }
         return lhs.createdAt < rhs.createdAt
+    }
+
+    private func applyConversationList(_ items: [ConversationDTO]) {
+        let summaries = items.map { ConversationSummary(dto: $0) }
+        conversations = summaries.sorted(by: Self.compareConversations)
+    }
+
+    private func scheduleConversationListTimeout(for requestId: UUID) {
+        conversationListTimeoutTask?.cancel()
+        conversationListTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
+            if Task.isCancelled { return }
+            guard let self else { return }
+            await MainActor.run {
+                guard self.pendingConversationListRequestId == requestId else { return }
+                self.pendingConversationListRequestId = nil
+                self.conversationListState = .error("Failed to load chats. Please try again.")
+                self.hasLoadedConversationList = false
+            }
+        }
+    }
+
+    private func cancelConversationListTimeout() {
+        conversationListTimeoutTask?.cancel()
+        conversationListTimeoutTask = nil
+    }
+
+    private func upsertConversation(_ summary: ConversationSummary) {
+        if let index = conversations.firstIndex(where: { $0.id == summary.id }) {
+            conversations[index] = summary
+        } else {
+            conversations.append(summary)
+        }
+        conversations.sort(by: Self.compareConversations)
+    }
+
+    private func removeConversation(_ id: UUID) {
+        conversations.removeAll(where: { $0.id == id })
+    }
+
+    private func markConversationActivity(conversationId: UUID, lastActivityAt: Date) {
+        guard let index = conversations.firstIndex(where: { $0.id == conversationId }) else {
+            if hasLoadedConversationList {
+                reloadConversationList()
+            }
+            return
+        }
+        var summary = conversations[index]
+        if lastActivityAt > summary.lastActivityAt {
+            summary.lastActivityAt = lastActivityAt
+            conversations[index] = summary
+            conversations.sort(by: Self.compareConversations)
+        }
+    }
+
+    private func handleConversationDeleted(_ id: UUID) {
+        removeConversation(id)
+        clearAwaitingResponse(for: id)
+        cancelAwaitingTimeout(for: id)
+
+        let contextsToRemove = requestContextsByResponseId
+            .filter { $0.value.conversationId == id }
+            .map(\.key)
+        requestContextsByResponseId = requestContextsByResponseId.filter { $0.value.conversationId != id }
+        for responseId in contextsToRemove {
+            responseAssistantMessages.removeValue(forKey: responseId)
+        }
+
+        responseAssistantMessages = responseAssistantMessages.filter { _, messageId in
+            if let message = messages.first(where: { $0.id == messageId }) {
+                return message.conversationId != id
+            }
+            return true
+        }
+
+        if currentConversationId == id {
+            currentConversationId = nil
+            messages = []
+            state = .idle
+        }
+    }
+
+    private static func compareConversations(
+        _ lhs: ConversationSummary,
+        _ rhs: ConversationSummary
+    ) -> Bool {
+        if lhs.lastActivityAt != rhs.lastActivityAt {
+            return lhs.lastActivityAt > rhs.lastActivityAt
+        }
+        return lhs.createdAt > rhs.createdAt
     }
 }

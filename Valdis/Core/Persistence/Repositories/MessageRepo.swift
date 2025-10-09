@@ -82,4 +82,14 @@ actor MessageRepo {
         }
         try modelContext.save()
     }
+
+    func deleteConversation(_ id: UUID) async throws {
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == id })
+        let messages = try modelContext.fetch(fetch)
+        guard messages.isEmpty == false else { return }
+        for message in messages {
+            modelContext.delete(message)
+        }
+        try modelContext.save()
+    }
 }
