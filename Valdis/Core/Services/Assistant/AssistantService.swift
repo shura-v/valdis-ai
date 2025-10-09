@@ -39,6 +39,31 @@ final class AssistantService: ObservableObject {
                 lastActivityAt: dto.last_activity_at
             )
         }
+        
+        /// Возвращает отображаемый заголовок беседы
+        var displayTitle: String {
+            if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                return title
+            }
+            return "New chat"
+        }
+        
+        /// Возвращает заголовок с датой для списка чатов (fallback)
+        var listDisplayTitle: String {
+            if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                return title
+            }
+            
+            let formatted = Self.fallbackDateFormatter.string(from: lastActivityAt)
+            return "New chat (\(formatted))"
+        }
+        
+        private static let fallbackDateFormatter: DateFormatter = {
+            let formatter = DateFormatter()
+            formatter.locale = .current
+            formatter.dateFormat = "d MMMM HH:mm"
+            return formatter
+        }()
     }
 
     enum ConversationListState: Equatable {
@@ -52,6 +77,11 @@ final class AssistantService: ObservableObject {
     @Published private(set) var messages: [MessageSnapshot] = []
     @Published private(set) var conversations: [ConversationSummary] = []
     @Published private(set) var conversationListState: ConversationListState = .idle
+    
+    var currentConversationTitle: String {
+        guard let currentConversationId else { return "New chat" }
+        return conversations.first(where: { $0.id == currentConversationId })?.displayTitle ?? "New chat"
+    }
 
     private let agent: RealtimeAgent
 

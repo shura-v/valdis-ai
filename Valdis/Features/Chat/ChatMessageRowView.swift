@@ -5,6 +5,8 @@ struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let containerWidth: CGFloat
     let onRetry: (() -> Void)?
+    
+    @State private var showToolbar = false
 
     init(
         message: MessageSnapshot,
@@ -17,6 +19,31 @@ struct ChatMessageRowView: View {
     }
 
     var body: some View {
+        VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 0) {
+            messageContent
+            
+            if shouldShowToolbar {
+                messageToolbar
+                    .opacity(showToolbar ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.2), value: showToolbar)
+            }
+            
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(
+            // Невидимый фон для расширения области взаимодействия
+            Rectangle()
+                .fill(Color.clear)
+                .contentShape(Rectangle())
+        )
+        .onHover { isHovering in
+            showToolbar = isHovering
+        }
+    }
+    
+    @ViewBuilder
+    private var messageContent: some View {
         switch message.role {
         case .assistant:
             switch message.state {
@@ -85,6 +112,7 @@ struct ChatMessageRowView: View {
                 Markdown(message.text)
                     .markdownTheme(.docC)
                     .markdownTextStyle { FontSize(15) }
+                    .textSelection(.enabled) // Включаем выделение текста
                     .padding(.vertical, 10)
                     .padding(.horizontal, 14)
                     .background(.gray.opacity(0.2))
@@ -93,6 +121,57 @@ struct ChatMessageRowView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+    
+    // Определяем, нужно ли показывать тулбар
+    private var shouldShowToolbar: Bool {
+        switch message.state {
+        case .streaming, .cancelled:
+            return false
+        case .error:
+            return !message.text.isEmpty
+        default:
+            return !message.text.isEmpty
+        }
+    }
+    
+    // Мини-тулбар с кнопками
+    @ViewBuilder
+    private var messageToolbar: some View {
+        HStack(spacing: 12) {
+            if message.role == .assistant {
+                copyButton
+                Spacer()
+            } else {
+                Spacer()
+                copyButton
+            }
+        }
+        .padding(.horizontal, -6)
+        .padding(.bottom, -6)
+    }
+    
+    @ViewBuilder
+    private var copyButton: some View {
+        Button(action: copyToClipboard) {
+            Image(systemName: "doc.on.doc")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(6) // Увеличиваем область клика
+        }
+        .buttonStyle(.plain)
+        .help("Copy to clipboard")
+        .contentShape(Rectangle()) // Делаем всю область кликабельной
+    }
+    
+    // Функция копирования в буфер
+    private func copyToClipboard() {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(message.text, forType: .string)
+        #elseif os(iOS)
+        UIPasteboard.general.string = message.text
+        #endif
     }
 }
 
@@ -104,8 +183,8 @@ private extension ChatMessageRowView {
             .markdownTextStyle {
                 FontSize(15)
             }
+            .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
-

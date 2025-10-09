@@ -39,7 +39,7 @@ struct ServerSetupView: View {
 
     @Binding var isValid: Bool
     @EnvironmentObject private var deps: AppDependencies
-    @EnvironmentObject private var realtimeConnection: RealtimeConnectionContext
+    @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
 
     @State private var mode: Mode = .local
     @State private var localPort: String = ""

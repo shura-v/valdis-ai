@@ -5,49 +5,182 @@
 //  Created by Alexander Vlasov on 13. 8. 2025..
 //
 
-
 import SwiftUI
 
 struct MainView: View {
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @EnvironmentObject private var modalRouter: ModalRouter
+    @EnvironmentObject private var setupPresentation: SetupPresentationController
+    @EnvironmentObject private var assistantService: AssistantService
+    @EnvironmentObject private var healthCheck: SetupHealthCheck
 
-    private var isSidebarVisible: Bool {
-        columnVisibility != .detailOnly
-    }
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var isSidebarPresented: Bool = false
+    @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
 
     var body: some View {
+        Group {
+            if horizontalSizeClass == .compact {
+                compactLayout
+            } else {
+                regularLayout
+            }
+        }
+        .onAppear {
+            // Запускаем healthcheck при появлении MainView
+            modalRouter.present(.healthCheck)
+            healthCheck.start(restart: true)
+        }
+    }
+    
+    // MARK: - Layout Views
+    
+    private var compactLayout: some View {
+        // iPhone: используем HStack для сдвига контента
+        GeometryReader { geometry in
+            let sidebarWidth: CGFloat = 280
+            let viewportWidth = geometry.size.width
+            
+            HStack(spacing: 0) {
+                // Сайдбар
+                NavigationStack {
+                    ChatSidebarView(onSidebarClose: {
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            isSidebarPresented = false
+                        }
+                    })
+                        .navigationTitle("Valdis")
+                        #if os(iOS)
+                        .navigationBarTitleDisplayMode(.inline)
+                        #endif
+                }
+                .frame(width: sidebarWidth)
+                .shadow(radius: 10)
+                
+                // Основной контент
+                NavigationStack {
+                    ChatInterfaceView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .toolbar { toolbar }
+                }
+                .frame(width: viewportWidth) // Используем ширину viewport'а
+                // Добавляем полупрозрачный overlay когда сайдбар открыт
+                .overlay(
+                    isSidebarPresented ? 
+                    Color.black.opacity(0.3)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.3)) {
+                                isSidebarPresented = false
+                            }
+                        }
+                    : nil
+                )
+            }
+            .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
+            .gesture(sidebarDragGesture)
+        }
+    }
+    
+    private var regularLayout: some View {
+        // iPad/macOS: split view
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            ChatSidebarView()
+            ChatSidebarView() // На iPad/macOS не нужно закрывать sidebar
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
         } detail: {
             ChatInterfaceView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .navigationTitle("Chat")
+                .toolbar { toolbar }
         }
-        .toolbar { toolbarContent }
+        .onAppear(perform: configureInitialVisibility)
+        .onChange(of: horizontalSizeClass) { _, newValue in
+            configureInitialVisibility(for: newValue)
+        }
     }
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        #if os(macOS)
+    
+    private var sidebarDragGesture: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                // Можно добавить интерактивное перетаскивание
+            }
+            .onEnded { value in
+                let threshold: CGFloat = 50
+                
+                if !isSidebarPresented && value.translation.width > threshold && value.startLocation.x < 30 {
+                    // Открываем сайдбар
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        isSidebarPresented = true
+                    }
+                } else if isSidebarPresented && value.translation.width < -threshold {
+                    // Закрываем сайдбар
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        isSidebarPresented = false
+                    }
+                }
+            }
+    }
+    
+    private var toolbar: some ToolbarContent {
+        Group {
             ToolbarItem(placement: .navigation) {
+                Group {
+                    // Показываем кнопку сайдбара только на iOS (iPhone + iPad)
+                    #if os(iOS)
+                    if horizontalSizeClass == .compact {
+                        CompactSidebarToggleButton(isSidebarPresented: $isSidebarPresented)
+                    }
+                    #endif
+                    
+                    if hasActiveConversation {
+                        NewChatButton(action: startNewChat)
+                    }
+                }
             }
-        #else
-            ToolbarItem(placement: .navigationBarLeading) {
-                sidebarToggleButton
+            ToolbarItemGroup(placement: .primaryAction) {
+                Group {
+                    HealthCheckButton(action: startHealthCheck)
+                    SettingsButton(action: openSettings)
+                }
             }
-        #endif
+        }
     }
 
-    private var sidebarToggleButton: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                columnVisibility = isSidebarVisible ? .detailOnly : .all
-            }
-        } label: {
-            Image(systemName: isSidebarVisible ? "sidebar.leading" : "sidebar.trailing")
+    // MARK: - Computed Properties
+    
+    private var hasActiveConversation: Bool {
+        assistantService.currentConversationId != nil
+    }
+
+    // MARK: - Helper Methods
+    
+    private func configureInitialVisibility() {
+        configureInitialVisibility(for: horizontalSizeClass)
+    }
+
+    private func configureInitialVisibility(for sizeClass: UserInterfaceSizeClass?) {
+        guard lastConfiguredSizeClass != sizeClass else { return }
+
+        lastConfiguredSizeClass = sizeClass
+
+        if sizeClass == .compact {
+            columnVisibility = .detailOnly
+        } else {
+            columnVisibility = .all
         }
-        .accessibilityLabel("Toggle sidebar")
-        .help("Toggle sidebar")
+    }
+
+    // MARK: - Actions
+
+    private func startHealthCheck() {
+        modalRouter.present(.healthCheck)
+        healthCheck.start(restart: true)
+    }
+
+    private func openSettings() {
+        setupPresentation.present()
+    }
+
+    private func startNewChat() {
+        assistantService.setConversationId(nil)
     }
 }

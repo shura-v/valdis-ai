@@ -10,7 +10,7 @@ import SwiftUI
 struct RealtimeAgentConnector<Content: View>: View {
     @EnvironmentObject private var realtimeAgent: RealtimeAgent
     @EnvironmentObject private var deps: AppDependencies
-    @EnvironmentObject private var connection: RealtimeConnectionContext
+    @EnvironmentObject private var connection: RealtimeServerConnectionContext
     let content: () -> Content
 
     private var taskKey: String {
