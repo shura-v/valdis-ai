@@ -83,25 +83,37 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             if let conversationId = event.conversation_id {
                 try await deps.conversations.markActivity(conversationId: conversationId, at: now)
+                let existingUser = try await deps.messages.getSnapshot(event.message_id)
+                let existingAssistant = try await deps.messages.getSnapshot(event.assistant_message_id)
+                let userCreatedAt = existingUser?.createdAt ?? now
+                let assistantCreatedAt = existingAssistant?.createdAt ?? now.addingTimeInterval(0.001)
                 let userMessage = Message(
                     id: event.message_id,
                     conversationId: conversationId,
                     role: .user,
                     text: event.text,
                     state: .complete,
-                    createdAt: now,
-                    updatedAt: now
+                    createdAt: userCreatedAt,
+                    updatedAt: now,
+                    error: nil
                 )
                 let assistantMessage = Message(
+                    id: event.assistant_message_id,
                     conversationId: conversationId,
                     role: .assistant,
                     text: "",
                     state: .streaming,
-                    createdAt: now.addingTimeInterval(0.001),
-                    updatedAt: now.addingTimeInterval(0.001)
+                    createdAt: assistantCreatedAt,
+                    updatedAt: now,
+                    error: nil
                 )
-                try await deps.messages.insert(userMessage)
-                try await deps.messages.insert(assistantMessage)
+                try await deps.messages.upsert(userMessage)
+                try await deps.messages.upsert(assistantMessage)
+                await responseStore.store(
+                    responseId: event.response_id,
+                    conversationId: conversationId,
+                    assistantMessageId: assistantMessage.id
+                )
                 let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
                 let assistantDTO = MessageDTO(snapshot: assistantMessage.toSnapshot())
                 try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
@@ -123,18 +135,26 @@ final class RealtimeRoutes: @unchecked Sendable {
                     text: event.text,
                     state: .complete,
                     createdAt: now,
-                    updatedAt: now
+                    updatedAt: now,
+                    error: nil
                 )
                 let assistantMessage = Message(
+                    id: event.assistant_message_id,
                     conversationId: conversationId,
                     role: .assistant,
                     text: "",
                     state: .streaming,
                     createdAt: now.addingTimeInterval(0.001),
-                    updatedAt: now.addingTimeInterval(0.001)
+                    updatedAt: now,
+                    error: nil
                 )
                 try await deps.messages.insert(userMessage)
                 try await deps.messages.insert(assistantMessage)
+                await responseStore.store(
+                    responseId: event.response_id,
+                    conversationId: conversationId,
+                    assistantMessageId: assistantMessage.id
+                )
                 let created = ConversationCreatedEvent(conversation_id: conversationId)
                 try await ws.send(RealtimeEventCodec.encodeString(created))
                 let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
@@ -222,12 +242,13 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     private func startInference(conversationId: UUID, user: MessageDTO, assistant: MessageDTO) async throws {
-        if await responseStore.context(for: conversationId) != nil {
+        guard let context = await responseStore.context(for: conversationId) else { return }
+        if context.task != nil {
             return
         }
-        let responseId = UUID().uuidString
-        await responseStore.store(responseId: responseId, conversationId: conversationId, assistantMessageId: assistant.id)
-        let started = ResponseStartedEvent(response_id: responseId, conversation_id: conversationId, assistant_message_id: assistant.id)
+        let responseId = context.responseId
+        let assistantId = context.assistantMessageId
+        let started = ResponseStartedEvent(response_id: responseId, conversation_id: conversationId, assistant_message_id: assistantId)
         try await broadcast(event: started, conversationId: conversationId)
 
         let task = Task { [weak self] in
@@ -240,7 +261,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 let now = Date()
                 let completedMessage = Message(
-                    id: assistant.id,
+                    id: assistantId,
                     conversationId: conversationId,
                     role: .assistant,
                     text: text,
@@ -261,14 +282,14 @@ final class RealtimeRoutes: @unchecked Sendable {
                     await self.handleInferenceCancelled(
                         responseId: responseId,
                         conversationId: conversationId,
-                        assistantId: assistant.id,
+                        assistantId: assistantId,
                         assistantCreatedAt: assistant.created_at
                     )
                 default:
                     await self.handleInferenceFailure(
                         responseId: responseId,
                         conversationId: conversationId,
-                        assistantId: assistant.id,
+                        assistantId: assistantId,
                         assistantCreatedAt: assistant.created_at,
                         error: error
                     )
@@ -277,7 +298,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 await self.handleInferenceFailure(
                     responseId: responseId,
                     conversationId: conversationId,
-                    assistantId: assistant.id,
+                    assistantId: assistantId,
                     assistantCreatedAt: assistant.created_at,
                     error: error
                 )

@@ -5,6 +5,7 @@ struct ChatConversationView: View {
     let assistantState: AssistantService.State
     let availableWidth: CGFloat
     let availableHeight: CGFloat
+    let onRetry: (MessageSnapshot) -> Void
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -16,7 +17,7 @@ struct ChatConversationView: View {
                     ForEach(messages) { message in
                         let isLast = message == messages.last
 
-                        ChatMessageRowView(message: message, containerWidth: availableWidth)
+                        ChatMessageRowView(message: message, containerWidth: availableWidth, onRetry: { onRetry(message) })
                             .id(message.id)
 
                         if isLast {
