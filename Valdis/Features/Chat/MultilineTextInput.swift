@@ -4,6 +4,7 @@ struct MultilineTextInput: View {
     @Binding var text: String
     @State var placeholderText = "Ask a question…"
     var isResponding: Bool
+    var isAwaitingResponse: Bool
     var onSend: () -> Void
     private let maxEditorHeight: CGFloat = 204
 
@@ -14,7 +15,7 @@ struct MultilineTextInput: View {
                 .opacity(text.isEmpty ? 1 : 0)
                 .allowsHitTesting(false)
 
-            baseEditor(textBinding: $text, disabled: false)
+            baseEditor(textBinding: $text, disabled: isAwaitingResponse)
         }
     }
 
