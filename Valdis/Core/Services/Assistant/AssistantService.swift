@@ -353,6 +353,8 @@ final class AssistantService: ObservableObject {
                 scheduleAwaitingTimeout(for: created.conversation_id)
             }
             conversationStore.setState(.loading)
+            subscribe(to: created.conversation_id, after: nil)
+            requestHistory(for: created.conversation_id)
             refreshComposerState()
         case .conversationUpdated:
             guard let updated = event as? ConversationUpdatedEvent else { return }
