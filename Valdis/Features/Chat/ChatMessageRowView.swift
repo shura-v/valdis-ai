@@ -19,7 +19,7 @@ struct ChatMessageRowView: View {
     }
 
     var body: some View {
-        VStack(alignment: message.role == .user ? .trailing : .leading) {
+        VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 0) {
             messageContent
             
             if shouldShowToolbar {
@@ -27,7 +27,10 @@ struct ChatMessageRowView: View {
                     .opacity(showToolbar ? 1 : 0)
                     .animation(.easeInOut(duration: 0.2), value: showToolbar)
             }
+            
+            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(
             // Невидимый фон для расширения области взаимодействия
             Rectangle()
@@ -144,7 +147,8 @@ struct ChatMessageRowView: View {
                 copyButton
             }
         }
-        .padding(-6)
+        .padding(.horizontal, -6)
+        .padding(.bottom, -6)
     }
     
     @ViewBuilder
