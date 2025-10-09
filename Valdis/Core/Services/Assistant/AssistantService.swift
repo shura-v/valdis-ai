@@ -41,8 +41,6 @@ final class AssistantService: ObservableObject {
     private var requestContextsByResponseId: [String: RequestContext] = [:]
     /// Maps a response id to the assistant message streaming that response for quick lookups.
     private var responseAssistantMessages: [String: UUID] = [:]
-    /// Reverse lookup to find the active response id for a given assistant message id.
-    private var assistantMessageResponses: [UUID: String] = [:]
 
     init(
         selection _: SelectionContext,
@@ -60,7 +58,6 @@ final class AssistantService: ObservableObject {
                 self?.clearAllAwaitingResponses()
                 self?.state = .idle
                 self?.responseAssistantMessages.removeAll()
-                self?.assistantMessageResponses.removeAll()
                 self?.requestContextsByResponseId.removeAll()
             }
         }
@@ -73,7 +70,6 @@ final class AssistantService: ObservableObject {
         messages = []
         currentConversationId = id
         responseAssistantMessages.removeAll()
-        assistantMessageResponses.removeAll()
         requestContextsByResponseId.removeAll()
 
         if let id {
@@ -127,7 +123,6 @@ final class AssistantService: ObservableObject {
         scheduleAwaitingTimeout(for: conversationId)
 
         responseAssistantMessages[responseId] = assistantMessageId
-        assistantMessageResponses[assistantMessageId] = responseId
 
         requestContextsByResponseId[responseId] = RequestContext(
             conversationId: conversationId,
@@ -159,7 +154,7 @@ final class AssistantService: ObservableObject {
             return
         }
 
-        let responseId = assistantMessageResponses[assistantId]
+        let responseId = responseId(forAssistantMessage: assistantId)
             ?? currentConversationResponseId
 
         guard let responseId else {
@@ -177,7 +172,7 @@ final class AssistantService: ObservableObject {
 
     func retry(assistantMessageId: UUID) {
         guard !isResponding else { return }
-        guard let responseId = assistantMessageResponses[assistantMessageId],
+        guard let responseId = responseId(forAssistantMessage: assistantMessageId),
               var context = requestContextsByResponseId[responseId] else { return }
 
         let conversationId = context.conversationId ?? currentConversationId
@@ -203,7 +198,6 @@ final class AssistantService: ObservableObject {
         }
 
         responseAssistantMessages[responseId] = assistantMessageId
-        assistantMessageResponses[assistantMessageId] = responseId
 
         markAwaitingResponse(for: conversationId)
         scheduleAwaitingTimeout(for: conversationId)
@@ -301,7 +295,6 @@ final class AssistantService: ObservableObject {
         case .responseStarted:
             guard let started = event as? ResponseStartedEvent else { return }
             responseAssistantMessages[started.response_id] = started.assistant_message_id
-            assistantMessageResponses[started.assistant_message_id] = started.response_id
             if var context = requestContextsByResponseId[started.response_id] {
                 context.conversationId = started.conversation_id
                 requestContextsByResponseId[started.response_id] = context
@@ -319,7 +312,6 @@ final class AssistantService: ObservableObject {
             guard let completed = event as? ResponseCompletedEvent else { return }
             let conversationId = conversationId(for: completed.response_id)
             if let messageId = responseAssistantMessages.removeValue(forKey: completed.response_id) {
-                assistantMessageResponses.removeValue(forKey: messageId)
             }
             clearRequestContext(forResponseId: completed.response_id)
             if conversationMatchesCurrent(conversationId) {
@@ -330,7 +322,6 @@ final class AssistantService: ObservableObject {
             guard let cancelled = event as? ResponseCancelledEvent else { return }
             let conversationId = conversationId(for: cancelled.response_id)
             if let messageId = responseAssistantMessages.removeValue(forKey: cancelled.response_id) {
-                assistantMessageResponses.removeValue(forKey: messageId)
             }
             clearRequestContext(forResponseId: cancelled.response_id)
             if conversationMatchesCurrent(conversationId) {
@@ -341,7 +332,6 @@ final class AssistantService: ObservableObject {
             guard let error = event as? ResponseErrorEvent else { return }
             let conversationId = conversationId(for: error.response_id)
             if let messageId = responseAssistantMessages.removeValue(forKey: error.response_id) {
-                assistantMessageResponses.removeValue(forKey: messageId)
                 if conversationMatchesCurrent(conversationId) {
                     applyError(payload: error.error, to: messageId)
                 }
@@ -439,12 +429,12 @@ final class AssistantService: ObservableObject {
 
     private var currentStreamingResponseId: String? {
         guard let messageId = currentStreamingAssistantMessageId else { return nil }
-        return assistantMessageResponses[messageId]
+        return responseId(forAssistantMessage: messageId)
     }
 
     private var currentConversationResponseId: String? {
         if let conversationId = currentConversationId {
-            for (messageId, responseId) in assistantMessageResponses {
+            for (responseId, messageId) in responseAssistantMessages {
                 if let message = messages.first(where: { $0.id == messageId }) {
                     if message.conversationId == conversationId {
                         return responseId
@@ -460,7 +450,7 @@ final class AssistantService: ObservableObject {
                 }
             }
         } else {
-            for (messageId, responseId) in assistantMessageResponses {
+            for (responseId, messageId) in responseAssistantMessages {
                 if let message = messages.first(where: { $0.id == messageId }),
                    message.conversationId == .null {
                     return responseId
@@ -581,6 +571,10 @@ final class AssistantService: ObservableObject {
             }
             return false
         }
+    }
+
+    private func responseId(forAssistantMessage messageId: UUID) -> String? {
+        responseAssistantMessages.first { $0.value == messageId }?.key
     }
 
     private static func compareMessages(_ lhs: MessageSnapshot, _ rhs: MessageSnapshot) -> Bool {

@@ -1,13 +1,12 @@
 import Vapor
 
-final class RealtimeRoutes: @unchecked Sendable {
+final class RealtimeRoutes {
     private let deps: AppDependencies
     private let selection: SelectionContext
     private let graphRunner: GraphRunner
     private let clientHub = ClientHub()
     private let responseStore = ResponseContextStore()
-
-    private var sockets: [UUID: WebSocket] = [:]
+    private let socketStore = SocketStore()
 
     init(
         deps: AppDependencies,
@@ -21,12 +20,12 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     func registerConnection(ws: WebSocket) async -> (connectionId: UUID, clientId: UUID) {
         let ids = await clientHub.register()
-        sockets[ids.connectionId] = ws
+        await socketStore.set(ws, for: ids.connectionId)
         return ids
     }
 
     func unregisterConnection(connectionId: UUID) async {
-        sockets.removeValue(forKey: connectionId)
+        await socketStore.remove(id: connectionId)
         _ = await clientHub.unregister(connectionId: connectionId)
     }
 
@@ -116,8 +115,16 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
                 let assistantDTO = MessageDTO(snapshot: assistantMessage.toSnapshot())
-                try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
-                try await sendMessageCreated(assistantDTO, conversationId: conversationId, initiating: connectionId)
+                if existingUser == nil {
+                    try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
+                } else {
+                    try await sendMessageUpdated(userDTO, conversationId: conversationId, initiating: connectionId)
+                }
+                if existingAssistant == nil {
+                    try await sendMessageCreated(assistantDTO, conversationId: conversationId, initiating: connectionId)
+                } else {
+                    try await sendMessageUpdated(assistantDTO, conversationId: conversationId, initiating: connectionId)
+                }
                 let subscribers = await clientHub.subscriberCount(for: conversationId)
                 if subscribers > 0 {
                     try await startInference(
@@ -341,7 +348,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 "description": String(describing: error)
             ]
         )
-        let failed = Message(
+        let errored = Message(
             id: assistantId,
             conversationId: conversationId,
             role: .assistant,
@@ -351,16 +358,11 @@ final class RealtimeRoutes: @unchecked Sendable {
             updatedAt: now,
             error: MessageError(message: errorPayload.message, details: errorPayload.details)
         )
-        try? await deps.messages.upsert(failed)
-        let dto = MessageDTO(snapshot: failed.toSnapshot())
+        try? await deps.messages.upsert(errored)
+        let dto = MessageDTO(snapshot: errored.toSnapshot())
         try? await broadcastMessageUpdate(dto, conversationId: conversationId)
         let err = ResponseErrorEvent(response_id: responseId, error: errorPayload)
         try? await broadcast(event: err, conversationId: conversationId)
-        await sendError(
-            msg: errorPayload.message,
-            ws: nil,
-            details: errorPayload.details
-        )
     }
 
     private func activeStreamingPair(conversationId: UUID) async throws -> (user: MessageSnapshot, assistant: MessageSnapshot)? {
@@ -376,24 +378,43 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID, initiating: UUID) async throws {
         let event = MessageCreatedEvent(conversation_id: conversationId, message: dto)
-        if let ws = sockets[initiating] {
-            try await ws.send(RealtimeEventCodec.encodeString(event))
+        let payload = try RealtimeEventCodec.encodeString(event)
+        if let ws = await socketStore.socket(for: initiating) {
+            try await ws.send(payload)
         }
-        try await broadcast(event: event, conversationId: conversationId, excluding: initiating)
+        await broadcastPayload(payload, conversationId: conversationId, excluding: initiating)
     }
+
+    private func sendMessageUpdated(_ dto: MessageDTO, conversationId: UUID, initiating: UUID) async throws {
+        let event = MessageUpdatedEvent(conversation_id: conversationId, message: dto)
+        let payload = try RealtimeEventCodec.encodeString(event)
+        if let ws = await socketStore.socket(for: initiating) {
+            try await ws.send(payload)
+        }
+        await broadcastPayload(payload, conversationId: conversationId, excluding: initiating)
+    }
+
     private func broadcastMessageUpdate(_ dto: MessageDTO, conversationId: UUID) async throws {
         let event = MessageUpdatedEvent(conversation_id: conversationId, message: dto)
-        try await broadcast(event: event, conversationId: conversationId)
+        let payload = try RealtimeEventCodec.encodeString(event)
+        await broadcastPayload(payload, conversationId: conversationId)
     }
 
     private func broadcast(event: RealtimeEvent, conversationId: UUID, excluding: UUID? = nil) async throws {
+        let payload = try RealtimeEventCodec.encodeString(event)
+        await broadcastPayload(payload, conversationId: conversationId, excluding: excluding)
+    }
+
+    private func broadcastPayload(_ payload: String, conversationId: UUID, excluding: UUID? = nil) async {
         let ids = await clientHub.subscribers(for: conversationId)
         guard ids.isEmpty == false else { return }
-        let payload = try RealtimeEventCodec.encodeString(event)
         for connectionId in ids {
             if excluding == connectionId { continue }
-            if let socket = sockets[connectionId] {
+            guard let socket = await socketStore.socket(for: connectionId) else { continue }
+            do {
                 try await socket.send(payload)
+            } catch {
+                await socketStore.remove(id: connectionId)
             }
         }
     }
@@ -405,8 +426,13 @@ final class RealtimeRoutes: @unchecked Sendable {
         if let ws {
             try? await ws.send(encoded)
         } else {
-            for socket in sockets.values {
-                try? await socket.send(encoded)
+            let sockets = await socketStore.allSockets()
+            for (connectionId, socket) in sockets {
+                do {
+                    try await socket.send(encoded)
+                } catch {
+                    await socketStore.remove(id: connectionId)
+                }
             }
         }
     }
@@ -468,5 +494,25 @@ final class RealtimeRoutes: @unchecked Sendable {
                 details: ["error": String(describing: error)]
             )
         }
+    }
+}
+
+private actor SocketStore {
+    private var sockets: [UUID: WebSocket] = [:]
+
+    func set(_ socket: WebSocket, for id: UUID) {
+        sockets[id] = socket
+    }
+
+    func remove(id: UUID) {
+        sockets.removeValue(forKey: id)
+    }
+
+    func socket(for id: UUID) -> WebSocket? {
+        sockets[id]
+    }
+
+    func allSockets() -> [UUID: WebSocket] {
+        sockets
     }
 }
