@@ -11,7 +11,7 @@ struct MainView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var modalRouter: ModalRouter
     @EnvironmentObject private var setupPresentation: SetupPresentationController
-    @Environment(\.assistantService) private var assistantService
+    @EnvironmentObject private var assistantService: AssistantService
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
     @EnvironmentObject private var healthCheck: SetupHealthCheck
 

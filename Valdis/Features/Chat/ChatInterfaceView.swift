@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ChatInterfaceView: View {
-    @Environment(\.assistantService) private var assistantService
+    @EnvironmentObject private var assistantService: AssistantService
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
     @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -65,7 +65,7 @@ struct ChatInterfaceView: View {
 }
 
 private struct ComposerContainer: View {
-    @Environment(\.assistantService) private var assistantService
+    @EnvironmentObject private var assistantService: AssistantService
     @EnvironmentObject private var composerStore: AssistantService.ComposerStore
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
 

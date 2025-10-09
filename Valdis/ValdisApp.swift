@@ -175,7 +175,7 @@ struct ValdisApp: App {
             .environmentObject(router)
             .environmentObject(modalRouter)
             .environmentObject(setupHealthCheck)
-            .environment(\.assistantService, assistantService)
+            .environmentObject(assistantService)
             .environmentObject(conversationStore)
             .environmentObject(conversationListStore)
             .environmentObject(composerStore)

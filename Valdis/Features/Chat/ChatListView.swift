@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ChatListView: View {
-    @Environment(\.assistantService) private var assistantService
+    @EnvironmentObject private var assistantService: AssistantService
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
     @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
     @State private var renamingConversation: AssistantService.ConversationSummary?

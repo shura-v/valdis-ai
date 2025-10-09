@@ -5,14 +5,15 @@
 //  Created by super on 21.09.2025.
 //
 
+import SwiftUI
 import Combine
 import Foundation
 
 @MainActor
-final class AssistantService {
-    let conversationStore: ConversationStore
-    let conversationListStore: ConversationListStore
-    let composerStore: ComposerStore
+final class AssistantService: ObservableObject {
+    private let conversationStore: ConversationStore
+    private let conversationListStore: ConversationListStore
+    private let composerStore: ComposerStore
 
     var state: State { conversationStore.state }
     var currentConversationId: UUID? { conversationStore.currentConversationId }
@@ -53,9 +54,9 @@ final class AssistantService {
     init(
         selection _: SelectionContext,
         agent: RealtimeAgent,
-        conversationStore: ConversationStore = ConversationStore(),
-        conversationListStore: ConversationListStore = ConversationListStore(),
-        composerStore: ComposerStore = ComposerStore()
+        conversationStore: ConversationStore,
+        conversationListStore: ConversationListStore,
+        composerStore: ComposerStore
     ) {
         self.agent = agent
         self.conversationStore = conversationStore
@@ -218,7 +219,7 @@ final class AssistantService {
         cancelAwaitingTimeout(for: conversationStore.currentConversationId)
 
         let assistantId = conversationStore.currentStreamingAssistantMessageId
-            ?? currentConversationResponseId.flatMap { responseAssistantMessages[$0] }
+            ?? currentConversationResponseId().flatMap { responseAssistantMessages[$0] }
 
         guard let assistantId else {
             if isAwaitingResponse {
@@ -229,7 +230,7 @@ final class AssistantService {
         }
 
         let responseId = responseId(forAssistantMessage: assistantId)
-            ?? currentConversationResponseId
+            ?? currentConversationResponseId()
 
         guard let responseId else {
             clearAwaitingResponse(for: conversationStore.currentConversationId)
@@ -714,23 +715,5 @@ final class AssistantService {
     private func cancelConversationListTimeout() {
         conversationListTimeoutTask?.cancel()
         conversationListTimeoutTask = nil
-    }
-}
-
-private struct AssistantServiceKey: EnvironmentKey {
-    static let defaultValue: AssistantService? = nil
-}
-
-extension EnvironmentValues {
-    var assistantService: AssistantService {
-        get {
-            guard let value = self[AssistantServiceKey.self] else {
-                fatalError("AssistantService is not available in the environment")
-            }
-            return value
-        }
-        set {
-            self[AssistantServiceKey.self] = newValue
-        }
     }
 }
