@@ -158,13 +158,13 @@ final class RealtimeAgent: NSObject, ObservableObject {
     private func scheduleReconnect(url: URL) {
         reconnectWorkItem?.cancel()
         reconnectAttempts += 1
-        let delay = 2.0
+        let delay: Double = 2
         let work = DispatchWorkItem { [weak self] in
             self?.connect(url: url)
         }
         reconnectWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-        log.info("Scheduled reconnect in \\(delay, privacy: .public)s")
+        log.info("Scheduled reconnect attempt #\\(self.reconnectAttempts, privacy: .public) in \\(delay, privacy: .public)s")
     }
 
     private func listen() {
@@ -331,8 +331,17 @@ final class RealtimeAgent: NSObject, ObservableObject {
         guard !ackWaiters.isEmpty else { return }
         let waiters = ackWaiters
         ackWaiters.removeAll()
-        let err = NSError(domain: "RealtimeAgent", code: -3, userInfo: [NSLocalizedDescriptionKey: "WebSocket reconnecting due to network change"])
+        let err = NSError(domain: "RealtimeAgent", code: -3, userInfo: [NSLocalizedDescriptionKey: "WebSocket reconnecting"])
         waiters.values.forEach { $0.cont.resume(throwing: err) }
+    }
+
+    private func handleUnexpectedDisconnect() {
+        connectionState = .disconnected
+        cancelAckWaitersDueToReconnect()
+        onClose?()
+        if let url = lastURL {
+            scheduleReconnect(url: url)
+        }
     }
 }
 
@@ -351,16 +360,27 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
         Task { @MainActor [weak self] in
             guard let self, webSocketTask === self.task else { return }
             self.task = nil
-            self.connectionState = .disconnected
             if self.manualDisconnect {
                 self.manualDisconnect = false
                 return
             }
-            self.cancelAckWaitersDueToReconnect()
-            self.onClose?()
-            if let url = self.lastURL {
-                self.scheduleReconnect(url: url)
+            self.handleUnexpectedDisconnect()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let webSocketTask = task as? URLSessionWebSocketTask else { return }
+        Task { @MainActor [weak self] in
+            guard let self, webSocketTask === self.task else { return }
+            self.task = nil
+            guard self.manualDisconnect == false else {
+                self.manualDisconnect = false
+                return
             }
+            if error == nil {
+                return
+            }
+            self.handleUnexpectedDisconnect()
         }
     }
 }
