@@ -9,29 +9,12 @@ struct RootView: View {
     @EnvironmentObject private var setupPresentation: SetupPresentationController
 
     var body: some View {
-        NavigationStack {
-            content
-                #if !os(macOS)
-                    .navigationBarTitleDisplayMode(.inline)
-                #else
-                    .navigationTitle(title)
-                #endif
-                .toolbar {
-                    if showsBack {
-                        #if os(macOS)
-                            ToolbarItem(placement: .navigation) { navigationButtons }
-                        #else
-                            ToolbarItem(placement: .navigationBarLeading) { navigationButtons }
-                        #endif
-                    }
-                    if showsActions {
-                        #if os(macOS)
-                            ToolbarItemGroup(placement: .primaryAction) { actionButtons }
-                        #else
-                            ToolbarItemGroup(placement: .navigationBarTrailing) { actionButtons }
-                        #endif
-                    }
-                }
+        Group {
+            if appRouter.route == .main {
+                mainContent
+            } else {
+                navigationContent
+            }
         }
         .id(appRouter.route)
         .animation(.easeInOut, value: appRouter.route)
@@ -79,41 +62,66 @@ struct RootView: View {
         }
     }
 
-    // MARK: - Content per route
+    // MARK: - Main route
     @ViewBuilder
-    private var content: some View {
+    private var mainContent: some View {
+        MainView()
+            .onAppear {
+                startHealthCheck()
+            }
+            .toolbar {
+                #if os(macOS)
+                    ToolbarItemGroup(placement: .primaryAction) { actionButtons }
+                #else
+                    ToolbarItemGroup(placement: .navigationBarTrailing) { actionButtons }
+                #endif
+            }
+    }
+
+    // MARK: - Non-main routes
+    private var navigationContent: some View {
+        NavigationStack {
+            nonMainContent
+                #if !os(macOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                #else
+                    .navigationTitle(navigationTitle)
+                #endif
+                .toolbar {
+                    if showsBackButton {
+                        #if os(macOS)
+                            ToolbarItem(placement: .navigation) { navigationButtons }
+                        #else
+                            ToolbarItem(placement: .navigationBarLeading) { navigationButtons }
+                        #endif
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var nonMainContent: some View {
         switch appRouter.route {
         case .welcome:
             WelcomeView()
         case .setup:
             InitialSetupView()
         case .main:
-            MainView()
-                .onAppear {
-                    startHealthCheck()
-                }
+            EmptyView()
         }
     }
 
-    // MARK: - Toolbar state
-    private var title: String {
+    private var navigationTitle: String {
         switch appRouter.route {
         case .welcome: return ""
         case .setup: return "Assemble the squad"
-        case .main: return "Chat"
+        case .main: return ""
         }
     }
 
-    private var showsBack: Bool {
+    private var showsBackButton: Bool {
         switch appRouter.route {
         case .setup: return true
-        default: return false
-        }
-    }
-
-    private var showsActions: Bool {
-        switch appRouter.route {
-        case .main: return true
         default: return false
         }
     }
