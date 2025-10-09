@@ -69,7 +69,9 @@ struct ChatConversationView: View {
                     print(lastMessage.text)
                 }
                 .onAppear {
-                    proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    Task {
+                        proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    }
                 }
             }
         }
