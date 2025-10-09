@@ -13,6 +13,8 @@ enum RealtimeEventType: String, Codable {
     case responseCancel = "response.cancel"
     case sessionUpdate = "session.update"
     case conversationsListRequest = "conversations.list.request"
+    case conversationRenameRequest = "conversation.rename.request"
+    case conversationDeleteRequest = "conversation.delete.request"
     case setupProviderProbeRequest = "setup.provider.probe.request"
     case modelsListRequest = "models.list.request"
 
@@ -21,6 +23,8 @@ enum RealtimeEventType: String, Codable {
 
     case responseError = "response.error"
     case conversationCreated = "conversation.created"
+    case conversationUpdated = "conversation.updated"
+    case conversationDeleted = "conversation.deleted"
     case conversationsListResult = "conversations.list.result"
     case conversationHistoryResult = "conversation.history.result"
     case messageCreated = "message.created"
@@ -139,6 +143,19 @@ struct ConversationsListRequestEvent: RealtimeEvent {
     let request_id: UUID
 }
 
+struct ConversationRenameRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationRenameRequest
+
+    let conversation_id: UUID
+    let title: String?
+}
+
+struct ConversationDeleteRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationDeleteRequest
+
+    let conversation_id: UUID
+}
+
 struct ConversationHistoryRequestEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationHistoryRequest
 
@@ -160,6 +177,19 @@ struct ConversationCreatedEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let conversation: ConversationDTO?
+}
+
+struct ConversationUpdatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationUpdated
+
+    let conversation_id: UUID
+    let conversation: ConversationDTO
+}
+
+struct ConversationDeletedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationDeleted
+
+    let conversation_id: UUID
 }
 
 struct ConversationsListResultEvent: RealtimeEvent {

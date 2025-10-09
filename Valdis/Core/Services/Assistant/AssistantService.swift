@@ -110,6 +110,24 @@ final class AssistantService: ObservableObject {
         requestConversationList()
     }
 
+    func renameConversation(_ conversationId: UUID, title: String?) {
+        let normalized: String?
+        if let title {
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            normalized = trimmed.isEmpty ? nil : trimmed
+        } else {
+            normalized = nil
+        }
+
+        let event = ConversationRenameRequestEvent(conversation_id: conversationId, title: normalized)
+        agent.send(event: event)
+    }
+
+    func deleteConversation(_ conversationId: UUID) {
+        let event = ConversationDeleteRequestEvent(conversation_id: conversationId)
+        agent.send(event: event)
+    }
+
     func setConversationId(_ id: UUID?) {
         guard id != currentConversationId else { return }
 
@@ -321,6 +339,9 @@ final class AssistantService: ObservableObject {
             state = .loading
             subscribe(to: created.conversation_id, after: nil)
             requestHistory(for: created.conversation_id)
+        case .conversationUpdated:
+            guard let updated = event as? ConversationUpdatedEvent else { return }
+            upsertConversation(ConversationSummary(dto: updated.conversation))
         case .conversationHistoryResult:
             guard let result = event as? ConversationHistoryResultEvent else { return }
             guard result.request_id == pendingHistoryRequestId else { return }
@@ -360,6 +381,9 @@ final class AssistantService: ObservableObject {
                     cancelAwaitingTimeout(for: message.conversationId)
                 }
             }
+        case .conversationDeleted:
+            guard let deleted = event as? ConversationDeletedEvent else { return }
+            handleConversationDeleted(deleted.conversation_id)
         case .responseStarted:
             guard let started = event as? ResponseStartedEvent else { return }
             responseAssistantMessages[started.response_id] = started.assistant_message_id
@@ -682,6 +706,10 @@ final class AssistantService: ObservableObject {
         conversations.sort(by: Self.compareConversations)
     }
 
+    private func removeConversation(_ id: UUID) {
+        conversations.removeAll(where: { $0.id == id })
+    }
+
     private func markConversationActivity(conversationId: UUID, lastActivityAt: Date) {
         guard let index = conversations.firstIndex(where: { $0.id == conversationId }) else {
             if hasLoadedConversationList {
@@ -694,6 +722,33 @@ final class AssistantService: ObservableObject {
             summary.lastActivityAt = lastActivityAt
             conversations[index] = summary
             conversations.sort(by: Self.compareConversations)
+        }
+    }
+
+    private func handleConversationDeleted(_ id: UUID) {
+        removeConversation(id)
+        clearAwaitingResponse(for: id)
+        cancelAwaitingTimeout(for: id)
+
+        let contextsToRemove = requestContextsByResponseId
+            .filter { $0.value.conversationId == id }
+            .map(\.key)
+        requestContextsByResponseId = requestContextsByResponseId.filter { $0.value.conversationId != id }
+        for responseId in contextsToRemove {
+            responseAssistantMessages.removeValue(forKey: responseId)
+        }
+
+        responseAssistantMessages = responseAssistantMessages.filter { _, messageId in
+            if let message = messages.first(where: { $0.id == messageId }) {
+                return message.conversationId != id
+            }
+            return true
+        }
+
+        if currentConversationId == id {
+            currentConversationId = nil
+            messages = []
+            state = .idle
         }
     }
 

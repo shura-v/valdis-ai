@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ChatListView: View {
     @EnvironmentObject private var assistantService: AssistantService
+    @State private var renamingConversation: AssistantService.ConversationSummary?
+    @State private var deletingConversation: AssistantService.ConversationSummary?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -12,6 +14,26 @@ struct ChatListView: View {
         .padding(.horizontal, 16)
         .task {
             assistantService.loadConversationListIfNeeded()
+        }
+        .sheet(item: $renamingConversation, onDismiss: { renamingConversation = nil }) { conversation in
+            RenameConversationSheet(initialTitle: conversation.title ?? "") { newTitle in
+                assistantService.renameConversation(conversation.id, title: newTitle)
+            }
+        }
+        .confirmationDialog(
+            "Delete chat?",
+            isPresented: Binding(
+                get: { deletingConversation != nil },
+                set: { if !$0 { deletingConversation = nil } }
+            ),
+            presenting: deletingConversation
+        ) { conversation in
+            Button("Delete Chat", role: .destructive) {
+                assistantService.deleteConversation(conversation.id)
+                deletingConversation = nil
+            }
+        } message: { conversation in
+            Text("This will remove the chat and its messages.")
         }
     }
 
@@ -40,10 +62,17 @@ struct ChatListView: View {
                     ForEach(conversations, id: \.id) { conversation in
                         ChatListRow(
                             conversation: conversation,
-                            isSelected: assistantService.currentConversationId == conversation.id
-                        ) {
-                            assistantService.setConversationId(conversation.id)
-                        }
+                            isSelected: assistantService.currentConversationId == conversation.id,
+                            onSelect: {
+                                assistantService.setConversationId(conversation.id)
+                            },
+                            onRename: {
+                                renamingConversation = conversation
+                            },
+                            onDelete: {
+                                deletingConversation = conversation
+                            }
+                        )
                     }
                 }
                 .padding(.vertical, 4)
@@ -104,6 +133,8 @@ private struct ChatListRow: View {
     let conversation: AssistantService.ConversationSummary
     let isSelected: Bool
     let onSelect: () -> Void
+    let onRename: () -> Void
+    let onDelete: () -> Void
 
     var body: some View {
         Button(action: onSelect) {
@@ -125,6 +156,15 @@ private struct ChatListRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button(action: onRename) {
+                Label("Rename", systemImage: "pencil")
+            }
+
+            Button(role: .destructive, action: onDelete) {
+                Label("Delete", systemImage: "trash")
+            }
+        }
     }
 
     private var title: String {
@@ -157,4 +197,69 @@ private struct ChatListRow: View {
         formatter.dateFormat = "d MMMM HH:mm"
         return formatter
     }()
+}
+
+private struct RenameConversationSheet: View {
+    let initialTitle: String
+    let onSubmit: (String?) -> Void
+
+    @State private var title: String
+    @FocusState private var isFieldFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(initialTitle: String, onSubmit: @escaping (String?) -> Void) {
+        self.initialTitle = initialTitle
+        self.onSubmit = onSubmit
+        _title = State(initialValue: initialTitle)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(header: Text("Title")) {
+                    TextField("Chat title", text: $title)
+                        .focused($isFieldFocused)
+                        .submitLabel(.done)
+                        .onSubmit(submit)
+                }
+            }
+            .navigationTitle("Rename Chat")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: submit)
+                        .disabled(isUnchanged)
+                }
+            }
+            .onAppear {
+                DispatchQueue.main.async {
+                    isFieldFocused = true
+                }
+            }
+        }
+    }
+
+    private var isUnchanged: Bool {
+        normalized(title) == normalized(initialTitle)
+    }
+
+    private func submit() {
+        let newValue = normalized(title)
+        if normalized(initialTitle) == newValue {
+            dismiss()
+            return
+        }
+        onSubmit(newValue)
+        dismiss()
+    }
+
+    private func normalized(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
 }
