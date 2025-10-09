@@ -14,10 +14,6 @@ struct MainView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
 
-    private var isSidebarVisible: Bool {
-        columnVisibility != .detailOnly
-    }
-
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             ChatSidebarView()
@@ -38,49 +34,19 @@ struct MainView: View {
     private var toolbarContent: some ToolbarContent {
         #if os(macOS)
             ToolbarItem(placement: .navigation) {
-                ToggleSidebarButton()
+                SidebarVisibilityToggleButton(columnVisibility: $columnVisibility)
             }
         #else
             if #available(iOS 17.0, *) {
                 ToolbarItem(placement: .topBarLeading) {
-                    sidebarToggleButton
+                    SidebarVisibilityToggleButton(columnVisibility: $columnVisibility)
                 }
             } else {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    sidebarToggleButton
+                    SidebarVisibilityToggleButton(columnVisibility: $columnVisibility)
                 }
             }
         #endif
-    }
-
-    @ViewBuilder
-    private var sidebarToggleButton: some View {
-        if #available(iOS 17.0, *) {
-            ToggleSidebarButton {
-                sidebarToggleLabel
-            }
-            .accessibilityLabel("Toggle sidebar")
-        } else {
-            Button(action: toggleSidebarVisibility) {
-                sidebarToggleLabel
-            }
-            .accessibilityLabel("Toggle sidebar")
-        }
-    }
-
-    private var sidebarToggleLabel: some View {
-        Image(systemName: isSidebarVisible ? "sidebar.leading" : "sidebar.trailing")
-    }
-
-    private func toggleSidebarVisibility() {
-        withAnimation {
-            switch columnVisibility {
-            case .all:
-                columnVisibility = .detailOnly
-            default:
-                columnVisibility = .all
-            }
-        }
     }
 
     private func configureInitialVisibility() {
