@@ -44,8 +44,8 @@ struct ChatConversationView: View {
                 VStack {
                     Spacer(minLength: 20)
                     VStack {
+                        let precedingMessages = Array(messages.dropLast())
                         let lastMessage = messages.last
-                        let precedingMessages = lastMessage.map { Array(messages.dropLast()) } ?? []
 
                         ForEach(precedingMessages, id: \.id) { message in
                             ChatMessageRowView(
