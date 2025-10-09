@@ -4,7 +4,17 @@ import SwiftUI
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let containerWidth: CGFloat
-    let onRetry: (() -> Void)? = nil
+    let onRetry: (() -> Void)?
+
+    init(
+        message: MessageSnapshot,
+        containerWidth: CGFloat,
+        onRetry: (() -> Void)? = nil
+    ) {
+        self.message = message
+        self.containerWidth = containerWidth
+        self.onRetry = onRetry
+    }
 
     var body: some View {
         switch message.role {
