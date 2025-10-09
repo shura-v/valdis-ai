@@ -22,13 +22,16 @@ struct ValdisApp: App {
     @StateObject private var modalRouter: ModalRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
     @StateObject private var setupPresentation = SetupPresentationController()
-    @StateObject private var assistantService: AssistantService
+    @StateObject private var conversationStore: AssistantService.ConversationStore
+    @StateObject private var conversationListStore: AssistantService.ConversationListStore
+    @StateObject private var composerStore: AssistantService.ComposerStore
     @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
 
     private let realtimeServer: RealtimeServerManager
+    private let assistantService: AssistantService
 
     init() {
         if CommandLine.arguments.contains("--reset-settings") {
@@ -79,11 +82,21 @@ struct ValdisApp: App {
             let healthCheck = SetupHealthCheck(deps: appDeps, selection: selection, setupService: setupService)
             _setupHealthCheck = StateObject(wrappedValue: healthCheck)
 
+            let conversationStore = AssistantService.ConversationStore()
+            _conversationStore = StateObject(wrappedValue: conversationStore)
+            let conversationListStore = AssistantService.ConversationListStore()
+            _conversationListStore = StateObject(wrappedValue: conversationListStore)
+            let composerStore = AssistantService.ComposerStore()
+            _composerStore = StateObject(wrappedValue: composerStore)
+
             let assistantService = AssistantService(
                 selection: selection,
-                agent: realtimeAgent
+                agent: realtimeAgent,
+                conversationStore: conversationStore,
+                conversationListStore: conversationListStore,
+                composerStore: composerStore
             )
-            _assistantService = StateObject(wrappedValue: assistantService)
+            self.assistantService = assistantService
 
             realtimeServer = RealtimeServerManager(deps: appDeps, selection: selection)
         } catch {
@@ -163,6 +176,9 @@ struct ValdisApp: App {
             .environmentObject(modalRouter)
             .environmentObject(setupHealthCheck)
             .environmentObject(assistantService)
+            .environmentObject(conversationStore)
+            .environmentObject(conversationListStore)
+            .environmentObject(composerStore)
             .environmentObject(setupService)
             .environmentObject(selection)
             .environmentObject(realtimeAgent)

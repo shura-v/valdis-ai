@@ -1,18 +1,19 @@
 import SwiftUI
 
 struct ChatInterfaceView: View {
-    @EnvironmentObject var assistantService: AssistantService
+    @EnvironmentObject private var assistantService: AssistantService
+    @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
+    @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var drafts: [DraftKey: String] = [:]
     @FocusState var composerIsFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            if assistantService.currentConversationId != nil {
+            if conversationStore.currentConversationId != nil {
                 GeometryReader { geometry in
                     ChatConversationView(
-                        messages: assistantService.messages,
-                        assistantState: assistantService.state,
+                        messages: conversationStore.messages,
+                        assistantState: conversationStore.state,
                         availableWidth: geometry.size.width,
                         availableHeight: geometry.size.height,
                         onRetry: { message in
@@ -29,14 +30,7 @@ struct ChatInterfaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.trailing, 12)
         .safeAreaInset(edge: .bottom) {
-            ChatComposerView(
-                text: draftBinding,
-                isResponding: assistantService.isResponding,
-                isAwaitingResponse: assistantService.isAwaitingResponse,
-                canSend: canSendDraft,
-                canCancel: assistantService.canCancel,
-                onSend: sendMessage,
-                onCancel: cancelResponse,
+            ComposerContainer(
                 focus: $composerIsFocused
             )
             .frame(maxWidth: 960)
@@ -49,7 +43,7 @@ struct ChatInterfaceView: View {
         .onAppear { composerIsFocused = true }
         .scrollDismissesKeyboard(.interactively)
         .if(shouldShowTitle) { view in
-            view.navigationTitle(assistantService.currentConversationTitle)
+            view.navigationTitle(currentConversationTitle)
         }
         #if !os(macOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -64,60 +58,52 @@ struct ChatInterfaceView: View {
         #endif
     }
 
+    private var currentConversationTitle: String {
+        guard let id = conversationStore.currentConversationId else { return "New chat" }
+        return conversationListStore.conversations.first(where: { $0.id == id })?.displayTitle ?? "New chat"
+    }
+}
+
+private struct ComposerContainer: View {
+    @EnvironmentObject private var assistantService: AssistantService
+    @EnvironmentObject private var composerStore: AssistantService.ComposerStore
+    @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
+
+    var focus: FocusState<Bool>.Binding
+
+    var body: some View {
+        ChatComposerView(
+            text: draftBinding,
+            isResponding: composerStore.isResponding,
+            isAwaitingResponse: composerStore.isAwaitingResponse,
+            canSend: canSend,
+            canCancel: composerStore.canCancel,
+            onSend: sendMessage,
+            onCancel: cancelResponse,
+            focus: focus
+        )
+    }
+
+    private var canSend: Bool {
+        let trimmed = draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return composerStore.isResponding == false
+    }
+
+    private var draftBinding: Binding<String> {
+        composerStore.binding(for: conversationStore.currentConversationId)
+    }
+
     private func sendMessage() {
-        let trimmed = currentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         assistantService.sendText(trimmed)
-        setDraft("", for: draftKey)
-        composerIsFocused = true
+        composerStore.clearDraft(for: conversationStore.currentConversationId)
+        focus.wrappedValue = true
     }
 
     private func cancelResponse() {
         assistantService.cancel()
-    }
-
-    private var canSendDraft: Bool {
-        let trimmed = currentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        return assistantService.isResponding == false
-    }
-
-    private var draftBinding: Binding<String> {
-        Binding(
-            get: { draft(for: draftKey) },
-            set: { setDraft($0, for: draftKey) }
-        )
-    }
-
-    private var currentDraft: String {
-        draft(for: draftKey)
-    }
-
-    private var draftKey: DraftKey {
-        if let id = assistantService.currentConversationId {
-            return .existing(id)
-        }
-        return .newConversation
-    }
-
-    private func draft(for key: DraftKey) -> String {
-        drafts[key] ?? ""
-    }
-
-    private func setDraft(_ value: String, for key: DraftKey) {
-        if value.isEmpty {
-            drafts.removeValue(forKey: key)
-        } else {
-            drafts[key] = value
-        }
-    }
-
-}
-
-extension ChatInterfaceView {
-    fileprivate enum DraftKey: Hashable {
-        case existing(UUID)
-        case newConversation
     }
 }
 
