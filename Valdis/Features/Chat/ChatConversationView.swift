@@ -39,7 +39,7 @@ struct ChatConversationView: View {
             ScrollView {
                 VStack {
                     Spacer(minLength: 20)
-                    LazyVStack(spacing: 0) {
+                    VStack(spacing: 0) {
                         ForEach(messages, id: \.id) { message in
                             ChatMessageRowView(
                                 message: message,
