@@ -8,24 +8,20 @@ struct SidebarVisibilityToggleButton: View {
     }
 
     var body: some View {
-        #if os(macOS)
-            ToggleSidebarButton()
-        #else
-            Button(action: toggleSidebarVisibility) {
-                Image(systemName: isSidebarVisible ? "sidebar.leading" : "sidebar.trailing")
-            }
-            .accessibilityLabel("Toggle sidebar")
-        #endif
+        Button(action: toggleSidebarVisibility) {
+            Label("Toggle sidebar", systemImage: toggleIconName)
+                .labelStyle(.iconOnly)
+        }
+        .accessibilityLabel("Toggle sidebar")
     }
 
     private func toggleSidebarVisibility() {
         withAnimation(.easeInOut) {
-            switch columnVisibility {
-            case .all:
-                columnVisibility = .detailOnly
-            default:
-                columnVisibility = .all
-            }
+            columnVisibility = isSidebarVisible ? .detailOnly : .all
         }
+    }
+
+    private var toggleIconName: String {
+        isSidebarVisible ? "sidebar.leading" : "sidebar.trailing"
     }
 }
