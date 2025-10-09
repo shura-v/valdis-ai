@@ -9,7 +9,6 @@ import SwiftUI
 // MARK: - Modal Router
 enum ModalRoute: Equatable {
     case healthCheck
-    // add more: case settings, case ttsPreview, ...
 }
 
 @MainActor

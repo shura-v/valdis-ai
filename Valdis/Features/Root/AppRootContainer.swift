@@ -29,7 +29,7 @@ struct AppRootContainer<Content: View>: View {
             case .healthCheck:
                 ZStack {
                     Rectangle()
-                        .fill(.ultraThinMaterial)
+                        .fill(.black.opacity(0.6))
                         .ignoresSafeArea()
                         .transition(.opacity)
 

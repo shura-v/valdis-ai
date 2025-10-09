@@ -44,38 +44,10 @@ struct RootView: View {
         }
     }
 
-    private var actionButtons: some View {
-        Group {
-            Button {
-                startHealthCheck()
-            } label: {
-                Image(systemName: "arrow.trianglehead.clockwise.heart.fill")
-            }
-            .help("Run health check")
-
-            Button {
-                openSettings()
-            } label: {
-                Image(systemName: "gear")
-            }
-            .help("Settings")
-        }
-    }
-
     // MARK: - Main route
     @ViewBuilder
     private var mainContent: some View {
         MainView()
-            .onAppear {
-                startHealthCheck()
-            }
-            .toolbar {
-                #if os(macOS)
-                    ToolbarItemGroup(placement: .primaryAction) { actionButtons }
-                #else
-                    ToolbarItemGroup(placement: .navigationBarTrailing) { actionButtons }
-                #endif
-            }
     }
 
     // MARK: - Non-main routes
@@ -126,12 +98,6 @@ struct RootView: View {
         }
     }
 
-    // MARK: - Actions
-    private func startHealthCheck() {
-        // Present modal first so the user sees progress, then refresh
-        modalRouter.present(.healthCheck)
-    }
-
     private func goBack() {
         switch appRouter.route {
         case .setup:
@@ -139,10 +105,5 @@ struct RootView: View {
         default:
             break
         }
-    }
-
-    // MARK: - Settings opener
-    private func openSettings() {
-        setupPresentation.present()
     }
 }

@@ -4,6 +4,13 @@ struct ChatListView: View {
     @EnvironmentObject private var assistantService: AssistantService
     @State private var renamingConversation: AssistantService.ConversationSummary?
     @State private var deletingConversation: AssistantService.ConversationSummary?
+    
+    /// Callback для закрытия sidebar на iOS (опциональный)
+    let onSidebarClose: (() -> Void)?
+    
+    init(onSidebarClose: (() -> Void)? = nil) {
+        self.onSidebarClose = onSidebarClose
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -38,9 +45,10 @@ struct ChatListView: View {
     }
 
     private var header: some View {
-        Text("Chats")
-            .font(.headline)
-            .foregroundStyle(.primary)
+        EmptyView()
+//        Text("Chats")
+//            .font(.headline)
+//            .foregroundStyle(.primary)
     }
 
     @ViewBuilder
@@ -65,6 +73,9 @@ struct ChatListView: View {
                             isSelected: assistantService.currentConversationId == conversation.id,
                             onSelect: {
                                 assistantService.setConversationId(conversation.id)
+                                #if os(iOS)
+                                onSidebarClose?()
+                                #endif
                             },
                             onRename: {
                                 renamingConversation = conversation
@@ -168,12 +179,7 @@ private struct ChatListRow: View {
     }
 
     private var title: String {
-        if let title = conversation.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
-            return title
-        }
-
-        let formatted = ChatListRow.fallbackDateFormatter.string(from: conversation.lastActivityAt)
-        return "new chat (\(formatted))"
+        conversation.listDisplayTitle
     }
 
     private var timestamp: String {
@@ -190,13 +196,6 @@ private struct ChatListRow: View {
                 .fill(Color.clear)
         }
     }
-
-    private static let fallbackDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = .current
-        formatter.dateFormat = "d MMMM HH:mm"
-        return formatter
-    }()
 }
 
 private struct RenameConversationSheet: View {

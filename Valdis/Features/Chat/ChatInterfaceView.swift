@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatInterfaceView: View {
     @EnvironmentObject var assistantService: AssistantService
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var drafts: [DraftKey: String] = [:]
     @FocusState var composerIsFocused: Bool
 
@@ -18,7 +19,7 @@ struct ChatInterfaceView: View {
                             assistantService.retry(assistantMessageId: message.id)
                         }
                     )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
                 Spacer()
@@ -26,7 +27,7 @@ struct ChatInterfaceView: View {
         }
         .frame(maxWidth: 960)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 16)
+        .padding(.trailing, 12)
         .safeAreaInset(edge: .bottom) {
             ChatComposerView(
                 text: draftBinding,
@@ -40,13 +41,27 @@ struct ChatInterfaceView: View {
             )
             .frame(maxWidth: 960)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
             #if os(macOS)
-                .padding(.bottom, 24)
+                .padding(.bottom, 16)
             #endif
         }
         .onAppear { composerIsFocused = true }
         .scrollDismissesKeyboard(.interactively)
+        .if(shouldShowTitle) { view in
+            view.navigationTitle(assistantService.currentConversationTitle)
+        }
+        #if !os(macOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private var shouldShowTitle: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return horizontalSizeClass != .compact
+        #endif
     }
 
     private func sendMessage() {
@@ -103,5 +118,16 @@ extension ChatInterfaceView {
     fileprivate enum DraftKey: Hashable {
         case existing(UUID)
         case newConversation
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func `if`<Content: View>(_ condition: Bool, transform: (Self) -> Content) -> some View {
+        if condition {
+            transform(self)
+        } else {
+            self
+        }
     }
 }
