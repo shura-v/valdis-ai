@@ -33,3 +33,21 @@ public final class Conversation {
         self.lastActivityAt = date
     }
 }
+
+public struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
+    public let id: UUID
+    public let title: String?
+    public let createdAt: Date
+    public let lastActivityAt: Date
+}
+
+public extension Conversation {
+    func toSnapshot() -> ConversationSnapshot {
+        ConversationSnapshot(
+            id: self.id,
+            title: self.title,
+            createdAt: self.createdAt,
+            lastActivityAt: self.lastActivityAt
+        )
+    }
+}

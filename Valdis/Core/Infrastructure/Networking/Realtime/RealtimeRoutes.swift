@@ -54,6 +54,15 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .sessionUpdate:
             guard let ev = event as? SessionUpdateEvent else { return }
             try await handleSessionUpdate(ev, connectionId: connectionId, ws: ws)
+        case .conversationsListRequest:
+            guard let ev = event as? ConversationsListRequestEvent else { return }
+            try await handleConversationsListRequest(ev, ws: ws)
+        case .conversationRenameRequest:
+            guard let ev = event as? ConversationRenameRequestEvent else { return }
+            try await handleConversationRename(ev, ws: ws, connectionId: connectionId)
+        case .conversationDeleteRequest:
+            guard let ev = event as? ConversationDeleteRequestEvent else { return }
+            try await handleConversationDelete(ev, ws: ws, connectionId: connectionId)
         case .responseCancel:
             guard let ev = event as? ResponseCancelEvent else { return }
             try await handleResponseCancel(ev, connectionId: connectionId)
@@ -162,8 +171,19 @@ final class RealtimeRoutes: @unchecked Sendable {
                     conversationId: conversationId,
                     assistantMessageId: assistantMessage.id
                 )
-                let created = ConversationCreatedEvent(conversation_id: conversationId)
+                let snapshot = try await deps.conversations.snapshot(conversationId)
+                    ?? ConversationSnapshot(
+                        id: conversationId,
+                        title: nil,
+                        createdAt: now,
+                        lastActivityAt: now
+                    )
+                let created = ConversationCreatedEvent(
+                    conversation_id: conversationId,
+                    conversation: ConversationDTO(snapshot: snapshot)
+                )
                 try await ws.send(RealtimeEventCodec.encodeString(created))
+                await broadcastToAllConnections(created, excluding: connectionId)
                 let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
                 let assistantDTO = MessageDTO(snapshot: assistantMessage.toSnapshot())
                 try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
@@ -193,6 +213,98 @@ final class RealtimeRoutes: @unchecked Sendable {
                 msg: "Failed to load history",
                 ws: ws,
                 details: ["conversation_id": event.conversation_id.uuidString]
+            )
+        }
+    }
+
+    private func handleConversationsListRequest(_ event: ConversationsListRequestEvent, ws: WebSocket) async throws {
+        do {
+            let snapshots = try await deps.conversations.listOrderedByActivity()
+            let dto = snapshots.map(ConversationDTO.init)
+            let result = ConversationsListResultEvent(
+                request_id: event.request_id,
+                conversations: dto
+            )
+            try await ws.send(RealtimeEventCodec.encodeString(result))
+        } catch {
+            await sendError(
+                msg: "Failed to list conversations",
+                ws: ws,
+                details: [
+                    "error": String(describing: error),
+                    "request_id": event.request_id.uuidString,
+                    "type": RealtimeEventType.conversationsListRequest.rawValue
+                ]
+            )
+        }
+    }
+
+    private func handleConversationRename(
+        _ event: ConversationRenameRequestEvent,
+        ws: WebSocket,
+        connectionId: UUID
+    ) async throws {
+        do {
+            let trimmed = event.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalized = (trimmed?.isEmpty == true) ? nil : trimmed
+            guard let snapshot = try await deps.conversations.rename(event.conversation_id, title: normalized) else {
+                await sendError(
+                    msg: "Conversation not found",
+                    ws: ws,
+                    details: ["conversation_id": event.conversation_id.uuidString]
+                )
+                return
+            }
+            let dto = ConversationDTO(snapshot: snapshot)
+            let updated = ConversationUpdatedEvent(conversation_id: snapshot.id, conversation: dto)
+            try await ws.send(RealtimeEventCodec.encodeString(updated))
+            await broadcastToAllConnections(updated, excluding: connectionId)
+        } catch {
+            await sendError(
+                msg: "Failed to rename conversation",
+                ws: ws,
+                details: [
+                    "error": String(describing: error),
+                    "conversation_id": event.conversation_id.uuidString,
+                    "type": RealtimeEventType.conversationRenameRequest.rawValue
+                ]
+            )
+        }
+    }
+
+    private func handleConversationDelete(
+        _ event: ConversationDeleteRequestEvent,
+        ws: WebSocket,
+        connectionId: UUID
+    ) async throws {
+        do {
+            guard let snapshot = try await deps.conversations.delete(event.conversation_id) else {
+                await sendError(
+                    msg: "Conversation not found",
+                    ws: ws,
+                    details: ["conversation_id": event.conversation_id.uuidString]
+                )
+                return
+            }
+            try await deps.messages.deleteConversation(snapshot.id)
+            let subscribers = await clientHub.subscribers(for: snapshot.id)
+            if subscribers.isEmpty == false {
+                for subscriber in subscribers {
+                    _ = await clientHub.updateSubscription(connectionId: subscriber, conversationId: nil)
+                }
+            }
+            let deleted = ConversationDeletedEvent(conversation_id: snapshot.id)
+            try await ws.send(RealtimeEventCodec.encodeString(deleted))
+            await broadcastToAllConnections(deleted, excluding: connectionId)
+        } catch {
+            await sendError(
+                msg: "Failed to delete conversation",
+                ws: ws,
+                details: [
+                    "error": String(describing: error),
+                    "conversation_id": event.conversation_id.uuidString,
+                    "type": RealtimeEventType.conversationDeleteRequest.rawValue
+                ]
             )
         }
     }
@@ -433,6 +545,19 @@ final class RealtimeRoutes: @unchecked Sendable {
                 } catch {
                     await socketStore.remove(id: connectionId)
                 }
+            }
+        }
+    }
+
+    private func broadcastToAllConnections(_ event: RealtimeEvent, excluding: UUID? = nil) async {
+        guard let payload = try? RealtimeEventCodec.encodeString(event) else { return }
+        let sockets = await socketStore.allSockets()
+        for (connectionId, socket) in sockets {
+            if let excluding, excluding == connectionId { continue }
+            do {
+                try await socket.send(payload)
+            } catch {
+                await socketStore.remove(id: connectionId)
             }
         }
     }

@@ -12,6 +12,9 @@ enum RealtimeEventType: String, Codable {
     case conversationHistoryRequest = "conversation.history.request"
     case responseCancel = "response.cancel"
     case sessionUpdate = "session.update"
+    case conversationsListRequest = "conversations.list.request"
+    case conversationRenameRequest = "conversation.rename.request"
+    case conversationDeleteRequest = "conversation.delete.request"
     case setupProviderProbeRequest = "setup.provider.probe.request"
     case modelsListRequest = "models.list.request"
 
@@ -20,6 +23,9 @@ enum RealtimeEventType: String, Codable {
 
     case responseError = "response.error"
     case conversationCreated = "conversation.created"
+    case conversationUpdated = "conversation.updated"
+    case conversationDeleted = "conversation.deleted"
+    case conversationsListResult = "conversations.list.result"
     case conversationHistoryResult = "conversation.history.result"
     case messageCreated = "message.created"
     case messageUpdated = "message.updated"
@@ -131,6 +137,25 @@ struct SessionUpdateEvent: RealtimeEvent {
     let after_message_id: UUID?
 }
 
+struct ConversationsListRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationsListRequest
+
+    let request_id: UUID
+}
+
+struct ConversationRenameRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationRenameRequest
+
+    let conversation_id: UUID
+    let title: String?
+}
+
+struct ConversationDeleteRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationDeleteRequest
+
+    let conversation_id: UUID
+}
+
 struct ConversationHistoryRequestEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationHistoryRequest
 
@@ -151,6 +176,27 @@ struct ConversationCreatedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationCreated
 
     let conversation_id: UUID
+    let conversation: ConversationDTO?
+}
+
+struct ConversationUpdatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationUpdated
+
+    let conversation_id: UUID
+    let conversation: ConversationDTO
+}
+
+struct ConversationDeletedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationDeleted
+
+    let conversation_id: UUID
+}
+
+struct ConversationsListResultEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationsListResult
+
+    let request_id: UUID
+    let conversations: [ConversationDTO]
 }
 
 struct ConversationHistoryResultEvent: RealtimeEvent {
@@ -291,6 +337,34 @@ struct MessageDTO: Codable, Equatable {
             createdAt: created_at,
             updatedAt: updated_at,
             error: error
+        )
+    }
+}
+
+struct ConversationDTO: Codable, Equatable {
+    let id: UUID
+    let title: String?
+    let created_at: Date
+    let last_activity_at: Date
+
+    init(
+        id: UUID,
+        title: String?,
+        created_at: Date,
+        last_activity_at: Date
+    ) {
+        self.id = id
+        self.title = title
+        self.created_at = created_at
+        self.last_activity_at = last_activity_at
+    }
+
+    init(snapshot: ConversationSnapshot) {
+        self.init(
+            id: snapshot.id,
+            title: snapshot.title,
+            created_at: snapshot.createdAt,
+            last_activity_at: snapshot.lastActivityAt
         )
     }
 }

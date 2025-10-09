@@ -1,0 +1,267 @@
+import SwiftUI
+
+struct ChatListView: View {
+    @EnvironmentObject private var assistantService: AssistantService
+    @State private var renamingConversation: AssistantService.ConversationSummary?
+    @State private var deletingConversation: AssistantService.ConversationSummary?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+
+            content
+        }
+        .padding(.horizontal, 16)
+        .task {
+            assistantService.loadConversationListIfNeeded()
+        }
+        .sheet(item: $renamingConversation, onDismiss: { renamingConversation = nil }) { conversation in
+            RenameConversationSheet(initialTitle: conversation.title ?? "") { newTitle in
+                assistantService.renameConversation(conversation.id, title: newTitle)
+            }
+        }
+        .confirmationDialog(
+            "Delete chat?",
+            isPresented: Binding(
+                get: { deletingConversation != nil },
+                set: { if !$0 { deletingConversation = nil } }
+            ),
+            presenting: deletingConversation
+        ) { conversation in
+            Button("Delete Chat", role: .destructive) {
+                assistantService.deleteConversation(conversation.id)
+                deletingConversation = nil
+            }
+        } message: { conversation in
+            Text("This will remove the chat and its messages.")
+        }
+    }
+
+    private var header: some View {
+        Text("Chats")
+            .font(.headline)
+            .foregroundStyle(.primary)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        let conversations = assistantService.conversations
+
+        if conversations.isEmpty {
+            switch assistantService.conversationListState {
+            case .loading:
+                loadingState
+            case .error(let message):
+                errorState(message: message)
+            case .idle:
+                emptyState
+            }
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    ForEach(conversations, id: \.id) { conversation in
+                        ChatListRow(
+                            conversation: conversation,
+                            isSelected: assistantService.currentConversationId == conversation.id,
+                            onSelect: {
+                                assistantService.setConversationId(conversation.id)
+                            },
+                            onRename: {
+                                renamingConversation = conversation
+                            },
+                            onDelete: {
+                                deletingConversation = conversation
+                            }
+                        )
+                    }
+                }
+                .padding(.vertical, 4)
+                .overlay(alignment: .top) {
+                    if case .loading = assistantService.conversationListState {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .padding(.top, 8)
+                    }
+                }
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("No chats yet")
+                .font(.subheadline)
+                .foregroundStyle(Color.secondary)
+
+            Text("Start a conversation to see it here")
+                .font(.footnote)
+                .foregroundStyle(Color.secondary.opacity(0.8))
+        }
+        .padding(.vertical, 12)
+    }
+
+    private var loadingState: some View {
+        VStack(alignment: .center, spacing: 8) {
+            ProgressView()
+                .progressViewStyle(.circular)
+            Text("Loading conversations…")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+    }
+
+    private func errorState(message: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+
+            Button("Retry") {
+                assistantService.reloadConversationList()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+    }
+}
+
+private struct ChatListRow: View {
+    let conversation: AssistantService.ConversationSummary
+    let isSelected: Bool
+    let onSelect: () -> Void
+    let onRename: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Text(timestamp)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(background)
+            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button(action: onRename) {
+                Label("Rename", systemImage: "pencil")
+            }
+
+            Button(role: .destructive, action: onDelete) {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+    }
+
+    private var title: String {
+        if let title = conversation.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+            return title
+        }
+
+        let formatted = ChatListRow.fallbackDateFormatter.string(from: conversation.lastActivityAt)
+        return "new chat (\(formatted))"
+    }
+
+    private var timestamp: String {
+        conversation.lastActivityAt.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    @ViewBuilder
+    private var background: some View {
+        if isSelected {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.accentColor.opacity(0.12))
+        } else {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.clear)
+        }
+    }
+
+    private static let fallbackDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.dateFormat = "d MMMM HH:mm"
+        return formatter
+    }()
+}
+
+private struct RenameConversationSheet: View {
+    let initialTitle: String
+    let onSubmit: (String?) -> Void
+
+    @State private var title: String
+    @FocusState private var isFieldFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(initialTitle: String, onSubmit: @escaping (String?) -> Void) {
+        self.initialTitle = initialTitle
+        self.onSubmit = onSubmit
+        _title = State(initialValue: initialTitle)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(header: Text("Title")) {
+                    TextField("Chat title", text: $title)
+                        .focused($isFieldFocused)
+                        .submitLabel(.done)
+                        .onSubmit(submit)
+                }
+            }
+            .navigationTitle("Rename Chat")
+#if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+#endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: submit)
+                        .disabled(isUnchanged)
+                }
+            }
+            .onAppear {
+                DispatchQueue.main.async {
+                    isFieldFocused = true
+                }
+            }
+        }
+    }
+
+    private var isUnchanged: Bool {
+        normalized(title) == normalized(initialTitle)
+    }
+
+    private func submit() {
+        let newValue = normalized(title)
+        if normalized(initialTitle) == newValue {
+            dismiss()
+            return
+        }
+        onSubmit(newValue)
+        dismiss()
+    }
+
+    private func normalized(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
