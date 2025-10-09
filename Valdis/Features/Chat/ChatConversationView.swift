@@ -4,12 +4,9 @@ struct ChatConversationView: View {
     let messages: [MessageSnapshot]
     let assistantState: AssistantService.State
     let availableWidth: CGFloat
-    let availableHeight: CGFloat
     let onRetry: (MessageSnapshot) -> Void
-    let bottomId: UUID = UUID()
-    
-    @State private var hasInitiallyScrolled = false
-    
+    private static let bottomAnchor = "chat-conversation-bottom-anchor"
+
     var body: some View {
         Group {
             switch assistantState {
@@ -20,7 +17,7 @@ struct ChatConversationView: View {
                     ProgressView()
                         .progressViewStyle(.circular)
                         .controlSize(.small)
-                    
+
                     Text("Loading conversation…")
                         .font(.system(size: 15))
                         .foregroundStyle(.secondary)
@@ -35,18 +32,15 @@ struct ChatConversationView: View {
             }
         }
     }
-    
+
     var conversations: some View {
         // Основной контент чата
         ScrollViewReader { proxy in
             ScrollView {
                 VStack {
                     Spacer(minLength: 20)
-                    LazyVStack {
-                        let precedingMessages = Array(messages.dropLast())
-                        let lastMessage = messages.last
-
-                        ForEach(precedingMessages, id: \.id) { message in
+                    VStack(spacing: 0) {
+                        ForEach(messages, id: \.id) { message in
                             ChatMessageRowView(
                                 message: message,
                                 containerWidth: availableWidth,
@@ -54,32 +48,29 @@ struct ChatConversationView: View {
                             )
                             .id(message.id)
                         }
-
-                        if let lastMessage {
-                            ChatMessageRowView(
-                                message: lastMessage,
-                                containerWidth: availableWidth,
-                                onRetry: { onRetry(lastMessage) }
-                            )
-                            .frame(minHeight: lastMessage.role == .assistant ? max(0, availableHeight - 100) : 0)
-                            .id(lastMessage.id)
-                        }
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.bottomAnchor)
                     }
-                    .id(bottomId)
                 }
                 .padding(.trailing, 12)
                 .padding(.leading, 24)
                 .background(.clear)
-                .onChange(of: messages.count) { previousMessageCount, newCount in
-                    if newCount > previousMessageCount, let lastMessage = messages.last {
-                        withAnimation(.easeOut(duration: 0.3)) {
-                            proxy.scrollTo(lastMessage.id, anchor: .bottom)
-                        }
-                    }
+                .onChange(of: messages.last?.id) { previousId, newId in
+                    guard let newId, newId != previousId else { return }
+                    proxy.scrollTo(newId, anchor: .bottom)
+                }
+                .onChange(of: messages.last?.state) { previousState, newState in
+                    guard let lastMessage = messages.last,
+                        lastMessage.role == .assistant,
+                        lastMessage.state == .complete
+                    else { return }
+
+                    print(lastMessage.text)
                 }
                 .onAppear {
                     Task {
-                        proxy.scrollTo(bottomId, anchor: .bottom)
+                        proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                     }
                 }
             }
