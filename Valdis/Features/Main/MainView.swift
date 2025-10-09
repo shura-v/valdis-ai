@@ -31,7 +31,6 @@ struct MainView: View {
     private var toolbarContent: some ToolbarContent {
         #if os(macOS)
             ToolbarItem(placement: .navigation) {
-                sidebarToggleButton
             }
         #else
             ToolbarItem(placement: .navigationBarLeading) {

@@ -338,28 +338,29 @@ final class RealtimeAgent: NSObject, ObservableObject {
 
 // MARK: - URLSession Delegate
 
-extension RealtimeAgent: URLSessionWebSocketDelegate {
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        guard webSocketTask === task else { return }
-        connectionState = .connected
-        onOpen?()
+nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol `protocol`: String?) {
+        Task { @MainActor [weak self] in
+            guard let self, webSocketTask === self.task else { return }
+            self.connectionState = .connected
+            self.onOpen?()
+        }
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        guard webSocketTask === task else { return }
-        task = nil
-        connectionState = .disconnected
-
-        if manualDisconnect {
-            manualDisconnect = false
-            return
-        }
-
-        cancelAckWaitersDueToReconnect()
-        onClose?()
-
-        if let url = lastURL {
-            scheduleReconnect(url: url)
+        Task { @MainActor [weak self] in
+            guard let self, webSocketTask === self.task else { return }
+            self.task = nil
+            self.connectionState = .disconnected
+            if self.manualDisconnect {
+                self.manualDisconnect = false
+                return
+            }
+            self.cancelAckWaitersDueToReconnect()
+            self.onClose?()
+            if let url = self.lastURL {
+                self.scheduleReconnect(url: url)
+            }
         }
     }
 }
