@@ -224,7 +224,9 @@ private struct RenameConversationSheet: View {
                 }
             }
             .navigationTitle("Rename Chat")
+#if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+#endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {

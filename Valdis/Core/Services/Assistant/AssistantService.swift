@@ -74,6 +74,7 @@ final class AssistantService: ObservableObject {
     /// Maps a response id to the assistant message streaming that response for quick lookups.
     private var responseAssistantMessages: [String: UUID] = [:]
     private var hasLoadedConversationList = false
+    private var conversationListTimeoutTask: Task<Void, Never>?
 
     init(
         selection _: SelectionContext,
@@ -95,6 +96,7 @@ final class AssistantService: ObservableObject {
                 self?.pendingConversationListRequestId = nil
                 self?.conversationListState = .idle
                 self?.hasLoadedConversationList = false
+                self?.cancelConversationListTimeout()
             }
         }
     }
@@ -299,6 +301,7 @@ final class AssistantService: ObservableObject {
         conversationListState = .loading
         let requestId = UUID()
         pendingConversationListRequestId = requestId
+        scheduleConversationListTimeout(for: requestId)
         let event = ConversationsListRequestEvent(request_id: requestId)
         agent.send(event: event)
     }
@@ -443,6 +446,7 @@ final class AssistantService: ObservableObject {
                requestId == pendingConversationListRequestId,
                err.error.details["type"] == RealtimeEventType.conversationsListRequest.rawValue {
                 pendingConversationListRequestId = nil
+                cancelConversationListTimeout()
                 conversationListState = .error(err.error.humanMessage())
                 hasLoadedConversationList = false
                 return
@@ -457,6 +461,7 @@ final class AssistantService: ObservableObject {
             pendingConversationListRequestId = nil
             hasLoadedConversationList = true
             applyConversationList(result.conversations)
+            cancelConversationListTimeout()
             conversationListState = .idle
         default:
             break
@@ -695,6 +700,26 @@ final class AssistantService: ObservableObject {
     private func applyConversationList(_ items: [ConversationDTO]) {
         let summaries = items.map { ConversationSummary(dto: $0) }
         conversations = summaries.sorted(by: Self.compareConversations)
+    }
+
+    private func scheduleConversationListTimeout(for requestId: UUID) {
+        conversationListTimeoutTask?.cancel()
+        conversationListTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
+            if Task.isCancelled { return }
+            guard let self else { return }
+            await MainActor.run {
+                guard self.pendingConversationListRequestId == requestId else { return }
+                self.pendingConversationListRequestId = nil
+                self.conversationListState = .error("Failed to load chats. Please try again.")
+                self.hasLoadedConversationList = false
+            }
+        }
+    }
+
+    private func cancelConversationListTimeout() {
+        conversationListTimeoutTask?.cancel()
+        conversationListTimeoutTask = nil
     }
 
     private func upsertConversation(_ summary: ConversationSummary) {
