@@ -158,13 +158,15 @@ final class RealtimeAgent: NSObject, ObservableObject {
     private func scheduleReconnect(url: URL) {
         reconnectWorkItem?.cancel()
         reconnectAttempts += 1
-        let delay = 2.0
+        let exponent = max(0, reconnectAttempts - 1)
+        let maxDelay: Double = 30
+        let delay = min(pow(2.0, Double(exponent)), maxDelay)
         let work = DispatchWorkItem { [weak self] in
             self?.connect(url: url)
         }
         reconnectWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-        log.info("Scheduled reconnect in \\(delay, privacy: .public)s")
+        log.info("Scheduled reconnect attempt #\\(self.reconnectAttempts, privacy: .public) in \\(delay, privacy: .public)s")
     }
 
     private func listen() {
