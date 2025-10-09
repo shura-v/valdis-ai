@@ -60,7 +60,7 @@ struct RealtimeServerConnector<Content: View>: View {
             do {
                 try await realtimeServer.restart(port: port)
                 guard !Task.isCancelled else { return }
-                context.setIdle()
+                context.setConnected(attemptedPort: port)
             } catch {
                 guard !Task.isCancelled else { return }
                 context.setError(error, attemptedPort: port)
@@ -68,8 +68,10 @@ struct RealtimeServerConnector<Content: View>: View {
             return
         }
 
+        context.setConnecting(attemptedPort: nil)
+
         await realtimeServer.shutdown()
         guard !Task.isCancelled else { return }
-        context.setIdle()
+        context.setConnected(attemptedPort: nil)
     }
 }

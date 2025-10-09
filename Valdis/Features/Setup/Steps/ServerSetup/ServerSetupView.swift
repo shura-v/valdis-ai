@@ -389,7 +389,7 @@ struct ServerSetupView: View {
     private var baseValidity: Bool {
         switch mode {
         case .local:
-            return validateLocalPort() != nil && realtimeConnection.status == .idle
+            return validateLocalPort() != nil && realtimeConnection.status == .connected
         case .remote:
             return remoteStatus == .ok
         }
