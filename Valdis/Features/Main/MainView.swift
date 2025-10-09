@@ -38,20 +38,23 @@ struct MainView: View {
     private var toolbarContent: some ToolbarContent {
         #if os(macOS)
             ToolbarItem(placement: .navigation) {
+                ToggleSidebarButton()
             }
         #else
-            ToolbarItem(placement: .navigationBarLeading) {
-                sidebarToggleButton
+            if #available(iOS 17.0, *) {
+                ToolbarItem(placement: .topBarLeading) {
+                    sidebarToggleButton
+                }
+            } else {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    sidebarToggleButton
+                }
             }
         #endif
     }
 
     private var sidebarToggleButton: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                columnVisibility = isSidebarVisible ? .detailOnly : .all
-            }
-        } label: {
+        ToggleSidebarButton {
             Image(systemName: isSidebarVisible ? "sidebar.leading" : "sidebar.trailing")
         }
         .accessibilityLabel("Toggle sidebar")
