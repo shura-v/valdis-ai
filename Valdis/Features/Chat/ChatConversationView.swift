@@ -43,18 +43,26 @@ struct ChatConversationView: View {
                 VStack {
                     Spacer(minLength: 20)
                     VStack {
-                        ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                            let isLastMessage = message.id == messages.last?.id
-                            let isLastAssistantMessage = isLastMessage && message.role == .assistant
-                            let minHeight = isLastAssistantMessage ? max(0, availableHeight - 100) : 0
-                            
+                        let lastMessage = messages.last
+                        let precedingMessages = lastMessage.map { Array(messages.dropLast()) } ?? []
+
+                        ForEach(precedingMessages, id: \.id) { message in
                             ChatMessageRowView(
                                 message: message,
                                 containerWidth: availableWidth,
                                 onRetry: { onRetry(message) }
                             )
-                            .frame(minHeight: message.role == .assistant ? minHeight : 0)
                             .id(message.id)
+                        }
+
+                        if let lastMessage {
+                            ChatMessageRowView(
+                                message: lastMessage,
+                                containerWidth: availableWidth,
+                                onRetry: { onRetry(lastMessage) }
+                            )
+                            .frame(minHeight: lastMessage.role == .assistant ? max(0, availableHeight - 100) : 0)
+                            .id(lastMessage.id)
                         }
                     }
                     .id(bottomId)
