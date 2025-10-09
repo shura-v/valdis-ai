@@ -7,9 +7,16 @@ import SwiftUI
 #endif
 
 struct ChatSidebarView: View {
+    /// Callback для закрытия sidebar на iOS (опциональный)
+    let onSidebarClose: (() -> Void)?
+    
+    init(onSidebarClose: (() -> Void)? = nil) {
+        self.onSidebarClose = onSidebarClose
+    }
+    
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ChatListView()
+            ChatListView(onSidebarClose: onSidebarClose)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(.vertical, 16)
