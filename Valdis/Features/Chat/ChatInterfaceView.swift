@@ -5,7 +5,6 @@ struct ChatInterfaceView: View {
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
     @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var drafts: [DraftKey: String] = [:]
     @FocusState var composerIsFocused: Bool
 
     var body: some View {
@@ -32,9 +31,6 @@ struct ChatInterfaceView: View {
         .padding(.trailing, 12)
         .safeAreaInset(edge: .bottom) {
             ComposerContainer(
-                text: draftBinding,
-                onSend: sendMessage,
-                onCancel: cancelResponse,
                 focus: $composerIsFocused
             )
             .frame(maxWidth: 960)
@@ -62,87 +58,52 @@ struct ChatInterfaceView: View {
         #endif
     }
 
-    private func sendMessage() {
-        let trimmed = currentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        assistantService.sendText(trimmed)
-        setDraft("", for: draftKey)
-        composerIsFocused = true
-    }
-
-    private func cancelResponse() {
-        assistantService.cancel()
-    }
-
-    private var draftBinding: Binding<String> {
-        Binding(
-            get: { draft(for: draftKey) },
-            set: { setDraft($0, for: draftKey) }
-        )
-    }
-
-    private var currentDraft: String {
-        draft(for: draftKey)
-    }
-
-    private var draftKey: DraftKey {
-        if let id = conversationStore.currentConversationId {
-            return .existing(id)
-        }
-        return .newConversation
-    }
-
     private var currentConversationTitle: String {
         guard let id = conversationStore.currentConversationId else { return "New chat" }
         return conversationListStore.conversations.first(where: { $0.id == id })?.displayTitle ?? "New chat"
     }
-
-    private func draft(for key: DraftKey) -> String {
-        drafts[key] ?? ""
-    }
-
-    private func setDraft(_ value: String, for key: DraftKey) {
-        if value.isEmpty {
-            drafts.removeValue(forKey: key)
-        } else {
-            drafts[key] = value
-        }
-    }
-
 }
 
 private struct ComposerContainer: View {
+    @Environment(\.assistantService) private var assistantService
     @EnvironmentObject private var composerStore: AssistantService.ComposerStore
+    @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
 
-    @Binding var text: String
-    var onSend: () -> Void
-    var onCancel: () -> Void
     var focus: FocusState<Bool>.Binding
 
     var body: some View {
         ChatComposerView(
-            text: $text,
+            text: draftBinding,
             isResponding: composerStore.isResponding,
             isAwaitingResponse: composerStore.isAwaitingResponse,
             canSend: canSend,
             canCancel: composerStore.canCancel,
-            onSend: onSend,
-            onCancel: onCancel,
+            onSend: sendMessage,
+            onCancel: cancelResponse,
             focus: focus
         )
     }
 
     private var canSend: Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         return composerStore.isResponding == false
     }
-}
 
-extension ChatInterfaceView {
-    fileprivate enum DraftKey: Hashable {
-        case existing(UUID)
-        case newConversation
+    private var draftBinding: Binding<String> {
+        composerStore.binding(for: conversationStore.currentConversationId)
+    }
+
+    private func sendMessage() {
+        let trimmed = draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        assistantService.sendText(trimmed)
+        composerStore.clearDraft(for: conversationStore.currentConversationId)
+        focus.wrappedValue = true
+    }
+
+    private func cancelResponse() {
+        assistantService.cancel()
     }
 }
 
