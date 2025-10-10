@@ -14,9 +14,14 @@ struct ChatComposerView: View {
 
     private func sendTapped() {
         #if os(iOS)
-        // Explicitly drop focus on iOS so the field resigns first responder
+        // Explicitly drop focus on iOS so the field resigns first responder.
+        // Reasserting the state on the next run loop prevents UIKit from
+        // restoring the responder as the compose view redraws after send.
         focus.wrappedValue = false
         Keyboard.dismiss()
+        DispatchQueue.main.async {
+            focus.wrappedValue = false
+        }
         #endif
         onSend()
     }

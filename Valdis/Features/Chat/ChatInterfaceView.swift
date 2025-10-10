@@ -121,6 +121,7 @@ private struct ComposerContainer: View {
         assistantService.sendText(trimmed)
         composerStore.clearDraft(for: conversationStore.currentConversationId)
         #if os(iOS)
+        focus.wrappedValue = false
         Keyboard.dismiss()
         #else
         focus.wrappedValue = true
