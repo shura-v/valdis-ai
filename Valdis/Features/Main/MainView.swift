@@ -33,15 +33,15 @@ struct MainView: View {
             healthCheck.start(restart: true)
         }
     }
-    
+
     // MARK: - Layout Views
-    
+
     private var compactLayout: some View {
         // iPhone: используем HStack для сдвига контента
         GeometryReader { geometry in
             let sidebarWidth: CGFloat = 280
             let viewportWidth = geometry.size.width
-            
+
             HStack(spacing: 0) {
                 // Сайдбар
                 NavigationStack {
@@ -50,43 +50,43 @@ struct MainView: View {
                             isSidebarPresented = false
                         }
                     })
-                        .navigationTitle("Valdis")
-                        #if os(iOS)
+                    .navigationTitle("Valdis")
+                    #if os(iOS)
                         .navigationBarTitleDisplayMode(.inline)
-                        #endif
+                    #endif
                 }
                 .frame(width: sidebarWidth)
                 .shadow(radius: 10)
-                
+
                 // Основной контент
                 NavigationStack {
                     ChatInterfaceView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .toolbar { toolbar }
                 }
-                .frame(width: viewportWidth) // Используем ширину viewport'а
+                .frame(width: viewportWidth)  // Используем ширину viewport'а
                 // Добавляем полупрозрачный overlay когда сайдбар открыт
                 .overlay(
-                    isSidebarPresented ? 
-                    Color.black.opacity(0.3)
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.3)) {
-                                isSidebarPresented = false
+                    isSidebarPresented
+                        ? Color.black.opacity(0.3)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                withAnimation(.easeInOut(duration: 0.3)) {
+                                    isSidebarPresented = false
+                                }
                             }
-                        }
-                    : nil
+                        : nil
                 )
             }
             .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
             .gesture(sidebarDragGesture)
         }
     }
-    
+
     private var regularLayout: some View {
         // iPad/macOS: split view
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            ChatSidebarView() // На iPad/macOS не нужно закрывать sidebar
+            ChatSidebarView()  // На iPad/macOS не нужно закрывать sidebar
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
         } detail: {
             ChatInterfaceView()
@@ -98,7 +98,7 @@ struct MainView: View {
             configureInitialVisibility(for: newValue)
         }
     }
-    
+
     private var sidebarDragGesture: some Gesture {
         DragGesture()
             .onChanged { value in
@@ -106,7 +106,7 @@ struct MainView: View {
             }
             .onEnded { value in
                 let threshold: CGFloat = 50
-                
+
                 if !isSidebarPresented && value.translation.width > threshold && value.startLocation.x < 30 {
                     // Открываем сайдбар
                     withAnimation(.easeInOut(duration: 0.3)) {
@@ -120,23 +120,25 @@ struct MainView: View {
                 }
             }
     }
-    
+
     private var toolbar: some ToolbarContent {
         Group {
-            ToolbarItem(placement: .navigation) {
-                Group {
-                    // Показываем кнопку сайдбара только на iOS (iPhone + iPad)
-                    #if os(iOS)
+            #if os(iOS)
+            
+            ToolbarItemGroup(placement: .navigationBarLeading) {
+                #if os(iOS)
                     if horizontalSizeClass == .compact {
                         CompactSidebarToggleButton(isSidebarPresented: $isSidebarPresented)
                     }
-                    #endif
-                    
-                    if hasActiveConversation {
-                        NewChatButton(action: startNewChat)
-                    }
-                }
+                #endif
+                newChatButton
             }
+            #else
+            ToolbarItemGroup(placement: .navigation) {
+                newChatButton
+            }
+            #endif
+            
             ToolbarItemGroup(placement: .primaryAction) {
                 Group {
                     HealthCheckButton(action: startHealthCheck)
@@ -146,14 +148,22 @@ struct MainView: View {
         }
     }
 
+    private var newChatButton: some View {
+        Group {
+            if hasActiveConversation {
+                NewChatButton(action: startNewChat)
+            }
+        }
+    }
+
     // MARK: - Computed Properties
-    
+
     private var hasActiveConversation: Bool {
         conversationStore.currentConversationId != nil
     }
 
     // MARK: - Helper Methods
-    
+
     private func configureInitialVisibility() {
         configureInitialVisibility(for: horizontalSizeClass)
     }
