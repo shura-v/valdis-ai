@@ -5,54 +5,55 @@ struct ChatInterfaceView: View {
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
     @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @FocusState var composerIsFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            if conversationStore.currentConversationId != nil {
-                GeometryReader { geometry in
-                    ChatConversationView(
-                        messages: conversationStore.messages,
-                        assistantState: conversationStore.state,
-                        availableWidth: geometry.size.width,
-                        availableHeight: geometry.size.height,
-                        onRetry: { message in
-                            assistantService.retry(assistantMessageId: message.id)
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                Spacer()
-            }
+            conversationContent
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
-            ComposerContainer(
-                focus: $composerIsFocused
-            )
-            .frame(maxWidth: 960)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
-            #if os(macOS)
-                .padding(.bottom, 16)
-            #endif
+            ComposerContainer()
+                .frame(maxWidth: 960)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                #if os(macOS)
+                    .padding(.bottom, 16)
+                #endif
         }
-        .onAppear { composerIsFocused = true }
         .scrollDismissesKeyboard(.interactively)
         .if(shouldShowTitle) { view in
             view.navigationTitle(currentConversationTitle)
         }
         #if !os(macOS)
-        .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.inline)
         #endif
+    }
+
+    @ViewBuilder
+    private var conversationContent: some View {
+        if conversationStore.currentConversationId != nil {
+            GeometryReader { geometry in
+                ChatConversationView(
+                    messages: conversationStore.messages,
+                    assistantState: conversationStore.state,
+                    availableWidth: geometry.size.width,
+                    availableHeight: geometry.size.height,
+                    onRetry: { message in
+                        assistantService.retry(assistantMessageId: message.id)
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            Spacer()
+        }
     }
 
     private var shouldShowTitle: Bool {
         #if os(macOS)
-        return true
+            return true
         #else
-        return horizontalSizeClass != .compact
+            return horizontalSizeClass != .compact
         #endif
     }
 
@@ -67,8 +68,6 @@ private struct ComposerContainer: View {
     @EnvironmentObject private var composerStore: AssistantService.ComposerStore
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
 
-    var focus: FocusState<Bool>.Binding
-
     var body: some View {
         ChatComposerView(
             text: draftBinding,
@@ -78,7 +77,6 @@ private struct ComposerContainer: View {
             canCancel: composerStore.canCancel,
             onSend: sendMessage,
             onCancel: cancelResponse,
-            focus: focus
         )
     }
 
@@ -97,7 +95,6 @@ private struct ComposerContainer: View {
         guard !trimmed.isEmpty else { return }
         assistantService.sendText(trimmed)
         composerStore.clearDraft(for: conversationStore.currentConversationId)
-        focus.wrappedValue = true
     }
 
     private func cancelResponse() {

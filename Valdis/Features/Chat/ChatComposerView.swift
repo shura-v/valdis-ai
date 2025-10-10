@@ -8,14 +8,13 @@ struct ChatComposerView: View {
     var canCancel: Bool
     var onSend: () -> Void
     var onCancel: () -> Void
-    var focus: FocusState<Bool>.Binding
+    @FocusState private var isFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
 
     private func sendTapped() {
         #if os(iOS)
-        // Hides the keyboard by removing focus on iPhone/iPad
-        focus.wrappedValue = false
+        isFocused = false
         #endif
         onSend()
     }
@@ -26,9 +25,9 @@ struct ChatComposerView: View {
                 text: $text,
                 isResponding: isResponding,
                 isAwaitingResponse: isAwaitingResponse,
-                onSend: sendTapped
+                onSend: sendTapped,
             )
-                .focused(focus)
+            .focused($isFocused)
 
             HStack(spacing: 12) {
                 Spacer()
