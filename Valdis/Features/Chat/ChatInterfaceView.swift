@@ -5,7 +5,6 @@ struct ChatInterfaceView: View {
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
     @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @FocusState private var composerIsFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -13,25 +12,20 @@ struct ChatInterfaceView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
-            ComposerContainer(
-                focus: $composerIsFocused
-            )
-            .frame(maxWidth: 960)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
-            #if os(macOS)
-                .padding(.bottom, 16)
-            #endif
+            ComposerContainer()
+                .frame(maxWidth: 960)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                #if os(macOS)
+                    .padding(.bottom, 16)
+                #endif
         }
-        #if os(macOS)
-        .onAppear { composerIsFocused = true }
-        #endif
         .scrollDismissesKeyboard(.interactively)
         .if(shouldShowTitle) { view in
             view.navigationTitle(currentConversationTitle)
         }
         #if !os(macOS)
-        .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.inline)
         #endif
     }
 
@@ -49,27 +43,17 @@ struct ChatInterfaceView: View {
                     }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                #if os(iOS)
-                .simultaneousGesture(
-                    TapGesture().onEnded { dismissComposer() },
-                    including: .all
-                )
-                #endif
             }
         } else {
             Spacer()
-                #if os(iOS)
-                .contentShape(Rectangle())
-                .onTapGesture { dismissComposer() }
-                #endif
         }
     }
 
     private var shouldShowTitle: Bool {
         #if os(macOS)
-        return true
+            return true
         #else
-        return horizontalSizeClass != .compact
+            return horizontalSizeClass != .compact
         #endif
     }
 
@@ -77,20 +61,12 @@ struct ChatInterfaceView: View {
         guard let id = conversationStore.currentConversationId else { return "New chat" }
         return conversationListStore.conversations.first(where: { $0.id == id })?.displayTitle ?? "New chat"
     }
-
-    private func dismissComposer() {
-        composerIsFocused = false
-        Keyboard.dismiss()
-    }
 }
-
 
 private struct ComposerContainer: View {
     @EnvironmentObject private var assistantService: AssistantService
     @EnvironmentObject private var composerStore: AssistantService.ComposerStore
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
-
-    var focus: FocusState<Bool>.Binding
 
     var body: some View {
         ChatComposerView(
@@ -101,7 +77,6 @@ private struct ComposerContainer: View {
             canCancel: composerStore.canCancel,
             onSend: sendMessage,
             onCancel: cancelResponse,
-            focus: focus
         )
     }
 
@@ -120,12 +95,6 @@ private struct ComposerContainer: View {
         guard !trimmed.isEmpty else { return }
         assistantService.sendText(trimmed)
         composerStore.clearDraft(for: conversationStore.currentConversationId)
-        #if os(iOS)
-        focus.wrappedValue = false
-        Keyboard.dismiss()
-        #else
-        focus.wrappedValue = true
-        #endif
     }
 
     private func cancelResponse() {

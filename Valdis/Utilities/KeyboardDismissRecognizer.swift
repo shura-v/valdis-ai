@@ -42,7 +42,7 @@ struct KeyboardDismissRecognizer: UIViewRepresentable {
     }
 }
 
-private final class PassthroughView: UIView {
+final class PassthroughView: UIView {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
 }
 
@@ -53,7 +53,7 @@ extension KeyboardDismissRecognizer.Coordinator: UIGestureRecognizerDelegate {
     }
 }
 
-private extension UIView {
+extension UIView {
     func containsTextInputResponder() -> Bool {
         var current: UIView? = self
         while let candidate = current {

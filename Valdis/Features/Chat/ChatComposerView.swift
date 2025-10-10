@@ -8,20 +8,13 @@ struct ChatComposerView: View {
     var canCancel: Bool
     var onSend: () -> Void
     var onCancel: () -> Void
-    var focus: FocusState<Bool>.Binding
+    @FocusState private var isFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
 
     private func sendTapped() {
         #if os(iOS)
-        // Explicitly drop focus on iOS so the field resigns first responder.
-        // Reasserting the state on the next run loop prevents UIKit from
-        // restoring the responder as the compose view redraws after send.
-        focus.wrappedValue = false
-        Keyboard.dismiss()
-        DispatchQueue.main.async {
-            focus.wrappedValue = false
-        }
+        isFocused = false
         #endif
         onSend()
     }
@@ -32,12 +25,9 @@ struct ChatComposerView: View {
                 text: $text,
                 isResponding: isResponding,
                 isAwaitingResponse: isAwaitingResponse,
-                onSend: sendTapped
+                onSend: sendTapped,
             )
-                .focused(focus)
-            #if os(iOS)
-                .prefersDefaultFocus(false)
-            #endif
+            .focused($isFocused)
 
             HStack(spacing: 12) {
                 Spacer()
