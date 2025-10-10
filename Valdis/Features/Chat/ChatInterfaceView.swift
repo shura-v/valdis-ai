@@ -26,9 +26,7 @@ struct ChatInterfaceView: View {
                 Spacer()
             }
         }
-        .frame(maxWidth: 960)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.trailing, 12)
         .safeAreaInset(edge: .bottom) {
             ComposerContainer(
                 focus: $composerIsFocused
