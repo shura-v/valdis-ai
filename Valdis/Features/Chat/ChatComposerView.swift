@@ -35,6 +35,9 @@ struct ChatComposerView: View {
                 onSend: sendTapped
             )
                 .focused(focus)
+            #if os(iOS)
+                .prefersDefaultFocus(false)
+            #endif
 
             HStack(spacing: 12) {
                 Spacer()
