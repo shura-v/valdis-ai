@@ -15,6 +15,7 @@ struct ChatInterfaceView: View {
                         messages: conversationStore.messages,
                         assistantState: conversationStore.state,
                         availableWidth: geometry.size.width,
+                        availableHeight: geometry.size.height,
                         onRetry: { message in
                             assistantService.retry(assistantMessageId: message.id)
                         }
