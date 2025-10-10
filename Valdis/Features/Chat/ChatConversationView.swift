@@ -1,5 +1,15 @@
 import SwiftUI
 
+private struct OuterWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct InnerWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct ChatConversationView: View {
     let messages: [MessageSnapshot]
     let assistantState: AssistantService.State
@@ -8,6 +18,14 @@ struct ChatConversationView: View {
     let onRetry: (MessageSnapshot) -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var streamingAssistantMessageId: MessageSnapshot.ID?
+    @State private var outerWidth: CGFloat = 0
+    @State private var innerWidth: CGFloat = 0
+
+    private var padLeft: CGFloat {
+        outerWidth > 0 && innerWidth > 0
+            ? max(0, outerWidth - innerWidth)
+            : 0
+    }
 
     var body: some View {
         Group {
@@ -36,47 +54,28 @@ struct ChatConversationView: View {
     }
 
     var conversations: some View {
-        // Основной контент чата
         ScrollViewReader { proxy in
             ScrollView {
                 VStack {
                     Spacer(minLength: 20)
-                    VStack(spacing: 0) {
-                        ForEach(messages, id: \.id) { message in
-                            ChatMessageRowView(
-                                message: message,
-                                containerWidth: availableWidth,
-                                onRetry: { onRetry(message) }
-                            )
-                            .frame(minHeight: streamingMinHeight(for: message))
-                            .id(message.id)
-                            .frame(maxWidth: 960)
-                            .padding(.horizontal, 24)
-                        }
-                        Color.clear
-                            .frame(height: 1)
-                            .id(Self.bottomAnchor)
-                    }
-                }
-                .background(.clear)
-                .onChange(of: messages.last?.id) { previousId, newId in
-                    guard let newId, newId != previousId else { return }
-                    proxy.scrollTo(newId, anchor: .bottom)
-                }
-                .onChange(of: messages.last?.state) { previousState, newState in
-                    guard let lastMessage = messages.last,
-                        lastMessage.role == .assistant
-                    else {
-                        streamingAssistantMessageId = nil
-                        return
-                    }
 
-                    if newState == .streaming, previousState != .streaming {
-                        streamingAssistantMessageId = lastMessage.id
-                        proxy.scrollTo(lastMessage.id, anchor: .bottom)
-                    } else if newState != .streaming {
-                        streamingAssistantMessageId = nil
+                    messagesColumn
+                        .frame(maxWidth: 960)
+                        .padding(.horizontal, 16)
+                        .padding(.leading, padLeft)
+
+                    Color.clear
+                        .frame(height: 1)
+                        .id(Self.bottomAnchor)
+                }
+                .frame(maxWidth: .infinity)
+                .overlay(
+                    GeometryReader { g in
+                        Color.clear.preference(key: InnerWidthKey.self, value: g.size.width)
                     }
+                )
+                .onChange(of: messages.last?.state) { previousState, newState in
+                    handleStreamingStateChange(previousState: previousState, newState: newState, proxy: proxy)
                 }
                 .onAppear {
                     Task {
@@ -84,13 +83,52 @@ struct ChatConversationView: View {
                     }
                 }
             }
+            .overlay(
+                GeometryReader { g in
+                    Color.clear.preference(key: OuterWidthKey.self, value: g.size.width)
+                }
+            )
+        }
+        .onPreferenceChange(OuterWidthKey.self) { outerWidth = $0 }
+        .onPreferenceChange(InnerWidthKey.self) { innerWidth = $0 }
+    }
+    
+    private var messagesColumn: some View {
+        VStack(spacing: 0) {
+            ForEach(messages, id: \.id) { message in
+                ChatMessageRowView(
+                    message: message,
+                    containerWidth: availableWidth,
+                    onRetry: { onRetry(message) }
+                )
+                .frame(minHeight: streamingMinHeight(for: message))
+                .id(message.id)
+            }
         }
     }
-}
 
-private extension ChatConversationView {
-    func streamingMinHeight(for message: MessageSnapshot) -> CGFloat? {
+    private func streamingMinHeight(for message: MessageSnapshot) -> CGFloat? {
         guard streamingAssistantMessageId == message.id else { return nil }
         return max(availableHeight - 100, 0)
+    }
+
+    private func handleStreamingStateChange(
+        previousState: MessageState?,
+        newState: MessageState?,
+        proxy: ScrollViewProxy
+    ) {
+        guard let lastMessage = messages.last,
+            lastMessage.role == .assistant
+        else {
+            streamingAssistantMessageId = nil
+            return
+        }
+
+        if newState == .streaming, previousState != .streaming {
+            streamingAssistantMessageId = lastMessage.id
+            proxy.scrollTo(lastMessage.id, anchor: .bottom)
+        } else if newState != .streaming {
+            streamingAssistantMessageId = nil
+        }
     }
 }
