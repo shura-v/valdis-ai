@@ -50,7 +50,7 @@ struct ChatInterfaceView: View {
                 #if os(iOS)
                 .simultaneousGesture(
                     TapGesture().onEnded { dismissComposer() },
-                    including: .subviews
+                    including: .all
                 )
                 #endif
             }
@@ -79,9 +79,11 @@ struct ChatInterfaceView: View {
     #if os(iOS)
     private func dismissComposer() {
         composerIsFocused = false
+        Keyboard.dismiss()
     }
     #endif
 }
+
 
 private struct ComposerContainer: View {
     @EnvironmentObject private var assistantService: AssistantService
@@ -120,6 +122,7 @@ private struct ComposerContainer: View {
         composerStore.clearDraft(for: conversationStore.currentConversationId)
         #if os(iOS)
         focus.wrappedValue = false
+        Keyboard.dismiss()
         #else
         focus.wrappedValue = true
         #endif

@@ -16,6 +16,7 @@ struct ChatComposerView: View {
         #if os(iOS)
         // Hides the keyboard by removing focus on iPhone/iPad
         focus.wrappedValue = false
+        Keyboard.dismiss()
         #endif
         onSend()
     }

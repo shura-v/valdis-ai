@@ -10,10 +10,13 @@ struct MultilineTextInput: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            baseEditor(textBinding: $placeholderText, disabled: true)
-                .foregroundStyle(.secondary)
-                .opacity(text.isEmpty ? 1 : 0)
-                .allowsHitTesting(false)
+            if text.isEmpty {
+                Text(placeholderText)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 10)
+                    .allowsHitTesting(false)
+            }
 
             baseEditor(textBinding: $text, disabled: isAwaitingResponse)
         }
