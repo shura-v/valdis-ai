@@ -12,19 +12,27 @@ struct ChatComposerView: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    private func sendTapped() {
+        #if os(iOS)
+        // Hides the keyboard by removing focus on iPhone/iPad
+        focus.wrappedValue = false
+        #endif
+        onSend()
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             MultilineTextInput(
                 text: $text,
                 isResponding: isResponding,
                 isAwaitingResponse: isAwaitingResponse,
-                onSend: onSend
+                onSend: sendTapped
             )
                 .focused(focus)
 
             HStack(spacing: 12) {
                 Spacer()
-                Button(action: isResponding ? onCancel : onSend) {
+                Button(action: isResponding ? onCancel : sendTapped) {
                     ZStack {
                         Circle()
                             .fill(colorScheme == .dark ? .white : .black)

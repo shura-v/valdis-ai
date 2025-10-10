@@ -5,8 +5,15 @@ struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let containerWidth: CGFloat
     let onRetry: (() -> Void)?
-    
-    @State private var showToolbar = false
+
+    @State private var showToolbar: Bool = {
+        #if os(iOS)
+            return true
+        #else
+            return false
+        #endif
+    }()
+    @State private var showCopyToast = false
 
     init(
         message: MessageSnapshot,
@@ -22,7 +29,7 @@ struct ChatMessageRowView: View {
         let isAssistant = message.role == .assistant
         VStack(alignment: isAssistant ? .leading : .trailing, spacing: isAssistant ? 4 : 0) {
             messageContent
-            
+
             if shouldShowToolbar {
                 messageToolbar
                     .opacity(showToolbar ? 1 : 0)
@@ -36,11 +43,15 @@ struct ChatMessageRowView: View {
                 .fill(Color.clear)
                 .contentShape(Rectangle())
         )
-        .onHover { isHovering in
-            showToolbar = isHovering
-        }
+        #if os(macOS)
+            .onHover { isHovering in
+                showToolbar = isHovering
+            }
+        #else
+            .onAppear { showToolbar = true }
+        #endif
     }
-    
+
     @ViewBuilder
     private var messageContent: some View {
         switch message.role {
@@ -111,7 +122,7 @@ struct ChatMessageRowView: View {
                 Markdown(message.text)
                     .markdownTheme(.docC)
                     .markdownTextStyle { FontSize(15) }
-                    .textSelection(.enabled) // Включаем выделение текста
+                    .textSelection(.enabled)  // Включаем выделение текста
                     .padding(.vertical, 10)
                     .padding(.horizontal, 14)
                     .background(.gray.opacity(0.2))
@@ -121,7 +132,7 @@ struct ChatMessageRowView: View {
             }
         }
     }
-    
+
     // Определяем, нужно ли показывать тулбар
     private var shouldShowToolbar: Bool {
         switch message.state {
@@ -133,7 +144,7 @@ struct ChatMessageRowView: View {
             return !message.text.isEmpty
         }
     }
-    
+
     // Мини-тулбар с кнопками
     @ViewBuilder
     private var messageToolbar: some View {
@@ -147,34 +158,11 @@ struct ChatMessageRowView: View {
             }
         }
     }
-    
-    @ViewBuilder
-    private var copyButton: some View {
-        Button(action: copyToClipboard) {
-            Image(systemName: "list.clipboard")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .padding(6) // Увеличиваем область клика
-        }
-        .buttonStyle(.plain)
-        .help("Copy to clipboard")
-        .contentShape(Rectangle()) // Делаем всю область кликабельной
-    }
-    
-    // Функция копирования в буфер
-    private func copyToClipboard() {
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(message.text, forType: .string)
-        #elseif os(iOS)
-        UIPasteboard.general.string = message.text
-        #endif
-    }
 }
 
-private extension ChatMessageRowView {
+extension ChatMessageRowView {
     @ViewBuilder
-    func assistantMarkdown(_ text: String) -> some View {
+    fileprivate func assistantMarkdown(_ text: String) -> some View {
         Markdown(text)
             .markdownTheme(.docC)
             .markdownTextStyle {
@@ -183,5 +171,44 @@ private extension ChatMessageRowView {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+
+fileprivate extension ChatMessageRowView {
+    @ViewBuilder
+    var copyButton: some View {
+        Button(action: copyToClipboard) {
+            Image(systemName: "list.clipboard")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(6)  // Увеличиваем область клика
+        }
+        .buttonStyle(.plain)
+        .help("Copy to clipboard")
+        .contentShape(Rectangle())
+        .overlay {
+            if showCopyToast {
+                Image(systemName: "checkmark.circle.fill")
+                    .transition(.scale.combined(with: .opacity))
+                    .animation(.spring(response: 0.35, dampingFraction: 0.9), value: showCopyToast)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    func copyToClipboard() {
+        #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(message.text, forType: .string)
+        #elseif os(iOS)
+            UIPasteboard.general.string = message.text
+            let generator = UINotificationFeedbackGenerator()
+            generator.notificationOccurred(.success)
+            withAnimation { showCopyToast = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                withAnimation { showCopyToast = false }
+            }
+        #endif
     }
 }
