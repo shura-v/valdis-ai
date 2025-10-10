@@ -20,6 +20,11 @@ struct AppRootContainer<Content: View>: View {
             content()
             overlay
         }
+        #if os(iOS)
+        .overlay(alignment: .center) {
+            KeyboardDismissRecognizer()
+        }
+        #endif
     }
 
     @ViewBuilder

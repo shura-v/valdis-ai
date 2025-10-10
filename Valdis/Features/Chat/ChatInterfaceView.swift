@@ -5,7 +5,7 @@ struct ChatInterfaceView: View {
     @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
     @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @FocusState var composerIsFocused: Bool
+    @FocusState private var composerIsFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,7 +23,11 @@ struct ChatInterfaceView: View {
                 .padding(.bottom, 16)
             #endif
         }
-        .onAppear { composerIsFocused = true }
+        .onAppear {
+            #if os(macOS)
+            composerIsFocused = true
+            #endif
+        }
         .scrollDismissesKeyboard(.interactively)
         .if(shouldShowTitle) { view in
             view.navigationTitle(currentConversationTitle)
@@ -76,12 +80,12 @@ struct ChatInterfaceView: View {
         return conversationListStore.conversations.first(where: { $0.id == id })?.displayTitle ?? "New chat"
     }
 
-    #if os(iOS)
     private func dismissComposer() {
+        #if os(macOS)
         composerIsFocused = false
+        #endif
         Keyboard.dismiss()
     }
-    #endif
 }
 
 
@@ -121,7 +125,6 @@ private struct ComposerContainer: View {
         assistantService.sendText(trimmed)
         composerStore.clearDraft(for: conversationStore.currentConversationId)
         #if os(iOS)
-        focus.wrappedValue = false
         Keyboard.dismiss()
         #else
         focus.wrappedValue = true
