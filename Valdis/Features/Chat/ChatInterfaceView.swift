@@ -23,7 +23,9 @@ struct ChatInterfaceView: View {
                 .padding(.bottom, 16)
             #endif
         }
+        #if os(macOS)
         .onAppear { composerIsFocused = true }
+        #endif
         .scrollDismissesKeyboard(.interactively)
         .if(shouldShowTitle) { view in
             view.navigationTitle(currentConversationTitle)
