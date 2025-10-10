@@ -517,12 +517,10 @@ final class RealtimeRoutes: @unchecked Sendable {
         await broadcastPayload(payload, conversationId: conversationId, excluding: excluding)
     }
 
-    private func broadcastPayload(_ payload: String, conversationId: UUID, excluding: UUID? = nil) async {
-        let ids = await clientHub.subscribers(for: conversationId)
-        guard ids.isEmpty == false else { return }
-        for connectionId in ids {
-            if excluding == connectionId { continue }
-            guard let socket = await socketStore.socket(for: connectionId) else { continue }
+    private func broadcastPayload(_ payload: String, conversationId _: UUID, excluding: UUID? = nil) async {
+        let sockets = await socketStore.allSockets()
+        for (connectionId, socket) in sockets {
+            if let excluding, excluding == connectionId { continue }
             do {
                 try await socket.send(payload)
             } catch {
