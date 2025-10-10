@@ -21,9 +21,21 @@ struct ChatInterfaceView: View {
                         }
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    #if os(iOS)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        composerIsFocused = false
+                    }
+                    #endif
                 }
             } else {
                 Spacer()
+                    #if os(iOS)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        composerIsFocused = false
+                    }
+                    #endif
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -97,7 +109,9 @@ private struct ComposerContainer: View {
         guard !trimmed.isEmpty else { return }
         assistantService.sendText(trimmed)
         composerStore.clearDraft(for: conversationStore.currentConversationId)
+        #if !os(iOS)
         focus.wrappedValue = true
+        #endif
     }
 
     private func cancelResponse() {
