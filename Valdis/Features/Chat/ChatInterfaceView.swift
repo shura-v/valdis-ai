@@ -9,34 +9,7 @@ struct ChatInterfaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if conversationStore.currentConversationId != nil {
-                GeometryReader { geometry in
-                    ChatConversationView(
-                        messages: conversationStore.messages,
-                        assistantState: conversationStore.state,
-                        availableWidth: geometry.size.width,
-                        availableHeight: geometry.size.height,
-                        onRetry: { message in
-                            assistantService.retry(assistantMessageId: message.id)
-                        }
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    #if os(iOS)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        composerIsFocused = false
-                    }
-                    #endif
-                }
-            } else {
-                Spacer()
-                    #if os(iOS)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        composerIsFocused = false
-                    }
-                    #endif
-            }
+            conversationContent
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
@@ -60,6 +33,36 @@ struct ChatInterfaceView: View {
         #endif
     }
 
+    @ViewBuilder
+    private var conversationContent: some View {
+        if conversationStore.currentConversationId != nil {
+            GeometryReader { geometry in
+                ChatConversationView(
+                    messages: conversationStore.messages,
+                    assistantState: conversationStore.state,
+                    availableWidth: geometry.size.width,
+                    availableHeight: geometry.size.height,
+                    onRetry: { message in
+                        assistantService.retry(assistantMessageId: message.id)
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #if os(iOS)
+                .simultaneousGesture(
+                    TapGesture().onEnded { dismissComposer() },
+                    including: .subviews
+                )
+                #endif
+            }
+        } else {
+            Spacer()
+                #if os(iOS)
+                .contentShape(Rectangle())
+                .onTapGesture { dismissComposer() }
+                #endif
+        }
+    }
+
     private var shouldShowTitle: Bool {
         #if os(macOS)
         return true
@@ -72,6 +75,12 @@ struct ChatInterfaceView: View {
         guard let id = conversationStore.currentConversationId else { return "New chat" }
         return conversationListStore.conversations.first(where: { $0.id == id })?.displayTitle ?? "New chat"
     }
+
+    #if os(iOS)
+    private func dismissComposer() {
+        composerIsFocused = false
+    }
+    #endif
 }
 
 private struct ComposerContainer: View {
@@ -109,7 +118,9 @@ private struct ComposerContainer: View {
         guard !trimmed.isEmpty else { return }
         assistantService.sendText(trimmed)
         composerStore.clearDraft(for: conversationStore.currentConversationId)
-        #if !os(iOS)
+        #if os(iOS)
+        focus.wrappedValue = false
+        #else
         focus.wrappedValue = true
         #endif
     }
