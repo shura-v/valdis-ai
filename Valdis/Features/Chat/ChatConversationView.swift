@@ -4,8 +4,10 @@ struct ChatConversationView: View {
     let messages: [MessageSnapshot]
     let assistantState: AssistantService.State
     let availableWidth: CGFloat
+    let availableHeight: CGFloat
     let onRetry: (MessageSnapshot) -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
+    @State private var streamingAssistantMessageId: MessageSnapshot.ID?
 
     var body: some View {
         Group {
@@ -46,6 +48,7 @@ struct ChatConversationView: View {
                                 containerWidth: availableWidth,
                                 onRetry: { onRetry(message) }
                             )
+                            .frame(minHeight: streamingMinHeight(for: message))
                             .id(message.id)
                         }
                         Color.clear
@@ -62,11 +65,18 @@ struct ChatConversationView: View {
                 }
                 .onChange(of: messages.last?.state) { previousState, newState in
                     guard let lastMessage = messages.last,
-                        lastMessage.role == .assistant,
-                        lastMessage.state == .streaming
-                    else { return }
+                        lastMessage.role == .assistant
+                    else {
+                        streamingAssistantMessageId = nil
+                        return
+                    }
 
-                    print(lastMessage.text)
+                    if newState == .streaming, previousState != .streaming {
+                        streamingAssistantMessageId = lastMessage.id
+                        proxy.scrollTo(lastMessage.id, anchor: .bottom)
+                    } else if newState != .streaming {
+                        streamingAssistantMessageId = nil
+                    }
                 }
                 .onAppear {
                     Task {
@@ -75,5 +85,12 @@ struct ChatConversationView: View {
                 }
             }
         }
+    }
+}
+
+private extension ChatConversationView {
+    func streamingMinHeight(for message: MessageSnapshot) -> CGFloat? {
+        guard streamingAssistantMessageId == message.id else { return nil }
+        return max(availableHeight - 100, 0)
     }
 }
