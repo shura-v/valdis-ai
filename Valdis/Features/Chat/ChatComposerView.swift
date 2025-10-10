@@ -14,6 +14,8 @@ struct ChatComposerView: View {
 
     private func sendTapped() {
         #if os(iOS)
+        // Explicitly drop focus on iOS so the field resigns first responder
+        focus.wrappedValue = false
         Keyboard.dismiss()
         #endif
         onSend()
@@ -27,9 +29,7 @@ struct ChatComposerView: View {
                 isAwaitingResponse: isAwaitingResponse,
                 onSend: sendTapped
             )
-                #if os(macOS)
                 .focused(focus)
-                #endif
 
             HStack(spacing: 12) {
                 Spacer()

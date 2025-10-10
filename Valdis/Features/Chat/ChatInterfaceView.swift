@@ -23,11 +23,7 @@ struct ChatInterfaceView: View {
                 .padding(.bottom, 16)
             #endif
         }
-        .onAppear {
-            #if os(macOS)
-            composerIsFocused = true
-            #endif
-        }
+        .onAppear { composerIsFocused = true }
         .scrollDismissesKeyboard(.interactively)
         .if(shouldShowTitle) { view in
             view.navigationTitle(currentConversationTitle)
@@ -81,9 +77,7 @@ struct ChatInterfaceView: View {
     }
 
     private func dismissComposer() {
-        #if os(macOS)
         composerIsFocused = false
-        #endif
         Keyboard.dismiss()
     }
 }
