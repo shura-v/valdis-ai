@@ -50,14 +50,14 @@ struct ChatConversationView: View {
                             )
                             .frame(minHeight: streamingMinHeight(for: message))
                             .id(message.id)
+                            .frame(maxWidth: 960)
+                            .padding(.horizontal, 24)
                         }
                         Color.clear
                             .frame(height: 1)
                             .id(Self.bottomAnchor)
                     }
                 }
-                .padding(.trailing, 12)
-                .padding(.leading, 24)
                 .background(.clear)
                 .onChange(of: messages.last?.id) { previousId, newId in
                     guard let newId, newId != previousId else { return }

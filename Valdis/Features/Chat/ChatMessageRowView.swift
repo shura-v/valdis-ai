@@ -6,7 +6,7 @@ struct ChatMessageRowView: View {
     let containerWidth: CGFloat
     let onRetry: (() -> Void)?
     
-    @State private var showToolbar: Bool
+    @State private var showToolbar = false
 
     init(
         message: MessageSnapshot,
@@ -16,7 +16,6 @@ struct ChatMessageRowView: View {
         self.message = message
         self.containerWidth = containerWidth
         self.onRetry = onRetry
-        self.showToolbar = message.role == .assistant
     }
 
     var body: some View {
@@ -38,7 +37,6 @@ struct ChatMessageRowView: View {
                 .contentShape(Rectangle())
         )
         .onHover { isHovering in
-            guard message.role == .user else { return }
             showToolbar = isHovering
         }
     }
