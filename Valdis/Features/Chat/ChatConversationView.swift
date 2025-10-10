@@ -63,7 +63,7 @@ struct ChatConversationView: View {
                 .onChange(of: messages.last?.state) { previousState, newState in
                     guard let lastMessage = messages.last,
                         lastMessage.role == .assistant,
-                        lastMessage.state == .complete
+                        lastMessage.state == .streaming
                     else { return }
 
                     print(lastMessage.text)
