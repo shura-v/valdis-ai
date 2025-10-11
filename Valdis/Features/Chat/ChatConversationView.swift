@@ -15,10 +15,10 @@ struct ChatConversationView: View {
     let assistantState: ChatConversationService.State
     let conversationState: ConversationState
     let assistantStatus: ChatListService.ConversationSummary.UIState
-    let streamingIndicatorId = "conversation_streaming_indicator"
     let availableWidth: CGFloat
     let availableHeight: CGFloat
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
+    @State private var proxy: ScrollViewProxy?
     @State private var outerWidth: CGFloat = 0
     @State private var innerWidth: CGFloat = 0
 
@@ -64,10 +64,8 @@ struct ChatConversationView: View {
                         .frame(maxWidth: 960)
                         .padding(.horizontal, 16)
                         .padding(.leading, padLeft)
-                        .padding(.bottom, 4)
 
                     Color.clear
-                        .frame(height: 1)
                         .id(Self.bottomAnchor)
                 }
                 .frame(maxWidth: .infinity)
@@ -76,10 +74,6 @@ struct ChatConversationView: View {
                         Color.clear.preference(key: InnerWidthKey.self, value: g.size.width)
                     }
                 )
-                .task(id: conversationState) {
-                    if conversationState == .streaming {
-                        proxy.scrollTo(streamingIndicatorId, anchor: .top)
-                    }                }
                 .onAppear {
                     Task {
                         proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
@@ -91,6 +85,9 @@ struct ChatConversationView: View {
                     Color.clear.preference(key: OuterWidthKey.self, value: g.size.width)
                 }
             )
+            .onAppear() {
+                self.proxy = proxy
+            }
         }
         .onPreferenceChange(OuterWidthKey.self) { outerWidth = $0 }
         .onPreferenceChange(InnerWidthKey.self) { innerWidth = $0 }
@@ -108,7 +105,6 @@ struct ChatConversationView: View {
             }
 
             statusIndicator
-                .padding(.top, visibleMessages.isEmpty ? 0 : 16)
         }
     }
 
@@ -123,9 +119,16 @@ struct ChatConversationView: View {
             EmptyView()
         case .sending:
             indicatorRow(text: "Sending...", color: .secondary, showsSpinner: true)
+                .frame(minHeight: availableHeight - 100)
+                .onAppear() {
+                    proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                }
         case .streaming:
             indicatorRow(text: "Valdis is thinking...", color: .secondary, showsSpinner: true)
-                .id(streamingIndicatorId)
+                .frame(minHeight: availableHeight - 100)
+                .onAppear() {
+                    proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                }
         case .error(let message):
             indicatorRow(text: message, color: .red, showsSpinner: false)
         }
@@ -133,16 +136,20 @@ struct ChatConversationView: View {
 
     @ViewBuilder
     private func indicatorRow(text: String, color: Color, showsSpinner: Bool) -> some View {
-        HStack(spacing: 8) {
-            if showsSpinner {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(.small)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                if showsSpinner {
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                        .controlSize(.small)
+                }
+                
+                Text(text)
+                    .font(.system(size: 15))
+                    .foregroundStyle(color)
             }
-
-            Text(text)
-                .font(.system(size: 15))
-                .foregroundStyle(color)
+            
+            Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
