@@ -21,14 +21,16 @@ struct ChatSidebarView: View {
         }
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(backgroundColor.opacity(0.5))
+        .background(sidebarBackground)
     }
 
-    private var backgroundColor: Color {
+    private var sidebarBackground: some View {
         #if os(macOS)
-            return Color(nsColor: .windowBackgroundColor)
+            VisualEffectBackground(material: .sidebar, blendingMode: .withinWindow)
+                .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.5))
         #else
-            return Color(uiColor: .secondarySystemBackground)
+            VisualEffectBackground(style: .systemMaterial)
+                .overlay(Color(uiColor: .systemBackground).opacity(0.5))
         #endif
     }
 }
