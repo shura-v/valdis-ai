@@ -8,47 +8,31 @@
 import Foundation
 import SwiftData
 
-public enum ConversationState: Codable, Equatable, Sendable {
-    public enum Storage {
-        public static let idle = "idle"
-        public static let streaming = "streaming"
-        public static let error = "error"
-    }
+public enum ConversationState: Equatable, Sendable {
+    case idle
+    case streaming
+    case error(String)
+}
 
+extension ConversationState: Codable {
     private enum CodingKeys: CodingKey {
         case caseName
         case errorMessage
     }
 
-    case idle
-    case streaming
-    case error(String)
-
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let caseName = try container.decode(String.self, forKey: .caseName)
-        switch caseName {
-        case Storage.idle:
-            self = .idle
-        case Storage.streaming:
-            self = .streaming
-        case Storage.error:
-            let message = try container.decode(String.self, forKey: .errorMessage)
-            self = .error(message)
-        default:
-            self = .idle
-        }
+        let caseNameRaw = try container.decode(String.self, forKey: .caseName)
+        let caseName = CaseName(rawValue: caseNameRaw) ?? .idle
+        let errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
+        self = ConversationState(caseName: caseName, errorMessage: errorMessage)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case .idle:
-            try container.encode(Storage.idle, forKey: .caseName)
-        case .streaming:
-            try container.encode(Storage.streaming, forKey: .caseName)
-        case .error(let message):
-            try container.encode(Storage.error, forKey: .caseName)
+        let caseName = self.caseName
+        try container.encode(caseName.rawValue, forKey: .caseName)
+        if let message = errorMessage {
             try container.encode(message, forKey: .errorMessage)
         }
     }
@@ -63,16 +47,19 @@ public final class Conversation {
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     public var lastActivityAt: Date = Date()
 
-    public var stateRaw: String = ConversationState.Storage.idle
+    public var stateRaw: String = ConversationState.CaseName.idle.rawValue
     public var stateErrorMessage: String? = nil
 
     public var state: ConversationState {
         get {
-            ConversationState.fromStorage(caseName: stateRaw, errorMessage: stateErrorMessage)
+            ConversationState(
+                caseName: .init(rawValue: stateRaw) ?? .idle,
+                errorMessage: stateErrorMessage
+            )
         }
         set {
-            stateRaw = newValue.storageCaseName
-            stateErrorMessage = newValue.storageErrorMessage
+            stateRaw = newValue.caseName.rawValue
+            stateErrorMessage = newValue.errorMessage
         }
     }
 
@@ -115,19 +102,25 @@ public extension Conversation {
     }
 }
 
-fileprivate extension ConversationState {
-    var storageCaseName: String {
+public extension ConversationState {
+    enum CaseName: String {
+        case idle
+        case streaming
+        case error
+    }
+
+    var caseName: CaseName {
         switch self {
         case .idle:
-            return Storage.idle
+            return .idle
         case .streaming:
-            return Storage.streaming
+            return .streaming
         case .error:
-            return Storage.error
+            return .error
         }
     }
 
-    var storageErrorMessage: String? {
+    var errorMessage: String? {
         switch self {
         case .error(let message):
             return message
@@ -136,16 +129,14 @@ fileprivate extension ConversationState {
         }
     }
 
-    static func fromStorage(caseName: String, errorMessage: String?) -> ConversationState {
+    init(caseName: CaseName, errorMessage: String?) {
         switch caseName {
-        case Storage.idle:
-            return .idle
-        case Storage.streaming:
-            return .streaming
-        case Storage.error:
-            return .error(errorMessage ?? "Unknown error")
-        default:
-            return .idle
+        case .idle:
+            self = .idle
+        case .streaming:
+            self = .streaming
+        case .error:
+            self = .error(errorMessage ?? "Unknown error")
         }
     }
 }
