@@ -33,7 +33,6 @@ struct ChatConversationView: View {
             switch assistantState {
             case .idle:
                 conversations
-                    .padding(.leading, 16)
             case .loading:
                 HStack(spacing: 8) {
                     ProgressView()
@@ -63,11 +62,8 @@ struct ChatConversationView: View {
 
                     messagesColumn
                         .frame(maxWidth: 960)
-                        .padding(.trailing, 16)
-                        #if os(iOS)
-                            .padding(.leading, padLeft)
-                        #endif
-
+                        .padding(.horizontal, 24)
+                        .padding(.leading, padLeft)
                     Color.clear
                         .id(Self.bottomAnchor)
                 }
