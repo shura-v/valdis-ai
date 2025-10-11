@@ -36,6 +36,8 @@ struct ChatInterfaceView: View {
                 ChatConversationView(
                     messages: conversationStore.messages,
                     assistantState: conversationStore.state,
+                    conversationState: conversationStore.conversationState,
+                    streamingMessageId: conversationStore.streamingAssistantMessageId,
                     availableWidth: geometry.size.width,
                     availableHeight: geometry.size.height,
                     onRetry: { message in
