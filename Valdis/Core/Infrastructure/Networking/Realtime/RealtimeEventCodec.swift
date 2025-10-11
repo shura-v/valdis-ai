@@ -33,6 +33,7 @@ enum RealtimeEventCodec {
         case .conversationsListResult: return try ConversationsListResultEvent.fromJSON(data)
         case .conversationHistoryResult: return try ConversationHistoryResultEvent.fromJSON(data)
         case .messageCreated: return try MessageCreatedEvent.fromJSON(data)
+        case .messageIgnored: return try MessageIgnoredEvent.fromJSON(data)
         case .messageUpdated: return try MessageUpdatedEvent.fromJSON(data)
         case .responseOutputText: return try ResponseOutputTextEvent.fromJSON(data)
         case .responseCompleted: return try ResponseCompletedEvent.fromJSON(data)
