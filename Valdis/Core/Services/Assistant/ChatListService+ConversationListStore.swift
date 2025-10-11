@@ -1,5 +1,5 @@
 //
-//  AssistantService+ConversationListStore.swift
+//  ChatListService+ConversationListStore.swift
 //  Valdis
 //
 //  Created by ChatGPT on 2025-09-21.
@@ -8,13 +8,13 @@
 import Combine
 import Foundation
 
-extension AssistantService {
+extension ChatListService {
     @MainActor
     final class ConversationListStore: ObservableObject {
-        @Published private(set) var state: ConversationListState = .idle
+        @Published private(set) var state: State = .idle
         @Published private(set) var conversations: [ConversationSummary] = []
 
-        func setState(_ newValue: ConversationListState) {
+        func setState(_ newValue: State) {
             guard state != newValue else { return }
             state = newValue
         }

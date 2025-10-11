@@ -1,5 +1,5 @@
 //
-//  AssistantService+ComposerStore.swift
+//  ChatConversationService+ComposerStore.swift
 //  Valdis
 //
 //  Created by ChatGPT on 2025-09-21.
@@ -9,7 +9,7 @@ import Combine
 import Foundation
 import SwiftUI
 
-extension AssistantService {
+extension ChatConversationService {
     @MainActor
     final class ComposerStore: ObservableObject {
         @Published private var drafts: [DraftKey: String] = [:]
@@ -56,7 +56,7 @@ extension AssistantService {
     }
 }
 
-extension AssistantService.ComposerStore {
+extension ChatConversationService.ComposerStore {
     enum DraftKey: Hashable {
         case existing(UUID)
         case newConversation

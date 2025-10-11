@@ -1,5 +1,5 @@
 //
-//  AssistantService+ConversationStore.swift
+//  ChatConversationService+ConversationStore.swift
 //  Valdis
 //
 //  Created by ChatGPT on 2025-09-21.
@@ -8,7 +8,7 @@
 import Combine
 import Foundation
 
-extension AssistantService {
+extension ChatConversationService {
     @MainActor
     final class ConversationStore: ObservableObject {
         @Published private(set) var state: State = .idle

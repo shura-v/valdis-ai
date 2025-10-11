@@ -1,11 +1,12 @@
 import SwiftUI
 
 struct ChatListView: View {
-    @EnvironmentObject private var assistantService: AssistantService
-    @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
-    @EnvironmentObject private var conversationListStore: AssistantService.ConversationListStore
-    @State private var renamingConversation: AssistantService.ConversationSummary?
-    @State private var deletingConversation: AssistantService.ConversationSummary?
+    @EnvironmentObject private var chatConversationService: ChatConversationService
+    @EnvironmentObject private var chatListService: ChatListService
+    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
+    @EnvironmentObject private var conversationListStore: ChatListService.ConversationListStore
+    @State private var renamingConversation: ChatListService.ConversationSummary?
+    @State private var deletingConversation: ChatListService.ConversationSummary?
     
     /// Callback для закрытия sidebar на iOS (опциональный)
     let onSidebarClose: (() -> Void)?
@@ -22,11 +23,11 @@ struct ChatListView: View {
         }
         .padding(.horizontal, 16)
         .task {
-            assistantService.loadConversationListIfNeeded()
+            chatListService.loadConversationListIfNeeded()
         }
         .sheet(item: $renamingConversation, onDismiss: { renamingConversation = nil }) { conversation in
             RenameConversationSheet(initialTitle: conversation.title ?? "") { newTitle in
-                assistantService.renameConversation(conversation.id, title: newTitle)
+                chatListService.renameConversation(conversation.id, title: newTitle)
             }
         }
         .confirmationDialog(
@@ -38,7 +39,7 @@ struct ChatListView: View {
             presenting: deletingConversation
         ) { conversation in
             Button("Delete Chat", role: .destructive) {
-                assistantService.deleteConversation(conversation.id)
+                chatListService.deleteConversation(conversation.id)
                 deletingConversation = nil
             }
         } message: { conversation in
@@ -74,7 +75,7 @@ struct ChatListView: View {
                             conversation: conversation,
                             isSelected: conversationStore.currentConversationId == conversation.id,
                             onSelect: {
-                                assistantService.setConversationId(conversation.id)
+                                chatConversationService.setConversationId(conversation.id)
                                 #if os(iOS)
                                 onSidebarClose?()
                                 #endif
@@ -132,7 +133,7 @@ struct ChatListView: View {
                 .foregroundStyle(.primary)
 
             Button("Retry") {
-                assistantService.reloadConversationList()
+                chatListService.reloadConversationList()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
@@ -143,7 +144,7 @@ struct ChatListView: View {
 }
 
 private struct ChatListRow: View {
-    let conversation: AssistantService.ConversationSummary
+    let conversation: ChatListService.ConversationSummary
     let isSelected: Bool
     let onSelect: () -> Void
     let onRename: () -> Void

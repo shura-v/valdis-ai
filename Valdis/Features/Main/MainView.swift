@@ -11,8 +11,8 @@ struct MainView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var modalRouter: ModalRouter
     @EnvironmentObject private var setupPresentation: SetupPresentationController
-    @EnvironmentObject private var assistantService: AssistantService
-    @EnvironmentObject private var conversationStore: AssistantService.ConversationStore
+    @EnvironmentObject private var chatConversationService: ChatConversationService
+    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @EnvironmentObject private var healthCheck: SetupHealthCheck
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -192,6 +192,6 @@ struct MainView: View {
     }
 
     private func startNewChat() {
-        assistantService.setConversationId(nil)
+        chatConversationService.setConversationId(nil)
     }
 }

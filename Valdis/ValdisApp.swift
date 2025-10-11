@@ -22,17 +22,17 @@ struct ValdisApp: App {
     @StateObject private var modalRouter: ModalRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
     @StateObject private var setupPresentation = SetupPresentationController()
-    @StateObject private var conversationStore: AssistantService.ConversationStore
-    @StateObject private var conversationListStore: AssistantService.ConversationListStore
-    @StateObject private var composerStore: AssistantService.ComposerStore
+    @StateObject private var conversationStore: ChatConversationService.ConversationStore
+    @StateObject private var conversationListStore: ChatListService.ConversationListStore
+    @StateObject private var composerStore: ChatConversationService.ComposerStore
+    @StateObject private var chatListService: ChatListService
+    @StateObject private var chatConversationService: ChatConversationService
     @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
 
     private let realtimeServer: RealtimeServerManager
-    private let assistantService: AssistantService
-
     init() {
         if CommandLine.arguments.contains("--reset-settings") {
             AppSettings.reset()
@@ -82,21 +82,23 @@ struct ValdisApp: App {
             let healthCheck = SetupHealthCheck(deps: appDeps, selection: selection, setupService: setupService)
             _setupHealthCheck = StateObject(wrappedValue: healthCheck)
 
-            let conversationStore = AssistantService.ConversationStore()
+            let conversationStore = ChatConversationService.ConversationStore()
             _conversationStore = StateObject(wrappedValue: conversationStore)
-            let conversationListStore = AssistantService.ConversationListStore()
+            let conversationListStore = ChatListService.ConversationListStore()
             _conversationListStore = StateObject(wrappedValue: conversationListStore)
-            let composerStore = AssistantService.ComposerStore()
+            let composerStore = ChatConversationService.ComposerStore()
             _composerStore = StateObject(wrappedValue: composerStore)
-
-            let assistantService = AssistantService(
-                selection: selection,
+            let chatListService = ChatListService(
+                agent: realtimeAgent,
+                conversationListStore: conversationListStore
+            )
+            _chatListService = StateObject(wrappedValue: chatListService)
+            let chatConversationService = ChatConversationService(
                 agent: realtimeAgent,
                 conversationStore: conversationStore,
-                conversationListStore: conversationListStore,
-                composerStore: composerStore
+                chatListService: chatListService
             )
-            self.assistantService = assistantService
+            _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
             realtimeServer = RealtimeServerManager(deps: appDeps, selection: selection)
         } catch {
@@ -175,7 +177,8 @@ struct ValdisApp: App {
             .environmentObject(router)
             .environmentObject(modalRouter)
             .environmentObject(setupHealthCheck)
-            .environmentObject(assistantService)
+            .environmentObject(chatConversationService)
+            .environmentObject(chatListService)
             .environmentObject(conversationStore)
             .environmentObject(conversationListStore)
             .environmentObject(composerStore)
