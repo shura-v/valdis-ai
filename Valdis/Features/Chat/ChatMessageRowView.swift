@@ -56,37 +56,14 @@ struct ChatMessageRowView: View {
     private var messageContent: some View {
         switch message.role {
         case .assistant:
-            if isStreaming {
-                VStack(alignment: .leading, spacing: 8) {
-                    if message.text.isEmpty == false {
-                        assistantMarkdown(message.text)
-                    }
-
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .controlSize(.small)
-
-                        Text("Generating response…")
-                            .font(.system(size: 15))
-                            .foregroundStyle(.secondary)
-                    }
-                }
+            markdown(message.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-            } else if message.text.isEmpty {
-                EmptyView()
-            } else {
-                assistantMarkdown(message.text)
-            }
         case .user:
             HStack {
                 Spacer()
 
-                Markdown(message.text)
-                    .markdownTheme(.docC)
-                    .markdownTextStyle { FontSize(15) }
-                    .textSelection(.enabled)  // Включаем выделение текста
+                markdown(message.text)
                     .padding(.vertical, 10)
                     .padding(.horizontal, 14)
                     .background(.gray.opacity(0.2))
@@ -118,20 +95,14 @@ struct ChatMessageRowView: View {
     }
 }
 
-extension ChatMessageRowView {
-    @ViewBuilder
-    fileprivate func assistantMarkdown(_ text: String) -> some View {
-        Markdown(text)
+fileprivate extension ChatMessageRowView {
+    func markdown(_ text: String) -> some View {
+        Markdown(message.text)
             .markdownTheme(.docC)
-            .markdownTextStyle {
-                FontSize(15)
-            }
+            .markdownTextStyle { FontSize(15) }
             .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
-
 
 fileprivate extension ChatMessageRowView {
     @ViewBuilder
