@@ -37,9 +37,6 @@ struct ChatInterfaceView: View {
                 chatConversationService.requestHistoryForCurrentConversation(shouldFlush: true)
             }
         }
-        .onChange(of: conversationStore.messages) {
-            chatConversationService.sendBufferedMessagesFromBuffer()
-        }
     }
 
     @ViewBuilder
