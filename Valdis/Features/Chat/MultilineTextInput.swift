@@ -24,6 +24,7 @@ struct MultilineTextInput: View {
             .font(.system(size: 15))
             .lineSpacing(4)
             .scrollContentBackground(.hidden)
+            .scrollIndicators(.automatic)
             .frame(minHeight: 32, maxHeight: maxEditorHeight)
             .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
