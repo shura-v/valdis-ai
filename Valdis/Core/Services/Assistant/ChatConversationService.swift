@@ -53,6 +53,9 @@ final class ChatConversationService: ObservableObject {
     private var outgoingMessageBuffer: [UUID: BufferedMessage] = [:]
     private var outgoingMessageBufferSequence = 0
     private var shouldFlushBufferAfterHistory = false
+    private var agentEventTask: Task<Void, Never>?
+    private var agentOpenTask: Task<Void, Never>?
+    private var agentCloseTask: Task<Void, Never>?
 
     init(
         agent: RealtimeAgent,
@@ -63,19 +66,27 @@ final class ChatConversationService: ObservableObject {
         self.conversationStore = conversationStore
         self.chatListService = chatListService
 
-        agent.onEvent = { [weak self] event in
-            Task { @MainActor in
-                self?.handle(event: event)
+        agentEventTask = Task { @MainActor [weak self] in
+            guard let stream = self?.agent.events() else { return }
+            for await event in stream {
+                guard let strongSelf = self else { return }
+                strongSelf.handle(event: event)
             }
         }
-        agent.onOpen = { [weak self] in
-            Task { @MainActor in
-                self?.handleAgentOpened()
+
+        agentOpenTask = Task { @MainActor [weak self] in
+            guard let stream = self?.agent.opened() else { return }
+            for await _ in stream {
+                guard let strongSelf = self else { return }
+                strongSelf.handleAgentOpened()
             }
         }
-        agent.onClose = { [weak self] in
-            Task { @MainActor in
-                self?.handleAgentClosed()
+
+        agentCloseTask = Task { @MainActor [weak self] in
+            guard let stream = self?.agent.closed() else { return }
+            for await _ in stream {
+                guard let strongSelf = self else { return }
+                strongSelf.handleAgentClosed()
             }
         }
 
@@ -277,7 +288,6 @@ final class ChatConversationService: ObservableObject {
                 isApplyingConversationAck = false
                 pendingConversationAck = nil
                 isAwaitingConversationAck = false
-                chatListService.handleAgentOpened()
                 flushBufferedMessages()
             } catch {
                 guard let self else { return }
@@ -316,6 +326,12 @@ final class ChatConversationService: ObservableObject {
         isApplyingConversationAck = false
         shouldFlushBufferAfterHistory = false
         chatListService.resetForDisconnect()
+    }
+
+    deinit {
+        agentEventTask?.cancel()
+        agentOpenTask?.cancel()
+        agentCloseTask?.cancel()
     }
 
     private func subscribe(to conversationId: UUID, after seq: Int?) {

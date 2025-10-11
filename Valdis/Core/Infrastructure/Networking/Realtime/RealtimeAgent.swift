@@ -9,7 +9,7 @@
 //   - Connect/disconnect WebSocket
 //   - Encode outbound RealtimeEvent into JSON and send
 //   - Decode inbound JSON into RealtimeEvent
-//   - Surface events via simple callbacks (onEvent, onClose)
+//   - Surface events via AsyncStream publishers for higher-level services
 
 import Combine
 import Foundation
@@ -44,9 +44,9 @@ final class RealtimeAgent: NSObject, ObservableObject {
     private var hasSeenInitialPathUpdate = false
     private var lastForegroundReconnectAt: Date?
 
-    var onEvent: ((RealtimeEvent) -> Void)?
-    var onOpen: (() -> Void)?
-    var onClose: (() -> Void)?
+    private var eventContinuations: [UUID: AsyncStream<RealtimeEvent>.Continuation] = [:]
+    private var openContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
+    private var closeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     private let log = Logger(subsystem: "Valdis", category: "RealtimeAgent")
 
@@ -71,6 +71,45 @@ final class RealtimeAgent: NSObject, ObservableObject {
 
     deinit {
         pathMonitor.cancel()
+        eventContinuations.values.forEach { $0.finish() }
+        openContinuations.values.forEach { $0.finish() }
+        closeContinuations.values.forEach { $0.finish() }
+    }
+
+    func events() -> AsyncStream<RealtimeEvent> {
+        AsyncStream { continuation in
+            let id = UUID()
+            continuation.onTermination = { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.eventContinuations.removeValue(forKey: id)
+                }
+            }
+            eventContinuations[id] = continuation
+        }
+    }
+
+    func opened() -> AsyncStream<Void> {
+        AsyncStream { continuation in
+            let id = UUID()
+            continuation.onTermination = { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.openContinuations.removeValue(forKey: id)
+                }
+            }
+            openContinuations[id] = continuation
+        }
+    }
+
+    func closed() -> AsyncStream<Void> {
+        AsyncStream { continuation in
+            let id = UUID()
+            continuation.onTermination = { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.closeContinuations.removeValue(forKey: id)
+                }
+            }
+            closeContinuations[id] = continuation
+        }
     }
 
     func send(event: RealtimeEvent) {
@@ -207,9 +246,9 @@ final class RealtimeAgent: NSObject, ObservableObject {
                                 }
                                 // Otherwise, forward to general callback
                                 self.log.debug(
-                                    "Dispatching event to onEvent handler: \(self.eventTypeName(for: event), privacy: .public)"
+                                    "Dispatching event to listeners: \(self.eventTypeName(for: event), privacy: .public)"
                                 )
-                                self.onEvent?(event)
+                                self.dispatch(event: event)
                             } catch {
                                 self.log.error(
                                     "Failed to decode string event: \(error.localizedDescription, privacy: .public)"
@@ -246,9 +285,9 @@ final class RealtimeAgent: NSObject, ObservableObject {
                             }
                             // Otherwise, forward to general callback
                             self.log.debug(
-                                "Dispatching event to onEvent handler: \(self.eventTypeName(for: event), privacy: .public)"
+                                "Dispatching event to listeners: \(self.eventTypeName(for: event), privacy: .public)"
                             )
-                            self.onEvent?(event)
+                            self.dispatch(event: event)
                         } catch {
                             self.log.error(
                                 "Failed to decode data event: \(error.localizedDescription, privacy: .public)"
@@ -273,7 +312,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
         guard let wsURL = normalizeWebSocketURL(url) else {
             print("RealtimeAgent: invalid URL (expected ws/wss/http/https): \(url)")
             connectionState = .disconnected
-            onClose?()
+            notifyClosed()
             return
         }
         lastURL = wsURL
@@ -290,7 +329,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
         reconnectWorkItem?.cancel()
         reconnectWorkItem = nil
         connectionState = .disconnected
-        onClose?()
+        notifyClosed()
         if !ackWaiters.isEmpty {
             let waiters = ackWaiters
             ackWaiters.removeAll()
@@ -386,9 +425,27 @@ final class RealtimeAgent: NSObject, ObservableObject {
     private func handleUnexpectedDisconnect() {
         connectionState = .disconnected
         cancelAckWaitersDueToReconnect()
-        onClose?()
+        notifyClosed()
         if let url = lastURL {
             scheduleReconnect(url: url)
+        }
+    }
+
+    private func dispatch(event: RealtimeEvent) {
+        for continuation in eventContinuations.values {
+            _ = continuation.yield(event)
+        }
+    }
+
+    private func notifyOpened() {
+        for continuation in openContinuations.values {
+            _ = continuation.yield(())
+        }
+    }
+
+    private func notifyClosed() {
+        for continuation in closeContinuations.values {
+            _ = continuation.yield(())
         }
     }
 }
@@ -404,7 +461,7 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
         Task { @MainActor [weak self] in
             guard let self, webSocketTask === self.task else { return }
             self.connectionState = .connected
-            self.onOpen?()
+            self.notifyOpened()
         }
     }
 
