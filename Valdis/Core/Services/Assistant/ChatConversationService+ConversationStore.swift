@@ -35,7 +35,7 @@ extension ChatConversationService {
             messages.removeAll(keepingCapacity: false)
         }
 
-        func setConversationState(_ newValue: ConversationState, streamingMessageId: UUID? = nil) {
+        func setConversationState(_ newValue: ConversationState) {
             if conversationState != newValue {
                 conversationState = newValue
             }

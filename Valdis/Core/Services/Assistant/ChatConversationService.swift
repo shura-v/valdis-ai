@@ -98,12 +98,12 @@ final class ChatConversationService: ObservableObject {
 
         if let id {
             conversationStore.setState(.loading)
-            conversationStore.setConversationState(.idle, streamingMessageId: nil)
+            conversationStore.setConversationState(.idle)
             subscribe(to: id, after: nil)
             requestHistory(for: id)
         } else {
             conversationStore.setState(.idle)
-            conversationStore.setConversationState(.idle, streamingMessageId: nil)
+            conversationStore.setConversationState(.idle)
             sendSessionUpdate(conversationId: nil, after: nil)
         }
     }
@@ -130,7 +130,7 @@ final class ChatConversationService: ObservableObject {
         )
 
         conversationStore.upsert(userSnapshot)
-        conversationStore.setConversationState(.streaming, streamingMessageId: nil)
+        conversationStore.setConversationState(.streaming)
 
         if let conversationId {
             chatListService.setState(.sending, for: conversationId)
@@ -292,7 +292,7 @@ final class ChatConversationService: ObservableObject {
                     ? "Failed to start conversation."
                     : error.localizedDescription
                 self.clearRequestContext(forResponseId: responseId)
-                self.conversationStore.setConversationState(.error(message), streamingMessageId: nil)
+                self.conversationStore.setConversationState(.error(message))
                 self.refreshComposerState()
             }
         }
@@ -359,7 +359,7 @@ final class ChatConversationService: ObservableObject {
             guard let updated = event as? ConversationUpdatedEvent else { return }
             chatListService.handleConversationUpdated(updated)
             if updated.conversation_id == conversationStore.currentConversationId {
-                conversationStore.setConversationState(updated.conversation.state, streamingMessageId: nil)
+                conversationStore.setConversationState(updated.conversation.state)
             }
         case .conversationHistoryResult:
             guard let result = event as? ConversationHistoryResultEvent else { return }
@@ -380,7 +380,7 @@ final class ChatConversationService: ObservableObject {
                 subscribe(to: result.conversation_id, after: lastSeq)
             }
             conversationStore.setState(.idle)
-            conversationStore.setConversationState(.idle, streamingMessageId: nil)
+            conversationStore.setConversationState(.idle)
             refreshComposerState()
             if shouldFlushBufferAfterHistory {
                 shouldFlushBufferAfterHistory = false
@@ -469,7 +469,7 @@ final class ChatConversationService: ObservableObject {
             conversationStore.setCurrentConversationId(nil)
             conversationStore.clearMessages()
             conversationStore.setState(.idle)
-            conversationStore.setConversationState(.idle, streamingMessageId: nil)
+            conversationStore.setConversationState(.idle)
         }
 
         refreshComposerState()
