@@ -156,6 +156,7 @@ struct ValdisApp: App {
                 }
             }
         }
+        .background(.background.opacity(0.5))
         #if os(iOS)
             .sheet(isPresented: $setupPresentation.isSheetPresented) {
                 applyAppEnvironment(

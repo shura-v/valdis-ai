@@ -217,8 +217,8 @@ private struct RenameConversationSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section(header: Text("Title")) {
+            StyledForm {
+                Section {
                     TextField("Chat title", text: $title)
                         .focused($isFieldFocused)
                         .submitLabel(.done)
