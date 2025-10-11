@@ -81,17 +81,21 @@ final class AssistantService: ObservableObject {
         }
         agent.onClose = { [weak self] in
             Task { @MainActor in
-                self?.clearAllAwaitingResponses()
-                self?.conversationStore.setState(.idle)
-                self?.responseAssistantMessages.removeAll()
-                self?.requestContextsByResponseId.removeAll()
-                self?.pendingHistoryRequest = nil
-                self?.pendingConversationListRequestId = nil
-                self?.conversationListStore.setState(.idle)
-                self?.hasLoadedConversationList = false
-                self?.cancelConversationListTimeout()
-                self?.shouldRequestConversationListOnConnect = false
-                self?.refreshComposerState()
+                guard let self else { return }
+
+                conversationStore.setState(.idle)
+                pendingHistoryRequest = nil
+                pendingConversationListRequestId = nil
+                conversationListStore.setState(.idle)
+                hasLoadedConversationList = false
+                cancelConversationListTimeout()
+                shouldRequestConversationListOnConnect = false
+
+                // Preserve any in-flight response metadata so the user can still
+                // cancel or await the timeout while offline. We still need to
+                // refresh composer state to ensure buttons reflect the current
+                // streaming status.
+                refreshComposerState()
             }
         }
 
@@ -671,6 +675,10 @@ final class AssistantService: ObservableObject {
                    let assistantId = self.conversationStore.currentStreamingAssistantMessageId {
                     let error = MessageError(message: "Request timed out", details: [:])
                     self.conversationStore.updateAssistantMessageState(id: assistantId, state: .error, error: error)
+                    if let responseId = self.responseId(forAssistantMessage: assistantId) {
+                        self.responseAssistantMessages.removeValue(forKey: responseId)
+                        self.clearRequestContext(forResponseId: responseId)
+                    }
                 }
                 self.clearAwaitingResponse(for: conversationId)
                 self.awaitingResponseTimeoutTasks[key] = nil
