@@ -219,7 +219,7 @@ private struct RenameConversationSheet: View {
         NavigationStack {
             StyledForm {
                 Section {
-                    TextField("Chat title", text: $title)
+                    TextField("New title", text: $title)
                         .focused($isFieldFocused)
                         .submitLabel(.done)
                         .onSubmit(submit)

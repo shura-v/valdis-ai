@@ -49,10 +49,9 @@ struct ChatComposerView: View {
         .padding(.horizontal, 12)
         .background(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(.regularMaterial)
-                .shadow(radius: 24)
+                .fill(.ultraThickMaterial)
         )
-//        .modifier(GlassEffectModifier())
+        .modifier(GlassEffectModifier())
     }
 }
 
