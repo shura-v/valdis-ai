@@ -28,6 +28,13 @@ struct MultilineTextInput: View {
             .frame(minHeight: 32, maxHeight: maxEditorHeight)
             .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
+            .onKeyPress(.return, phases: .down) { press in
+                if press.modifiers.contains(.shift) {
+                    return .ignored
+                }
+                // Подавить появление переноса строки сразу при нажатии
+                return .handled
+            }
             .onKeyPress(.return, phases: .up) { press in
                 if press.modifiers.contains(.shift) {
                     return .ignored
@@ -40,7 +47,8 @@ struct MultilineTextInput: View {
     }
 
     func trySend() {
-        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
             DispatchQueue.main.async {
                 onSend()
             }
