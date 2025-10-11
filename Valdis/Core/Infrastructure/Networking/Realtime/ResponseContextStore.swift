@@ -42,14 +42,6 @@ actor ResponseContextStore {
         return contextsByConversation[conversationId]
     }
 
-    func cancel(responseId: String) {
-        guard let conversationId = conversationByResponse[responseId], let context = contextsByConversation[conversationId] else {
-            return
-        }
-        context.task?.cancel()
-        contextsByConversation[conversationId] = context
-    }
-
     @discardableResult
     func remove(responseId: String) -> Context? {
         guard let conversationId = conversationByResponse.removeValue(forKey: responseId) else { return nil }

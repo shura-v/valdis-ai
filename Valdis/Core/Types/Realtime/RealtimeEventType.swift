@@ -10,7 +10,6 @@ enum RealtimeEventType: String, Codable {
     // inbound (client → server)
     case messageSend = "message.send"
     case conversationHistoryRequest = "conversation.history.request"
-    case responseCancel = "response.cancel"
     case sessionUpdate = "session.update"
     case conversationsListRequest = "conversations.list.request"
     case conversationRenameRequest = "conversation.rename.request"
@@ -31,7 +30,6 @@ enum RealtimeEventType: String, Codable {
     case messageUpdated = "message.updated"
     case responseOutputText = "response.output_text"
     case responseCompleted = "response.completed"
-    case responseCancelled = "response.cancelled"
     case responseStarted = "response.started"
     case setupProviderProbeResult = "setup.provider.probe.result"
     case modelsListResult = "models.list.result"
@@ -122,12 +120,6 @@ struct MessageSendEvent: RealtimeEvent {
     let assistant_message_id: UUID
     let response_id: String
     let text: String
-}
-
-struct ResponseCancelEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseCancel
-
-    let response_id: String
 }
 
 struct SessionUpdateEvent: RealtimeEvent {
@@ -231,12 +223,6 @@ struct ResponseOutputTextEvent: RealtimeEvent {
 
 struct ResponseCompletedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.responseCompleted
-
-    let response_id: String
-}
-
-struct ResponseCancelledEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseCancelled
 
     let response_id: String
 }
