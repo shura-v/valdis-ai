@@ -40,7 +40,7 @@ final class AssistantService: ObservableObject {
     private struct PendingHistoryRequest {
         let id: UUID
         let conversationId: UUID
-        let fromMessageId: UUID?
+        let fromSeq: Int?
     }
 
     private var pendingHistoryRequest: PendingHistoryRequest?
@@ -176,24 +176,26 @@ final class AssistantService: ObservableObject {
         let assistantCreatedAt = now.addingTimeInterval(0.001)
         let conversationId = conversationStore.currentConversationId
         let snapshotConversationId = conversationId ?? .null
+        let nextSeq = (conversationStore.messages.map(\.seq).max() ?? 0) + 1
+        let assistantSeq = nextSeq + 1
 
         let userSnapshot = MessageSnapshot(
             id: userMessageId,
             conversationId: snapshotConversationId,
+            seq: nextSeq,
             role: .user,
             text: trimmed,
             createdAt: now,
-            updatedAt: now,
-            error: nil
+            updatedAt: now
         )
         let assistantSnapshot = MessageSnapshot(
             id: assistantMessageId,
             conversationId: snapshotConversationId,
+            seq: assistantSeq,
             role: .assistant,
             text: "",
             createdAt: assistantCreatedAt,
-            updatedAt: assistantCreatedAt,
-            error: nil
+            updatedAt: assistantCreatedAt
         )
 
         conversationStore.upsert(userSnapshot)
@@ -251,15 +253,15 @@ final class AssistantService: ObservableObject {
             return
         }
 
-        let cancellation = MessageError(message: "Response was cancelled", details: [:])
-        conversationStore.updateAssistantMessage(id: assistantId, error: cancellation)
         conversationStore.setConversationState(.idle, streamingMessageId: nil)
         if let conversationId = conversationStore.currentConversationId {
             conversationListStore.setState(.idle, for: conversationId)
         }
+        removeAssistantMessageIfEmpty(assistantId)
         clearAwaitingResponse(for: conversationStore.currentConversationId)
         agent.send(event: ResponseCancelEvent(response_id: responseId))
 
+        responseAssistantMessages.removeValue(forKey: responseId)
         requestContextsByResponseId.removeValue(forKey: responseId)
         refreshComposerState()
     }
@@ -276,7 +278,7 @@ final class AssistantService: ObservableObject {
         requestContextsByResponseId[responseId] = context
 
         let now = Date()
-        conversationStore.updateAssistantMessage(id: assistantMessageId, error: nil)
+        conversationStore.updateAssistantMessageText(id: assistantMessageId, text: "")
         conversationStore.setConversationState(.streaming, streamingMessageId: assistantMessageId)
         conversationListStore.setState(.sending, for: conversationId)
         if let index = conversationStore.messages.firstIndex(where: { $0.id == context.userMessageId }) {
@@ -285,11 +287,11 @@ final class AssistantService: ObservableObject {
                 MessageSnapshot(
                     id: original.id,
                     conversationId: original.conversationId,
+                    seq: original.seq,
                     role: original.role,
                     text: original.text,
                     createdAt: original.createdAt,
-                    updatedAt: now,
-                    error: original.error
+                    updatedAt: now
                 )
             )
         }
@@ -311,17 +313,17 @@ final class AssistantService: ObservableObject {
         refreshComposerState()
     }
 
-    private func requestHistory(for conversationId: UUID, from messageId: UUID? = nil) {
+    private func requestHistory(for conversationId: UUID, since seq: Int? = nil) {
         let requestId = UUID()
         pendingHistoryRequest = PendingHistoryRequest(
             id: requestId,
             conversationId: conversationId,
-            fromMessageId: messageId
+            fromSeq: seq
         )
         let event = ConversationHistoryRequestEvent(
             request_id: requestId,
             conversation_id: conversationId,
-            from_message_id: messageId
+            since_seq: seq
         )
         agent.send(event: event)
     }
@@ -346,22 +348,22 @@ final class AssistantService: ObservableObject {
         }
 
         if let conversationId = conversationStore.currentConversationId {
-            let lastMessageId = conversationStore.messages.last?.id
-            subscribe(to: conversationId, after: lastMessageId)
+            let lastSeq = conversationStore.messages.map(\.seq).max()
+            subscribe(to: conversationId, after: lastSeq)
             if pendingHistoryRequest == nil {
-                requestHistory(for: conversationId, from: lastMessageId)
+                requestHistory(for: conversationId, since: lastSeq)
             }
         }
     }
 
-    private func subscribe(to conversationId: UUID, after messageId: UUID?) {
-        sendSessionUpdate(conversationId: conversationId, after: messageId)
+    private func subscribe(to conversationId: UUID, after seq: Int?) {
+        sendSessionUpdate(conversationId: conversationId, after: seq)
     }
 
-    private func sendSessionUpdate(conversationId: UUID?, after: UUID?) {
+    private func sendSessionUpdate(conversationId: UUID?, after: Int?) {
         let event = SessionUpdateEvent(
             conversation_id: conversationId,
-            after_message_id: after
+            after_seq: after
         )
         agent.send(event: event)
     }
@@ -406,15 +408,15 @@ final class AssistantService: ObservableObject {
             let snapshots = result.messages
                 .map { $0.toSnapshot() }
                 .sorted(by: ConversationStore.compareMessages)
-            if pending.fromMessageId == nil {
+            if pending.fromSeq == nil {
                 conversationStore.replaceMessages(snapshots)
             } else {
                 for message in snapshots {
                     conversationStore.upsert(message)
                 }
             }
-            if let lastId = conversationStore.messages.last?.id {
-                subscribe(to: result.conversation_id, after: lastId)
+            if let lastSeq = conversationStore.messages.map(\.seq).max() {
+                subscribe(to: result.conversation_id, after: lastSeq)
             }
             conversationStore.setState(.idle)
             conversationStore.setConversationState(.idle, streamingMessageId: nil)
@@ -483,6 +485,12 @@ final class AssistantService: ObservableObject {
             guard let cancelled = event as? ResponseCancelledEvent else { return }
             let conversationId = conversationId(for: cancelled.response_id)
             clearRequestContext(forResponseId: cancelled.response_id)
+            if let messageId = responseAssistantMessages.removeValue(forKey: cancelled.response_id),
+               conversationMatchesCurrent(conversationId) {
+                removeAssistantMessageIfEmpty(messageId)
+            } else {
+                _ = responseAssistantMessages.removeValue(forKey: cancelled.response_id)
+            }
             if let conversationId {
                 conversationListStore.setState(.idle, for: conversationId)
             }
@@ -499,10 +507,9 @@ final class AssistantService: ObservableObject {
             if let conversationId {
                 conversationListStore.setState(.error(humanMessage), for: conversationId)
             }
-            if let messageId = responseAssistantMessages.removeValue(forKey: error.response_id) {
-                if conversationMatchesCurrent(conversationId) {
-                    applyError(payload: error.error, to: messageId, conversationId: conversationId)
-                }
+            if let messageId = responseAssistantMessages.removeValue(forKey: error.response_id),
+               conversationMatchesCurrent(conversationId) {
+                removeAssistantMessageIfEmpty(messageId)
             }
             if let conversationId, var context = requestContextsByResponseId[error.response_id] {
                 context.conversationId = conversationId
@@ -567,10 +574,10 @@ final class AssistantService: ObservableObject {
         responseAssistantMessages.first { $0.value == messageId }?.key
     }
 
-    private func applyError(payload: RealtimeErrorPayload, to messageId: UUID, conversationId: UUID?) {
-        conversationStore.applyError(payload, to: messageId)
-        if let conversationId {
-            conversationListStore.setState(.error(payload.humanMessage()), for: conversationId)
+    private func removeAssistantMessageIfEmpty(_ messageId: UUID) {
+        if let message = conversationStore.messages.first(where: { $0.id == messageId }),
+           message.text.isEmpty {
+            conversationStore.removeMessage(id: messageId)
         }
     }
 
@@ -694,11 +701,11 @@ final class AssistantService: ObservableObject {
                 }
                 if self.conversationMatchesCurrent(conversationId),
                    let assistantId = self.conversationStore.streamingAssistantMessageId {
-                    let error = MessageError(message: "Request timed out", details: [:])
-                    self.conversationStore.updateAssistantMessage(id: assistantId, error: error)
-                    self.conversationStore.setConversationState(.error(error.message), streamingMessageId: nil)
+                    let message = "Request timed out"
+                    self.removeAssistantMessageIfEmpty(assistantId)
+                    self.conversationStore.setConversationState(.error(message), streamingMessageId: nil)
                     if let conversationId {
-                        self.conversationListStore.setState(.error(error.message), for: conversationId)
+                        self.conversationListStore.setState(.error(message), for: conversationId)
                     }
                 }
                 self.clearAwaitingResponse(for: conversationId)

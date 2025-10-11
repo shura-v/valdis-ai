@@ -9,16 +9,6 @@ import Foundation
 @preconcurrency import SwiftData
 
 
-public struct MessageError: Codable, Equatable, Sendable {
-    public let message: String
-    public let details: [String: String]
-
-    public init(message: String, details: [String: String] = [:]) {
-        self.message = message
-        self.details = details
-    }
-}
-
 @Model
 public final class Message {
     /// Stable app-level ID (distinct from SwiftData's internal ID)
@@ -26,6 +16,9 @@ public final class Message {
 
     /// Foreign key → Conversation.id
     public var conversationId: UUID = UUID.null
+
+    /// Server-assigned sequence number (strictly increasing per conversation)
+    public var seq: Int = 0
 
     /// Backing storage for MessageRole
     public var roleRaw: String = MessageRole.user.rawValue
@@ -38,19 +31,6 @@ public final class Message {
     /// Message content (streamed into during generation)
     public var text: String = ""
 
-    /// Serialized payload for `MessageError`
-    public var errorPayload: Data? = nil
-
-    public var error: MessageError? {
-        get {
-            guard let errorPayload else { return nil }
-            return try? JSONDecoder().decode(MessageError.self, from: errorPayload)
-        }
-        set {
-            errorPayload = newValue.flatMap { try? JSONEncoder().encode($0) }
-        }
-    }
-
     /// Creation timestamp (UTC)
     public var createdAt: Date = Date()
 
@@ -60,19 +40,19 @@ public final class Message {
     public init(
         id: UUID = UUID(),
         conversationId: UUID,
+        seq: Int = 0,
         role: MessageRole,
         text: String,
         createdAt: Date,
-        updatedAt: Date,
-        error: MessageError? = nil
+        updatedAt: Date
     ) {
         self.id = id
         self.conversationId = conversationId
+        self.seq = seq
         self.roleRaw = role.rawValue
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
-        self.error = error
     }
 }
 
@@ -81,11 +61,11 @@ public final class Message {
 public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let id: UUID
     public let conversationId: UUID
+    public let seq: Int
     public let role: MessageRole
     public let text: String
     public let createdAt: Date
     public let updatedAt: Date
-    public let error: MessageError?
 }
 
 public extension Message {
@@ -93,11 +73,11 @@ public extension Message {
         MessageSnapshot(
             id: self.id,
             conversationId: self.conversationId,
+            seq: self.seq,
             role: self.role,
             text: self.text,
             createdAt: self.createdAt,
-            updatedAt: self.updatedAt,
-            error: self.error
+            updatedAt: self.updatedAt
         )
     }
 }

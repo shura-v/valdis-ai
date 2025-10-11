@@ -101,8 +101,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                     role: .user,
                     text: event.text,
                     createdAt: userCreatedAt,
-                    updatedAt: now,
-                    error: nil
+                    updatedAt: now
                 )
                 let assistantMessage = Message(
                     id: event.assistant_message_id,
@@ -110,8 +109,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                     role: .assistant,
                     text: "",
                     createdAt: assistantCreatedAt,
-                    updatedAt: now,
-                    error: nil
+                    updatedAt: now
                 )
                 try await deps.messages.upsert(userMessage)
                 try await deps.messages.upsert(assistantMessage)
@@ -150,8 +148,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                     role: .user,
                     text: event.text,
                     createdAt: now,
-                    updatedAt: now,
-                    error: nil
+                    updatedAt: now
                 )
                 let assistantMessage = Message(
                     id: event.assistant_message_id,
@@ -159,8 +156,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                     role: .assistant,
                     text: "",
                     createdAt: now.addingTimeInterval(0.001),
-                    updatedAt: now,
-                    error: nil
+                    updatedAt: now
                 )
                 try await deps.messages.insert(userMessage)
                 try await deps.messages.insert(assistantMessage)
@@ -201,7 +197,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func handleHistoryRequest(_ event: ConversationHistoryRequestEvent, ws: WebSocket) async throws {
         do {
             let snapshots = try await deps.messages.messages(
-                after: event.from_message_id,
+                since: event.since_seq,
                 conversationId: event.conversation_id
             )
             let dto = snapshots.map(MessageDTO.init)
@@ -217,7 +213,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 ws: ws,
                 details: [
                     "conversation_id": event.conversation_id.uuidString,
-                    "from_message_id": event.from_message_id?.uuidString ?? "nil",
+                    "since_seq": event.since_seq.map(String.init) ?? "nil",
                     "type": RealtimeEventType.conversationHistoryRequest.rawValue,
                     "request_id": event.request_id.uuidString
                 ]
@@ -320,8 +316,8 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func handleSessionUpdate(_ event: SessionUpdateEvent, connectionId: UUID, ws _: WebSocket) async throws {
         let change = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
         if let conversationId = event.conversation_id {
-            if let after = event.after_message_id {
-                let snapshots = try await deps.messages.messages(after: after, conversationId: conversationId)
+            if let after = event.after_seq {
+                let snapshots = try await deps.messages.messages(since: after, conversationId: conversationId)
                 if snapshots.isEmpty == false {
                     for snapshot in snapshots {
                         try await sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
@@ -336,32 +332,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    private func handleResponseCancel(_ event: ResponseCancelEvent, connectionId: UUID) async throws {
+    private func handleResponseCancel(_ event: ResponseCancelEvent, connectionId _: UUID) async throws {
         await responseStore.cancel(responseId: event.response_id)
         guard let context = await responseStore.context(responseId: event.response_id) else { return }
-        let snapshot = try await deps.messages.getSnapshot(context.assistantMessageId)
-        let base = snapshot ?? MessageSnapshot(
-            id: context.assistantMessageId,
-            conversationId: context.conversationId,
-            role: .assistant,
-            text: "",
-            createdAt: Date(),
-            updatedAt: Date(),
-            error: nil
-        )
-        let now = Date()
-        let cancelledMessage = Message(
-            id: base.id,
-            conversationId: base.conversationId,
-            role: base.role,
-            text: base.text,
-            createdAt: base.createdAt,
-            updatedAt: now,
-            error: MessageError(message: "Response was cancelled")
-        )
-        try await deps.messages.upsert(cancelledMessage)
-        let dto = MessageDTO(snapshot: cancelledMessage.toSnapshot())
-        try await broadcastMessageUpdate(dto, conversationId: context.conversationId)
         let cancelledEvent = ResponseCancelledEvent(response_id: event.response_id)
         try await broadcast(event: cancelledEvent, conversationId: context.conversationId)
         _ = await responseStore.remove(responseId: event.response_id)
@@ -436,32 +409,12 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     private func handleInferenceCancelled(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date) async {
-        let existing = try? await deps.messages.getSnapshot(assistantId)
-        if let snapshot = existing, snapshot.error?.message == "Response was cancelled" {
-            return
-        }
-
-        let now = Date()
-        let cancelled = Message(
-            id: assistantId,
-            conversationId: existing?.conversationId ?? conversationId,
-            role: .assistant,
-            text: existing?.text ?? "",
-            createdAt: existing?.createdAt ?? assistantCreatedAt,
-            updatedAt: now,
-            error: MessageError(message: "Response was cancelled")
-        )
-
-        try? await deps.messages.upsert(cancelled)
-        let dto = MessageDTO(snapshot: cancelled.toSnapshot())
-        try? await broadcastMessageUpdate(dto, conversationId: cancelled.conversationId)
         let cancelledEvent = ResponseCancelledEvent(response_id: responseId)
-        try? await broadcast(event: cancelledEvent, conversationId: cancelled.conversationId)
-        await applyConversationState(cancelled.conversationId, state: .idle)
+        try? await broadcast(event: cancelledEvent, conversationId: conversationId)
+        await applyConversationState(conversationId, state: .idle)
     }
 
     private func handleInferenceFailure(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date, error: Error) async {
-        let now = Date()
         let errorPayload = RealtimeErrorPayload(
             message: "Assistant run failed",
             details: [
@@ -469,18 +422,6 @@ final class RealtimeRoutes: @unchecked Sendable {
                 "description": String(describing: error)
             ]
         )
-        let errored = Message(
-            id: assistantId,
-            conversationId: conversationId,
-            role: .assistant,
-            text: "",
-            createdAt: assistantCreatedAt,
-            updatedAt: now,
-            error: MessageError(message: errorPayload.message, details: errorPayload.details)
-        )
-        try? await deps.messages.upsert(errored)
-        let dto = MessageDTO(snapshot: errored.toSnapshot())
-        try? await broadcastMessageUpdate(dto, conversationId: conversationId)
         let err = ResponseErrorEvent(response_id: responseId, error: errorPayload)
         try? await broadcast(event: err, conversationId: conversationId)
         await applyConversationState(conversationId, state: .error(errorPayload.humanMessage()))
