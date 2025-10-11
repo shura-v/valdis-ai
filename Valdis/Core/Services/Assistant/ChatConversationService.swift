@@ -53,10 +53,6 @@ final class ChatConversationService: ObservableObject {
     private var outgoingMessageBuffer: [UUID: BufferedMessage] = [:]
     private var outgoingMessageBufferSequence = 0
     private var shouldFlushBufferAfterHistory = false
-    private var agentEventTask: Task<Void, Never>?
-    private var agentOpenTask: Task<Void, Never>?
-    private var agentCloseTask: Task<Void, Never>?
-
     init(
         agent: RealtimeAgent,
         conversationStore: ConversationStore,
@@ -65,30 +61,6 @@ final class ChatConversationService: ObservableObject {
         self.agent = agent
         self.conversationStore = conversationStore
         self.chatListService = chatListService
-
-        agentEventTask = Task { @MainActor [weak self] in
-            guard let stream = self?.agent.events() else { return }
-            for await event in stream {
-                guard let strongSelf = self else { return }
-                strongSelf.handle(event: event)
-            }
-        }
-
-        agentOpenTask = Task { @MainActor [weak self] in
-            guard let stream = self?.agent.opened() else { return }
-            for await _ in stream {
-                guard let strongSelf = self else { return }
-                strongSelf.handleAgentOpened()
-            }
-        }
-
-        agentCloseTask = Task { @MainActor [weak self] in
-            guard let stream = self?.agent.closed() else { return }
-            for await _ in stream {
-                guard let strongSelf = self else { return }
-                strongSelf.handleAgentClosed()
-            }
-        }
 
         conversationStore.$currentConversationId
             .dropFirst()
@@ -304,9 +276,7 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private func handleAgentOpened() {
-        chatListService.handleAgentOpened()
-
+    func handleAgentOpened() {
         guard agent.connectionState == .connected else { return }
 
         if let conversationId = conversationStore.currentConversationId {
@@ -317,7 +287,7 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private func handleAgentClosed() {
+    func handleAgentClosed() {
         conversationStore.setState(.idle)
         requestContextsByResponseId.removeAll()
         pendingHistoryRequest = nil
@@ -326,12 +296,6 @@ final class ChatConversationService: ObservableObject {
         isApplyingConversationAck = false
         shouldFlushBufferAfterHistory = false
         chatListService.resetForDisconnect()
-    }
-
-    deinit {
-        agentEventTask?.cancel()
-        agentOpenTask?.cancel()
-        agentCloseTask?.cancel()
     }
 
     private func subscribe(to conversationId: UUID, after seq: Int?) {
@@ -346,7 +310,7 @@ final class ChatConversationService: ObservableObject {
         agent.send(event: event)
     }
 
-    private func handle(event: RealtimeEvent) {
+    func handleAgentEvent(_ event: RealtimeEvent) {
         switch type(of: event).eventType {
         case .conversationCreated:
             guard let created = event as? ConversationCreatedEvent else { return }
