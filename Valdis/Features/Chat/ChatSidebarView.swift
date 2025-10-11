@@ -28,7 +28,7 @@ struct ChatSidebarView: View {
         #if os(macOS)
             return Color(nsColor: .windowBackgroundColor)
         #else
-            return Color(uiColor: .secondarySystemBackground)
+            return Color(uiColor: .systemBackground)
         #endif
     }
 }

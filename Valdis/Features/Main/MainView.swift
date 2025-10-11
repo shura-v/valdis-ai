@@ -37,13 +37,31 @@ struct MainView: View {
     // MARK: - Layout Views
 
     private var compactLayout: some View {
-        // iPhone: используем HStack для сдвига контента
+        // iPhone: накладываем сайдбар поверх контента
         GeometryReader { geometry in
             let sidebarWidth: CGFloat = 280
-            let viewportWidth = geometry.size.width
 
-            HStack(spacing: 0) {
-                // Сайдбар
+            ZStack(alignment: .leading) {
+                NavigationStack {
+                    ChatInterfaceView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .toolbar { toolbar }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .overlay(alignment: .center) {
+                    if isSidebarPresented {
+                        Color.black.opacity(0.3)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                withAnimation(.easeInOut(duration: 0.3)) {
+                                    isSidebarPresented = false
+                                }
+                            }
+                            .gesture(sidebarDragGesture)
+                    }
+                }
+
                 NavigationStack {
                     ChatSidebarView(onSidebarClose: {
                         withAnimation(.easeInOut(duration: 0.3)) {
@@ -56,33 +74,14 @@ struct MainView: View {
                         .navigationBarTitleDisplayMode(.inline)
                     #endif
                 }
-                .frame(width: sidebarWidth)
+                .frame(width: sidebarWidth, height: geometry.size.height)
                 .shadow(radius: 10)
-
-                // Основной контент
-                NavigationStack {
-                    ChatInterfaceView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .toolbar { toolbar }
-                }
-                .frame(width: viewportWidth)  // Используем ширину viewport'а
-                // Добавляем полупрозрачный overlay когда сайдбар открыт
-                .overlay(
-                    isSidebarPresented
-                        ? Color.black.opacity(0.3)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                withAnimation(.easeInOut(duration: 0.3)) {
-                                    isSidebarPresented = false
-                                }
-                            }
-                        : nil
-                )
+                .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
+                .allowsHitTesting(isSidebarPresented)
             }
-            .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
             .contentShape(Rectangle())
             .gesture(sidebarDragGesture)
-
         }
     }
 
