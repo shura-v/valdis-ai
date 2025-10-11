@@ -63,9 +63,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationDeleteRequest:
             guard let ev = event as? ConversationDeleteRequestEvent else { return }
             try await handleConversationDelete(ev, ws: ws, connectionId: connectionId)
-        case .responseCancel:
-            guard let ev = event as? ResponseCancelEvent else { return }
-            try await handleResponseCancel(ev, connectionId: connectionId)
         case .setupProviderProbeRequest, .modelsListRequest:
             try await legacyHandle(event: event, ws: ws)
         default:
@@ -332,15 +329,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    private func handleResponseCancel(_ event: ResponseCancelEvent, connectionId _: UUID) async throws {
-        await responseStore.cancel(responseId: event.response_id)
-        guard let context = await responseStore.context(responseId: event.response_id) else { return }
-        let cancelledEvent = ResponseCancelledEvent(response_id: event.response_id)
-        try await broadcast(event: cancelledEvent, conversationId: context.conversationId)
-        _ = await responseStore.remove(responseId: event.response_id)
-        await applyConversationState(context.conversationId, state: .idle)
-    }
-
     private func startInference(conversationId: UUID, user: MessageDTO, assistant: MessageDTO) async throws {
         guard let context = await responseStore.context(for: conversationId) else { return }
         if context.task != nil {
@@ -376,30 +364,10 @@ final class RealtimeRoutes: @unchecked Sendable {
                 let completed = ResponseCompletedEvent(response_id: responseId)
                 try await self.broadcast(event: completed, conversationId: conversationId)
                 await self.applyConversationState(conversationId, state: .idle)
-            } catch let error as GraphRunnerError {
-                switch error {
-                case .cancelled:
-                    await self.handleInferenceCancelled(
-                        responseId: responseId,
-                        conversationId: conversationId,
-                        assistantId: assistantId,
-                        assistantCreatedAt: assistant.created_at
-                    )
-                default:
-                    await self.handleInferenceFailure(
-                        responseId: responseId,
-                        conversationId: conversationId,
-                        assistantId: assistantId,
-                        assistantCreatedAt: assistant.created_at,
-                        error: error
-                    )
-                }
             } catch {
                 await self.handleInferenceFailure(
                     responseId: responseId,
                     conversationId: conversationId,
-                    assistantId: assistantId,
-                    assistantCreatedAt: assistant.created_at,
                     error: error
                 )
             }
@@ -408,15 +376,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         await responseStore.attachTask(responseId: responseId, task: task)
     }
 
-    private func handleInferenceCancelled(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date) async {
-        let cancelledEvent = ResponseCancelledEvent(response_id: responseId)
-        try? await broadcast(event: cancelledEvent, conversationId: conversationId)
-        await applyConversationState(conversationId, state: .idle)
-    }
-
-    private func handleInferenceFailure(responseId: String, conversationId: UUID, assistantId: UUID, assistantCreatedAt: Date, error: Error) async {
+    private func handleInferenceFailure(responseId: String, conversationId: UUID, error: Error) async {
         let errorPayload = RealtimeErrorPayload(
-            message: "Assistant run failed",
+            message: failureMessage(for: error),
             details: [
                 "response_id": responseId,
                 "description": String(describing: error)
@@ -425,6 +387,13 @@ final class RealtimeRoutes: @unchecked Sendable {
         let err = ResponseErrorEvent(response_id: responseId, error: errorPayload)
         try? await broadcast(event: err, conversationId: conversationId)
         await applyConversationState(conversationId, state: .error(errorPayload.humanMessage()))
+    }
+
+    private func failureMessage(for error: Error) -> String {
+        if let graphError = error as? GraphRunnerError, case .cancelled = graphError {
+            return "Assistant response interrupted"
+        }
+        return "Assistant run failed"
     }
 
     private func activeStreamingPair(conversationId: UUID) async throws -> (user: MessageSnapshot, assistant: MessageSnapshot)? {
