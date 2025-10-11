@@ -15,7 +15,6 @@ extension ChatConversationService {
         @Published private(set) var currentConversationId: UUID?
         @Published private(set) var messages: [MessageSnapshot] = []
         @Published private(set) var conversationState: ConversationState = .idle
-        @Published private(set) var streamingAssistantMessageId: UUID?
 
         func setState(_ newValue: State) {
             guard state != newValue else { return }
@@ -39,9 +38,6 @@ extension ChatConversationService {
         func setConversationState(_ newValue: ConversationState, streamingMessageId: UUID? = nil) {
             if conversationState != newValue {
                 conversationState = newValue
-            }
-            if streamingAssistantMessageId != streamingMessageId {
-                streamingAssistantMessageId = streamingMessageId
             }
         }
 

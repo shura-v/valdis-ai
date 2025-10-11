@@ -11,14 +11,13 @@
 //   - Decode inbound JSON into RealtimeEvent
 //   - Surface events via simple callbacks (onEvent, onClose)
 
-
-
 import Combine
 import Foundation
 import Network
 import os
+
 #if canImport(UIKit)
-import UIKit
+    import UIKit
 #endif
 
 @MainActor
@@ -44,9 +43,6 @@ final class RealtimeAgent: NSObject, ObservableObject {
     private var lastPathSignature: String?
     private var hasSeenInitialPathUpdate = false
     private var lastForegroundReconnectAt: Date?
-#if canImport(UIKit)
-    private var foregroundObservers: [NSObjectProtocol] = []
-#endif
 
     var onEvent: ((RealtimeEvent) -> Void)?
     var onOpen: (() -> Void)?
@@ -71,32 +67,10 @@ final class RealtimeAgent: NSObject, ObservableObject {
             }
         }
         pathMonitor.start(queue: pathMonitorQueue)
-
-#if canImport(UIKit)
-        let center = NotificationCenter.default
-        let names: [Notification.Name] = [
-            UIApplication.willEnterForegroundNotification,
-            UIApplication.didBecomeActiveNotification
-        ]
-        foregroundObservers = names.map { name in
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                Task { @MainActor in
-                    self.handleAppForegrounded()
-                }
-            }
-        }
-#endif
     }
 
     deinit {
         pathMonitor.cancel()
-#if canImport(UIKit)
-        let center = NotificationCenter.default
-        for observer in foregroundObservers {
-            center.removeObserver(observer)
-        }
-#endif
     }
 
     func send(event: RealtimeEvent) {
@@ -106,11 +80,15 @@ final class RealtimeAgent: NSObject, ObservableObject {
             log.debug("Sending event: \(eventType, privacy: .public) -> \(text, privacy: .public)")
             task?.send(.string(text)) { [log, eventType] error in
                 if let error {
-                    log.error("Failed to send event \(eventType, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    log.error(
+                        "Failed to send event \(eventType, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                    )
                 }
             }
         } catch {
-            log.error("Failed to encode event \(self.eventTypeName(for: event), privacy: .public): \(error.localizedDescription, privacy: .public)")
+            log.error(
+                "Failed to encode event \(self.eventTypeName(for: event), privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
         }
     }
 
@@ -121,10 +99,12 @@ final class RealtimeAgent: NSObject, ObservableObject {
     ///   - match: predicate to decide if an inbound event completes this request (success or error)
     ///   - mapError: if the inbound event represents an error, return an Error; otherwise return nil
     /// - Returns: the inbound event that satisfied `match` and did not map to an error
-    func emitWithAck(request: RealtimeEvent,
-                     timeout seconds: Double = 5,
-                     match: @escaping (RealtimeEvent) -> Bool,
-                     mapError: @escaping (RealtimeEvent) -> Error?) async throws -> RealtimeEvent {
+    func emitWithAck(
+        request: RealtimeEvent,
+        timeout seconds: Double = 5,
+        match: @escaping (RealtimeEvent) -> Bool,
+        mapError: @escaping (RealtimeEvent) -> Error?
+    ) async throws -> RealtimeEvent {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<RealtimeEvent, Error>) in
             let waiterId = UUID()
             // Register waiter *before* sending to avoid race with fast servers
@@ -138,7 +118,13 @@ final class RealtimeAgent: NSObject, ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: deadline) { [weak self] in
                 guard let self = self else { return }
                 if let w = self.ackWaiters.removeValue(forKey: waiterId) {
-                    w.cont.resume(throwing: NSError(domain: "RealtimeAgent", code: -1, userInfo: [NSLocalizedDescriptionKey: "Request timed out"]))
+                    w.cont.resume(
+                        throwing: NSError(
+                            domain: "RealtimeAgent",
+                            code: -1,
+                            userInfo: [NSLocalizedDescriptionKey: "Request timed out"]
+                        )
+                    )
                 }
             }
         }
@@ -146,15 +132,17 @@ final class RealtimeAgent: NSObject, ObservableObject {
 
     private func normalizeWebSocketURL(_ url: URL) -> URL? {
         guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        
+
         if let s = comps.scheme?.lowercased() {
             switch s {
             case "wss", "ws": break
             case "https": comps.scheme = "wss"
-            case "http":  comps.scheme = "ws"
+            case "http": comps.scheme = "ws"
             default: return nil
             }
-        } else { return nil }
+        } else {
+            return nil
+        }
         if comps.path.isEmpty || comps.path == "/" {
             comps.path = "/api/v1/realtime"
         }
@@ -170,7 +158,9 @@ final class RealtimeAgent: NSObject, ObservableObject {
         }
         reconnectWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-        log.info("Scheduled reconnect attempt #\\(self.reconnectAttempts, privacy: .public) in \\(delay, privacy: .public)s")
+        log.info(
+            "Scheduled reconnect attempt #\\(self.reconnectAttempts, privacy: .public) in \\(delay, privacy: .public)s"
+        )
     }
 
     private func listen() {
@@ -188,30 +178,43 @@ final class RealtimeAgent: NSObject, ObservableObject {
                         if let data = text.data(using: .utf8) {
                             do {
                                 let event = try RealtimeEventCodec.decode(data)
-                                self.log.debug("Received event (string): \(self.eventTypeName(for: event), privacy: .public)")
-                            // First, try to satisfy a pending emitWithAck waiter
-                            if !self.ackWaiters.isEmpty {
-                                for (key, w) in self.ackWaiters { // copy-safe iteration
-                                    if w.match(event) {
-                                        self.ackWaiters.removeValue(forKey: key)
-                                        self.log.debug("Matched ack waiter for event: \(self.eventTypeName(for: event), privacy: .public)")
-                                        if let err = w.mapError(event) {
-                                            self.log.debug("Ack waiter mapped error for event: \(self.eventTypeName(for: event), privacy: .public)")
-                                            w.cont.resume(throwing: err)
-                                        } else {
-                                            self.log.debug("Ack waiter satisfied by event: \(self.eventTypeName(for: event), privacy: .public)")
-                                            w.cont.resume(returning: event)
+                                self.log.debug(
+                                    "Received event (string): \(self.eventTypeName(for: event), privacy: .public)"
+                                )
+                                // First, try to satisfy a pending emitWithAck waiter
+                                if !self.ackWaiters.isEmpty {
+                                    for (key, w) in self.ackWaiters {  // copy-safe iteration
+                                        if w.match(event) {
+                                            self.ackWaiters.removeValue(forKey: key)
+                                            self.log.debug(
+                                                "Matched ack waiter for event: \(self.eventTypeName(for: event), privacy: .public)"
+                                            )
+                                            if let err = w.mapError(event) {
+                                                self.log.debug(
+                                                    "Ack waiter mapped error for event: \(self.eventTypeName(for: event), privacy: .public)"
+                                                )
+                                                w.cont.resume(throwing: err)
+                                            } else {
+                                                self.log.debug(
+                                                    "Ack waiter satisfied by event: \(self.eventTypeName(for: event), privacy: .public)"
+                                                )
+                                                w.cont.resume(returning: event)
+                                            }
+                                            self.listen()
+                                            return
                                         }
-                                        self.listen()
-                                        return
                                     }
                                 }
+                                // Otherwise, forward to general callback
+                                self.log.debug(
+                                    "Dispatching event to onEvent handler: \(self.eventTypeName(for: event), privacy: .public)"
+                                )
+                                self.onEvent?(event)
+                            } catch {
+                                self.log.error(
+                                    "Failed to decode string event: \(error.localizedDescription, privacy: .public)"
+                                )
                             }
-                            // Otherwise, forward to general callback
-                            self.log.debug("Dispatching event to onEvent handler: \(self.eventTypeName(for: event), privacy: .public)")
-                            self.onEvent?(event)
-                        } catch {
-                            self.log.error("Failed to decode string event: \(error.localizedDescription, privacy: .public)")
                         }
                     case .data(let data):
                         do {
@@ -219,15 +222,21 @@ final class RealtimeAgent: NSObject, ObservableObject {
                             self.log.debug("Received event (data): \(self.eventTypeName(for: event), privacy: .public)")
                             // First, try to satisfy a pending emitWithAck waiter
                             if !self.ackWaiters.isEmpty {
-                                for (key, w) in self.ackWaiters { // copy-safe iteration
+                                for (key, w) in self.ackWaiters {  // copy-safe iteration
                                     if w.match(event) {
                                         self.ackWaiters.removeValue(forKey: key)
-                                        self.log.debug("Matched ack waiter for event: \(self.eventTypeName(for: event), privacy: .public)")
+                                        self.log.debug(
+                                            "Matched ack waiter for event: \(self.eventTypeName(for: event), privacy: .public)"
+                                        )
                                         if let err = w.mapError(event) {
-                                            self.log.debug("Ack waiter mapped error for event: \(self.eventTypeName(for: event), privacy: .public)")
+                                            self.log.debug(
+                                                "Ack waiter mapped error for event: \(self.eventTypeName(for: event), privacy: .public)"
+                                            )
                                             w.cont.resume(throwing: err)
                                         } else {
-                                            self.log.debug("Ack waiter satisfied by event: \(self.eventTypeName(for: event), privacy: .public)")
+                                            self.log.debug(
+                                                "Ack waiter satisfied by event: \(self.eventTypeName(for: event), privacy: .public)"
+                                            )
                                             w.cont.resume(returning: event)
                                         }
                                         self.listen()
@@ -236,10 +245,14 @@ final class RealtimeAgent: NSObject, ObservableObject {
                                 }
                             }
                             // Otherwise, forward to general callback
-                            self.log.debug("Dispatching event to onEvent handler: \(self.eventTypeName(for: event), privacy: .public)")
+                            self.log.debug(
+                                "Dispatching event to onEvent handler: \(self.eventTypeName(for: event), privacy: .public)"
+                            )
                             self.onEvent?(event)
                         } catch {
-                            self.log.error("Failed to decode data event: \(error.localizedDescription, privacy: .public)")
+                            self.log.error(
+                                "Failed to decode data event: \(error.localizedDescription, privacy: .public)"
+                            )
                         }
                     @unknown default:
                         break
@@ -281,7 +294,11 @@ final class RealtimeAgent: NSObject, ObservableObject {
         if !ackWaiters.isEmpty {
             let waiters = ackWaiters
             ackWaiters.removeAll()
-            let err = NSError(domain: "RealtimeAgent", code: -2, userInfo: [NSLocalizedDescriptionKey: "WebSocket disconnected"])
+            let err = NSError(
+                domain: "RealtimeAgent",
+                code: -2,
+                userInfo: [NSLocalizedDescriptionKey: "WebSocket disconnected"]
+            )
             waiters.values.forEach { $0.cont.resume(throwing: err) }
         }
     }
@@ -350,14 +367,19 @@ final class RealtimeAgent: NSObject, ObservableObject {
         case .unsatisfied: status = "unsatisfied"
         @unknown default: status = "unknown"
         }
-        return "\(status)-\(path.isExpensive ? 1 : 0)-\(path.isConstrained ? 1 : 0)-\(interfaces.joined(separator: ","))"
+        return
+            "\(status)-\(path.isExpensive ? 1 : 0)-\(path.isConstrained ? 1 : 0)-\(interfaces.joined(separator: ","))"
     }
 
     private func cancelAckWaitersDueToReconnect() {
         guard !ackWaiters.isEmpty else { return }
         let waiters = ackWaiters
         ackWaiters.removeAll()
-        let err = NSError(domain: "RealtimeAgent", code: -3, userInfo: [NSLocalizedDescriptionKey: "WebSocket reconnecting"])
+        let err = NSError(
+            domain: "RealtimeAgent",
+            code: -3,
+            userInfo: [NSLocalizedDescriptionKey: "WebSocket reconnecting"]
+        )
         waiters.values.forEach { $0.cont.resume(throwing: err) }
     }
 
@@ -374,7 +396,11 @@ final class RealtimeAgent: NSObject, ObservableObject {
 // MARK: - URLSession Delegate
 
 nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol `protocol`: String?) {
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didOpenWithProtocol `protocol`: String?
+    ) {
         Task { @MainActor [weak self] in
             guard let self, webSocketTask === self.task else { return }
             self.connectionState = .connected
@@ -382,7 +408,12 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
         }
     }
 
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+    func urlSession(
+        _ session: URLSession,
+        webSocketTask: URLSessionWebSocketTask,
+        didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
+        reason: Data?
+    ) {
         Task { @MainActor [weak self] in
             guard let self, webSocketTask === self.task else { return }
             self.task = nil

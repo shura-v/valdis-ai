@@ -15,7 +15,7 @@ struct ChatConversationView: View {
     let assistantState: ChatConversationService.State
     let conversationState: ConversationState
     let assistantStatus: ChatListService.ConversationSummary.UIState
-    let streamingMessageId: UUID?
+    let streamingIndicatorId = "conversation_streaming_indicator"
     let availableWidth: CGFloat
     let availableHeight: CGFloat
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
@@ -79,10 +79,6 @@ struct ChatConversationView: View {
                 .onChange(of: conversationState) { previousState, newState in
                     handleStreamingStateChange(previousState: previousState, newState: newState, proxy: proxy)
                 }
-                .onChange(of: streamingMessageId) { _, newStreamingId in
-                    guard let newStreamingId, conversationState == .streaming else { return }
-                    proxy.scrollTo(newStreamingId, anchor: .bottom)
-                }
                 .onAppear {
                     Task {
                         proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
@@ -106,9 +102,7 @@ struct ChatConversationView: View {
                 ChatMessageRowView(
                     message: message,
                     containerWidth: availableWidth,
-                    isStreaming: isStreaming(message: message)
                 )
-                .frame(minHeight: streamingMinHeight(for: message))
                 .id(message.id)
             }
 
@@ -117,40 +111,18 @@ struct ChatConversationView: View {
         }
     }
 
-    private func streamingMinHeight(for message: MessageSnapshot) -> CGFloat? {
-        guard isStreaming(message: message) else { return nil }
-        return max(availableHeight - 100, 0)
-    }
-
     private func handleStreamingStateChange(
         previousState: ConversationState,
         newState: ConversationState,
         proxy: ScrollViewProxy
     ) {
-        guard let streamingMessageId else { return }
         if newState == .streaming, previousState != .streaming {
-            proxy.scrollTo(streamingMessageId, anchor: .bottom)
+            proxy.scrollTo(streamingIndicatorId, anchor: .top)
         }
-    }
-
-    private func isStreaming(message: MessageSnapshot) -> Bool {
-        guard conversationState == .streaming else { return false }
-        if let streamingMessageId {
-            return streamingMessageId == message.id
-        }
-        if let lastAssistant = messages.last(where: { $0.role == .assistant }) {
-            return lastAssistant.id == message.id
-        }
-        return false
     }
 
     private func shouldDisplayMessage(_ message: MessageSnapshot) -> Bool {
-        if message.role == .assistant,
-           isStreaming(message: message) == false,
-           message.text.isEmpty {
-            return false
-        }
-        return true
+        return !message.text.isEmpty
     }
 
     @ViewBuilder
@@ -162,6 +134,7 @@ struct ChatConversationView: View {
             indicatorRow(text: "Sending...", color: .secondary, showsSpinner: true)
         case .streaming:
             indicatorRow(text: "Valdis is thinking...", color: .secondary, showsSpinner: true)
+                .id(streamingIndicatorId)
         case .error(let message):
             indicatorRow(text: message, color: .red, showsSpinner: false)
         }
