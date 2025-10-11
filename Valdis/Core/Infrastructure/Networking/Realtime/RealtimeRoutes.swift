@@ -139,6 +139,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                 }
             } else {
                 let conversationId = try await deps.conversations.create(createdAt: now, state: .streaming)
+                let ack = MessageSendAckEvent(
+                    response_id: event.response_id,
+                    conversation_id: conversationId
+                )
+                try await ws.send(RealtimeEventCodec.encodeString(ack))
                 let userMessage = Message(
                     id: event.message_id,
                     conversationId: conversationId,
@@ -186,7 +191,11 @@ final class RealtimeRoutes: @unchecked Sendable {
             await sendError(
                 msg: "Failed to handle message.send",
                 ws: ws,
-                details: ["error": String(describing: error)]
+                details: [
+                    "error": String(describing: error),
+                    "type": RealtimeEventType.messageSend.rawValue,
+                    "response_id": event.response_id
+                ]
             )
         }
     }

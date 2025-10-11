@@ -21,6 +21,7 @@ enum RealtimeEventType: String, Codable {
     case error = "error"
 
     case responseError = "response.error"
+    case messageSendAck = "message.send.ack"
     case conversationCreated = "conversation.created"
     case conversationUpdated = "conversation.updated"
     case conversationDeleted = "conversation.deleted"
@@ -170,6 +171,13 @@ struct ConversationCreatedEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let conversation: ConversationDTO?
+}
+
+struct MessageSendAckEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.messageSendAck
+
+    let response_id: String
+    let conversation_id: UUID
 }
 
 struct ConversationUpdatedEvent: RealtimeEvent {
