@@ -76,9 +76,10 @@ struct ChatConversationView: View {
                         Color.clear.preference(key: InnerWidthKey.self, value: g.size.width)
                     }
                 )
-                .onChange(of: conversationState) { previousState, newState in
-                    handleStreamingStateChange(previousState: previousState, newState: newState, proxy: proxy)
-                }
+                .task(id: conversationState) {
+                    if conversationState == .streaming {
+                        proxy.scrollTo(streamingIndicatorId, anchor: .top)
+                    }                }
                 .onAppear {
                     Task {
                         proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
@@ -108,16 +109,6 @@ struct ChatConversationView: View {
 
             statusIndicator
                 .padding(.top, visibleMessages.isEmpty ? 0 : 16)
-        }
-    }
-
-    private func handleStreamingStateChange(
-        previousState: ConversationState,
-        newState: ConversationState,
-        proxy: ScrollViewProxy
-    ) {
-        if newState == .streaming, previousState != .streaming {
-            proxy.scrollTo(streamingIndicatorId, anchor: .top)
         }
     }
 
