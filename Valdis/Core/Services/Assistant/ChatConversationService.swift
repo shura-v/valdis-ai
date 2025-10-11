@@ -150,16 +150,16 @@ final class ChatConversationService: ObservableObject {
         flushBufferedMessages()
     }
 
-    func requestHistoryForCurrentConversation(flushBufferedMessages: Bool) {
+    func requestHistoryForCurrentConversation(shouldFlush: Bool) {
         guard agent.connectionState == .connected else { return }
         guard let conversationId = conversationStore.currentConversationId else {
-            if flushBufferedMessages {
+            if shouldFlush {
                 flushBufferedMessages()
             }
             return
         }
 
-        shouldFlushBufferAfterHistory = flushBufferedMessages
+        shouldFlushBufferAfterHistory = shouldFlush
         let lastSeq = conversationStore.messages.map(\.seq).max()
         subscribe(to: conversationId, after: lastSeq)
         if let pending = pendingHistoryRequest,

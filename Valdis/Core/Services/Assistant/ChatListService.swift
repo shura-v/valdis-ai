@@ -21,6 +21,7 @@ final class ChatListService: ObservableObject {
         self.conversationListStore = conversationListStore
     }
 
+    @MainActor
     deinit {
         cancelConversationListTimeout()
     }

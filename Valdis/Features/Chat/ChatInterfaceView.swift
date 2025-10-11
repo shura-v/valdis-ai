@@ -9,35 +9,37 @@ struct ChatInterfaceView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
-        VStack(spacing: 0) {
-            conversationContent
+        Group {
+            VStack(spacing: 0) {
+                conversationContent
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom) {
+                ComposerContainer()
+                    .frame(maxWidth: 960)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    #if os(macOS)
+                        .padding(.bottom, 16)
+                    #endif
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .if(shouldShowTitle) { view in
+                view.navigationTitle(currentConversationTitle)
+            }
+            #if !os(macOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom) {
-            ComposerContainer()
-                .frame(maxWidth: 960)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16)
-                #if os(macOS)
-                    .padding(.bottom, 16)
-                #endif
+        .onChange(of: realtimeConnection.status) { _, newStatus in
+            if newStatus == .idle {
+                chatListService.loadConversationListIfNeeded()
+                chatConversationService.requestHistoryForCurrentConversation(shouldFlush: true)
+            }
         }
-        .scrollDismissesKeyboard(.interactively)
-        .if(shouldShowTitle) { view in
-            view.navigationTitle(currentConversationTitle)
+        .onChange(of: conversationStore.messages) {
+            chatConversationService.sendBufferedMessagesFromBuffer()
         }
-        #if !os(macOS)
-            .navigationBarTitleDisplayMode(.inline)
-        #endif
-    }
-    .onChange(of: realtimeConnection.status) { newStatus in
-        if newStatus == .idle {
-            chatListService.loadConversationListIfNeeded()
-            chatConversationService.requestHistoryForCurrentConversation(flushBufferedMessages: true)
-        }
-    }
-    .onChange(of: conversationStore.messages) { _ in
-        chatConversationService.sendBufferedMessagesFromBuffer()
     }
 
     @ViewBuilder
