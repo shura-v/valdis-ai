@@ -101,41 +101,70 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleMessagesSend(_ event: MessagesSendEvent, ws: WebSocket, connectionId: UUID) async throws {
         let now = Date()
+        logger.debug("[MessagesSend] Starting handleMessagesSend for connection \(connectionId.uuidString)")
+        logger.debug("[MessagesSend] Received \(event.messages.count) messages, existing conversation_id: \(event.conversation_id?.uuidString ?? "nil")")
+        
         do {
-            guard event.messages.isEmpty == false else { return }
+            guard event.messages.isEmpty == false else { 
+                logger.debug("[MessagesSend] No messages in event, returning early")
+                return 
+            }
 
             var conversationId = event.conversation_id
             var didCreateConversation = false
+            
+            logger.debug("[MessagesSend] Initial conversationId: \(conversationId?.uuidString ?? "nil")")
 
+            // Try to find existing conversation from message snapshots
             if conversationId == nil {
+                logger.debug("[MessagesSend] No conversationId provided, searching in existing message snapshots")
                 for payload in event.messages {
+                    logger.debug("[MessagesSend] Checking message \(payload.id.uuidString) for existing snapshot")
                     if let snapshot = try await deps.messages.getSnapshot(payload.id),
                        snapshot.conversationId != .null {
                         conversationId = snapshot.conversationId
+                        logger.debug("[MessagesSend] Found existing conversationId from message snapshot: \(conversationId!.uuidString)")
                         break
                     }
                 }
             }
 
+            // Mark activity or create new conversation
             if let id = conversationId {
+                logger.debug("[MessagesSend] Marking activity for existing conversation \(id.uuidString)")
                 try await deps.conversations.markActivity(conversationId: id, at: now)
             } else {
+                logger.debug("[MessagesSend] Creating new conversation")
                 let newConversationId = try await deps.conversations.create(createdAt: now, state: .idle)
                 conversationId = newConversationId
                 didCreateConversation = true
+                logger.debug("[MessagesSend] Created new conversation \(newConversationId.uuidString)")
             }
 
-            guard let conversationId else { return }
+            guard let conversationId else { 
+                logger.error("[MessagesSend] Failed to get conversationId, returning early")
+                return 
+            }
 
             var ignoredMessageIds: [UUID] = []
             var createdMessages: [Message] = []
             var offset: TimeInterval = 0
 
-            for payload in event.messages {
-                let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard trimmed.isEmpty == false else { continue }
+            logger.debug("[MessagesSend] Processing \(event.messages.count) message payloads for conversation \(conversationId.uuidString)")
 
+            // Process each message payload
+            for (index, payload) in event.messages.enumerated() {
+                logger.debug("[MessagesSend] Processing message \(index + 1)/\(event.messages.count): \(payload.id.uuidString)")
+                
+                let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.isEmpty == false else { 
+                    logger.debug("[MessagesSend] Message \(payload.id.uuidString) is empty after trimming, skipping")
+                    continue 
+                }
+
+                // Check if message already exists
                 if try await deps.messages.getSnapshot(payload.id) != nil {
+                    logger.debug("[MessagesSend] Message \(payload.id.uuidString) already exists, adding to ignored list")
                     ignoredMessageIds.append(payload.id)
                     continue
                 }
@@ -149,24 +178,33 @@ final class RealtimeRoutes: @unchecked Sendable {
                     createdAt: createdAt,
                     updatedAt: createdAt
                 )
+                
+                logger.debug("[MessagesSend] Inserting new message \(payload.id.uuidString) with text length: \(trimmed.count)")
                 try await deps.messages.insert(message)
                 createdMessages.append(message)
                 offset += 0.001
             }
 
+            logger.debug("[MessagesSend] Processed messages - Created: \(createdMessages.count), Ignored: \(ignoredMessageIds.count)")
+
+            // Send ignored message notifications
             for ignoredId in ignoredMessageIds {
+                logger.debug("[MessagesSend] Sending ignored notification for message \(ignoredId.uuidString)")
                 await sendMessageIgnored(id: ignoredId, connectionId: connectionId)
             }
 
             let ackResponseId = createdMessages.first?.id.uuidString ?? event.messages.first?.id.uuidString
 
+            // Send ACK for new conversations
             if event.conversation_id == nil, let responseId = ackResponseId {
+                logger.debug("[MessagesSend] Sending MessageSendAck for new conversation \(conversationId.uuidString) with response_id \(responseId)")
                 let ack = MessageSendAckEvent(response_id: responseId, conversation_id: conversationId)
-//                logger.debug("Sending \(RealtimeEventType.messageSendAck.rawValue) to connection \(connectionId.uuidString) for conversation \(conversationId.uuidString)")
                 try await ws.send(RealtimeEventCodec.encodeString(ack))
             }
 
+            // Send conversation created event
             if didCreateConversation {
+                logger.debug("[MessagesSend] Broadcasting ConversationCreated event for \(conversationId.uuidString)")
                 let snapshot = try await deps.conversations.snapshot(conversationId)
                     ?? ConversationSnapshot(
                         id: conversationId,
@@ -179,31 +217,42 @@ final class RealtimeRoutes: @unchecked Sendable {
                     conversation_id: conversationId,
                     conversation: ConversationDTO(snapshot: snapshot)
                 )
-//                logger.debug("Sending \(RealtimeEventType.conversationCreated.rawValue) to connection \(connectionId.uuidString) for conversation \(conversationId.uuidString)")
                 try await ws.send(RealtimeEventCodec.encodeString(created))
                 await broadcastToAllConnections(created, excluding: connectionId)
             }
 
             guard createdMessages.isEmpty == false else {
+                logger.debug("[MessagesSend] No messages were created")
                 if await inferenceStore.hasActiveInference(for: conversationId) {
+                    logger.debug("[MessagesSend] Active inference exists for conversation \(conversationId.uuidString), returning early")
                     return
                 }
+                logger.debug("[MessagesSend] No active inference, returning early")
                 return
             }
 
+            // Send message created events
+            logger.debug("[MessagesSend] Broadcasting \(createdMessages.count) MessageCreated events")
             let userDTOs = createdMessages.map { MessageDTO(snapshot: $0.toSnapshot()) }
             for dto in userDTOs {
+                logger.debug("[MessagesSend] Broadcasting MessageCreated for message \(dto.id.uuidString)")
                 try await sendMessageCreated(dto, conversationId: conversationId, initiating: connectionId)
             }
 
+            // Cancel existing inference if any
             if await inferenceStore.hasActiveInference(for: conversationId) {
+                logger.debug("[MessagesSend] Cancelling existing inference for conversation \(conversationId.uuidString)")
                 await inferenceStore.cancel(conversationId: conversationId)
             }
 
+            // Start new inference
             let inferenceId = UUID()
+            logger.debug("[MessagesSend] Starting new inference \(inferenceId.uuidString) for conversation \(conversationId.uuidString)")
             await inferenceStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
             await applyConversationState(conversationId, state: .streaming)
             await startInference(conversationId: conversationId, inferenceId: inferenceId)
+            
+            logger.debug("[MessagesSend] Successfully completed handleMessagesSend for conversation \(conversationId.uuidString)")
         } catch {
             var details: [String: String] = [
                 "error": String(describing: error),
