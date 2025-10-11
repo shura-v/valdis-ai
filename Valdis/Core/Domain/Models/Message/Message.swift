@@ -38,14 +38,6 @@ public final class Message {
     /// Message content (streamed into during generation)
     public var text: String = ""
 
-    /// Backing storage for MessageState
-    public var stateRaw: String = MessageState.complete.rawValue
-    /// "streaming" | "complete" | "error" | "cancelled"
-    public var state: MessageState {
-        get { MessageState(rawValue: stateRaw) ?? .complete }
-        set { stateRaw = newValue.rawValue }
-    }
-
     /// Serialized payload for `MessageError`
     public var errorPayload: Data? = nil
 
@@ -70,7 +62,6 @@ public final class Message {
         conversationId: UUID,
         role: MessageRole,
         text: String,
-        state: MessageState,
         createdAt: Date,
         updatedAt: Date,
         error: MessageError? = nil
@@ -79,18 +70,10 @@ public final class Message {
         self.conversationId = conversationId
         self.roleRaw = role.rawValue
         self.text = text
-        self.stateRaw = state.rawValue
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.error = error
     }
-
-    // MARK: - Simple state helpers (optional)
-
-    public func beginStreaming() { self.state = .streaming }
-    public func markComplete() { self.state = .complete }
-    public func markError() { self.state = .error }
-    public func cancel() { self.state = .cancelled }
 }
 
 // MARK: - Sendable snapshot for cross-actor use
@@ -100,7 +83,6 @@ public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let conversationId: UUID
     public let role: MessageRole
     public let text: String
-    public let state: MessageState
     public let createdAt: Date
     public let updatedAt: Date
     public let error: MessageError?
@@ -113,7 +95,6 @@ public extension Message {
             conversationId: self.conversationId,
             role: self.role,
             text: self.text,
-            state: self.state,
             createdAt: self.createdAt,
             updatedAt: self.updatedAt,
             error: self.error

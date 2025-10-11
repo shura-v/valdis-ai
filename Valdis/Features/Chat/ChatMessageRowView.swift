@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let containerWidth: CGFloat
+    let isStreaming: Bool
     let onRetry: (() -> Void)?
 
     @State private var showToolbar: Bool = {
@@ -18,10 +19,12 @@ struct ChatMessageRowView: View {
     init(
         message: MessageSnapshot,
         containerWidth: CGFloat,
+        isStreaming: Bool,
         onRetry: (() -> Void)? = nil
     ) {
         self.message = message
         self.containerWidth = containerWidth
+        self.isStreaming = isStreaming
         self.onRetry = onRetry
     }
 
@@ -56,14 +59,7 @@ struct ChatMessageRowView: View {
     private var messageContent: some View {
         switch message.role {
         case .assistant:
-            switch message.state {
-            case .cancelled:
-                Text("Response was cancelled")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            case .streaming:
+            if isStreaming {
                 VStack(alignment: .leading, spacing: 8) {
                     if message.text.isEmpty == false {
                         assistantMarkdown(message.text)
@@ -81,16 +77,16 @@ struct ChatMessageRowView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-            case .error:
+            } else if let error = message.error {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         Image(systemName: "xmark.octagon.fill")
-                        Text(message.error?.message ?? "Assistant run failed")
+                        Text(error.message)
                     }
 
-                    if let details = message.error?.details, details.isEmpty == false {
+                    if error.details.isEmpty == false {
                         VStack(alignment: .leading, spacing: 2) {
-                            ForEach(details.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
+                            ForEach(error.details.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
                                 Text("\(pair.key): \(pair.value)")
                                     .font(.system(size: 13))
                                     .foregroundStyle(.secondary)
@@ -112,7 +108,7 @@ struct ChatMessageRowView: View {
                 .font(.system(size: 15))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-            default:
+            } else {
                 assistantMarkdown(message.text)
             }
         case .user:
@@ -135,14 +131,9 @@ struct ChatMessageRowView: View {
 
     // Определяем, нужно ли показывать тулбар
     private var shouldShowToolbar: Bool {
-        switch message.state {
-        case .streaming, .cancelled:
-            return false
-        case .error:
-            return !message.text.isEmpty
-        default:
-            return !message.text.isEmpty
-        }
+        if isStreaming { return false }
+        if message.error != nil { return !message.text.isEmpty }
+        return !message.text.isEmpty
     }
 
     // Мини-тулбар с кнопками

@@ -18,6 +18,7 @@ final class AssistantService: ObservableObject {
     var state: State { conversationStore.state }
     var currentConversationId: UUID? { conversationStore.currentConversationId }
     var messages: [MessageSnapshot] { conversationStore.messages }
+    var conversationState: ConversationState { conversationStore.conversationState }
     var conversations: [ConversationSummary] { conversationListStore.conversations }
     var conversationListState: ConversationListState { conversationListStore.state }
     var currentConversationTitle: String {
@@ -151,10 +152,12 @@ final class AssistantService: ObservableObject {
 
         if let id {
             conversationStore.setState(.loading)
+            conversationStore.setConversationState(.idle, streamingMessageId: nil)
             subscribe(to: id, after: nil)
             requestHistory(for: id)
         } else {
             conversationStore.setState(.idle)
+            conversationStore.setConversationState(.idle, streamingMessageId: nil)
             sendSessionUpdate(conversationId: nil, after: nil)
         }
 
@@ -179,7 +182,6 @@ final class AssistantService: ObservableObject {
             conversationId: snapshotConversationId,
             role: .user,
             text: trimmed,
-            state: .complete,
             createdAt: now,
             updatedAt: now,
             error: nil
@@ -189,7 +191,6 @@ final class AssistantService: ObservableObject {
             conversationId: snapshotConversationId,
             role: .assistant,
             text: "",
-            state: .streaming,
             createdAt: assistantCreatedAt,
             updatedAt: assistantCreatedAt,
             error: nil
@@ -197,6 +198,11 @@ final class AssistantService: ObservableObject {
 
         conversationStore.upsert(userSnapshot)
         conversationStore.upsert(assistantSnapshot)
+        conversationStore.setConversationState(.streaming, streamingMessageId: assistantMessageId)
+
+        if let conversationId {
+            conversationListStore.setState(.sending, for: conversationId)
+        }
 
         markAwaitingResponse(for: conversationId)
         scheduleAwaitingTimeout(for: conversationId)
@@ -225,7 +231,7 @@ final class AssistantService: ObservableObject {
     func cancel() {
         cancelAwaitingTimeout(for: conversationStore.currentConversationId)
 
-        let assistantId = conversationStore.currentStreamingAssistantMessageId
+        let assistantId = conversationStore.streamingAssistantMessageId
             ?? currentConversationResponseId().flatMap { responseAssistantMessages[$0] }
 
         guard let assistantId else {
@@ -245,7 +251,12 @@ final class AssistantService: ObservableObject {
             return
         }
 
-        conversationStore.updateAssistantMessageState(id: assistantId, state: .cancelled)
+        let cancellation = MessageError(message: "Response was cancelled", details: [:])
+        conversationStore.updateAssistantMessage(id: assistantId, error: cancellation)
+        conversationStore.setConversationState(.idle, streamingMessageId: nil)
+        if let conversationId = conversationStore.currentConversationId {
+            conversationListStore.setState(.idle, for: conversationId)
+        }
         clearAwaitingResponse(for: conversationStore.currentConversationId)
         agent.send(event: ResponseCancelEvent(response_id: responseId))
 
@@ -265,7 +276,11 @@ final class AssistantService: ObservableObject {
         requestContextsByResponseId[responseId] = context
 
         let now = Date()
-        conversationStore.updateAssistantMessageState(id: assistantMessageId, state: .streaming, error: nil)
+        conversationStore.updateAssistantMessage(id: assistantMessageId, error: nil)
+        conversationStore.setConversationState(.streaming, streamingMessageId: assistantMessageId)
+        if let conversationId {
+            conversationListStore.setState(.sending, for: conversationId)
+        }
         if let index = conversationStore.messages.firstIndex(where: { $0.id == context.userMessageId }) {
             let original = conversationStore.messages[index]
             conversationStore.upsert(
@@ -274,7 +289,6 @@ final class AssistantService: ObservableObject {
                     conversationId: original.conversationId,
                     role: original.role,
                     text: original.text,
-                    state: original.state,
                     createdAt: original.createdAt,
                     updatedAt: now,
                     error: original.error
@@ -382,6 +396,10 @@ final class AssistantService: ObservableObject {
         case .conversationUpdated:
             guard let updated = event as? ConversationUpdatedEvent else { return }
             conversationListStore.upsert(ConversationSummary(dto: updated.conversation))
+            if updated.conversation_id == conversationStore.currentConversationId {
+                let streamingId = updated.conversation.state == .streaming ? conversationStore.streamingAssistantMessageId : nil
+                conversationStore.setConversationState(updated.conversation.state, streamingMessageId: streamingId)
+            }
         case .conversationHistoryResult:
             guard let result = event as? ConversationHistoryResultEvent else { return }
             guard let pending = pendingHistoryRequest, result.request_id == pending.id else { return }
@@ -401,6 +419,7 @@ final class AssistantService: ObservableObject {
                 subscribe(to: result.conversation_id, after: lastId)
             }
             conversationStore.setState(.idle)
+            conversationStore.setConversationState(.idle, streamingMessageId: nil)
             refreshComposerState()
         case .messageCreated:
             guard let created = event as? MessageCreatedEvent else { return }
@@ -426,16 +445,6 @@ final class AssistantService: ObservableObject {
             guard updated.conversation_id == conversationStore.currentConversationId else { return }
             let message = updated.message.toSnapshot()
             conversationStore.upsert(message)
-            if message.role == .assistant {
-                switch message.state {
-                case .streaming:
-                    clearAwaitingResponse(for: message.conversationId)
-                    cancelAwaitingTimeout(for: message.conversationId)
-                case .complete, .cancelled, .error:
-                    clearAwaitingResponse(for: message.conversationId)
-                    cancelAwaitingTimeout(for: message.conversationId)
-                }
-            }
             refreshComposerState()
         case .conversationDeleted:
             guard let deleted = event as? ConversationDeletedEvent else { return }
@@ -447,7 +456,9 @@ final class AssistantService: ObservableObject {
                 context.conversationId = started.conversation_id
                 requestContextsByResponseId[started.response_id] = context
             }
+            conversationListStore.setState(.streaming, for: started.conversation_id)
             if conversationMatchesCurrent(started.conversation_id) {
+                conversationStore.setConversationState(.streaming, streamingMessageId: started.assistant_message_id)
                 clearAwaitingResponse(for: started.conversation_id)
                 cancelAwaitingTimeout(for: started.conversation_id)
             }
@@ -461,7 +472,11 @@ final class AssistantService: ObservableObject {
             guard let completed = event as? ResponseCompletedEvent else { return }
             let conversationId = conversationId(for: completed.response_id)
             clearRequestContext(forResponseId: completed.response_id)
+            if let conversationId {
+                conversationListStore.setState(.idle, for: conversationId)
+            }
             if conversationMatchesCurrent(conversationId) {
+                conversationStore.setConversationState(.idle, streamingMessageId: nil)
                 clearAwaitingResponse(for: conversationId)
                 cancelAwaitingTimeout(for: conversationId)
             }
@@ -470,7 +485,11 @@ final class AssistantService: ObservableObject {
             guard let cancelled = event as? ResponseCancelledEvent else { return }
             let conversationId = conversationId(for: cancelled.response_id)
             clearRequestContext(forResponseId: cancelled.response_id)
+            if let conversationId {
+                conversationListStore.setState(.idle, for: conversationId)
+            }
             if conversationMatchesCurrent(conversationId) {
+                conversationStore.setConversationState(.idle, streamingMessageId: nil)
                 clearAwaitingResponse(for: conversationId)
                 cancelAwaitingTimeout(for: conversationId)
             }
@@ -478,9 +497,13 @@ final class AssistantService: ObservableObject {
         case .responseError:
             guard let error = event as? ResponseErrorEvent else { return }
             let conversationId = conversationId(for: error.response_id)
+            let humanMessage = error.error.humanMessage()
+            if let conversationId {
+                conversationListStore.setState(.error(humanMessage), for: conversationId)
+            }
             if let messageId = responseAssistantMessages.removeValue(forKey: error.response_id) {
                 if conversationMatchesCurrent(conversationId) {
-                    conversationStore.applyError(error.error, to: messageId)
+                    applyError(payload: error.error, to: messageId, conversationId: conversationId)
                 }
             }
             if let conversationId, var context = requestContextsByResponseId[error.response_id] {
@@ -488,6 +511,7 @@ final class AssistantService: ObservableObject {
                 requestContextsByResponseId[error.response_id] = context
             }
             if conversationMatchesCurrent(conversationId) {
+                conversationStore.setConversationState(.error(humanMessage), streamingMessageId: nil)
                 clearAwaitingResponse(for: conversationId)
                 cancelAwaitingTimeout(for: conversationId)
             }
@@ -545,8 +569,11 @@ final class AssistantService: ObservableObject {
         responseAssistantMessages.first { $0.value == messageId }?.key
     }
 
-    private func applyError(payload: RealtimeErrorPayload, to messageId: UUID) {
+    private func applyError(payload: RealtimeErrorPayload, to messageId: UUID, conversationId: UUID?) {
         conversationStore.applyError(payload, to: messageId)
+        if let conversationId {
+            conversationListStore.setState(.error(payload.humanMessage()), for: conversationId)
+        }
     }
 
     private func markAwaitingResponse(for conversationId: UUID?) {
@@ -668,9 +695,13 @@ final class AssistantService: ObservableObject {
                     return
                 }
                 if self.conversationMatchesCurrent(conversationId),
-                   let assistantId = self.conversationStore.currentStreamingAssistantMessageId {
+                   let assistantId = self.conversationStore.streamingAssistantMessageId {
                     let error = MessageError(message: "Request timed out", details: [:])
-                    self.conversationStore.updateAssistantMessageState(id: assistantId, state: .error, error: error)
+                    self.conversationStore.updateAssistantMessage(id: assistantId, error: error)
+                    self.conversationStore.setConversationState(.error(error.message), streamingMessageId: nil)
+                    if let conversationId {
+                        self.conversationListStore.setState(.error(error.message), for: conversationId)
+                    }
                 }
                 self.clearAwaitingResponse(for: conversationId)
                 self.awaitingResponseTimeoutTasks[key] = nil
@@ -687,19 +718,6 @@ final class AssistantService: ObservableObject {
     private func cancelAllAwaitingTimeouts() {
         awaitingResponseTimeoutTasks.values.forEach { $0.cancel() }
         awaitingResponseTimeoutTasks.removeAll()
-    }
-
-    private func updateAssistantMessageText(messageId: UUID, text: String) {
-        conversationStore.updateAssistantMessageText(id: messageId, text: text)
-    }
-
-    private func updateAssistantMessageState(
-        messageId: UUID,
-        state: MessageState,
-        text: String? = nil,
-        error: MessageError? = nil
-    ) {
-        conversationStore.updateAssistantMessageState(id: messageId, state: state, text: text, error: error)
     }
 
     private func handleConversationDeleted(_ id: UUID) {
@@ -726,6 +744,7 @@ final class AssistantService: ObservableObject {
             conversationStore.setCurrentConversationId(nil)
             conversationStore.clearMessages()
             conversationStore.setState(.idle)
+            conversationStore.setConversationState(.idle, streamingMessageId: nil)
         }
 
         refreshComposerState()
@@ -733,7 +752,7 @@ final class AssistantService: ObservableObject {
 
     private func refreshComposerState() {
         let awaiting = awaitingResponseKeys.contains(awaitingKey(for: conversationStore.currentConversationId))
-        let streaming = conversationStore.latestAssistantMessageIsStreaming
+        let streaming = conversationStore.conversationState == .streaming
         let hasResponse = currentConversationResponseId() != nil
         composerStore.update(
             isAwaitingResponse: awaiting,

@@ -18,6 +18,7 @@ actor ConversationRepo {
         if let existing = try modelContext.fetch(fetch).first {
             existing.title = value.title
             existing.lastActivityAt = value.lastActivityAt
+            existing.state = value.state
             try modelContext.save()
         } else {
             modelContext.insert(value)
@@ -25,12 +26,17 @@ actor ConversationRepo {
         }
     }
 
-    public func create(title: String? = nil, createdAt: Date = Date()) async throws -> UUID {
+    public func create(
+        title: String? = nil,
+        createdAt: Date = Date(),
+        state: ConversationState = .idle
+    ) async throws -> UUID {
         let conversation = Conversation(
             id: UUID(),
             title: title,
             createdAt: createdAt,
-            lastActivityAt: createdAt
+            lastActivityAt: createdAt,
+            state: state
         )
         modelContext.insert(conversation)
         try modelContext.save()
@@ -87,6 +93,14 @@ actor ConversationRepo {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == conversationId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.lastActivityAt = date
+            try modelContext.save()
+        }
+    }
+
+    public func updateState(conversationId: UUID, state: ConversationState) async throws {
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == conversationId })
+        if let existing = try modelContext.fetch(fetch).first {
+            existing.state = state
             try modelContext.save()
         }
     }

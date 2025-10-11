@@ -330,7 +330,7 @@ swiftdata_icloud_policy:
   domain_qualified_defaults: true           # enum defaults только в виде Type.case
   examples:
     - "MessageRole.user"
-    - "MessageState.complete"
+    - "ConversationState.idle"
     - "Date()"             # функции-конструкторы ок
   ​sentinels:
     uuid_null: "00000000-0000-0000-0000-000000000000"

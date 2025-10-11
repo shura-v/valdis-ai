@@ -290,7 +290,6 @@ struct MessageDTO: Codable, Equatable {
     let conversation_id: UUID
     let role: MessageRole
     let text: String
-    let state: MessageState
     let created_at: Date
     let updated_at: Date
     let error: MessageError?
@@ -300,7 +299,6 @@ struct MessageDTO: Codable, Equatable {
         conversation_id: UUID,
         role: MessageRole,
         text: String,
-        state: MessageState,
         created_at: Date,
         updated_at: Date,
         error: MessageError?
@@ -309,7 +307,6 @@ struct MessageDTO: Codable, Equatable {
         self.conversation_id = conversation_id
         self.role = role
         self.text = text
-        self.state = state
         self.created_at = created_at
         self.updated_at = updated_at
         self.error = error
@@ -321,7 +318,6 @@ struct MessageDTO: Codable, Equatable {
             conversation_id: snapshot.conversationId,
             role: snapshot.role,
             text: snapshot.text,
-            state: snapshot.state,
             created_at: snapshot.createdAt,
             updated_at: snapshot.updatedAt,
             error: snapshot.error
@@ -334,7 +330,6 @@ struct MessageDTO: Codable, Equatable {
             conversationId: conversation_id,
             role: role,
             text: text,
-            state: state,
             createdAt: created_at,
             updatedAt: updated_at,
             error: error
@@ -347,17 +342,20 @@ struct ConversationDTO: Codable, Equatable {
     let title: String?
     let created_at: Date
     let last_activity_at: Date
+    let state: ConversationState
 
     init(
         id: UUID,
         title: String?,
         created_at: Date,
-        last_activity_at: Date
+        last_activity_at: Date,
+        state: ConversationState
     ) {
         self.id = id
         self.title = title
         self.created_at = created_at
         self.last_activity_at = last_activity_at
+        self.state = state
     }
 
     init(snapshot: ConversationSnapshot) {
@@ -365,7 +363,8 @@ struct ConversationDTO: Codable, Equatable {
             id: snapshot.id,
             title: snapshot.title,
             created_at: snapshot.createdAt,
-            last_activity_at: snapshot.lastActivityAt
+            last_activity_at: snapshot.lastActivityAt,
+            state: snapshot.state
         )
     }
 }

@@ -4,6 +4,7 @@ actor ResponseContextStore {
     struct Context {
         let responseId: String
         let conversationId: UUID
+        let userMessageId: UUID
         let assistantMessageId: UUID
         var task: Task<Void, Never>?
     }
@@ -11,8 +12,14 @@ actor ResponseContextStore {
     private var contextsByConversation: [UUID: Context] = [:]
     private var conversationByResponse: [String: UUID] = [:]
 
-    func store(responseId: String, conversationId: UUID, assistantMessageId: UUID) {
-        let ctx = Context(responseId: responseId, conversationId: conversationId, assistantMessageId: assistantMessageId, task: nil)
+    func store(responseId: String, conversationId: UUID, userMessageId: UUID, assistantMessageId: UUID) {
+        let ctx = Context(
+            responseId: responseId,
+            conversationId: conversationId,
+            userMessageId: userMessageId,
+            assistantMessageId: assistantMessageId,
+            task: nil
+        )
         contextsByConversation[conversationId] = ctx
         conversationByResponse[responseId] = conversationId
     }
