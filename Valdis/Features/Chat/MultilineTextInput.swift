@@ -3,24 +3,22 @@ import SwiftUI
 struct MultilineTextInput: View {
     @Binding var text: String
     @State var placeholderText = "Ask a question…"
-    var isResponding: Bool
-    var isAwaitingResponse: Bool
     var onSend: () -> Void
     private let maxEditorHeight: CGFloat = 204
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            baseEditor(textBinding: $placeholderText, disabled: true)
+            baseEditor(textBinding: $placeholderText)
                 .foregroundStyle(.secondary)
                 .opacity(text.isEmpty ? 1 : 0)
                 .allowsHitTesting(false)
 
-            baseEditor(textBinding: $text, disabled: isAwaitingResponse)
+            baseEditor(textBinding: $text)
         }
     }
 
     @ViewBuilder
-    private func baseEditor(textBinding: Binding<String>, disabled: Bool) -> some View {
+    private func baseEditor(textBinding: Binding<String>) -> some View {
         TextEditor(text: textBinding)
             .padding(0)
             .font(.system(size: 15))
@@ -28,10 +26,9 @@ struct MultilineTextInput: View {
             .scrollContentBackground(.hidden)
             .frame(minHeight: 32, maxHeight: maxEditorHeight)
             .fixedSize(horizontal: false, vertical: true)
-            .disabled(disabled)
             #if os(macOS)
             .onKeyPress(.return, phases: .up) { press in
-                if isResponding || press.modifiers.contains(.shift) {
+                if press.modifiers.contains(.shift) {
                     return .ignored
                 }
                 trySend()
@@ -42,7 +39,7 @@ struct MultilineTextInput: View {
     }
 
     func trySend() {
-        if !isResponding && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             DispatchQueue.main.async {
                 onSend()
             }

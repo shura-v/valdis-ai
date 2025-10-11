@@ -12,29 +12,7 @@ import SwiftUI
 extension AssistantService {
     @MainActor
     final class ComposerStore: ObservableObject {
-        @Published private(set) var isAwaitingResponse: Bool = false
-        @Published private(set) var isResponding: Bool = false
-        @Published private(set) var canCancel: Bool = false
         @Published private var drafts: [DraftKey: String] = [:]
-
-        func update(
-            isAwaitingResponse newAwaitingValue: Bool,
-            isStreaming: Bool,
-            hasInFlightResponse: Bool
-        ) {
-            let newIsResponding = newAwaitingValue || isStreaming
-            let newCanCancel = newAwaitingValue || isStreaming || hasInFlightResponse
-
-            if isAwaitingResponse != newAwaitingValue {
-                isAwaitingResponse = newAwaitingValue
-            }
-            if isResponding != newIsResponding {
-                isResponding = newIsResponding
-            }
-            if canCancel != newCanCancel {
-                canCancel = newCanCancel
-            }
-        }
 
         func binding(for conversationId: UUID?) -> Binding<String> {
             Binding(

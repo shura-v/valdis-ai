@@ -87,19 +87,14 @@ private struct ComposerContainer: View {
     var body: some View {
         ChatComposerView(
             text: draftBinding,
-            isResponding: composerStore.isResponding,
-            isAwaitingResponse: composerStore.isAwaitingResponse,
             canSend: canSend,
-            canCancel: composerStore.canCancel,
-            onSend: sendMessage,
-            onCancel: cancelResponse,
+            onSend: sendMessage
         )
     }
 
     private var canSend: Bool {
         let trimmed = draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
-        return composerStore.isResponding == false
+        return trimmed.isEmpty == false
     }
 
     private var draftBinding: Binding<String> {
@@ -111,10 +106,6 @@ private struct ComposerContainer: View {
         guard !trimmed.isEmpty else { return }
         assistantService.sendText(trimmed)
         composerStore.clearDraft(for: conversationStore.currentConversationId)
-    }
-
-    private func cancelResponse() {
-        assistantService.cancel()
     }
 }
 

@@ -2,12 +2,8 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Binding var text: String
-    var isResponding: Bool
-    var isAwaitingResponse: Bool
     var canSend: Bool
-    var canCancel: Bool
     var onSend: () -> Void
-    var onCancel: () -> Void
     @FocusState private var isFocused: Bool
 
     @Environment(\.colorScheme) private var colorScheme
@@ -23,28 +19,25 @@ struct ChatComposerView: View {
         VStack(spacing: 12) {
             MultilineTextInput(
                 text: $text,
-                isResponding: isResponding,
-                isAwaitingResponse: isAwaitingResponse,
-                onSend: sendTapped,
+                onSend: sendTapped
             )
             .focused($isFocused)
 
             HStack(spacing: 12) {
                 Spacer()
-                Button(action: isResponding ? onCancel : sendTapped) {
+                Button(action: sendTapped) {
                     ZStack {
                         Circle()
                             .fill(colorScheme == .dark ? .white : .black)
                             .frame(width: 34, height: 34)
 
-                        Image(systemName: isResponding ? "square.fill" : "arrow.up")
-                            .font(.system(size: isResponding ? 14 : 16, weight: .bold))
-                            .opacity(isResponding ? 0.7 : 1)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 16, weight: .bold))
                     }
                     .foregroundStyle(colorScheme == .dark ? .black : .white)
                 }
                 .buttonStyle(.plain)
-                .disabled(isResponding ? !canCancel : !canSend)
+                .disabled(!canSend)
             }
         }
         #if os(iOS)
