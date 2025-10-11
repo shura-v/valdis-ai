@@ -28,6 +28,7 @@ enum RealtimeEventType: String, Codable {
     case conversationsListResult = "conversations.list.result"
     case conversationHistoryResult = "conversation.history.result"
     case messageCreated = "message.created"
+    case messageIgnored = "message.ignored"
     case messageUpdated = "message.updated"
     case responseOutputText = "response.output_text"
     case responseCompleted = "response.completed"
@@ -215,6 +216,12 @@ struct MessageCreatedEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let message: MessageDTO
+}
+
+struct MessageIgnoredEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.messageIgnored
+
+    let message_id: UUID
 }
 
 struct MessageUpdatedEvent: RealtimeEvent {
