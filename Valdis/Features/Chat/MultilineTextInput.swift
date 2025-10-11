@@ -22,9 +22,9 @@ struct MultilineTextInput: View {
         TextEditor(text: textBinding)
             .padding(0)
             #if os(iOS)
-                .font(.system(size: 18))
+                .font(.system(size: 17))
             #else
-                .font(.system(size: 15))
+                .font(.system(size: 14))
             #endif
             .lineSpacing(4)
             .scrollContentBackground(.hidden)
