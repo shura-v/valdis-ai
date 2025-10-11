@@ -14,7 +14,7 @@
 10. Enforce a two-minute inference timeout; on failure persist the error via `Conversation.state = .error(message)`.
 11. On completion, verify result `inferenceId` matches `activeInferenceId[conversationId]`:
     - **If NO MATCH** → drop output and exit (new inference is already running, let it manage state)
-    - **If MATCH** → proceed to 11/12
+    - **If MATCH** → proceed to 12/13
     - If response is empty (trimmed), treat as error (message: "Empty response").
 12. On inference error (or two-minute timeout):
     - Update `conversation.state = .error(message)`, timeout message: "Valdis response timed out."
