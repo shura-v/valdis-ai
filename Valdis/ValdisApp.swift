@@ -148,8 +148,10 @@ struct ValdisApp: App {
         AppRootContainer {
             RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
                 RealtimeAgentConnector {
-                    SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                        RootView()
+                    RealtimeAgentEventBridge {
+                        SelectionContextProvider(shouldBootstrapIfNeeded: true) {
+                            RootView()
+                        }
                     }
                 }
             }
