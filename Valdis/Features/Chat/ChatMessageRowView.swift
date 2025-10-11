@@ -5,7 +5,6 @@ struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let containerWidth: CGFloat
     let isStreaming: Bool
-    let onRetry: (() -> Void)?
 
     @State private var showToolbar: Bool = {
         #if os(iOS)
@@ -19,13 +18,11 @@ struct ChatMessageRowView: View {
     init(
         message: MessageSnapshot,
         containerWidth: CGFloat,
-        isStreaming: Bool,
-        onRetry: (() -> Void)? = nil
+        isStreaming: Bool
     ) {
         self.message = message
         self.containerWidth = containerWidth
         self.isStreaming = isStreaming
-        self.onRetry = onRetry
     }
 
     var body: some View {
@@ -77,37 +74,8 @@ struct ChatMessageRowView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-            } else if let error = message.error {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "xmark.octagon.fill")
-                        Text(error.message)
-                    }
-
-                    if error.details.isEmpty == false {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(error.details.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
-                                Text("\(pair.key): \(pair.value)")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.leading, 26)
-                    }
-
-                    if let onRetry {
-                        Button("Retry", action: onRetry)
-                            .font(.system(size: 13, weight: .semibold))
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .tint(.accentColor)
-                            .padding(.top, 4)
-                    }
-                }
-                .foregroundStyle(.red)
-                .font(.system(size: 15))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+            } else if message.text.isEmpty {
+                EmptyView()
             } else {
                 assistantMarkdown(message.text)
             }
@@ -132,7 +100,6 @@ struct ChatMessageRowView: View {
     // Определяем, нужно ли показывать тулбар
     private var shouldShowToolbar: Bool {
         if isStreaming { return false }
-        if message.error != nil { return !message.text.isEmpty }
         return !message.text.isEmpty
     }
 
