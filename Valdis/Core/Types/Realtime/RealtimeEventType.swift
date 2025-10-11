@@ -20,7 +20,6 @@ enum RealtimeEventType: String, Codable {
     // outbound (server → client)
     case error = "error"
 
-    case responseError = "response.error"
     case messageSendAck = "message.send.ack"
     case conversationCreated = "conversation.created"
     case conversationUpdated = "conversation.updated"
@@ -30,9 +29,6 @@ enum RealtimeEventType: String, Codable {
     case messageCreated = "message.created"
     case messageIgnored = "message.ignored"
     case messageUpdated = "message.updated"
-    case responseOutputText = "response.output_text"
-    case responseCompleted = "response.completed"
-    case responseStarted = "response.started"
     case setupProviderProbeResult = "setup.provider.probe.result"
     case modelsListResult = "models.list.result"
 }
@@ -162,13 +158,6 @@ struct ConversationHistoryRequestEvent: RealtimeEvent {
 
 // MARK: - Outbound Events (server → client)
 
-struct ResponseErrorEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseError
-
-    let response_id: String
-    let error: RealtimeErrorPayload
-}
-
 struct ConversationCreatedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationCreated
 
@@ -229,27 +218,6 @@ struct MessageUpdatedEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let message: MessageDTO
-}
-
-struct ResponseOutputTextEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseOutputText
-
-    let response_id: String
-    let text: String
-}
-
-struct ResponseCompletedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseCompleted
-
-    let response_id: String
-}
-
-struct ResponseStartedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.responseStarted
-
-    let response_id: String
-    let conversation_id: UUID
-    let assistant_message_id: UUID
 }
 
 struct SetupProviderProbeRequestEvent: RealtimeEvent {

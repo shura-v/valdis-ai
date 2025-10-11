@@ -48,7 +48,6 @@ final class ChatConversationService: ObservableObject {
     private var pendingHistoryRequest: PendingHistoryRequest?
     private var pendingConversationAck: PendingConversationAck?
     private var requestContextsByResponseId: [String: RequestContext] = [:]
-    private var responseAssistantMessages: [String: UUID] = [:]
     private var isApplyingConversationAck = false
     private var cancellables: Set<AnyCancellable> = []
     private var outgoingMessageBuffer: [UUID: BufferedMessage] = [:]
@@ -95,7 +94,6 @@ final class ChatConversationService: ObservableObject {
 
         conversationStore.clearMessages()
         conversationStore.setCurrentConversationId(id)
-        responseAssistantMessages.removeAll()
         requestContextsByResponseId.removeAll()
 
         if let id {
@@ -293,9 +291,6 @@ final class ChatConversationService: ObservableObject {
                 let message = error.localizedDescription.isEmpty
                     ? "Failed to start conversation."
                     : error.localizedDescription
-                if let messageId = self.responseAssistantMessages.removeValue(forKey: responseId) {
-                    self.removeAssistantMessageIfEmpty(messageId)
-                }
                 self.clearRequestContext(forResponseId: responseId)
                 self.conversationStore.setConversationState(.error(message), streamingMessageId: nil)
                 self.refreshComposerState()
@@ -318,7 +313,6 @@ final class ChatConversationService: ObservableObject {
 
     private func handleAgentClosed() {
         conversationStore.setState(.idle)
-        responseAssistantMessages.removeAll()
         requestContextsByResponseId.removeAll()
         pendingHistoryRequest = nil
         pendingConversationAck = nil
@@ -365,8 +359,7 @@ final class ChatConversationService: ObservableObject {
             guard let updated = event as? ConversationUpdatedEvent else { return }
             chatListService.handleConversationUpdated(updated)
             if updated.conversation_id == conversationStore.currentConversationId {
-                let streamingId = updated.conversation.state == .streaming ? conversationStore.streamingAssistantMessageId : nil
-                conversationStore.setConversationState(updated.conversation.state, streamingMessageId: streamingId)
+                conversationStore.setConversationState(updated.conversation.state, streamingMessageId: nil)
             }
         case .conversationHistoryResult:
             guard let result = event as? ConversationHistoryResultEvent else { return }
@@ -397,6 +390,9 @@ final class ChatConversationService: ObservableObject {
             guard let created = event as? MessageCreatedEvent else { return }
             removeBufferedMessage(id: created.message.id)
             chatListService.handleMessageCreated(created)
+            if created.message.role == .user {
+                clearRequestContext(forResponseId: created.message.id.uuidString)
+            }
             guard created.conversation_id == conversationStore.currentConversationId else { return }
             conversationStore.upsert(created.message.toSnapshot())
             refreshComposerState()
@@ -414,53 +410,6 @@ final class ChatConversationService: ObservableObject {
             guard let deleted = event as? ConversationDeletedEvent else { return }
             chatListService.handleConversationDeleted(deleted.conversation_id)
             handleConversationDeleted(deleted.conversation_id)
-        case .responseStarted:
-            guard let started = event as? ResponseStartedEvent else { return }
-            responseAssistantMessages[started.response_id] = started.assistant_message_id
-            if var context = requestContextsByResponseId[started.response_id] {
-                context.conversationId = started.conversation_id
-                requestContextsByResponseId[started.response_id] = context
-            }
-            chatListService.setState(.streaming, for: started.conversation_id)
-            if conversationMatchesCurrent(started.conversation_id) {
-                conversationStore.setConversationState(.streaming, streamingMessageId: started.assistant_message_id)
-            }
-            refreshComposerState()
-        case .responseOutputText:
-            guard let output = event as? ResponseOutputTextEvent else { return }
-            guard responseBelongsToCurrentConversation(output.response_id) else { return }
-            guard let messageId = responseAssistantMessages[output.response_id] else { return }
-            conversationStore.updateAssistantMessageText(id: messageId, text: output.text)
-        case .responseCompleted:
-            guard let completed = event as? ResponseCompletedEvent else { return }
-            let conversationId = conversationId(for: completed.response_id)
-            clearRequestContext(forResponseId: completed.response_id)
-            if let conversationId {
-                chatListService.setState(.idle, for: conversationId)
-            }
-            if conversationMatchesCurrent(conversationId) {
-                conversationStore.setConversationState(.idle, streamingMessageId: nil)
-            }
-            refreshComposerState()
-        case .responseError:
-            guard let error = event as? ResponseErrorEvent else { return }
-            let conversationId = conversationId(for: error.response_id)
-            let humanMessage = error.error.humanMessage()
-            if let conversationId {
-                chatListService.setState(.error(humanMessage), for: conversationId)
-            }
-            if let messageId = responseAssistantMessages.removeValue(forKey: error.response_id),
-               conversationMatchesCurrent(conversationId) {
-                removeAssistantMessageIfEmpty(messageId)
-            }
-            if let conversationId, var context = requestContextsByResponseId[error.response_id] {
-                context.conversationId = conversationId
-                requestContextsByResponseId[error.response_id] = context
-            }
-            if conversationMatchesCurrent(conversationId) {
-                conversationStore.setConversationState(.error(humanMessage), streamingMessageId: nil)
-            }
-            refreshComposerState()
         case .messageSendAck:
             break
         case .error:
@@ -509,57 +458,12 @@ final class ChatConversationService: ObservableObject {
         shouldFlushBufferAfterHistory = false
     }
 
-    private func responseId(forAssistantMessage messageId: UUID) -> String? {
-        responseAssistantMessages.first { $0.value == messageId }?.key
-    }
-
-    private func removeAssistantMessageIfEmpty(_ messageId: UUID) {
-        if let message = conversationStore.messages.first(where: { $0.id == messageId }),
-           message.text.isEmpty {
-            conversationStore.removeMessage(id: messageId)
-        }
-    }
-
-    private func conversationMatchesCurrent(_ conversationId: UUID?) -> Bool {
-        if let conversationId {
-            return conversationId == conversationStore.currentConversationId
-        }
-        return conversationStore.currentConversationId == nil
-    }
-
-    private func conversationId(for responseId: String) -> UUID? {
-        if let context = requestContextsByResponseId[responseId] {
-            return context.conversationId
-        }
-        if let messageId = responseAssistantMessages[responseId],
-           let message = conversationStore.messages.first(where: { $0.id == messageId }) {
-            if message.conversationId == .null {
-                return requestContextsByResponseId[responseId]?.conversationId
-            }
-            return message.conversationId
-        }
-        return nil
-    }
-
     private func handleConversationDeleted(_ id: UUID) {
         outgoingMessageBuffer = outgoingMessageBuffer.filter { _, buffered in
             buffered.conversationId != id
         }
 
-        let contextsToRemove = requestContextsByResponseId
-            .filter { $0.value.conversationId == id }
-            .map(\.key)
         requestContextsByResponseId = requestContextsByResponseId.filter { $0.value.conversationId != id }
-        for responseId in contextsToRemove {
-            responseAssistantMessages.removeValue(forKey: responseId)
-        }
-
-        responseAssistantMessages = responseAssistantMessages.filter { _, messageId in
-            if let message = conversationStore.messages.first(where: { $0.id == messageId }) {
-                return message.conversationId != id
-            }
-            return true
-        }
 
         if conversationStore.currentConversationId == id {
             conversationStore.setCurrentConversationId(nil)
@@ -573,37 +477,5 @@ final class ChatConversationService: ObservableObject {
 
     private func refreshComposerState() {
         // Composer state no longer tracks responding flags.
-    }
-}
-
-private extension ChatConversationService {
-    func responseBelongsToCurrentConversation(_ responseId: String) -> Bool {
-        if let currentConversationId = conversationStore.currentConversationId {
-            if let context = requestContextsByResponseId[responseId],
-               context.conversationId == currentConversationId {
-                return true
-            }
-            if let messageId = responseAssistantMessages[responseId],
-               let message = conversationStore.messages.first(where: { $0.id == messageId }) {
-                if message.conversationId == currentConversationId {
-                    return true
-                }
-                if message.conversationId == .null,
-                   let context = requestContextsByResponseId[responseId],
-                   context.conversationId == currentConversationId {
-                    return true
-                }
-            }
-            return false
-        } else {
-            if let context = requestContextsByResponseId[responseId] {
-                return context.conversationId == nil
-            }
-            if let messageId = responseAssistantMessages[responseId],
-               let message = conversationStore.messages.first(where: { $0.id == messageId }) {
-                return message.conversationId == .null
-            }
-            return false
-        }
     }
 }

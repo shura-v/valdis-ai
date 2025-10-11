@@ -11,13 +11,14 @@ enum GraphRunnerError: Error {
     case llmNotConfigured
     case modelNotSelected
     case providerFailed(String)
+    case emptyResponse
     case cancelled
 
     var statusCode: Int {
         switch self {
         case .llmNotConfigured, .modelNotSelected:
             return 400
-        case .providerFailed:
+        case .providerFailed, .emptyResponse:
             return 500
         case .cancelled:
             return 499
@@ -32,6 +33,8 @@ enum GraphRunnerError: Error {
             return "No model selected for the active LLM provider"
         case .providerFailed(let description):
             return description
+        case .emptyResponse:
+            return "Empty response"
         case .cancelled:
             return "Run cancelled"
         }
@@ -47,7 +50,7 @@ final class GraphRunner {
         self.selection = selection
     }
 
-    func run(runId _: String, conversationId _: UUID, userText: String) async throws -> String {
+    func run(runId _: String, conversationId: UUID) async throws -> String {
         let selectionSnapshot = await MainActor.run { [deps = self.deps, selection = self.selection] in
             deps.acquireCurrentLLM(from: selection)
         }
@@ -60,12 +63,16 @@ final class GraphRunner {
             throw GraphRunnerError.modelNotSelected
         }
 
-        let promptParts = buildPromptParts(userText: userText)
+        let messages = try await deps.messages.latestMessages(conversationId: conversationId, limit: 10)
+        guard messages.isEmpty == false else {
+            throw GraphRunnerError.providerFailed("Conversation history is empty")
+        }
+        let promptParts = buildPromptParts(from: messages)
 
         do {
             let response = try await llm.complete(model: snapshot.resourceID, promptParts: promptParts)
             let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { throw GraphRunnerError.cancelled }
+            guard !trimmed.isEmpty else { throw GraphRunnerError.emptyResponse }
             return trimmed
         } catch is CancellationError {
             throw GraphRunnerError.cancelled
@@ -80,7 +87,16 @@ final class GraphRunner {
         }
     }
 
-    private func buildPromptParts(userText: String) -> [String] {
-        [userText]
+    private func buildPromptParts(from messages: [MessageSnapshot]) -> [String] {
+        messages.map { message in
+            let prefix: String
+            switch message.role {
+            case .assistant:
+                prefix = "Assistant"
+            case .user:
+                prefix = "User"
+            }
+            return "\(prefix): \(message.text)"
+        }
     }
 }
