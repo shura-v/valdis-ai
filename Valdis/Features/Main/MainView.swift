@@ -197,6 +197,13 @@ struct MainView: View {
 
     private func startNewChat() {
         chatConversationService.setConversationId(nil)
+#if os(iOS)
+        if horizontalSizeClass == .compact {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                isSidebarPresented = false
+            }
+        }
+#endif
     }
 }
 
