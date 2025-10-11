@@ -26,6 +26,7 @@ enum RealtimeEventCodec {
         case .setupProviderProbeRequest: return try SetupProviderProbeRequestEvent.fromJSON(data)
         case .modelsListRequest: return try ModelsListRequestEvent.fromJSON(data)
         case .responseError: return try ResponseErrorEvent.fromJSON(data)
+        case .messageSendAck: return try MessageSendAckEvent.fromJSON(data)
         case .conversationCreated: return try ConversationCreatedEvent.fromJSON(data)
         case .conversationUpdated: return try ConversationUpdatedEvent.fromJSON(data)
         case .conversationDeleted: return try ConversationDeletedEvent.fromJSON(data)

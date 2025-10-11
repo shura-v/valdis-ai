@@ -93,6 +93,9 @@ private struct ComposerContainer: View {
     }
 
     private var canSend: Bool {
+        if assistantService.isAwaitingConversationAck {
+            return false
+        }
         let trimmed = draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty == false
     }
