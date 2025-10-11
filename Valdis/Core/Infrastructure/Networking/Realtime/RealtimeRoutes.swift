@@ -5,7 +5,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let selection: SelectionContext
     private let graphRunner: GraphRunner
     private let clientHub = ClientHub()
-    private let responseStore = ResponseContextStore()
+    private let inferenceStore = InferenceContextStore()
     private let socketStore = SocketStore()
 
     init(
@@ -16,6 +16,14 @@ final class RealtimeRoutes: @unchecked Sendable {
         self.deps = deps
         self.selection = selection
         self.graphRunner = graphRunner
+
+        Task {
+            do {
+                try await deps.conversations.resetStreamingStates()
+            } catch {
+                print("[Realtime] Failed to reset streaming states: \(error)")
+            }
+        }
     }
 
     func registerConnection(ws: WebSocket) async -> (connectionId: UUID, clientId: UUID) {
@@ -104,14 +112,15 @@ final class RealtimeRoutes: @unchecked Sendable {
             if let id = conversationId {
                 try await deps.conversations.markActivity(conversationId: id, at: now)
             } else {
-                let newConversationId = try await deps.conversations.create(createdAt: now, state: .streaming)
+                let newConversationId = try await deps.conversations.create(createdAt: now, state: .idle)
                 conversationId = newConversationId
                 didCreateConversation = true
             }
 
             guard let conversationId else { return }
 
-            var createdPairs: [(user: Message, assistant: Message)] = []
+            var ignoredMessageIds: [UUID] = []
+            var createdMessages: [Message] = []
             var offset: TimeInterval = 0
 
             for payload in event.messages {
@@ -119,34 +128,29 @@ final class RealtimeRoutes: @unchecked Sendable {
                 guard trimmed.isEmpty == false else { continue }
 
                 if try await deps.messages.getSnapshot(payload.id) != nil {
+                    ignoredMessageIds.append(payload.id)
                     continue
                 }
 
-                let userCreatedAt = now.addingTimeInterval(offset)
-                let assistantCreatedAt = userCreatedAt.addingTimeInterval(0.001)
-                let userMessage = Message(
+                let createdAt = now.addingTimeInterval(offset)
+                let message = Message(
                     id: payload.id,
                     conversationId: conversationId,
                     role: .user,
                     text: trimmed,
-                    createdAt: userCreatedAt,
-                    updatedAt: userCreatedAt
+                    createdAt: createdAt,
+                    updatedAt: createdAt
                 )
-                let assistantMessage = Message(
-                    id: UUID(),
-                    conversationId: conversationId,
-                    role: .assistant,
-                    text: "",
-                    createdAt: assistantCreatedAt,
-                    updatedAt: assistantCreatedAt
-                )
-                try await deps.messages.insert(userMessage)
-                try await deps.messages.insert(assistantMessage)
-                createdPairs.append((user: userMessage, assistant: assistantMessage))
-                offset += 0.002
+                try await deps.messages.insert(message)
+                createdMessages.append(message)
+                offset += 0.001
             }
 
-            let ackResponseId = createdPairs.first?.user.id.uuidString ?? event.messages.first?.id.uuidString
+            for ignoredId in ignoredMessageIds {
+                await sendMessageIgnored(id: ignoredId, connectionId: connectionId)
+            }
+
+            let ackResponseId = createdMessages.first?.id.uuidString ?? event.messages.first?.id.uuidString
 
             if event.conversation_id == nil, let responseId = ackResponseId {
                 let ack = MessageSendAckEvent(response_id: responseId, conversation_id: conversationId)
@@ -160,7 +164,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                         title: nil,
                         createdAt: now,
                         lastActivityAt: now,
-                        state: .streaming
+                        state: .idle
                     )
                 let created = ConversationCreatedEvent(
                     conversation_id: conversationId,
@@ -170,38 +174,26 @@ final class RealtimeRoutes: @unchecked Sendable {
                 await broadcastToAllConnections(created, excluding: connectionId)
             }
 
-            guard createdPairs.isEmpty == false else { return }
+            guard createdMessages.isEmpty == false else {
+                if await inferenceStore.hasActiveInference(for: conversationId) {
+                    return
+                }
+                return
+            }
 
-            let userDTOs = createdPairs.map { MessageDTO(snapshot: $0.user.toSnapshot()) }
-            let assistantDTOs = createdPairs.map { MessageDTO(snapshot: $0.assistant.toSnapshot()) }
-
+            let userDTOs = createdMessages.map { MessageDTO(snapshot: $0.toSnapshot()) }
             for dto in userDTOs {
                 try await sendMessageCreated(dto, conversationId: conversationId, initiating: connectionId)
             }
-            for dto in assistantDTOs {
-                try await sendMessageCreated(dto, conversationId: conversationId, initiating: connectionId)
+
+            if await inferenceStore.hasActiveInference(for: conversationId) {
+                await inferenceStore.cancel(conversationId: conversationId)
             }
 
-            if let finalUser = createdPairs.last?.user, let finalAssistant = createdPairs.last?.assistant {
-                await responseStore.store(
-                    responseId: finalUser.id.uuidString,
-                    conversationId: conversationId,
-                    userMessageId: finalUser.id,
-                    assistantMessageId: finalAssistant.id
-                )
-                await applyConversationState(conversationId, state: .streaming)
-
-                let userDTO = MessageDTO(snapshot: finalUser.toSnapshot())
-                let assistantDTO = MessageDTO(snapshot: finalAssistant.toSnapshot())
-                let subscribers = await clientHub.subscriberCount(for: conversationId)
-                if subscribers > 0 {
-                    try await startInference(
-                        conversationId: conversationId,
-                        user: userDTO,
-                        assistant: assistantDTO
-                    )
-                }
-            }
+            let inferenceId = UUID()
+            await inferenceStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+            await applyConversationState(conversationId, state: .streaming)
+            await startInference(conversationId: conversationId, inferenceId: inferenceId)
         } catch {
             var details: [String: String] = [
                 "error": String(describing: error),
@@ -314,6 +306,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 return
             }
+            await inferenceStore.cancel(conversationId: snapshot.id)
             try await deps.messages.deleteConversation(snapshot.id)
             let subscribers = await clientHub.subscribers(for: snapshot.id)
             if subscribers.isEmpty == false {
@@ -338,98 +331,100 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     private func handleSessionUpdate(_ event: SessionUpdateEvent, connectionId: UUID, ws _: WebSocket) async throws {
-        let change = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
-        if let conversationId = event.conversation_id {
-            if let after = event.after_seq {
-                let snapshots = try await deps.messages.messages(since: after, conversationId: conversationId)
-                if snapshots.isEmpty == false {
-                    for snapshot in snapshots {
-                        try await sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
-                    }
-                }
-            }
-            if change.becameFirstSubscriber {
-                if let pair = try await activeStreamingPair(conversationId: conversationId) {
-                    try await startInference(conversationId: conversationId, user: MessageDTO(snapshot: pair.user), assistant: MessageDTO(snapshot: pair.assistant))
+        _ = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
+        if let conversationId = event.conversation_id, let after = event.after_seq {
+            let snapshots = try await deps.messages.messages(since: after, conversationId: conversationId)
+            if snapshots.isEmpty == false {
+                for snapshot in snapshots {
+                    try await sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
                 }
             }
         }
     }
 
-    private func startInference(conversationId: UUID, user: MessageDTO, assistant: MessageDTO) async throws {
-        guard let context = await responseStore.context(for: conversationId) else { return }
-        if context.task != nil {
-            return
-        }
-        let responseId = context.responseId
-        let assistantId = context.assistantMessageId
-        let started = ResponseStartedEvent(response_id: responseId, conversation_id: conversationId, assistant_message_id: assistantId)
-        try await broadcast(event: started, conversationId: conversationId)
-
+    private func startInference(conversationId: UUID, inferenceId: UUID) async {
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                let text = try await self.graphRunner.run(
-                    runId: responseId,
+                let text = try await self.runInference(conversationId: conversationId, inferenceId: inferenceId)
+                let stillActive = await self.inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
+                guard stillActive else { return }
+                try await self.handleInferenceSuccess(
                     conversationId: conversationId,
-                    userText: user.text
+                    inferenceId: inferenceId,
+                    text: text
                 )
-                let now = Date()
-                let completedMessage = Message(
-                    id: assistantId,
-                    conversationId: conversationId,
-                    role: .assistant,
-                    text: text,
-                    createdAt: assistant.created_at,
-                    updatedAt: now
-                )
-                try await self.deps.messages.upsert(completedMessage)
-                let dto = MessageDTO(snapshot: completedMessage.toSnapshot())
-                let output = ResponseOutputTextEvent(response_id: responseId, text: text)
-                try await self.broadcast(event: output, conversationId: conversationId)
-                try await self.broadcastMessageUpdate(dto, conversationId: conversationId)
-                let completed = ResponseCompletedEvent(response_id: responseId)
-                try await self.broadcast(event: completed, conversationId: conversationId)
-                await self.applyConversationState(conversationId, state: .idle)
             } catch {
+                let stillActive = await self.inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
+                guard stillActive else { return }
                 await self.handleInferenceFailure(
-                    responseId: responseId,
                     conversationId: conversationId,
+                    inferenceId: inferenceId,
                     error: error
                 )
             }
-            _ = await self.responseStore.remove(responseId: responseId)
         }
-        await responseStore.attachTask(responseId: responseId, task: task)
+        await inferenceStore.attachTask(conversationId: conversationId, inferenceId: inferenceId, task: task)
     }
 
-    private func handleInferenceFailure(responseId: String, conversationId: UUID, error: Error) async {
-        let errorPayload = RealtimeErrorPayload(
-            message: failureMessage(for: error),
-            details: [
-                "response_id": responseId,
-                "description": String(describing: error)
-            ]
+    private func runInference(conversationId: UUID, inferenceId: UUID) async throws -> String {
+        try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask { [graphRunner] in
+                try await graphRunner.run(runId: inferenceId.uuidString, conversationId: conversationId)
+            }
+
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(120) * 1_000_000_000)
+                throw InferenceTimeoutError()
+            }
+
+            guard let result = try await group.next() else {
+                throw GraphRunnerError.cancelled
+            }
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private func handleInferenceSuccess(conversationId: UUID, inferenceId: UUID, text: String) async throws {
+        let now = Date()
+        let assistantMessage = Message(
+            id: UUID(),
+            conversationId: conversationId,
+            role: .assistant,
+            text: text,
+            createdAt: now,
+            updatedAt: now
         )
-        let err = ResponseErrorEvent(response_id: responseId, error: errorPayload)
-        try? await broadcast(event: err, conversationId: conversationId)
-        await applyConversationState(conversationId, state: .error(errorPayload.humanMessage()))
+        try await deps.messages.insert(assistantMessage)
+        let dto = MessageDTO(snapshot: assistantMessage.toSnapshot())
+        try await broadcast(event: MessageCreatedEvent(conversation_id: conversationId, message: dto), conversationId: conversationId)
+        try await deps.conversations.markActivity(conversationId: conversationId, at: now)
+        await applyConversationState(conversationId, state: .idle)
+        _ = await inferenceStore.clear(conversationId: conversationId, inferenceId: inferenceId)
     }
 
-    private func failureMessage(for error: Error) -> String {
-        if let graphError = error as? GraphRunnerError, case .cancelled = graphError {
-            return "Assistant response interrupted"
+    private func handleInferenceFailure(conversationId: UUID, inferenceId: UUID, error: Error) async {
+        let message = errorMessage(for: error)
+        await applyConversationState(conversationId, state: .error(message))
+        _ = await inferenceStore.clear(conversationId: conversationId, inferenceId: inferenceId)
+    }
+
+    private func errorMessage(for error: Error) -> String {
+        if error is InferenceTimeoutError {
+            return "Valdis response timed out."
+        }
+        if let graphError = error as? GraphRunnerError {
+            return graphError.message
         }
         return "Assistant run failed"
     }
 
-    private func activeStreamingPair(conversationId: UUID) async throws -> (user: MessageSnapshot, assistant: MessageSnapshot)? {
-        guard let context = await responseStore.context(for: conversationId) else { return nil }
-        guard
-            let user = try await deps.messages.getSnapshot(context.userMessageId),
-            let assistant = try await deps.messages.getSnapshot(context.assistantMessageId)
-        else { return nil }
-        return (user: user, assistant: assistant)
+    private func sendMessageIgnored(id: UUID, connectionId: UUID) async {
+        guard let payload = try? RealtimeEventCodec.encodeString(MessageIgnoredEvent(message_id: id)) else { return }
+        if let ws = await socketStore.socket(for: connectionId) {
+            try? await ws.send(payload)
+        }
     }
 
     private func sendMessageCreated(_ dto: MessageDTO, conversationId: UUID, initiating: UUID) async throws {
@@ -448,12 +443,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             try await ws.send(payload)
         }
         await broadcastPayload(payload, conversationId: conversationId, excluding: initiating)
-    }
-
-    private func broadcastMessageUpdate(_ dto: MessageDTO, conversationId: UUID) async throws {
-        let event = MessageUpdatedEvent(conversation_id: conversationId, message: dto)
-        let payload = try RealtimeEventCodec.encodeString(event)
-        await broadcastPayload(payload, conversationId: conversationId)
     }
 
     private func broadcast(event: RealtimeEvent, conversationId: UUID, excluding: UUID? = nil) async throws {
@@ -576,6 +565,8 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 }
+
+private struct InferenceTimeoutError: Error {}
 
 private actor SocketStore {
     private var sockets: [UUID: WebSocket] = [:]
