@@ -130,7 +130,7 @@ public extension Conversation {
     }
 }
 
-private enum ConversationStateCase: String {
+enum ConversationStateCase: String {
     case idle
     case streaming
     case error

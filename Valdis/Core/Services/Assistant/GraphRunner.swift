@@ -95,8 +95,6 @@ final class GraphRunner {
                 prefix = "Assistant"
             case .user:
                 prefix = "User"
-            case .system:
-                prefix = "System"
             }
             return "\(prefix): \(message.text)"
         }
