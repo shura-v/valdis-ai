@@ -100,11 +100,11 @@ actor MessageRepo {
     }
 
     private func nextSequence(for conversationId: UUID) throws -> Int {
-        let fetch = FetchDescriptor<Message>(
+        var fetch = FetchDescriptor<Message>(
             predicate: #Predicate { $0.conversationId == conversationId },
             sortBy: [SortDescriptor(\.seq, order: .reverse)],
-            fetchLimit: 1
         )
+        fetch.fetchLimit = 1
         let current = try modelContext.fetch(fetch).first?.seq ?? 0
         return current + 1
     }
@@ -124,7 +124,7 @@ actor MessageRepo {
                 SortDescriptor(\.id, order: .forward)
             ]
         )
-        var records = try modelContext.fetch(fetch)
+        let records = try modelContext.fetch(fetch)
         var nextSeq = 1
         var didUpdate = false
         for index in records.indices {

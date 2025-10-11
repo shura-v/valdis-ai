@@ -100,8 +100,8 @@ struct ChatConversationView: View {
     }
     
     private var messagesColumn: some View {
-        let visibleMessages = messages.filter(shouldDisplayMessage)
         VStack(spacing: 0) {
+            let visibleMessages = messages.filter(shouldDisplayMessage)
             ForEach(visibleMessages, id: \.id) { message in
                 ChatMessageRowView(
                     message: message,
