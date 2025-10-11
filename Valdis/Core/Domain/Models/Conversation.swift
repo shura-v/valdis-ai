@@ -8,45 +8,55 @@
 import Foundation
 import SwiftData
 
-public enum ConversationState: Codable, Equatable, Sendable {
-    private enum CodingKeys: CodingKey {
-        case caseName
-        case errorMessage
-    }
-
-    private enum CaseName: String, Codable {
-        case idle
-        case streaming
-        case error
-    }
-
+public enum ConversationState: Equatable, Sendable {
     case idle
     case streaming
     case error(String)
+}
+
+extension ConversationState: RawRepresentable {
+    public init?(rawValue: String) {
+        switch rawValue {
+        case Storage.idle:
+            self = .idle
+        case Storage.streaming:
+            self = .streaming
+        case Storage.error:
+            self = .error(Storage.defaultErrorMessage)
+        default:
+            return nil
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .idle:
+            return Storage.idle
+        case .streaming:
+            return Storage.streaming
+        case .error:
+            return Storage.error
+        }
+    }
+}
+
+extension ConversationState: Codable {
+    private enum CodingKeys: CodingKey {
+        case rawValue
+        case errorMessage
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let caseName = try container.decode(CaseName.self, forKey: .caseName)
-        switch caseName {
-        case .idle:
-            self = .idle
-        case .streaming:
-            self = .streaming
-        case .error:
-            let message = try container.decode(String.self, forKey: .errorMessage)
-            self = .error(message)
-        }
+        let rawValue = try container.decode(String.self, forKey: .rawValue)
+        let errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
+        self = ConversationState(rawValue: rawValue, errorMessage: errorMessage)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        switch self {
-        case .idle:
-            try container.encode(CaseName.idle, forKey: .caseName)
-        case .streaming:
-            try container.encode(CaseName.streaming, forKey: .caseName)
-        case .error(let message):
-            try container.encode(CaseName.error, forKey: .caseName)
+        try container.encode(self.rawValue, forKey: .rawValue)
+        if let message = errorMessage {
             try container.encode(message, forKey: .errorMessage)
         }
     }
@@ -61,33 +71,16 @@ public final class Conversation {
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     public var lastActivityAt: Date = Date()
 
-    public var stateRaw: String = ConversationStateCase.idle.rawValue
+    public var stateRaw: String = ConversationState.idle.rawValue
     public var stateErrorMessage: String? = nil
 
     public var state: ConversationState {
         get {
-            guard let stored = ConversationStateCase(rawValue: stateRaw) else { return .idle }
-            switch stored {
-            case .idle:
-                return .idle
-            case .streaming:
-                return .streaming
-            case .error:
-                return .error(stateErrorMessage ?? "Unknown error")
-            }
+            ConversationState(rawValue: stateRaw, errorMessage: stateErrorMessage)
         }
         set {
-            switch newValue {
-            case .idle:
-                stateRaw = ConversationStateCase.idle.rawValue
-                stateErrorMessage = nil
-            case .streaming:
-                stateRaw = ConversationStateCase.streaming.rawValue
-                stateErrorMessage = nil
-            case .error(let message):
-                stateRaw = ConversationStateCase.error.rawValue
-                stateErrorMessage = message
-            }
+            stateRaw = newValue.rawValue
+            stateErrorMessage = newValue.errorMessage
         }
     }
 
@@ -130,8 +123,35 @@ public extension Conversation {
     }
 }
 
-enum ConversationStateCase: String {
-    case idle
-    case streaming
-    case error
+public extension ConversationState {
+    var errorMessage: String? {
+        switch self {
+        case .error(let message):
+            return message
+        default:
+            return nil
+        }
+    }
+
+    init(rawValue: String, errorMessage: String?) {
+        switch rawValue {
+        case Storage.idle:
+            self = .idle
+        case Storage.streaming:
+            self = .streaming
+        case Storage.error:
+            self = .error(errorMessage ?? Storage.defaultErrorMessage)
+        default:
+            self = .idle
+        }
+    }
+}
+
+private extension ConversationState {
+    enum Storage {
+        static let idle = "idle"
+        static let streaming = "streaming"
+        static let error = "error"
+        static let defaultErrorMessage = "Unknown error"
+    }
 }
