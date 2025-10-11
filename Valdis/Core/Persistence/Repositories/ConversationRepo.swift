@@ -106,7 +106,7 @@ actor ConversationRepo {
     }
 
     public func resetStreamingStates() async throws {
-        let streamingStateRaw = ConversationState.CaseName.streaming.rawValue
+        let streamingStateRaw = ConversationState.streaming.rawValue
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.stateRaw == streamingStateRaw }
         )

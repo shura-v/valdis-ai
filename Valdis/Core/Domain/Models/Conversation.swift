@@ -14,24 +14,48 @@ public enum ConversationState: Equatable, Sendable {
     case error(String)
 }
 
+extension ConversationState: RawRepresentable {
+    public init?(rawValue: String) {
+        switch rawValue {
+        case Storage.idle:
+            self = .idle
+        case Storage.streaming:
+            self = .streaming
+        case Storage.error:
+            self = .error(Storage.defaultErrorMessage)
+        default:
+            return nil
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .idle:
+            return Storage.idle
+        case .streaming:
+            return Storage.streaming
+        case .error:
+            return Storage.error
+        }
+    }
+}
+
 extension ConversationState: Codable {
     private enum CodingKeys: CodingKey {
-        case caseName
+        case rawValue
         case errorMessage
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let caseNameRaw = try container.decode(String.self, forKey: .caseName)
-        let caseName = CaseName(rawValue: caseNameRaw) ?? .idle
+        let rawValue = try container.decode(String.self, forKey: .rawValue)
         let errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
-        self = ConversationState(caseName: caseName, errorMessage: errorMessage)
+        self = ConversationState(rawValue: rawValue, errorMessage: errorMessage)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        let caseName = self.caseName
-        try container.encode(caseName.rawValue, forKey: .caseName)
+        try container.encode(self.rawValue, forKey: .rawValue)
         if let message = errorMessage {
             try container.encode(message, forKey: .errorMessage)
         }
@@ -47,18 +71,15 @@ public final class Conversation {
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     public var lastActivityAt: Date = Date()
 
-    public var stateRaw: String = ConversationState.CaseName.idle.rawValue
+    public var stateRaw: String = ConversationState.idle.rawValue
     public var stateErrorMessage: String? = nil
 
     public var state: ConversationState {
         get {
-            ConversationState(
-                caseName: .init(rawValue: stateRaw) ?? .idle,
-                errorMessage: stateErrorMessage
-            )
+            ConversationState(rawValue: stateRaw, errorMessage: stateErrorMessage)
         }
         set {
-            stateRaw = newValue.caseName.rawValue
+            stateRaw = newValue.rawValue
             stateErrorMessage = newValue.errorMessage
         }
     }
@@ -103,23 +124,6 @@ public extension Conversation {
 }
 
 public extension ConversationState {
-    enum CaseName: String {
-        case idle
-        case streaming
-        case error
-    }
-
-    var caseName: CaseName {
-        switch self {
-        case .idle:
-            return .idle
-        case .streaming:
-            return .streaming
-        case .error:
-            return .error
-        }
-    }
-
     var errorMessage: String? {
         switch self {
         case .error(let message):
@@ -129,14 +133,25 @@ public extension ConversationState {
         }
     }
 
-    init(caseName: CaseName, errorMessage: String?) {
-        switch caseName {
-        case .idle:
+    init(rawValue: String, errorMessage: String?) {
+        switch rawValue {
+        case Storage.idle:
             self = .idle
-        case .streaming:
+        case Storage.streaming:
             self = .streaming
-        case .error:
-            self = .error(errorMessage ?? "Unknown error")
+        case Storage.error:
+            self = .error(errorMessage ?? Storage.defaultErrorMessage)
+        default:
+            self = .idle
         }
+    }
+}
+
+private extension ConversationState {
+    enum Storage {
+        static let idle = "idle"
+        static let streaming = "streaming"
+        static let error = "error"
+        static let defaultErrorMessage = "Unknown error"
     }
 }
