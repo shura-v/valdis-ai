@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ChatStatusLine: View {
-    let state: AssistantService.State
+    let state: ChatConversationService.State
 
     var body: some View {
         switch state {

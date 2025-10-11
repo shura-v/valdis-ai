@@ -11,12 +11,10 @@ private struct InnerWidthKey: PreferenceKey {
 }
 
 struct ChatConversationView: View {
-    @EnvironmentObject private var assistantService: AssistantService
-    @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
     let messages: [MessageSnapshot]
-    let assistantState: AssistantService.State
+    let assistantState: ChatConversationService.State
     let conversationState: ConversationState
-    let assistantStatus: AssistantService.ConversationSummary.UIState
+    let assistantStatus: ChatListService.ConversationSummary.UIState
     let streamingMessageId: UUID?
     let availableWidth: CGFloat
     let availableHeight: CGFloat
@@ -52,11 +50,6 @@ struct ChatConversationView: View {
                 }
                 .foregroundStyle(.red)
                 .font(.system(size: 15))
-            }
-        }
-        .onChange(of: realtimeConnection.status) { _, newStatus in
-            if newStatus == .idle {
-                assistantService.handleUIReconnect()
             }
         }
     }

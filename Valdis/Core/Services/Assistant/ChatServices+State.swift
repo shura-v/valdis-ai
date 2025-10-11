@@ -1,5 +1,5 @@
 //
-//  AssistantService+State.swift
+//  ChatServices+State.swift
 //  Valdis
 //
 //  Created by ChatGPT on 2025-09-21.
@@ -7,16 +7,16 @@
 
 import Foundation
 
-extension AssistantService {
-    /// This service orchestrates realtime interactions for multiple conversations at once,
-    /// so every piece of transient state must be scoped per conversation (e.g. stored in maps).
+extension ChatConversationService {
     enum State: Equatable {
         case idle
         case loading
         case error(String)
     }
+}
 
-    enum ConversationListState: Equatable {
+extension ChatListService {
+    enum State: Equatable {
         case idle
         case loading
         case error(String)
