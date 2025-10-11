@@ -200,7 +200,10 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleHistoryRequest(_ event: ConversationHistoryRequestEvent, ws: WebSocket) async throws {
         do {
-            let snapshots = try await deps.messages.orderedMessages(conversationId: event.conversation_id)
+            let snapshots = try await deps.messages.messages(
+                after: event.from_message_id,
+                conversationId: event.conversation_id
+            )
             let dto = snapshots.map(MessageDTO.init)
             let result = ConversationHistoryResultEvent(
                 request_id: event.request_id,
@@ -212,7 +215,12 @@ final class RealtimeRoutes: @unchecked Sendable {
             await sendError(
                 msg: "Failed to load history",
                 ws: ws,
-                details: ["conversation_id": event.conversation_id.uuidString]
+                details: [
+                    "conversation_id": event.conversation_id.uuidString,
+                    "from_message_id": event.from_message_id?.uuidString ?? "nil",
+                    "type": RealtimeEventType.conversationHistoryRequest.rawValue,
+                    "request_id": event.request_id.uuidString
+                ]
             )
         }
     }

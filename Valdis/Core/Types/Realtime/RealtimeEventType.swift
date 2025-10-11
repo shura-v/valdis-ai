@@ -161,6 +161,7 @@ struct ConversationHistoryRequestEvent: RealtimeEvent {
 
     let request_id: UUID
     let conversation_id: UUID
+    let from_message_id: UUID?
 }
 
 // MARK: - Outbound Events (server → client)
