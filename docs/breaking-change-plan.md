@@ -17,7 +17,8 @@ and server engineers to coordinate the release.
 - When `conversation_id` is missing, create a new conversation server-side, emit `conversation.created` to every subscriber, and
   return the new identifier only to the initiator via the ack. The initiator must update `AssistantService.currentConversationId`
   from the ack before sending more events.
-- The send button remains disabled on the client until that ack arrives for brand-new conversations.
+- For existing conversations, keep the send button active regardless of connectivity. Only disable it while waiting for the ack
+  that returns the identifier for a newly created conversation.
 - Filter out empty trimmed message texts before emitting the event; the resulting `messages` array must never be empty.
 
 ## Model updates
@@ -39,7 +40,7 @@ and server engineers to coordinate the release.
   `seq` only when loading history.
 - Delete cancel/retry flows in both backend logic and UI. The send button remains active even without realtime connectivity; the
   client must buffer unsent user messages (those lacking a `message.created` ack) and re-send them once the connection is
-  restored.
+  restored using the *same* client-generated `message.id` values (first-write-wins/idempotent resend).
 - Enforce a two-minute inference timeout; on failure persist the error via `Conversation.state = .error(message)`.
 - Remove all superseded events/entities—no backwards compatibility is required.
 
@@ -52,7 +53,8 @@ and server engineers to coordinate the release.
 4. Server assigns a fresh `currentInferenceId`.
 5. Server broadcasts `conversation.updated { conversationId, state: .streaming }` to every subscriber.
 6. Client updates the relevant `ConversationSummary` to `.streaming` and displays "Streaming…" in the composer footer.
-7. Server persists the user's messages with `role = user`, marks them `completed`, and emits `message.created` for each.
+7. Server persists the user's messages with `role = user` and emits `message.created` for each (no message-level state or
+   placeholder updates).
 8. Server invokes `GraphRunner` with only `conversationId` and `currentInferenceId`. The runner loads the latest ten
    conversation messages across both roles from storage for inference.
 9. On completion, the server verifies the result still matches `currentInferenceId`. If it does not, drop the output and exit.
