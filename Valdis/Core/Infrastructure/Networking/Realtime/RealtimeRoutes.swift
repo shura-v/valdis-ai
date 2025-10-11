@@ -361,15 +361,17 @@ final class RealtimeRoutes: @unchecked Sendable {
         connectionId: UUID
     ) async throws {
         do {
-            guard let snapshot = try await deps.conversations.delete(event.conversation_id) else {
+            let conversationId = event.conversation_id
+            await inferenceStore.cancel(conversationId: conversationId)
+
+            guard let snapshot = try await deps.conversations.delete(conversationId) else {
                 await sendError(
                     msg: "Conversation not found",
                     ws: ws,
-                    details: ["conversation_id": event.conversation_id.uuidString]
+                    details: ["conversation_id": conversationId.uuidString]
                 )
                 return
             }
-            await inferenceStore.cancel(conversationId: snapshot.id)
             try await deps.messages.deleteConversation(snapshot.id)
             let subscribers = await clientHub.subscribers(for: snapshot.id)
             if subscribers.isEmpty == false {
