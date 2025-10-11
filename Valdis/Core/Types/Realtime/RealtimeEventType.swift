@@ -134,7 +134,7 @@ struct SessionUpdateEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.sessionUpdate
 
     let conversation_id: UUID?
-    let after_message_id: UUID?
+    let after_seq: Int?
 }
 
 struct ConversationsListRequestEvent: RealtimeEvent {
@@ -161,7 +161,7 @@ struct ConversationHistoryRequestEvent: RealtimeEvent {
 
     let request_id: UUID
     let conversation_id: UUID
-    let from_message_id: UUID?
+    let since_seq: Int?
 }
 
 // MARK: - Outbound Events (server → client)
@@ -288,39 +288,39 @@ struct ModelInfo: Codable {
 struct MessageDTO: Codable, Equatable {
     let id: UUID
     let conversation_id: UUID
+    let seq: Int
     let role: MessageRole
     let text: String
     let created_at: Date
     let updated_at: Date
-    let error: MessageError?
 
     init(
         id: UUID,
         conversation_id: UUID,
+        seq: Int,
         role: MessageRole,
         text: String,
         created_at: Date,
-        updated_at: Date,
-        error: MessageError?
+        updated_at: Date
     ) {
         self.id = id
         self.conversation_id = conversation_id
+        self.seq = seq
         self.role = role
         self.text = text
         self.created_at = created_at
         self.updated_at = updated_at
-        self.error = error
     }
 
     init(snapshot: MessageSnapshot) {
         self.init(
             id: snapshot.id,
             conversation_id: snapshot.conversationId,
+            seq: snapshot.seq,
             role: snapshot.role,
             text: snapshot.text,
             created_at: snapshot.createdAt,
-            updated_at: snapshot.updatedAt,
-            error: snapshot.error
+            updated_at: snapshot.updatedAt
         )
     }
 
@@ -328,11 +328,11 @@ struct MessageDTO: Codable, Equatable {
         MessageSnapshot(
             id: id,
             conversationId: conversation_id,
+            seq: seq,
             role: role,
             text: text,
             createdAt: created_at,
-            updatedAt: updated_at,
-            error: error
+            updatedAt: updated_at
         )
     }
 }

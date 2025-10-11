@@ -37,12 +37,10 @@ struct ChatInterfaceView: View {
                     messages: conversationStore.messages,
                     assistantState: conversationStore.state,
                     conversationState: conversationStore.conversationState,
+                    assistantStatus: currentAssistantStatus,
                     streamingMessageId: conversationStore.streamingAssistantMessageId,
                     availableWidth: geometry.size.width,
-                    availableHeight: geometry.size.height,
-                    onRetry: { message in
-                        assistantService.retry(assistantMessageId: message.id)
-                    }
+                    availableHeight: geometry.size.height
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -62,6 +60,22 @@ struct ChatInterfaceView: View {
     private var currentConversationTitle: String {
         guard let id = conversationStore.currentConversationId else { return "New chat" }
         return conversationListStore.conversations.first(where: { $0.id == id })?.displayTitle ?? "New chat"
+    }
+
+    private var currentAssistantStatus: AssistantService.ConversationSummary.UIState {
+        if let id = conversationStore.currentConversationId,
+           let summary = conversationListStore.conversations.first(where: { $0.id == id }) {
+            return summary.state
+        }
+
+        switch conversationStore.conversationState {
+        case .idle:
+            return .idle
+        case .streaming:
+            return .streaming
+        case .error(let message):
+            return .error(message)
+        }
     }
 }
 

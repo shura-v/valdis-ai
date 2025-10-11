@@ -60,46 +60,16 @@ extension AssistantService {
             messages[index] = MessageSnapshot(
                 id: original.id,
                 conversationId: original.conversationId,
+                seq: original.seq,
                 role: original.role,
                 text: text,
                 createdAt: original.createdAt,
-                updatedAt: Date(),
-                error: original.error
+                updatedAt: Date()
             )
         }
 
-        func updateAssistantMessage(
-            id messageId: UUID,
-            text: String? = nil,
-            error: MessageError? = nil
-        ) {
-            guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return }
-            let original = messages[index]
-            messages[index] = MessageSnapshot(
-                id: original.id,
-                conversationId: original.conversationId,
-                role: original.role,
-                text: text ?? original.text,
-                createdAt: original.createdAt,
-                updatedAt: Date(),
-                error: error
-            )
-        }
-
-        func applyError(_ payload: RealtimeErrorPayload, to messageId: UUID) {
-            guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return }
-            let original = messages[index]
-            let error = MessageError(message: payload.message, details: payload.details)
-            messages[index] = MessageSnapshot(
-                id: original.id,
-                conversationId: original.conversationId,
-                role: original.role,
-                text: original.text,
-                createdAt: original.createdAt,
-                updatedAt: Date(),
-                error: error
-            )
-            setConversationState(.error(error.message), streamingMessageId: nil)
+        func removeMessage(id messageId: UUID) {
+            messages.removeAll(where: { $0.id == messageId })
         }
 
         var latestAssistantMessage: MessageSnapshot? {
@@ -107,10 +77,13 @@ extension AssistantService {
         }
 
         static func compareMessages(_ lhs: MessageSnapshot, _ rhs: MessageSnapshot) -> Bool {
-            if lhs.createdAt == rhs.createdAt {
-                return lhs.id.uuidString < rhs.id.uuidString
+            if lhs.seq != rhs.seq {
+                return lhs.seq < rhs.seq
             }
-            return lhs.createdAt < rhs.createdAt
+            if lhs.createdAt != rhs.createdAt {
+                return lhs.createdAt < rhs.createdAt
+            }
+            return lhs.id.uuidString < rhs.id.uuidString
         }
     }
 }

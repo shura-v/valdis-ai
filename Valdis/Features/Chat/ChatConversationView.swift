@@ -14,10 +14,10 @@ struct ChatConversationView: View {
     let messages: [MessageSnapshot]
     let assistantState: AssistantService.State
     let conversationState: ConversationState
+    let assistantStatus: AssistantService.ConversationSummary.UIState
     let streamingMessageId: UUID?
     let availableWidth: CGFloat
     let availableHeight: CGFloat
-    let onRetry: (MessageSnapshot) -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var outerWidth: CGFloat = 0
     @State private var innerWidth: CGFloat = 0
@@ -64,6 +64,7 @@ struct ChatConversationView: View {
                         .frame(maxWidth: 960)
                         .padding(.horizontal, 16)
                         .padding(.leading, padLeft)
+                        .padding(.bottom, 4)
 
                     Color.clear
                         .frame(height: 1)
@@ -100,16 +101,19 @@ struct ChatConversationView: View {
     
     private var messagesColumn: some View {
         VStack(spacing: 0) {
-            ForEach(messages, id: \.id) { message in
+            let visibleMessages = messages.filter(shouldDisplayMessage)
+            ForEach(visibleMessages, id: \.id) { message in
                 ChatMessageRowView(
                     message: message,
                     containerWidth: availableWidth,
-                    isStreaming: isStreaming(message: message),
-                    onRetry: { onRetry(message) }
+                    isStreaming: isStreaming(message: message)
                 )
                 .frame(minHeight: streamingMinHeight(for: message))
                 .id(message.id)
             }
+
+            statusIndicator
+                .padding(.top, visibleMessages.isEmpty ? 0 : 16)
         }
     }
 
@@ -138,5 +142,44 @@ struct ChatConversationView: View {
             return lastAssistant.id == message.id
         }
         return false
+    }
+
+    private func shouldDisplayMessage(_ message: MessageSnapshot) -> Bool {
+        if message.role == .assistant,
+           isStreaming(message: message) == false,
+           message.text.isEmpty {
+            return false
+        }
+        return true
+    }
+
+    @ViewBuilder
+    private var statusIndicator: some View {
+        switch assistantStatus {
+        case .idle:
+            EmptyView()
+        case .sending:
+            indicatorRow(text: "Sending...", color: .secondary, showsSpinner: true)
+        case .streaming:
+            indicatorRow(text: "Valdis is thinking...", color: .secondary, showsSpinner: true)
+        case .error(let message):
+            indicatorRow(text: message, color: .red, showsSpinner: false)
+        }
+    }
+
+    @ViewBuilder
+    private func indicatorRow(text: String, color: Color, showsSpinner: Bool) -> some View {
+        HStack(spacing: 8) {
+            if showsSpinner {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+            }
+
+            Text(text)
+                .font(.system(size: 15))
+                .foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
