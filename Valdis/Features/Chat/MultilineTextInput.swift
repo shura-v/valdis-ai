@@ -21,27 +21,35 @@ struct MultilineTextInput: View {
     private func baseEditor(textBinding: Binding<String>) -> some View {
         TextEditor(text: textBinding)
             .padding(0)
-            .font(.system(size: 15))
+            #if os(iOS)
+                .font(.system(size: 18))
+            #else
+                .font(.system(size: 15))
+            #endif
             .lineSpacing(4)
             .scrollContentBackground(.hidden)
-            .scrollIndicators(.automatic)
+            #if os(iOS)
+                .scrollIndicators(.visible)
+            #else
+                .scrollIndicators(.automatic)
+            #endif
             .frame(minHeight: 32, maxHeight: maxEditorHeight)
             .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
-            .onKeyPress(.return, phases: .down) { press in
-                if press.modifiers.contains(.shift) {
-                    return .ignored
+                .onKeyPress(.return, phases: .down) { press in
+                    if press.modifiers.contains(.shift) {
+                        return .ignored
+                    }
+                    // Подавить появление переноса строки сразу при нажатии
+                    return .handled
                 }
-                // Подавить появление переноса строки сразу при нажатии
-                return .handled
-            }
-            .onKeyPress(.return, phases: .up) { press in
-                if press.modifiers.contains(.shift) {
-                    return .ignored
+                .onKeyPress(.return, phases: .up) { press in
+                    if press.modifiers.contains(.shift) {
+                        return .ignored
+                    }
+                    trySend()
+                    return .handled
                 }
-                trySend()
-                return .handled
-            }
             #endif
             .onSubmit { trySend() }
     }
