@@ -93,11 +93,7 @@ private struct ComposerContainer: View {
     }
 
     private var canSend: Bool {
-        if assistantService.isAwaitingConversationAck {
-            return false
-        }
-        let trimmed = draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty == false
+        assistantService.isAwaitingConversationAck == false
     }
 
     private var draftBinding: Binding<String> {
@@ -105,9 +101,8 @@ private struct ComposerContainer: View {
     }
 
     private func sendMessage() {
-        let trimmed = draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        assistantService.sendText(trimmed)
+        let currentText = draftBinding.wrappedValue
+        assistantService.sendText(currentText)
         composerStore.clearDraft(for: conversationStore.currentConversationId)
     }
 }

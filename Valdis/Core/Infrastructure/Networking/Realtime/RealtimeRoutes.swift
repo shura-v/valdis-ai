@@ -45,9 +45,9 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleInbound(event: RealtimeEvent, ws: WebSocket, connectionId: UUID) async throws {
         switch type(of: event).eventType {
-        case .messageSend:
-            guard let ev = event as? MessageSendEvent else { return }
-            try await handleMessageSend(ev, ws: ws, connectionId: connectionId)
+        case .messagesSend:
+            guard let ev = event as? MessagesSendEvent else { return }
+            try await handleMessagesSend(ev, ws: ws, connectionId: connectionId)
         case .conversationHistoryRequest:
             guard let ev = event as? ConversationHistoryRequestEvent else { return }
             try await handleHistoryRequest(ev, ws: ws)
@@ -83,91 +83,77 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    private func handleMessageSend(_ event: MessageSendEvent, ws: WebSocket, connectionId: UUID) async throws {
+    private func handleMessagesSend(_ event: MessagesSendEvent, ws: WebSocket, connectionId: UUID) async throws {
         let now = Date()
         do {
-            if let conversationId = event.conversation_id {
-                try await deps.conversations.markActivity(conversationId: conversationId, at: now)
-                let existingUser = try await deps.messages.getSnapshot(event.message_id)
-                let existingAssistant = try await deps.messages.getSnapshot(event.assistant_message_id)
-                let userCreatedAt = existingUser?.createdAt ?? now
-                let assistantCreatedAt = existingAssistant?.createdAt ?? now.addingTimeInterval(0.001)
+            guard event.messages.isEmpty == false else { return }
+
+            var conversationId = event.conversation_id
+            var didCreateConversation = false
+
+            if conversationId == nil {
+                for payload in event.messages {
+                    if let snapshot = try await deps.messages.getSnapshot(payload.id),
+                       snapshot.conversationId != .null {
+                        conversationId = snapshot.conversationId
+                        break
+                    }
+                }
+            }
+
+            if let id = conversationId {
+                try await deps.conversations.markActivity(conversationId: id, at: now)
+            } else {
+                let newConversationId = try await deps.conversations.create(createdAt: now, state: .streaming)
+                conversationId = newConversationId
+                didCreateConversation = true
+            }
+
+            guard let conversationId else { return }
+
+            var createdPairs: [(user: Message, assistant: Message)] = []
+            var offset: TimeInterval = 0
+
+            for payload in event.messages {
+                let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.isEmpty == false else { continue }
+
+                if try await deps.messages.getSnapshot(payload.id) != nil {
+                    continue
+                }
+
+                let userCreatedAt = now.addingTimeInterval(offset)
+                let assistantCreatedAt = userCreatedAt.addingTimeInterval(0.001)
                 let userMessage = Message(
-                    id: event.message_id,
+                    id: payload.id,
                     conversationId: conversationId,
                     role: .user,
-                    text: event.text,
+                    text: trimmed,
                     createdAt: userCreatedAt,
-                    updatedAt: now
+                    updatedAt: userCreatedAt
                 )
                 let assistantMessage = Message(
-                    id: event.assistant_message_id,
+                    id: UUID(),
                     conversationId: conversationId,
                     role: .assistant,
                     text: "",
                     createdAt: assistantCreatedAt,
-                    updatedAt: now
-                )
-                try await deps.messages.upsert(userMessage)
-                try await deps.messages.upsert(assistantMessage)
-                await responseStore.store(
-                    responseId: event.response_id,
-                    conversationId: conversationId,
-                    userMessageId: userMessage.id,
-                    assistantMessageId: assistantMessage.id
-                )
-                await applyConversationState(conversationId, state: .streaming)
-                let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
-                let assistantDTO = MessageDTO(snapshot: assistantMessage.toSnapshot())
-                if existingUser == nil {
-                    try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
-                } else {
-                    try await sendMessageUpdated(userDTO, conversationId: conversationId, initiating: connectionId)
-                }
-                if existingAssistant == nil {
-                    try await sendMessageCreated(assistantDTO, conversationId: conversationId, initiating: connectionId)
-                } else {
-                    try await sendMessageUpdated(assistantDTO, conversationId: conversationId, initiating: connectionId)
-                }
-                let subscribers = await clientHub.subscriberCount(for: conversationId)
-                if subscribers > 0 {
-                    try await startInference(
-                        conversationId: conversationId,
-                        user: userDTO,
-                        assistant: assistantDTO
-                    )
-                }
-            } else {
-                let conversationId = try await deps.conversations.create(createdAt: now, state: .streaming)
-                let ack = MessageSendAckEvent(
-                    response_id: event.response_id,
-                    conversation_id: conversationId
-                )
-                try await ws.send(RealtimeEventCodec.encodeString(ack))
-                let userMessage = Message(
-                    id: event.message_id,
-                    conversationId: conversationId,
-                    role: .user,
-                    text: event.text,
-                    createdAt: now,
-                    updatedAt: now
-                )
-                let assistantMessage = Message(
-                    id: event.assistant_message_id,
-                    conversationId: conversationId,
-                    role: .assistant,
-                    text: "",
-                    createdAt: now.addingTimeInterval(0.001),
-                    updatedAt: now
+                    updatedAt: assistantCreatedAt
                 )
                 try await deps.messages.insert(userMessage)
                 try await deps.messages.insert(assistantMessage)
-                await responseStore.store(
-                    responseId: event.response_id,
-                    conversationId: conversationId,
-                    userMessageId: userMessage.id,
-                    assistantMessageId: assistantMessage.id
-                )
+                createdPairs.append((user: userMessage, assistant: assistantMessage))
+                offset += 0.002
+            }
+
+            let ackResponseId = createdPairs.first?.user.id.uuidString ?? event.messages.first?.id.uuidString
+
+            if event.conversation_id == nil, let responseId = ackResponseId {
+                let ack = MessageSendAckEvent(response_id: responseId, conversation_id: conversationId)
+                try await ws.send(RealtimeEventCodec.encodeString(ack))
+            }
+
+            if didCreateConversation {
                 let snapshot = try await deps.conversations.snapshot(conversationId)
                     ?? ConversationSnapshot(
                         id: conversationId,
@@ -182,20 +168,52 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 try await ws.send(RealtimeEventCodec.encodeString(created))
                 await broadcastToAllConnections(created, excluding: connectionId)
-                let userDTO = MessageDTO(snapshot: userMessage.toSnapshot())
-                let assistantDTO = MessageDTO(snapshot: assistantMessage.toSnapshot())
-                try await sendMessageCreated(userDTO, conversationId: conversationId, initiating: connectionId)
-                try await sendMessageCreated(assistantDTO, conversationId: conversationId, initiating: connectionId)
+            }
+
+            guard createdPairs.isEmpty == false else { return }
+
+            let userDTOs = createdPairs.map { MessageDTO(snapshot: $0.user.toSnapshot()) }
+            let assistantDTOs = createdPairs.map { MessageDTO(snapshot: $0.assistant.toSnapshot()) }
+
+            for dto in userDTOs {
+                try await sendMessageCreated(dto, conversationId: conversationId, initiating: connectionId)
+            }
+            for dto in assistantDTOs {
+                try await sendMessageCreated(dto, conversationId: conversationId, initiating: connectionId)
+            }
+
+            if let finalUser = createdPairs.last?.user, let finalAssistant = createdPairs.last?.assistant {
+                await responseStore.store(
+                    responseId: finalUser.id.uuidString,
+                    conversationId: conversationId,
+                    userMessageId: finalUser.id,
+                    assistantMessageId: finalAssistant.id
+                )
+                await applyConversationState(conversationId, state: .streaming)
+
+                let userDTO = MessageDTO(snapshot: finalUser.toSnapshot())
+                let assistantDTO = MessageDTO(snapshot: finalAssistant.toSnapshot())
+                let subscribers = await clientHub.subscriberCount(for: conversationId)
+                if subscribers > 0 {
+                    try await startInference(
+                        conversationId: conversationId,
+                        user: userDTO,
+                        assistant: assistantDTO
+                    )
+                }
             }
         } catch {
+            var details: [String: String] = [
+                "error": String(describing: error),
+                "type": RealtimeEventType.messagesSend.rawValue
+            ]
+            if let responseId = event.messages.first?.id.uuidString {
+                details["response_id"] = responseId
+            }
             await sendError(
-                msg: "Failed to handle message.send",
+                msg: "Failed to handle messages.send",
                 ws: ws,
-                details: [
-                    "error": String(describing: error),
-                    "type": RealtimeEventType.messageSend.rawValue,
-                    "response_id": event.response_id
-                ]
+                details: details
             )
         }
     }

@@ -42,7 +42,6 @@ final class AssistantService: ObservableObject {
     private struct RequestContext {
         var conversationId: UUID?
         let userMessageId: UUID
-        let assistantMessageId: UUID
         let userText: String
     }
     private var pendingConversationAck: PendingConversationAck?
@@ -167,61 +166,49 @@ final class AssistantService: ObservableObject {
     }
 
     func sendText(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-
         let userMessageId = UUID()
-        let assistantMessageId = UUID()
-        let responseId = UUID().uuidString
         let now = Date()
-        let assistantCreatedAt = now.addingTimeInterval(0.001)
         let conversationId = conversationStore.currentConversationId
         let snapshotConversationId = conversationId ?? .null
         let nextSeq = (conversationStore.messages.map(\.seq).max() ?? 0) + 1
-        let assistantSeq = nextSeq + 1
+        let normalizedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let filteredMessages: [MessagesSendEvent.Message] = [
+            .init(text: normalizedText, id: userMessageId)
+        ].filter { message in
+            message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        }
+
+        guard let firstMessage = filteredMessages.first else { return }
 
         let userSnapshot = MessageSnapshot(
             id: userMessageId,
             conversationId: snapshotConversationId,
             seq: nextSeq,
             role: .user,
-            text: trimmed,
+            text: firstMessage.text,
             createdAt: now,
             updatedAt: now
         )
-        let assistantSnapshot = MessageSnapshot(
-            id: assistantMessageId,
-            conversationId: snapshotConversationId,
-            seq: assistantSeq,
-            role: .assistant,
-            text: "",
-            createdAt: assistantCreatedAt,
-            updatedAt: assistantCreatedAt
-        )
 
         conversationStore.upsert(userSnapshot)
-        conversationStore.upsert(assistantSnapshot)
-        conversationStore.setConversationState(.streaming, streamingMessageId: assistantMessageId)
+        conversationStore.setConversationState(.streaming, streamingMessageId: nil)
 
         if let conversationId {
             conversationListStore.setState(.sending, for: conversationId)
         }
 
-        responseAssistantMessages[responseId] = assistantMessageId
+        let responseId = userMessageId.uuidString
 
         requestContextsByResponseId[responseId] = RequestContext(
             conversationId: conversationId,
             userMessageId: userMessageId,
-            assistantMessageId: assistantMessageId,
-            userText: trimmed
+            userText: firstMessage.text
         )
 
-        let event = MessageSendEvent(
+        let event = MessagesSendEvent(
             conversation_id: conversationId,
-            message_id: userMessageId,
-            assistant_message_id: assistantMessageId,
-            response_id: responseId,
-            text: trimmed
+            messages: filteredMessages
         )
         if conversationId != nil {
             agent.send(event: event)
@@ -245,7 +232,7 @@ final class AssistantService: ObservableObject {
         agent.send(event: event)
     }
 
-    private func startAwaitingConversationAck(for responseId: String, event: MessageSendEvent) {
+    private func startAwaitingConversationAck(for responseId: String, event: MessagesSendEvent) {
         isAwaitingConversationAck = true
         pendingConversationAck = PendingConversationAck(responseId: responseId)
 
@@ -614,6 +601,9 @@ final class AssistantService: ObservableObject {
                     return responseId
                 }
             }
+            if let contextEntry = requestContextsByResponseId.first(where: { $0.value.conversationId == conversationId }) {
+                return contextEntry.key
+            }
         } else {
             for (responseId, messageId) in responseAssistantMessages {
                 if let message = conversationStore.messages.first(where: { $0.id == messageId }),
@@ -624,6 +614,9 @@ final class AssistantService: ObservableObject {
                    context.conversationId == nil {
                     return responseId
                 }
+            }
+            if let contextEntry = requestContextsByResponseId.first(where: { $0.value.conversationId == nil }) {
+                return contextEntry.key
             }
         }
         return nil
