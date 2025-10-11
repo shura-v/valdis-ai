@@ -168,10 +168,6 @@ final class ChatConversationService: ObservableObject {
         requestHistory(for: conversationId, since: lastSeq)
     }
 
-    func sendBufferedMessagesFromBuffer() {
-        flushBufferedMessages()
-    }
-
     private func requestHistory(for conversationId: UUID, since seq: Int? = nil) {
         let requestId = UUID()
         pendingHistoryRequest = PendingHistoryRequest(
