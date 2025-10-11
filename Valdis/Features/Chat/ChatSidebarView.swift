@@ -21,7 +21,7 @@ struct ChatSidebarView: View {
         }
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(backgroundColor.opacity(0.9))
+        .background(backgroundColor.opacity(0.5))
     }
 
     private var backgroundColor: Color {
