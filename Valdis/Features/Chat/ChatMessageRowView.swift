@@ -4,7 +4,6 @@ import SwiftUI
 struct ChatMessageRowView: View {
     let message: MessageSnapshot
     let containerWidth: CGFloat
-    let isStreaming: Bool
 
     @State private var showToolbar: Bool = {
         #if os(iOS)
@@ -18,11 +17,9 @@ struct ChatMessageRowView: View {
     init(
         message: MessageSnapshot,
         containerWidth: CGFloat,
-        isStreaming: Bool
     ) {
         self.message = message
         self.containerWidth = containerWidth
-        self.isStreaming = isStreaming
     }
 
     var body: some View {
@@ -76,7 +73,6 @@ struct ChatMessageRowView: View {
 
     // Определяем, нужно ли показывать тулбар
     private var shouldShowToolbar: Bool {
-        if isStreaming { return false }
         return !message.text.isEmpty
     }
 

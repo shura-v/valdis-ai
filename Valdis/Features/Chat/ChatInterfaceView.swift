@@ -51,7 +51,6 @@ struct ChatInterfaceView: View {
                     assistantState: conversationStore.state,
                     conversationState: conversationStore.conversationState,
                     assistantStatus: currentAssistantStatus,
-                    streamingMessageId: conversationStore.streamingAssistantMessageId,
                     availableWidth: geometry.size.width,
                     availableHeight: geometry.size.height
                 )
@@ -81,14 +80,7 @@ struct ChatInterfaceView: View {
             return summary.state
         }
 
-        switch conversationStore.conversationState {
-        case .idle:
-            return .idle
-        case .streaming:
-            return .streaming
-        case .error(let message):
-            return .error(message)
-        }
+        return .idle
     }
 }
 
