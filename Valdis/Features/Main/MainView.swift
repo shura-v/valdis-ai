@@ -81,7 +81,8 @@ struct MainView: View {
             }
             .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
             .contentShape(Rectangle())
-            .highPriorityGesture(sidebarDragGesture, including: .all)
+            .gesture(sidebarDragGesture)
+
         }
     }
 

@@ -33,6 +33,7 @@ struct ChatConversationView: View {
             switch assistantState {
             case .idle:
                 conversations
+                    .padding(.leading, 16)
             case .loading:
                 HStack(spacing: 8) {
                     ProgressView()
@@ -56,14 +57,16 @@ struct ChatConversationView: View {
 
     var conversations: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            ScrollView(.vertical) {
                 VStack {
                     Spacer(minLength: 20)
 
                     messagesColumn
                         .frame(maxWidth: 960)
-                        .padding(.horizontal, 16)
-                        .padding(.leading, padLeft)
+                        .padding(.trailing, 16)
+                        #if os(iOS)
+                            .padding(.leading, padLeft)
+                        #endif
 
                     Color.clear
                         .id(Self.bottomAnchor)
@@ -85,14 +88,14 @@ struct ChatConversationView: View {
                     Color.clear.preference(key: OuterWidthKey.self, value: g.size.width)
                 }
             )
-            .onAppear() {
+            .onAppear {
                 self.proxy = proxy
             }
         }
         .onPreferenceChange(OuterWidthKey.self) { outerWidth = $0 }
         .onPreferenceChange(InnerWidthKey.self) { innerWidth = $0 }
     }
-    
+
     private var messagesColumn: some View {
         VStack(spacing: 0) {
             let visibleMessages = messages.filter(shouldDisplayMessage)
@@ -121,11 +124,13 @@ struct ChatConversationView: View {
         case .sending:
             indicatorRow(text: "Sending...", color: .secondary, showsSpinner: true)
                 .frame(minHeight: availableHeight - 100)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .move(edge: .bottom)),
-                    removal: .opacity.combined(with: .scale(scale: 0.8))
-                ))
-                .onAppear() {
+                .transition(
+                    .asymmetric(
+                        insertion: .opacity.combined(with: .move(edge: .bottom)),
+                        removal: .opacity.combined(with: .scale(scale: 0.8))
+                    )
+                )
+                .onAppear {
                     withAnimation(.easeInOut(duration: 0.3)) {
                         proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
                     }
@@ -133,11 +138,13 @@ struct ChatConversationView: View {
         case .streaming:
             indicatorRow(text: "Valdis is thinking...", color: .secondary, showsSpinner: true)
                 .frame(minHeight: availableHeight - 100)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .move(edge: .bottom)),
-                    removal: .opacity.combined(with: .scale(scale: 0.8))
-                ))
-                .onAppear() {
+                .transition(
+                    .asymmetric(
+                        insertion: .opacity.combined(with: .move(edge: .bottom)),
+                        removal: .opacity.combined(with: .scale(scale: 0.8))
+                    )
+                )
+                .onAppear {
                     withAnimation(.easeInOut(duration: 0.3)) {
                         proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
                     }
@@ -156,12 +163,12 @@ struct ChatConversationView: View {
                         .progressViewStyle(.circular)
                         .controlSize(.small)
                 }
-                
+
                 Text(text)
                     .font(.system(size: 15))
                     .foregroundStyle(color)
             }
-            
+
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
