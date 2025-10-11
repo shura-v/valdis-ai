@@ -250,8 +250,8 @@ final class AssistantService: ObservableObject {
         pendingConversationAck = PendingConversationAck(responseId: responseId)
 
         Task { @MainActor [weak self] in
-            guard let self else { return }
             do {
+                guard let self else { return }
                 let inbound = try await agent.emitWithAck(
                     request: event,
                     match: { ev in
@@ -296,18 +296,19 @@ final class AssistantService: ObservableObject {
                     conversationStore.setCurrentConversationId(ack.conversation_id)
                 }
             } catch {
-                guard let pending = self?.pendingConversationAck, pending.responseId == responseId else { return }
-                self?.pendingConversationAck = nil
-                self?.isAwaitingConversationAck = false
+                guard let self else { return }
+                guard let pending = self.pendingConversationAck, pending.responseId == responseId else { return }
+                self.pendingConversationAck = nil
+                self.isAwaitingConversationAck = false
                 let message = error.localizedDescription.isEmpty
                     ? "Failed to start conversation."
                     : error.localizedDescription
-                if let messageId = self?.responseAssistantMessages.removeValue(forKey: responseId) {
-                    self?.removeAssistantMessageIfEmpty(messageId)
+                if let messageId = self.responseAssistantMessages.removeValue(forKey: responseId) {
+                    self.removeAssistantMessageIfEmpty(messageId)
                 }
-                self?.clearRequestContext(forResponseId: responseId)
-                self?.conversationStore.setConversationState(.error(message), streamingMessageId: nil)
-                self?.refreshComposerState()
+                self.clearRequestContext(forResponseId: responseId)
+                self.conversationStore.setConversationState(.error(message), streamingMessageId: nil)
+                self.refreshComposerState()
             }
         }
     }
