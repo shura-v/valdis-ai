@@ -105,6 +105,7 @@ struct ChatConversationView: View {
             }
 
             statusIndicator
+                .animation(.easeInOut(duration: 0.3), value: assistantStatus)
         }
     }
 
@@ -120,14 +121,26 @@ struct ChatConversationView: View {
         case .sending:
             indicatorRow(text: "Sending...", color: .secondary, showsSpinner: true)
                 .frame(minHeight: availableHeight - 100)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .move(edge: .bottom)),
+                    removal: .opacity.combined(with: .scale(scale: 0.8))
+                ))
                 .onAppear() {
-                    proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    }
                 }
         case .streaming:
             indicatorRow(text: "Valdis is thinking...", color: .secondary, showsSpinner: true)
                 .frame(minHeight: availableHeight - 100)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .move(edge: .bottom)),
+                    removal: .opacity.combined(with: .scale(scale: 0.8))
+                ))
                 .onAppear() {
-                    proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    }
                 }
         case .error(let message):
             indicatorRow(text: message, color: .red, showsSpinner: false)
