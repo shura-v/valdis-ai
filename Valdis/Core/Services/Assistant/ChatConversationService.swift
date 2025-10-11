@@ -141,14 +141,14 @@ final class ChatConversationService: ObservableObject {
         }
 
         shouldFlushBufferAfterHistory = shouldFlush
-        let lastSeq = conversationStore.messages.map(\.seq).max()
-        subscribe(to: conversationId, after: lastSeq)
+        let lastAckedSeq = lastAcknowledgedSequence(for: conversationId)
+        subscribe(to: conversationId, after: lastAckedSeq)
         if let pending = pendingHistoryRequest,
            pending.conversationId == conversationId,
-           pending.fromSeq == lastSeq {
+           pending.fromSeq == lastAckedSeq {
             return
         }
-        requestHistory(for: conversationId, since: lastSeq)
+        requestHistory(for: conversationId, since: lastAckedSeq)
     }
 
     private func requestHistory(for conversationId: UUID, since seq: Int? = nil) {
@@ -190,6 +190,12 @@ final class ChatConversationService: ObservableObject {
         flushBufferedMessages()
     }
 
+    private func discardBufferedMessages(withIDs ids: some Sequence<UUID>) {
+        for id in ids {
+            outgoingMessageBuffer.removeValue(forKey: id)
+        }
+    }
+
     private func flushBufferedMessages() {
         guard agent.connectionState == .connected else { return }
         let grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
@@ -209,6 +215,19 @@ final class ChatConversationService: ObservableObject {
                 agent.send(event: event)
             }
         }
+    }
+
+    private func lastAcknowledgedSequence(for conversationId: UUID) -> Int? {
+        let pendingIds = Set(
+            outgoingMessageBuffer
+                .values
+                .filter { $0.conversationId == conversationId }
+                .map { $0.payload.id }
+        )
+        return conversationStore.messages
+            .filter { $0.conversationId == conversationId && pendingIds.contains($0.id) == false }
+            .map(\.seq)
+            .max()
     }
 
     private func startAwaitingConversationAck(for responseId: String, event: MessagesSendEvent) {
@@ -279,12 +298,7 @@ final class ChatConversationService: ObservableObject {
     func handleAgentOpened() {
         guard agent.connectionState == .connected else { return }
 
-        if let conversationId = conversationStore.currentConversationId {
-            let lastSeq = conversationStore.messages.map(\.seq).max()
-            subscribe(to: conversationId, after: lastSeq)
-        } else {
-            flushBufferedMessages()
-        }
+        requestHistoryForCurrentConversation(shouldFlush: true)
     }
 
     func handleAgentClosed() {
@@ -331,6 +345,8 @@ final class ChatConversationService: ObservableObject {
                 requestHistory(for: created.conversation_id)
                 refreshComposerState()
             }
+            adoptBufferedMessages(conversationId: created.conversation_id)
+            flushBufferedMessages()
         case .conversationUpdated:
             guard let updated = event as? ConversationUpdatedEvent else { return }
             chatListService.handleConversationUpdated(updated)
@@ -345,6 +361,12 @@ final class ChatConversationService: ObservableObject {
             let snapshots = result.messages
                 .map { $0.toSnapshot() }
                 .sorted(by: ConversationStore.compareMessages)
+            let deliveredIDs = result.messages
+                .map(\.id)
+                .filter { outgoingMessageBuffer[$0] != nil }
+            if deliveredIDs.isEmpty == false {
+                discardBufferedMessages(withIDs: deliveredIDs)
+            }
             if pending.fromSeq == nil {
                 conversationStore.replaceMessages(snapshots)
             } else {
@@ -352,8 +374,10 @@ final class ChatConversationService: ObservableObject {
                     conversationStore.upsert(message)
                 }
             }
-            if let lastSeq = conversationStore.messages.map(\.seq).max() {
-                subscribe(to: result.conversation_id, after: lastSeq)
+            if let lastAckedSeq = lastAcknowledgedSequence(for: result.conversation_id) {
+                subscribe(to: result.conversation_id, after: lastAckedSeq)
+            } else {
+                subscribe(to: result.conversation_id, after: nil)
             }
             conversationStore.setState(.idle)
             conversationStore.setConversationState(.idle)
