@@ -36,7 +36,13 @@ final class AssistantService: ObservableObject {
 
     private var awaitingResponseKeys: Set<AwaitingKey> = []
     private var awaitingResponseTimeoutTasks: [AwaitingKey: Task<Void, Never>] = [:]
-    private var pendingHistoryRequestId: UUID?
+    private struct PendingHistoryRequest {
+        let id: UUID
+        let conversationId: UUID
+        let fromMessageId: UUID?
+    }
+
+    private var pendingHistoryRequest: PendingHistoryRequest?
     private var pendingConversationListRequestId: UUID?
     private var shouldRequestConversationListOnConnect = false
     private struct RequestContext {
@@ -79,6 +85,7 @@ final class AssistantService: ObservableObject {
                 self?.conversationStore.setState(.idle)
                 self?.responseAssistantMessages.removeAll()
                 self?.requestContextsByResponseId.removeAll()
+                self?.pendingHistoryRequest = nil
                 self?.pendingConversationListRequestId = nil
                 self?.conversationListStore.setState(.idle)
                 self?.hasLoadedConversationList = false
@@ -292,12 +299,17 @@ final class AssistantService: ObservableObject {
         refreshComposerState()
     }
 
-    private func requestHistory(for conversationId: UUID) {
+    private func requestHistory(for conversationId: UUID, from messageId: UUID? = nil) {
         let requestId = UUID()
-        pendingHistoryRequestId = requestId
+        pendingHistoryRequest = PendingHistoryRequest(
+            id: requestId,
+            conversationId: conversationId,
+            fromMessageId: messageId
+        )
         let event = ConversationHistoryRequestEvent(
             request_id: requestId,
-            conversation_id: conversationId
+            conversation_id: conversationId,
+            from_message_id: messageId
         )
         agent.send(event: event)
     }
@@ -313,10 +325,21 @@ final class AssistantService: ObservableObject {
     }
 
     private func handleAgentOpened() {
-        guard pendingConversationListRequestId == nil else { return }
         guard agent.connectionState == .connected else { return }
-        if hasLoadedConversationList && !shouldRequestConversationListOnConnect { return }
-        requestConversationList()
+
+        if pendingConversationListRequestId == nil {
+            if hasLoadedConversationList == false || shouldRequestConversationListOnConnect {
+                requestConversationList()
+            }
+        }
+
+        if let conversationId = conversationStore.currentConversationId {
+            let lastMessageId = conversationStore.messages.last?.id
+            subscribe(to: conversationId, after: lastMessageId)
+            if pendingHistoryRequest == nil {
+                requestHistory(for: conversationId, from: lastMessageId)
+            }
+        }
     }
 
     private func subscribe(to conversationId: UUID, after messageId: UUID?) {
@@ -361,13 +384,19 @@ final class AssistantService: ObservableObject {
             conversationListStore.upsert(ConversationSummary(dto: updated.conversation))
         case .conversationHistoryResult:
             guard let result = event as? ConversationHistoryResultEvent else { return }
-            guard result.request_id == pendingHistoryRequestId else { return }
+            guard let pending = pendingHistoryRequest, result.request_id == pending.id else { return }
+            pendingHistoryRequest = nil
             guard result.conversation_id == conversationStore.currentConversationId else { return }
-            pendingHistoryRequestId = nil
             let snapshots = result.messages
                 .map { $0.toSnapshot() }
                 .sorted(by: ConversationStore.compareMessages)
-            conversationStore.replaceMessages(snapshots)
+            if pending.fromMessageId == nil {
+                conversationStore.replaceMessages(snapshots)
+            } else {
+                for message in snapshots {
+                    conversationStore.upsert(message)
+                }
+            }
             if let lastId = conversationStore.messages.last?.id {
                 subscribe(to: result.conversation_id, after: lastId)
             }
@@ -473,6 +502,20 @@ final class AssistantService: ObservableObject {
                 cancelConversationListTimeout()
                 conversationListStore.setState(.error(err.error.humanMessage()))
                 hasLoadedConversationList = false
+                return
+            }
+            if let requestIdString = err.error.details["request_id"],
+               let requestId = UUID(uuidString: requestIdString),
+               let pending = pendingHistoryRequest,
+               requestId == pending.id,
+               err.error.details["type"] == RealtimeEventType.conversationHistoryRequest.rawValue {
+                pendingHistoryRequest = nil
+                if pending.conversationId == conversationStore.currentConversationId,
+                   conversationStore.state == .loading {
+                    clearAllAwaitingResponses()
+                    conversationStore.setState(.error(err.error.humanMessage()))
+                    refreshComposerState()
+                }
                 return
             }
             if conversationStore.state == .loading {
