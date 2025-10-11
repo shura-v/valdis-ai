@@ -275,12 +275,6 @@ final class AssistantService: ObservableObject {
                 updated.conversationId = created.conversation_id
                 requestContextsByResponseId[responseId] = updated
             }
-            if awaitingResponseKeys.contains(.newConversation) {
-                awaitingResponseKeys.remove(.newConversation)
-                cancelAwaitingTimeout(for: nil)
-                awaitingResponseKeys.insert(.existing(created.conversation_id))
-                scheduleAwaitingTimeout(for: created.conversation_id)
-            }
             conversationStore.setState(.loading)
             subscribe(to: created.conversation_id, after: nil)
             requestHistory(for: created.conversation_id)
