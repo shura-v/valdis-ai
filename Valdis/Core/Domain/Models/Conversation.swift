@@ -14,19 +14,13 @@ public enum ConversationState: Codable, Equatable, Sendable {
         case errorMessage
     }
 
-    private enum CaseName: String, Codable {
-        case idle
-        case streaming
-        case error
-    }
-
     case idle
     case streaming
     case error(String)
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let caseName = try container.decode(CaseName.self, forKey: .caseName)
+        let caseName = try container.decode(ConversationStateCase.self, forKey: .caseName)
         switch caseName {
         case .idle:
             self = .idle
@@ -42,11 +36,11 @@ public enum ConversationState: Codable, Equatable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .idle:
-            try container.encode(CaseName.idle, forKey: .caseName)
+            try container.encode(ConversationStateCase.idle, forKey: .caseName)
         case .streaming:
-            try container.encode(CaseName.streaming, forKey: .caseName)
+            try container.encode(ConversationStateCase.streaming, forKey: .caseName)
         case .error(let message):
-            try container.encode(CaseName.error, forKey: .caseName)
+            try container.encode(ConversationStateCase.error, forKey: .caseName)
             try container.encode(message, forKey: .errorMessage)
         }
     }
@@ -130,7 +124,7 @@ public extension Conversation {
     }
 }
 
-enum ConversationStateCase: String {
+enum ConversationStateCase: String, Codable {
     case idle
     case streaming
     case error
