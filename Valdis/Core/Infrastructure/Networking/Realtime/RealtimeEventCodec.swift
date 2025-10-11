@@ -17,7 +17,7 @@ enum RealtimeEventCodec {
         let envelope = try decoder.decode(EventEnvelope.self, from: data)
         switch envelope.type {
         case .error: return try ErrorEvent.fromJSON(data)
-        case .messageSend: return try MessageSendEvent.fromJSON(data)
+        case .messagesSend: return try MessagesSendEvent.fromJSON(data)
         case .conversationHistoryRequest: return try ConversationHistoryRequestEvent.fromJSON(data)
         case .sessionUpdate: return try SessionUpdateEvent.fromJSON(data)
         case .conversationsListRequest: return try ConversationsListRequestEvent.fromJSON(data)
