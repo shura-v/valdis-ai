@@ -278,9 +278,7 @@ final class AssistantService: ObservableObject {
         let now = Date()
         conversationStore.updateAssistantMessage(id: assistantMessageId, error: nil)
         conversationStore.setConversationState(.streaming, streamingMessageId: assistantMessageId)
-        if let conversationId {
-            conversationListStore.setState(.sending, for: conversationId)
-        }
+        conversationListStore.setState(.sending, for: conversationId)
         if let index = conversationStore.messages.firstIndex(where: { $0.id == context.userMessageId }) {
             let original = conversationStore.messages[index]
             conversationStore.upsert(
