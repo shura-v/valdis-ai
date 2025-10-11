@@ -6,7 +6,7 @@ data_layer:
       domain_qualified_defaults: true           # enum defaults только в виде Type.case
       examples:
         - "MessageRole.user"
-        - "MessageState.complete"
+        - "ConversationState.idle"
         - "Date()"             # функции-конструкторы ок
       ​sentinels:
         uuid_null: "00000000-0000-0000-0000-000000000000"
@@ -20,6 +20,6 @@ data_layer:
       - Пример:
         model:
           stateRaw: String
-          state: MessageState { get/set через stateRaw }
+          state: ConversationState { get/set через stateRaw }
       - Во всех SwiftData моделях enum-поля должны иметь raw-поля для хранения и вычисляемые свойства для доступа.
-      - В #Predicate и FetchDescriptor использовать только raw-поля (например, $0.stateRaw == MessageState.streaming.rawValue)
+      - В #Predicate и FetchDescriptor использовать только raw-поля (например, $0.stateRaw == ConversationStateCase.streaming.rawValue)

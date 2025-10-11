@@ -25,7 +25,6 @@ actor MessageRepo {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.text = value.text
-            existing.state = value.state
             existing.role = value.role
             existing.createdAt = value.createdAt
             existing.updatedAt = value.updatedAt
@@ -68,19 +67,6 @@ actor MessageRepo {
         var descriptor = fetch
         descriptor.fetchLimit = 1
         return try modelContext.fetch(descriptor).first?.toSnapshot()
-    }
-
-    func markStreamingAsCancelled() async throws {
-        let streamingState = MessageState.streaming.rawValue
-        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.stateRaw == streamingState })
-        let streaming = try modelContext.fetch(fetch)
-        guard streaming.isEmpty == false else { return }
-        let now = Date()
-        for message in streaming {
-            message.state = .cancelled
-            message.updatedAt = now
-        }
-        try modelContext.save()
     }
 
     func deleteConversation(_ id: UUID) async throws {

@@ -38,8 +38,6 @@ final class RealtimeServerManager {
             app.http.server.configuration.hostname = "127.0.0.1" // loopback
             app.http.server.configuration.port = port
 
-            try await deps.messages.markStreamingAsCancelled()
-
             let routes = RealtimeRoutes(
                 deps: deps,
                 selection: selection,

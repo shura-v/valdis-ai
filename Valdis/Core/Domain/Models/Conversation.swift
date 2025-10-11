@@ -8,6 +8,50 @@
 import Foundation
 import SwiftData
 
+public enum ConversationState: Codable, Equatable, Sendable {
+    private enum CodingKeys: CodingKey {
+        case caseName
+        case errorMessage
+    }
+
+    private enum CaseName: String, Codable {
+        case idle
+        case streaming
+        case error
+    }
+
+    case idle
+    case streaming
+    case error(String)
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let caseName = try container.decode(CaseName.self, forKey: .caseName)
+        switch caseName {
+        case .idle:
+            self = .idle
+        case .streaming:
+            self = .streaming
+        case .error:
+            let message = try container.decode(String.self, forKey: .errorMessage)
+            self = .error(message)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .idle:
+            try container.encode(CaseName.idle, forKey: .caseName)
+        case .streaming:
+            try container.encode(CaseName.streaming, forKey: .caseName)
+        case .error(let message):
+            try container.encode(CaseName.error, forKey: .caseName)
+            try container.encode(message, forKey: .errorMessage)
+        }
+    }
+}
+
 @Model
 public final class Conversation {
     public var id: UUID = UUID.null
@@ -17,16 +61,48 @@ public final class Conversation {
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     public var lastActivityAt: Date = Date()
 
+    public var stateRaw: String = ConversationStateCase.idle.rawValue
+    public var stateErrorMessage: String? = nil
+
+    public var state: ConversationState {
+        get {
+            guard let stored = ConversationStateCase(rawValue: stateRaw) else { return .idle }
+            switch stored {
+            case .idle:
+                return .idle
+            case .streaming:
+                return .streaming
+            case .error:
+                return .error(stateErrorMessage ?? "Unknown error")
+            }
+        }
+        set {
+            switch newValue {
+            case .idle:
+                stateRaw = ConversationStateCase.idle.rawValue
+                stateErrorMessage = nil
+            case .streaming:
+                stateRaw = ConversationStateCase.streaming.rawValue
+                stateErrorMessage = nil
+            case .error(let message):
+                stateRaw = ConversationStateCase.error.rawValue
+                stateErrorMessage = message
+            }
+        }
+    }
+
     public init(
         id: UUID = UUID(),
         title: String? = nil,
         createdAt: Date = Date(),
-        lastActivityAt: Date = Date()
+        lastActivityAt: Date = Date(),
+        state: ConversationState = .idle
     ) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
+        self.state = state
     }
 
     public func markActivity(at date: Date = Date()) {
@@ -39,6 +115,7 @@ public struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let title: String?
     public let createdAt: Date
     public let lastActivityAt: Date
+    public let state: ConversationState
 }
 
 public extension Conversation {
@@ -47,7 +124,14 @@ public extension Conversation {
             id: self.id,
             title: self.title,
             createdAt: self.createdAt,
-            lastActivityAt: self.lastActivityAt
+            lastActivityAt: self.lastActivityAt,
+            state: self.state
         )
     }
+}
+
+private enum ConversationStateCase: String {
+    case idle
+    case streaming
+    case error
 }

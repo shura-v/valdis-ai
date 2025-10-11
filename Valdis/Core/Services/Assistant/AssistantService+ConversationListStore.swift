@@ -32,6 +32,13 @@ extension AssistantService {
             conversations.sort(by: Self.compare)
         }
 
+        func setState(_ state: ConversationSummary.UIState, for conversationId: UUID) {
+            guard let index = conversations.firstIndex(where: { $0.id == conversationId }) else { return }
+            if conversations[index].state != state {
+                conversations[index].state = state
+            }
+        }
+
         func remove(_ id: UUID) {
             conversations.removeAll(where: { $0.id == id })
         }

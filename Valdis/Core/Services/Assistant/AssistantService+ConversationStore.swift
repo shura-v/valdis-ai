@@ -14,6 +14,8 @@ extension AssistantService {
         @Published private(set) var state: State = .idle
         @Published private(set) var currentConversationId: UUID?
         @Published private(set) var messages: [MessageSnapshot] = []
+        @Published private(set) var conversationState: ConversationState = .idle
+        @Published private(set) var streamingAssistantMessageId: UUID?
 
         func setState(_ newValue: State) {
             guard state != newValue else { return }
@@ -34,6 +36,15 @@ extension AssistantService {
             messages.removeAll(keepingCapacity: false)
         }
 
+        func setConversationState(_ newValue: ConversationState, streamingMessageId: UUID? = nil) {
+            if conversationState != newValue {
+                conversationState = newValue
+            }
+            if streamingAssistantMessageId != streamingMessageId {
+                streamingAssistantMessageId = streamingMessageId
+            }
+        }
+
         func upsert(_ message: MessageSnapshot) {
             if let index = messages.firstIndex(where: { $0.id == message.id }) {
                 messages[index] = message
@@ -51,16 +62,14 @@ extension AssistantService {
                 conversationId: original.conversationId,
                 role: original.role,
                 text: text,
-                state: original.state,
                 createdAt: original.createdAt,
                 updatedAt: Date(),
                 error: original.error
             )
         }
 
-        func updateAssistantMessageState(
+        func updateAssistantMessage(
             id messageId: UUID,
-            state: MessageState,
             text: String? = nil,
             error: MessageError? = nil
         ) {
@@ -71,7 +80,6 @@ extension AssistantService {
                 conversationId: original.conversationId,
                 role: original.role,
                 text: text ?? original.text,
-                state: state,
                 createdAt: original.createdAt,
                 updatedAt: Date(),
                 error: error
@@ -87,24 +95,15 @@ extension AssistantService {
                 conversationId: original.conversationId,
                 role: original.role,
                 text: original.text,
-                state: .error,
                 createdAt: original.createdAt,
                 updatedAt: Date(),
                 error: error
             )
+            setConversationState(.error(error.message), streamingMessageId: nil)
         }
 
         var latestAssistantMessage: MessageSnapshot? {
             messages.last(where: { $0.role == .assistant })
-        }
-
-        var latestAssistantMessageIsStreaming: Bool {
-            latestAssistantMessage?.state == .streaming
-        }
-
-        var currentStreamingAssistantMessageId: UUID? {
-            guard let message = latestAssistantMessage, message.state == .streaming else { return nil }
-            return message.id
         }
 
         static func compareMessages(_ lhs: MessageSnapshot, _ rhs: MessageSnapshot) -> Bool {
