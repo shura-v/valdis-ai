@@ -63,6 +63,25 @@ actor MessageRepo {
         return all.filter { $0.seq > seq }
     }
 
+    func latestMessages(conversationId: UUID, limit: Int) async throws -> [MessageSnapshot] {
+        var fetch = FetchDescriptor<Message>(
+            predicate: #Predicate { $0.conversationId == conversationId },
+            sortBy: [
+                SortDescriptor(\.seq, order: .reverse),
+                SortDescriptor(\.id, order: .reverse)
+            ]
+        )
+        fetch.fetchLimit = limit
+        var records = try modelContext.fetch(fetch)
+        if records.contains(where: { $0.seq == 0 }) {
+            records = try assignSequences(conversationId: conversationId)
+            records.sort(by: Self.compareBySequence)
+            return Array(records.suffix(limit)).map { $0.toSnapshot() }
+        }
+        records.sort(by: Self.compareBySequence)
+        return Array(records.suffix(limit)).map { $0.toSnapshot() }
+    }
+
     func latestAssistant(conversationId: UUID) async throws -> MessageSnapshot? {
         let assistantRaw = MessageRole.assistant.rawValue
         let fetch = FetchDescriptor<Message>(

@@ -104,4 +104,16 @@ actor ConversationRepo {
             try modelContext.save()
         }
     }
+
+    public func resetStreamingStates() async throws {
+        let fetch = FetchDescriptor<Conversation>(
+            predicate: #Predicate { $0.stateRaw == ConversationStateCase.streaming.rawValue }
+        )
+        let conversations = try modelContext.fetch(fetch)
+        guard conversations.isEmpty == false else { return }
+        for conversation in conversations {
+            conversation.state = .idle
+        }
+        try modelContext.save()
+    }
 }
