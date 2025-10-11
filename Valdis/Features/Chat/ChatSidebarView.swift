@@ -21,16 +21,5 @@ struct ChatSidebarView: View {
         }
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(sidebarBackground)
-    }
-
-    private var sidebarBackground: some View {
-        #if os(macOS)
-            VisualEffectBackground(material: .sidebar, blendingMode: .withinWindow)
-                .overlay(Color(nsColor: .windowBackgroundColor).opacity(0.5))
-        #else
-            VisualEffectBackground(style: .systemMaterial)
-                .overlay(Color(uiColor: .systemBackground).opacity(0.5))
-        #endif
     }
 }
