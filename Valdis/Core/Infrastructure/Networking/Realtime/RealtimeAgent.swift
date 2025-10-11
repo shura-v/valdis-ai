@@ -100,11 +100,17 @@ final class RealtimeAgent: NSObject, ObservableObject {
     }
 
     func send(event: RealtimeEvent) {
-        guard let text = try? RealtimeEventCodec.encodeString(event) else { return }
-        task?.send(.string(text)) { error in
-            if let error = error {
-                print("Send error: \(error)")
+        do {
+            let eventType = eventTypeName(for: event)
+            let text = try RealtimeEventCodec.encodeString(event)
+            log.debug("Sending event: \(eventType, privacy: .public) -> \(text, privacy: .public)")
+            task?.send(.string(text)) { [log, eventType] error in
+                if let error {
+                    log.error("Failed to send event \(eventType, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
             }
+        } catch {
+            log.error("Failed to encode event \(self.eventTypeName(for: event), privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -179,16 +185,21 @@ final class RealtimeAgent: NSObject, ObservableObject {
                 case .success(let message):
                     switch message {
                     case .string(let text):
-                        if let data = text.data(using: .utf8),
-                           let event = try? RealtimeEventCodec.decode(data) {
+                        if let data = text.data(using: .utf8) {
+                            do {
+                                let event = try RealtimeEventCodec.decode(data)
+                                self.log.debug("Received event (string): \(self.eventTypeName(for: event), privacy: .public)")
                             // First, try to satisfy a pending emitWithAck waiter
                             if !self.ackWaiters.isEmpty {
                                 for (key, w) in self.ackWaiters { // copy-safe iteration
                                     if w.match(event) {
                                         self.ackWaiters.removeValue(forKey: key)
+                                        self.log.debug("Matched ack waiter for event: \(self.eventTypeName(for: event), privacy: .public)")
                                         if let err = w.mapError(event) {
+                                            self.log.debug("Ack waiter mapped error for event: \(self.eventTypeName(for: event), privacy: .public)")
                                             w.cont.resume(throwing: err)
                                         } else {
+                                            self.log.debug("Ack waiter satisfied by event: \(self.eventTypeName(for: event), privacy: .public)")
                                             w.cont.resume(returning: event)
                                         }
                                         self.listen()
@@ -197,18 +208,26 @@ final class RealtimeAgent: NSObject, ObservableObject {
                                 }
                             }
                             // Otherwise, forward to general callback
+                            self.log.debug("Dispatching event to onEvent handler: \(self.eventTypeName(for: event), privacy: .public)")
                             self.onEvent?(event)
+                        } catch {
+                            self.log.error("Failed to decode string event: \(error.localizedDescription, privacy: .public)")
                         }
                     case .data(let data):
-                        if let event = try? RealtimeEventCodec.decode(data) {
+                        do {
+                            let event = try RealtimeEventCodec.decode(data)
+                            self.log.debug("Received event (data): \(self.eventTypeName(for: event), privacy: .public)")
                             // First, try to satisfy a pending emitWithAck waiter
                             if !self.ackWaiters.isEmpty {
                                 for (key, w) in self.ackWaiters { // copy-safe iteration
                                     if w.match(event) {
                                         self.ackWaiters.removeValue(forKey: key)
+                                        self.log.debug("Matched ack waiter for event: \(self.eventTypeName(for: event), privacy: .public)")
                                         if let err = w.mapError(event) {
+                                            self.log.debug("Ack waiter mapped error for event: \(self.eventTypeName(for: event), privacy: .public)")
                                             w.cont.resume(throwing: err)
                                         } else {
+                                            self.log.debug("Ack waiter satisfied by event: \(self.eventTypeName(for: event), privacy: .public)")
                                             w.cont.resume(returning: event)
                                         }
                                         self.listen()
@@ -217,7 +236,10 @@ final class RealtimeAgent: NSObject, ObservableObject {
                                 }
                             }
                             // Otherwise, forward to general callback
+                            self.log.debug("Dispatching event to onEvent handler: \(self.eventTypeName(for: event), privacy: .public)")
                             self.onEvent?(event)
+                        } catch {
+                            self.log.error("Failed to decode data event: \(error.localizedDescription, privacy: .public)")
                         }
                     @unknown default:
                         break
@@ -226,6 +248,10 @@ final class RealtimeAgent: NSObject, ObservableObject {
                 }
             }
         }
+    }
+
+    private func eventTypeName(for event: RealtimeEvent) -> String {
+        type(of: event).eventType.rawValue
     }
 
     func connect(url: URL) {
