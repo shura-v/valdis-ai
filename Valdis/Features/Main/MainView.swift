@@ -50,6 +50,7 @@ struct MainView: View {
                             isSidebarPresented = false
                         }
                     })
+                    .toolbar { sidebarToolbar }
                     .navigationTitle("Valdis")
                     #if os(iOS)
                         .navigationBarTitleDisplayMode(.inline)
@@ -86,7 +87,8 @@ struct MainView: View {
     private var regularLayout: some View {
         // iPad/macOS: split view
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            ChatSidebarView()  // На iPad/macOS не нужно закрывать sidebar
+            ChatSidebarView()
+                .toolbar { sidebarToolbar }
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
         } detail: {
             ChatInterfaceView()
@@ -120,22 +122,22 @@ struct MainView: View {
                 }
             }
     }
+    
+    private var sidebarToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .automatic) {
+            newChatButton
+        }
+    }
 
     private var toolbar: some ToolbarContent {
         Group {
             #if os(iOS)
-            
             ToolbarItemGroup(placement: .navigationBarLeading) {
                 #if os(iOS)
                     if horizontalSizeClass == .compact {
                         CompactSidebarToggleButton(isSidebarPresented: $isSidebarPresented)
                     }
                 #endif
-                newChatButton
-            }
-            #else
-            ToolbarItemGroup(placement: .navigation) {
-                newChatButton
             }
             #endif
             
@@ -195,3 +197,4 @@ struct MainView: View {
         chatConversationService.setConversationId(nil)
     }
 }
+

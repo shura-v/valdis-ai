@@ -14,7 +14,7 @@ struct NewChatButton: View {
     
     var body: some View {
         Button(action: action) {
-            Label("New chat", systemImage: "plus")
+            Label("New chat", systemImage: "square.and.pencil")
                 .labelStyle(.iconOnly)
         }
         .accessibilityLabel("New chat")
