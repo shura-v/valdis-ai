@@ -43,6 +43,27 @@ actor ConversationRepo {
         return conversation.id
     }
 
+    public func create(
+        id: UUID,
+        title: String? = nil,
+        createdAt: Date = Date(),
+        state: ConversationState = .idle
+    ) async throws {
+        if try await find(id) != nil {
+            return
+        }
+
+        let conversation = Conversation(
+            id: id,
+            title: title,
+            createdAt: createdAt,
+            lastActivityAt: createdAt,
+            state: state
+        )
+        modelContext.insert(conversation)
+        try modelContext.save()
+    }
+
     @discardableResult
     public func rename(_ id: UUID, title: String?) async throws -> ConversationSnapshot? {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
