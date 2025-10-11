@@ -13,11 +13,13 @@ private struct InnerWidthKey: PreferenceKey {
 struct ChatConversationView: View {
     let messages: [MessageSnapshot]
     let assistantState: AssistantService.State
+    let inferenceState: ConversationState
+    let streamingAssistantMessageId: UUID?
     let availableWidth: CGFloat
     let availableHeight: CGFloat
     let onRetry: (MessageSnapshot) -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
-    @State private var streamingAssistantMessageId: MessageSnapshot.ID?
+    @State private var trackedStreamingAssistantMessageId: MessageSnapshot.ID?
     @State private var outerWidth: CGFloat = 0
     @State private var innerWidth: CGFloat = 0
 
@@ -74,10 +76,11 @@ struct ChatConversationView: View {
                         Color.clear.preference(key: InnerWidthKey.self, value: g.size.width)
                     }
                 )
-                .onChange(of: messages.last?.state) { previousState, newState in
-                    handleStreamingStateChange(previousState: previousState, newState: newState, proxy: proxy)
+                .onChange(of: streamingAssistantMessageId) { previous, newValue in
+                    handleStreamingStateChange(previousId: previous, newId: newValue, proxy: proxy)
                 }
                 .onAppear {
+                    trackedStreamingAssistantMessageId = streamingAssistantMessageId
                     Task {
                         proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                     }
@@ -99,6 +102,7 @@ struct ChatConversationView: View {
                 ChatMessageRowView(
                     message: message,
                     containerWidth: availableWidth,
+                    isStreaming: isStreaming(message: message),
                     onRetry: { onRetry(message) }
                 )
                 .frame(minHeight: streamingMinHeight(for: message))
@@ -108,27 +112,22 @@ struct ChatConversationView: View {
     }
 
     private func streamingMinHeight(for message: MessageSnapshot) -> CGFloat? {
-        guard streamingAssistantMessageId == message.id else { return nil }
+        guard trackedStreamingAssistantMessageId == message.id else { return nil }
         return max(availableHeight - 100, 0)
     }
 
-    private func handleStreamingStateChange(
-        previousState: MessageState?,
-        newState: MessageState?,
-        proxy: ScrollViewProxy
-    ) {
-        guard let lastMessage = messages.last,
-            lastMessage.role == .assistant
-        else {
-            streamingAssistantMessageId = nil
-            return
+    private func handleStreamingStateChange(previousId: UUID?, newId: UUID?, proxy: ScrollViewProxy) {
+        if previousId != newId, let newId {
+            trackedStreamingAssistantMessageId = newId
+            proxy.scrollTo(newId, anchor: .bottom)
+        } else if newId == nil {
+            trackedStreamingAssistantMessageId = nil
         }
+    }
 
-        if newState == .streaming, previousState != .streaming {
-            streamingAssistantMessageId = lastMessage.id
-            proxy.scrollTo(lastMessage.id, anchor: .bottom)
-        } else if newState != .streaming {
-            streamingAssistantMessageId = nil
-        }
+    private func isStreaming(message: MessageSnapshot) -> Bool {
+        guard message.role == .assistant else { return false }
+        guard inferenceState == .streaming else { return false }
+        return trackedStreamingAssistantMessageId == message.id
     }
 }
