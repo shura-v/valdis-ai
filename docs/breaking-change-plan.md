@@ -57,9 +57,13 @@ and server engineers to coordinate the release.
    placeholder updates).
 8. Server invokes `GraphRunner` with only `conversationId` and `currentInferenceId`. The runner loads the latest ten
    conversation messages across both roles from storage for inference.
-9. On completion, the server verifies the result still matches `currentInferenceId`. If it does not, drop the output and exit.
-10. On inference error, update the conversation to `state: .error(message)` and broadcast `conversation.updated` with the error.
-11. On success, persist the assistant response (`role = assistant`) and emit `message.created` for it.
-12. In both success and error cases, finalize by setting `currentInferenceId = nil`.
+9. On completion, the server verifies the result still matches `currentInferenceId`. If it does not, drop the output and exit;
+   when doing so, ensure the conversation is returned to `state: .idle` if no newer inference remains in-flight so the UI does not
+   remain stuck in the streaming state.
+10. On inference error, update the conversation to `state: .error(message)` and broadcast `conversation.updated` with the
+    error (the conversation stays in the error state until the user sends new input).
+11. On success, persist the assistant response (`role = assistant`), emit `message.created` for it, and broadcast
+    `conversation.updated { conversationId, state: .idle }` so the UI exits streaming mode.
+12. After the terminal state has been communicated (idle or error), finalize by setting `currentInferenceId = nil`.
 
 Each item above should be tracked as a dedicated sub-task so the team can implement, test, and review the changes incrementally.
