@@ -68,7 +68,7 @@ struct ChatListView: View {
                 emptyState
             }
         } else {
-            ScrollView {
+            ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(conversations, id: \.id) { conversation in
                         ChatListRow(
