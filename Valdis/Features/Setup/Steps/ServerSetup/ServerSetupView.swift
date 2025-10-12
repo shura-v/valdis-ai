@@ -271,7 +271,9 @@ struct ServerSetupView: View {
     private var localStatusIndicator: some View {
         switch realtimeConnection.status {
         case .idle:
-            EmptyView()
+            Label("Server is running ✨", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .contentTransition(.opacity)
         case .connecting:
             HStack(spacing: 6) {
                 ProgressView()
