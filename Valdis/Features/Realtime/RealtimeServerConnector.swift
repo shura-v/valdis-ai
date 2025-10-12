@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Logging
 
 
 struct RealtimeServerConnector<Content: View>: View {
@@ -13,9 +14,11 @@ struct RealtimeServerConnector<Content: View>: View {
     @ObservedObject private var context: RealtimeServerConnectionContext
     private let realtimeServer: RealtimeServerManager
     private let content: () -> Content
+    private let log = Logger(label: "RealtimeServerConnector")
 
-    @State private var isConnecting = false
     @State private var connectNonce: Int = 0
+    @State private var activeTransition: ActiveTransition?
+    @State private var lastCompletedTransitionID: UUID?
 
     init(
         server: RealtimeServerManager,
@@ -47,29 +50,170 @@ struct RealtimeServerConnector<Content: View>: View {
 
     @MainActor
     private func connectIfNeeded() async {
-        if isConnecting { return }
-        isConnecting = true
-        defer { isConnecting = false }
+        guard !Task.isCancelled else { return }
 
-        let usingLocal = deps.settings.isUsingLocalRealtimeServer
-        if usingLocal {
-            let port = deps.settings.realtimeLocalServerPort
+        let desiredMode = makeDesiredMode()
+        log.info("connectIfNeeded invoked -> desired \(desiredMode.logDescription)")
 
-            context.setConnecting(attemptedPort: port)
+        if let activeTransition {
+            log.info("cancelling transition to \(activeTransition.mode.logDescription) in favour of \(desiredMode.logDescription)")
+            activeTransition.task.cancel()
+            let result = await activeTransition.task.value
+            finalizeTransition(id: activeTransition.id, mode: activeTransition.mode, result: result)
+
+            if Task.isCancelled {
+                return
+            }
+        }
+
+        let transitionID = UUID()
+        log.info("starting transition to \(desiredMode.logDescription)")
+        let task = Task<TransitionResult, Never> {
+            await performTransition(to: desiredMode)
+        }
+
+        activeTransition = ActiveTransition(id: transitionID, mode: desiredMode, task: task)
+
+        let result = await task.value
+        finalizeTransition(id: transitionID, mode: desiredMode, result: result)
+    }
+
+    @MainActor
+    private func makeDesiredMode() -> ConnectionMode {
+        if deps.settings.isUsingLocalRealtimeServer {
+            return .local(port: deps.settings.realtimeLocalServerPort)
+        }
+
+        return .remote(
+            host: deps.settings.realtimeRemoteServerHost,
+            port: deps.settings.realtimeRemoteServerPort
+        )
+    }
+
+    private func performTransition(to mode: ConnectionMode) async -> TransitionResult {
+        switch mode {
+        case let .local(port):
+            await MainActor.run {
+                context.setConnecting(attemptedPort: port)
+                log.info("requesting local server restart on port \(port)")
+            }
 
             do {
+                try Task.checkCancellation()
                 try await realtimeServer.restart(port: port)
-                guard !Task.isCancelled else { return }
-                context.setIdle()
+                try Task.checkCancellation()
+
+                await MainActor.run {
+                    log.info("local restart completed on port \(port)")
+                    context.setConnected(port: port)
+                }
+                return .succeeded
+            } catch is CancellationError {
+                await MainActor.run {
+                    log.info("local restart cancelled; resetting state")
+                    context.setIdle()
+                }
+                return .cancelled
             } catch {
-                guard !Task.isCancelled else { return }
-                context.setError(error, attemptedPort: port)
+                await MainActor.run {
+                    log.error("local restart failed with error: \(String(describing: error))")
+                    context.setError(error, attemptedPort: port)
+                }
+                return .failed(error)
             }
+
+        case let .remote(host, port):
+            await MainActor.run {
+                let currentPort = context.lastAttemptPort ?? deps.settings.realtimeLocalServerPort
+                context.setDisconnecting(currentPort: currentPort)
+                let hostDescription = host.isEmpty ? "<empty>" : host
+                log.info("transitioning to remote host=\(hostDescription) port=\(port); shutting down local server")
+            }
+
+            do {
+                try Task.checkCancellation()
+                await realtimeServer.shutdown()
+                try Task.checkCancellation()
+
+                await MainActor.run {
+                    let hostDescription = host.isEmpty ? "<empty>" : host
+                    log.info("finished local shutdown for remote host=\(hostDescription) port=\(port)")
+                    context.setIdle()
+                }
+                return .succeeded
+            } catch is CancellationError {
+                await MainActor.run {
+                    log.info("remote transition cancelled; resetting state")
+                    context.setIdle()
+                }
+                return .cancelled
+            } catch {
+                await MainActor.run {
+                    log.error("remote transition failed with error: \(String(describing: error))")
+                    context.setError(error, attemptedPort: nil)
+                }
+                return .failed(error)
+            }
+        }
+    }
+
+    @MainActor
+    private func finalizeTransition(id: UUID, mode: ConnectionMode, result: TransitionResult) {
+        if lastCompletedTransitionID == id {
             return
         }
 
-        await realtimeServer.shutdown()
-        guard !Task.isCancelled else { return }
-        context.setIdle()
+        let isActiveTransition = activeTransition?.id == id
+        let hasSupersedingTransition = activeTransition != nil && !isActiveTransition
+
+        if hasSupersedingTransition {
+            log.info("ignoring completion for superseded transition \(mode.logDescription)")
+            lastCompletedTransitionID = id
+            return
+        }
+
+        if isActiveTransition {
+            activeTransition = nil
+        }
+
+        switch result {
+        case .succeeded:
+            log.info("transition to \(mode.logDescription) completed successfully")
+        case .cancelled:
+            log.info("transition to \(mode.logDescription) ended due to cancellation")
+        case let .failed(error):
+            log.error("transition to \(mode.logDescription) ended with error: \(String(describing: error))")
+        }
+
+        lastCompletedTransitionID = id
+    }
+}
+
+extension RealtimeServerConnector {
+    private enum ConnectionMode: Equatable {
+        case local(port: Int)
+        case remote(host: String, port: Int)
+
+        var logDescription: String {
+            switch self {
+            case let .local(port):
+                return "local(port: \(port))"
+            case let .remote(host, port):
+                let hostDescription = host.isEmpty ? "<empty>" : host
+                return "remote(host: \(hostDescription), port: \(port))"
+            }
+        }
+    }
+
+    private enum TransitionResult {
+        case succeeded
+        case failed(Error)
+        case cancelled
+    }
+
+    private struct ActiveTransition {
+        let id: UUID
+        let mode: ConnectionMode
+        let task: Task<TransitionResult, Never>
     }
 }

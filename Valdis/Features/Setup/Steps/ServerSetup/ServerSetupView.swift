@@ -184,7 +184,7 @@ struct ServerSetupView: View {
                 .animation(.easeInOut(duration: 0.2), value: realtimeConnection.status)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("We recommend Tailscale to access your Realtime server from iPhone or another Mac.")
+                    Text("We recommend Tailscale to access your Realtime server from iPhone, iPad or another Mac.")
                         .foregroundStyle(.secondary)
                     Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
                         .foregroundStyle(.secondary)
@@ -271,7 +271,9 @@ struct ServerSetupView: View {
     private var localStatusIndicator: some View {
         switch realtimeConnection.status {
         case .idle:
-            EmptyView()
+            Label("Server is stopped", systemImage: "pause.circle.fill")
+                .foregroundStyle(.secondary)
+                .contentTransition(.opacity)
         case .connecting:
             HStack(spacing: 6) {
                 ProgressView()
@@ -281,6 +283,19 @@ struct ServerSetupView: View {
                     .foregroundStyle(.secondary)
             }
             .contentTransition(.opacity)
+        case .disconnecting:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                Text("Stopping server…")
+                    .foregroundStyle(.secondary)
+            }
+            .contentTransition(.opacity)
+        case .connected:
+            Label("Server is running ✨", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .contentTransition(.opacity)
         case .error:
             VStack(alignment: .leading, spacing: 4) {
                 if let primary = localPrimaryErrorText {
@@ -345,7 +360,7 @@ struct ServerSetupView: View {
     }
 
     private var canSubmitLocal: Bool {
-        if realtimeConnection.status == .connecting { return false }
+        if realtimeConnection.status == .connecting || realtimeConnection.status == .disconnecting { return false }
         return hasPendingLocalChanges || realtimeConnection.status == .error
     }
 
@@ -389,7 +404,7 @@ struct ServerSetupView: View {
     private var baseValidity: Bool {
         switch mode {
         case .local:
-            return validateLocalPort() != nil && realtimeConnection.status == .idle
+            return validateLocalPort() != nil && realtimeConnection.status == .connected
         case .remote:
             return remoteStatus == .ok
         }

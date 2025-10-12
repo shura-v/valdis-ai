@@ -7,7 +7,7 @@
 
 import Foundation
 import Observation
-import os
+import Logging
 
 /// Абстракция настроек приложения для DI/моков
 @MainActor
@@ -27,7 +27,7 @@ protocol AppSettingsType: AnyObject {
 final class AppSettings: AppSettingsType {
     @ObservationIgnored private let defaults: DefaultsService
     static let shared = AppSettings(defaults: UserDefaultsService())
-    private static let log = Logger(subsystem: "Valdis", category: "AppSettings")
+    private static let log = Logger(label: "AppSettings")
 
     var isFirstLaunch: Bool { didSet { defaults.set(isFirstLaunch, forKey: .isFirstLaunch) } }
     var isInitialSetupComplete: Bool {
@@ -74,7 +74,7 @@ final class AppSettings: AppSettingsType {
 
     private func makeRealtimeWebSocketURL(base: String, port: Int?, apiPath: String) -> URL? {
         let raw = base.trimmingCharacters(in: .whitespacesAndNewlines)
-        AppSettings.log.debug("WS build START raw=\(raw, privacy: .public) portArg=\(String(describing: port), privacy: .public)")
+        AppSettings.log.debug("WS build START raw=\(raw) portArg=\(String(describing: port))")
         guard !raw.isEmpty else {
             AppSettings.log.error("WS build FAIL: empty base")
             return nil
@@ -83,7 +83,7 @@ final class AppSettings: AppSettingsType {
         // Parse once: if there's no scheme, prefix a placeholder to let URLComponents split host/port/path
         let parseTarget = raw.contains("://") ? raw : ("placeholder://" + raw)
         guard let parsed = URLComponents(string: parseTarget) else {
-            AppSettings.log.error("WS build FAIL: cannot parse base=\(raw, privacy: .public)")
+            AppSettings.log.error("WS build FAIL: cannot parse base=\(raw)")
             return nil
         }
 
@@ -92,7 +92,7 @@ final class AppSettings: AppSettingsType {
         let embeddedPort = parsed.port
 
         guard !host.isEmpty else {
-            AppSettings.log.error("WS build FAIL: missing host for base=\(raw, privacy: .public)")
+            AppSettings.log.error("WS build FAIL: missing host for base=\(raw)")
             return nil
         }
 
@@ -110,9 +110,9 @@ final class AppSettings: AppSettingsType {
 
         let url = comps.url
         if let url {
-            AppSettings.log.debug("WS build OK host=\(host, privacy: .public) local=\(local) scheme=\(finalScheme) port=\(finalPort) url=\(url.absoluteString, privacy: .public)")
+            AppSettings.log.debug("WS build OK host=\(host) local=\(local) scheme=\(finalScheme) port=\(finalPort) url=\(url.absoluteString)")
         } else {
-            AppSettings.log.error("WS build FAIL: components -> nil URL for host=\(host, privacy: .public) scheme=\(finalScheme) port=\(finalPort) path=\(comps.path, privacy: .public)")
+            AppSettings.log.error("WS build FAIL: components -> nil URL for host=\(host) scheme=\(finalScheme) port=\(finalPort) path=\(comps.path)")
         }
         return url
     }

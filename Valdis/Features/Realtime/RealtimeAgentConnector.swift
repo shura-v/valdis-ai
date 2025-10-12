@@ -19,6 +19,8 @@ struct RealtimeAgentConnector<Content: View>: View {
         switch connection.status {
         case .idle: statusKey = "idle"
         case .connecting: statusKey = "connecting"
+        case .disconnecting: statusKey = "disconnecting"
+        case .connected: statusKey = "connected"
         case .error: statusKey = "error"
         }
         return "\(urlKey)|\(statusKey)"
@@ -27,7 +29,12 @@ struct RealtimeAgentConnector<Content: View>: View {
     var body: some View {
         content()
             .task(id: taskKey) {
-                guard connection.status == .idle, let url = deps.settings.realtimeWebSocketURL else {
+                guard let url = deps.settings.realtimeWebSocketURL else {
+                    realtimeAgent.disconnect()
+                    return
+                }
+
+                if deps.settings.isUsingLocalRealtimeServer, connection.status != .connected {
                     realtimeAgent.disconnect()
                     return
                 }

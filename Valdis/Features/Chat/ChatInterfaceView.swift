@@ -32,7 +32,7 @@ struct ChatInterfaceView: View {
             #endif
         }
         .onChange(of: realtimeConnection.status) { _, newStatus in
-            if newStatus == .idle {
+            if newStatus == .connected {
                 chatListService.loadConversationListIfNeeded()
                 chatConversationService.requestHistoryForCurrentConversation(shouldFlush: true)
             }
