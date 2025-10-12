@@ -53,7 +53,7 @@ struct MainView: View {
                     .toolbar { sidebarToolbar }
                     .navigationTitle(AppEnvironment.shared.appName)
                     #if os(iOS)
-                        //                    .navigationBarTitleDisplayMode(.inline)
+                        .navigationBarTitleDisplayMode(.inline)
                     #endif
                 }
                 .frame(width: sidebarWidth)
@@ -89,11 +89,9 @@ struct MainView: View {
         // iPad/macOS: split view
         NavigationSplitView(columnVisibility: $columnVisibility) {
             #if os(macOS)
-                ZStack {
-                    Backdrop {
-                        ChatSidebarView()
-                            .background(Color.clear)
-                    }
+                Backdrop {
+                    ChatSidebarView()
+                        .background(Color.clear)
                 }
                 .toolbar { sidebarToolbar }
                 .navigationSplitViewStyle(.automatic)
