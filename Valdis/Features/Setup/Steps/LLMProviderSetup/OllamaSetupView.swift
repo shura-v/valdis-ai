@@ -28,9 +28,7 @@ struct OllamaSetupView: View {
 
             Spacer()
 
-            if vm.status == .fail {
-                self.footer
-            }
+            self.footer
         }
         .task(id: vm.isChecking) {
             if vm.isChecking {
@@ -131,11 +129,13 @@ struct OllamaSetupView: View {
     }
 
     var footer: some View {
-        SetupFooterView {
-            SetupFooterText("Valdis needs a computer running Ollama.")
+        let appName = AppEnvironment.shared.appName
+        
+        return SetupFooterView {
+            SetupFooterText("\(appName) needs an OpenAI-compatible API server. Today, \(appName) supports Ollama.")
 
             #if os(macOS)
-                SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")
+                SetupFooterText("On this Mac: install and run Ollama server locally, then press “Poke”.")
             #endif
 
             SetupFooterText("On another Mac/PC: keep Ollama running and enter its address here.")

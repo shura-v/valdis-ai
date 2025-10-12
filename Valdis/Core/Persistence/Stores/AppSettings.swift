@@ -6,8 +6,8 @@
 //
 
 import Foundation
-import Observation
 import Logging
+import Observation
 
 /// Абстракция настроек приложения для DI/моков
 @MainActor
@@ -33,10 +33,18 @@ final class AppSettings: AppSettingsType {
     var isInitialSetupComplete: Bool {
         didSet { defaults.set(isInitialSetupComplete, forKey: .isInitialSetupComplete) }
     }
-    var isUsingLocalRealtimeServer: Bool { didSet { defaults.set(isUsingLocalRealtimeServer, forKey: .isUsingLocalRealtimeServer) } }
-    var realtimeLocalServerPort: Int { didSet { defaults.set(realtimeLocalServerPort, forKey: .realtimeLocalServerPort) } }
-    var realtimeRemoteServerHost: String { didSet { defaults.set(realtimeRemoteServerHost, forKey: .realtimeRemoteServerHost) } }
-    var realtimeRemoteServerPort: Int { didSet { defaults.set(realtimeRemoteServerPort, forKey: .realtimeRemoteServerPort) } }
+    var isUsingLocalRealtimeServer: Bool {
+        didSet { defaults.set(isUsingLocalRealtimeServer, forKey: .isUsingLocalRealtimeServer) }
+    }
+    var realtimeLocalServerPort: Int {
+        didSet { defaults.set(realtimeLocalServerPort, forKey: .realtimeLocalServerPort) }
+    }
+    var realtimeRemoteServerHost: String {
+        didSet { defaults.set(realtimeRemoteServerHost, forKey: .realtimeRemoteServerHost) }
+    }
+    var realtimeRemoteServerPort: Int {
+        didSet { defaults.set(realtimeRemoteServerPort, forKey: .realtimeRemoteServerPort) }
+    }
 
     var realtimeWebSocketURL: URL? {
         if isUsingLocalRealtimeServer {
@@ -65,10 +73,12 @@ final class AppSettings: AppSettingsType {
             self.isUsingLocalRealtimeServer = false
         #endif
 
-        self.realtimeLocalServerPort = defaults.get(Int.self, forKey: .realtimeLocalServerPort)
+        self.realtimeLocalServerPort =
+            defaults.get(Int.self, forKey: .realtimeLocalServerPort)
             ?? ProviderDefaults.Transport.Realtime.defaultPort
         self.realtimeRemoteServerHost = defaults.get(String.self, forKey: .realtimeRemoteServerHost) ?? ""
-        self.realtimeRemoteServerPort = defaults.get(Int.self, forKey: .realtimeRemoteServerPort)
+        self.realtimeRemoteServerPort =
+            defaults.get(Int.self, forKey: .realtimeRemoteServerPort)
             ?? ProviderDefaults.Transport.Realtime.defaultPort
     }
 
@@ -110,9 +120,13 @@ final class AppSettings: AppSettingsType {
 
         let url = comps.url
         if let url {
-            AppSettings.log.debug("WS build OK host=\(host) local=\(local) scheme=\(finalScheme) port=\(finalPort) url=\(url.absoluteString)")
+            AppSettings.log.debug(
+                "WS build OK host=\(host) local=\(local) scheme=\(finalScheme) port=\(finalPort) url=\(url.absoluteString)"
+            )
         } else {
-            AppSettings.log.error("WS build FAIL: components -> nil URL for host=\(host) scheme=\(finalScheme) port=\(finalPort) path=\(comps.path)")
+            AppSettings.log.error(
+                "WS build FAIL: components -> nil URL for host=\(host) scheme=\(finalScheme) port=\(finalPort) path=\(comps.path)"
+            )
         }
         return url
     }

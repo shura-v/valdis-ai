@@ -63,7 +63,7 @@ struct ChatConversationView: View {
                     messagesColumn
                         .frame(maxWidth: 960)
                         .padding(.horizontal, 24)
-                        .padding(.leading, padLeft)
+                        .padding(.leading, padLeft / 2)
                     Color.clear
                         .id(Self.bottomAnchor)
                 }
@@ -132,7 +132,7 @@ struct ChatConversationView: View {
                     }
                 }
         case .streaming:
-            indicatorRow(text: "Valdis is thinking...", color: .secondary, showsSpinner: true)
+            indicatorRow(text: "\(AppEnvironment.shared.appName) is thinking...", color: .secondary, showsSpinner: true)
                 .frame(minHeight: availableHeight - 100)
                 .transition(
                     .asymmetric(

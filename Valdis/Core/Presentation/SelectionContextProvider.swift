@@ -45,7 +45,7 @@ struct SelectionContextProvider<Content: View>: View {
             if isReady {
                 content
             } else {
-                ProgressView("Preparing Valdis…")
+                ProgressView("Preparing \(AppEnvironment.shared.appName)…")
                     .controlSize(.large)
                     .padding()
             }
