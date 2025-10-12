@@ -69,12 +69,12 @@ struct RealtimeServerConnector<Content: View>: View {
             return
         }
 
-        do {
-            try Task.checkCancellation()
-            await realtimeServer.shutdown()
+        if Task.isCancelled {
             context.setIdle()
-        } catch is CancellationError {
-            context.setIdle()
+            return
         }
+
+        await realtimeServer.shutdown()
+        context.setIdle()
     }
 }
