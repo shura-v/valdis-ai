@@ -21,6 +21,5 @@ struct ChatSidebarView: View {
         }
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(TranslucentSidebarBackground())
     }
 }

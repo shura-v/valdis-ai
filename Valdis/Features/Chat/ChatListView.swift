@@ -16,42 +16,30 @@ struct ChatListView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            header
-
-            content
-        }
-        .padding(.horizontal, 16)
-        .task {
-            chatListService.loadConversationListIfNeeded()
-        }
-        .sheet(item: $renamingConversation, onDismiss: { renamingConversation = nil }) { conversation in
-            RenameConversationSheet(initialTitle: conversation.title ?? "") { newTitle in
-                chatListService.renameConversation(conversation.id, title: newTitle)
+        list
+            .task {
+                chatListService.loadConversationListIfNeeded()
             }
-        }
-        .confirmationDialog(
-            "Delete chat?",
-            isPresented: Binding(
-                get: { deletingConversation != nil },
-                set: { if !$0 { deletingConversation = nil } }
-            ),
-            presenting: deletingConversation
-        ) { conversation in
-            Button("Delete Chat", role: .destructive) {
-                chatListService.deleteConversation(conversation.id)
-                deletingConversation = nil
+            .sheet(item: $renamingConversation, onDismiss: { renamingConversation = nil }) { conversation in
+                RenameConversationSheet(initialTitle: conversation.title ?? "") { newTitle in
+                    chatListService.renameConversation(conversation.id, title: newTitle)
+                }
             }
-        } message: { conversation in
-            Text("This will remove the chat and its messages.")
-        }
-    }
-
-    private var header: some View {
-        EmptyView()
-//        Text("Chats")
-//            .font(.headline)
-//            .foregroundStyle(.primary)
+            .confirmationDialog(
+                "Delete chat?",
+                isPresented: Binding(
+                    get: { deletingConversation != nil },
+                    set: { if !$0 { deletingConversation = nil } }
+                ),
+                presenting: deletingConversation
+            ) { conversation in
+                Button("Delete Chat", role: .destructive) {
+                    chatListService.deleteConversation(conversation.id)
+                    deletingConversation = nil
+                }
+            } message: { conversation in
+                Text("This will remove the chat and its messages.")
+            }
     }
 
     @ViewBuilder
@@ -62,43 +50,69 @@ struct ChatListView: View {
             switch conversationListStore.state {
             case .loading:
                 loadingState
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             case .error(let message):
                 errorState(message: message)
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             case .idle:
                 emptyState
+                    .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
         } else {
-            ScrollView(.vertical) {
-                LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(conversations, id: \.id) { conversation in
-                        ChatListRow(
-                            conversation: conversation,
-                            isSelected: conversationStore.currentConversationId == conversation.id,
-                            onSelect: {
-                                chatConversationService.setConversationId(conversation.id)
-                                #if os(iOS)
-                                onSidebarClose?()
-                                #endif
-                            },
-                            onRename: {
-                                renamingConversation = conversation
-                            },
-                            onDelete: {
-                                deletingConversation = conversation
-                            }
-                        )
+            ForEach(conversations, id: \.id) { conversation in
+                ChatListRow(
+                    conversation: conversation,
+                    isSelected: conversationStore.currentConversationId == conversation.id,
+                    onSelect: {
+                        chatConversationService.setConversationId(conversation.id)
+                        #if os(iOS)
+                        onSidebarClose?()
+                        #endif
+                    },
+                    onRename: {
+                        renamingConversation = conversation
+                    },
+                    onDelete: {
+                        deletingConversation = conversation
                     }
-                }
-                .padding(.vertical, 4)
-                .overlay(alignment: .top) {
-                    if case .loading = conversationListStore.state {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .padding(.top, 8)
-                    }
-                }
+                )
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
         }
+    }
+
+    private var list: some View {
+        List {
+            content
+        }
+        .listStyle(.sidebar)
+        .environment(
+            \.defaultMinListRowHeight,
+            0
+        )
+        .overlay(alignment: .top) {
+            if shouldShowLoadingOverlay {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .padding(.top, 8)
+            }
+        }
+    }
+
+    private var shouldShowLoadingOverlay: Bool {
+        if case .loading = conversationListStore.state,
+           conversationListStore.conversations.isEmpty == false {
+            return true
+        }
+        return false
     }
 
     private var emptyState: some View {
