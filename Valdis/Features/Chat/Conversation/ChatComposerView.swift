@@ -48,11 +48,11 @@ struct ChatComposerView: View {
         #endif
         .padding(.horizontal, 12)
         .background(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(.regularMaterial)
-                .shadow(radius: 24)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.windowBackground.opacity(0.5))
+                .fill(colorScheme == .dark ? .white.opacity(0.05) : .black.opacity(0.05))
         )
-//        .modifier(GlassEffectModifier())
+        .modifier(GlassEffectModifier())
     }
 }
 
@@ -61,7 +61,7 @@ struct GlassEffectModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, iOS 26.0, *) {
             content
-                .glassEffect(.regular, in: .rect(cornerRadius: 24))
+                .glassEffect(.regular, in: .rect(cornerRadius: 16))
         } else {
             content
         }

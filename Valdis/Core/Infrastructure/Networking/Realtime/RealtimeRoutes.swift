@@ -9,6 +9,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let inferenceStore = InferenceContextStore()
     private let socketStore = SocketStore()
     private let logger = Logger(label: "RealtimeRoutes")
+    
 
     init(
         deps: AppDependencies,
@@ -478,7 +479,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func errorMessage(for error: Error) -> String {
         if error is InferenceTimeoutError {
-            return "Valdis response timed out."
+            return "\(AppEnvironment.shared.appName) response timed out."
         }
         if let graphError = error as? GraphRunnerError {
             return graphError.message

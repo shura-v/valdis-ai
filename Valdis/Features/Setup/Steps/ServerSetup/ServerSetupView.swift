@@ -317,12 +317,12 @@ struct ServerSetupView: View {
         switch mode {
         case .local:
             SetupFooterView {
-                SetupFooterText("Valdis will run the Realtime server locally.")
+                SetupFooterText("\(AppEnvironment.shared.appName) will run the Realtime server locally.")
                 SetupFooterText("Choose a free port if \(defaultLocalPort) is taken.")
             }
         case .remote:
             SetupFooterView {
-                SetupFooterText("Keep Valdis running on a Mac and expose its Realtime server.")
+                SetupFooterText("Keep \(AppEnvironment.shared.appName) running on a Mac and expose its Realtime server.")
                 SetupFooterText("Enter its IP or hostname and port, then tap “Poke”.")
             }
         }
@@ -476,7 +476,7 @@ struct ServerSetupView: View {
         if ns.domain == "NIOCore.IOError" {
             switch ns.code {
             case Int(EADDRINUSE):
-                return "Port \(currentPort) is already in use. Quit the other Valdis instance or change the port."
+                return "Port \(currentPort) is already in use. Quit the other \(AppEnvironment.shared.appName) instance or change the port."
             case Int(EPERM):
                 return
                     "Operation not permitted for port \(currentPort). Try a port above 1024 or adjust permissions/firewall."
@@ -494,7 +494,7 @@ struct ServerSetupView: View {
         if ns.domain == NSPOSIXErrorDomain {
             switch ns.code {
             case Int(EADDRINUSE):
-                return "Port \(currentPort) is already in use. Quit the other Valdis instance or change the port."
+                return "Port \(currentPort) is already in use. Quit the other \(AppEnvironment.shared.appName) instance or change the port."
             case Int(EACCES):
                 return "Permission denied for port \(currentPort). Try a port above 1024."
             case Int(ECONNREFUSED):

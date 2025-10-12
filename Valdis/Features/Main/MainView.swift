@@ -51,9 +51,9 @@ struct MainView: View {
                         }
                     })
                     .toolbar { sidebarToolbar }
-                    .navigationTitle("Valdis")
+                    .navigationTitle(AppEnvironment.shared.appName)
                     #if os(iOS)
-                        .navigationBarTitleDisplayMode(.inline)
+                        //                    .navigationBarTitleDisplayMode(.inline)
                     #endif
                 }
                 .frame(width: sidebarWidth)
@@ -62,6 +62,7 @@ struct MainView: View {
                 // Основной контент
                 NavigationStack {
                     ChatInterfaceView()
+                        .padding(.horizontal, 16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .toolbar { toolbar }
                 }
@@ -80,18 +81,28 @@ struct MainView: View {
                 )
             }
             .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
-            .contentShape(Rectangle())
             .gesture(sidebarDragGesture)
-
         }
     }
 
     private var regularLayout: some View {
         // iPad/macOS: split view
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            ChatSidebarView()
+            #if os(macOS)
+                ZStack {
+                    Backdrop {
+                        ChatSidebarView()
+                            .background(Color.clear)
+                    }
+                }
                 .toolbar { sidebarToolbar }
+                .navigationSplitViewStyle(.automatic)
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
+            #else
+                ChatSidebarView()
+                    .toolbar { sidebarToolbar }
+                    .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
+            #endif
         } detail: {
             ChatInterfaceView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -124,7 +135,7 @@ struct MainView: View {
                 }
             }
     }
-    
+
     private var sidebarToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .automatic) {
             newChatButton
@@ -134,15 +145,15 @@ struct MainView: View {
     private var toolbar: some ToolbarContent {
         Group {
             #if os(iOS)
-            ToolbarItemGroup(placement: .navigationBarLeading) {
-                #if os(iOS)
-                    if horizontalSizeClass == .compact {
-                        CompactSidebarToggleButton(isSidebarPresented: $isSidebarPresented)
-                    }
-                #endif
-            }
+                ToolbarItemGroup(placement: .navigationBarLeading) {
+                    #if os(iOS)
+                        if horizontalSizeClass == .compact {
+                            CompactSidebarToggleButton(isSidebarPresented: $isSidebarPresented)
+                        }
+                    #endif
+                }
             #endif
-            
+
             ToolbarItemGroup(placement: .primaryAction) {
                 Group {
                     HealthCheckButton(action: startHealthCheck)
@@ -197,13 +208,12 @@ struct MainView: View {
 
     private func startNewChat() {
         chatConversationService.setConversationId(nil)
-#if os(iOS)
-        if horizontalSizeClass == .compact {
-            withAnimation(.easeInOut(duration: 0.3)) {
-                isSidebarPresented = false
+        #if os(iOS)
+            if horizontalSizeClass == .compact {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    isSidebarPresented = false
+                }
             }
-        }
-#endif
+        #endif
     }
 }
-
