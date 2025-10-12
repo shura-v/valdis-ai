@@ -116,6 +116,10 @@ public final class SetupHealthCheck: ObservableObject {
         guard selection.llmProvider != nil else {
             return .failure(HCError(message: "No LLM provider selected"))
         }
+        let isConnected = await setupService.llm.ensureAgentConnected(timeout: 5)
+        guard isConnected else {
+            return .failure(HCError(message: "Realtime agent is not connected yet"))
+        }
         do {
             _ = try await setupService.llm.getCurrentModels()
             return .success(())
