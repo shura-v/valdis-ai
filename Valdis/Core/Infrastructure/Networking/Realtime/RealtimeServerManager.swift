@@ -90,6 +90,8 @@ final class RealtimeServerManager {
         if app != nil {
             print("[Realtime] restart initiating shutdown")
             await shutdown()
+        } else {
+            print("[Realtime] restart found no running server; starting fresh")
         }
         print("[Realtime] restart starting server")
         try await start(port: port)

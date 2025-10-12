@@ -56,6 +56,7 @@ struct RealtimeServerConnector<Content: View>: View {
             let port = deps.settings.realtimeLocalServerPort
 
             context.setConnecting(attemptedPort: port)
+            print("[Realtime] connector requesting local server restart on port \(port)")
 
             do {
                 try Task.checkCancellation()
@@ -74,6 +75,7 @@ struct RealtimeServerConnector<Content: View>: View {
             return
         }
 
+        print("[Realtime] connector using remote server; shutting down local instance if running")
         await realtimeServer.shutdown()
         context.setIdle()
     }
