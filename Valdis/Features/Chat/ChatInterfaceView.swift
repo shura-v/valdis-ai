@@ -12,16 +12,13 @@ struct ChatInterfaceView: View {
         Group {
             VStack(spacing: 0) {
                 conversationContent
+                    .padding(.leading, ChatStyles.conversationPaddingHorizontal)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom) {
                 ComposerContainer()
-                    .frame(maxWidth: 960)
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-                    #if os(macOS)
-                        .padding(.bottom, 16)
-                    #endif
+                    .ignoresSafeArea(edges: .bottom)
             }
             .scrollDismissesKeyboard(.interactively)
             .if(shouldShowTitle) { view in
@@ -31,6 +28,7 @@ struct ChatInterfaceView: View {
                 .navigationBarTitleDisplayMode(.inline)
             #endif
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: realtimeConnection.status) { _, newStatus in
             if newStatus == .connected {
                 chatListService.loadConversationListIfNeeded()
