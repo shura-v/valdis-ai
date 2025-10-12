@@ -310,7 +310,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
         manualDisconnect = false
         reconnectAttempts = 0
         guard let wsURL = normalizeWebSocketURL(url) else {
-            print("RealtimeAgent: invalid URL (expected ws/wss/http/https): \(url)")
+            log.error("RealtimeAgent: invalid URL (expected ws/wss/http/https): \(url.absoluteString, privacy: .public)")
             connectionState = .disconnected
             notifyClosed()
             return

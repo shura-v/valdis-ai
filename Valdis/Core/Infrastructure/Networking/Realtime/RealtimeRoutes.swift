@@ -23,7 +23,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             do {
                 try await deps.conversations.resetStreamingStates()
             } catch {
-                print("[Realtime] Failed to reset streaming states: \(error)")
+                logger.error("[Realtime] Failed to reset streaming states: \(String(describing: error), privacy: .public)")
             }
         }
     }

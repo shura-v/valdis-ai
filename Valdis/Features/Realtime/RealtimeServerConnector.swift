@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import os
 
 
 struct RealtimeServerConnector<Content: View>: View {
@@ -13,6 +14,7 @@ struct RealtimeServerConnector<Content: View>: View {
     @ObservedObject private var context: RealtimeServerConnectionContext
     private let realtimeServer: RealtimeServerManager
     private let content: () -> Content
+    private let log = Logger(subsystem: "Valdis", category: "Realtime/Connector")
 
     @State private var connectNonce: Int = 0
     @State private var activeTransition: ActiveTransition?
@@ -51,10 +53,10 @@ struct RealtimeServerConnector<Content: View>: View {
         guard !Task.isCancelled else { return }
 
         let desiredMode = makeDesiredMode()
-        print("[Realtime] connector connectIfNeeded invoked -> desired \(desiredMode.logDescription)")
+        log.info("[Realtime] connector connectIfNeeded invoked -> desired \(desiredMode.logDescription, privacy: .public)")
 
         if let activeTransition {
-            print("[Realtime] connector cancelling transition to \(activeTransition.mode.logDescription) in favour of \(desiredMode.logDescription)")
+            log.info("[Realtime] connector cancelling transition to \(activeTransition.mode.logDescription, privacy: .public) in favour of \(desiredMode.logDescription, privacy: .public)")
             activeTransition.task.cancel()
             let result = await activeTransition.task.value
             finalizeTransition(id: activeTransition.id, mode: activeTransition.mode, result: result)
@@ -65,7 +67,7 @@ struct RealtimeServerConnector<Content: View>: View {
         }
 
         let transitionID = UUID()
-        print("[Realtime] connector starting transition to \(desiredMode.logDescription)")
+        log.info("[Realtime] connector starting transition to \(desiredMode.logDescription, privacy: .public)")
         let task = Task<TransitionResult, Never> {
             await performTransition(to: desiredMode)
         }
@@ -93,7 +95,7 @@ struct RealtimeServerConnector<Content: View>: View {
         case let .local(port):
             await MainActor.run {
                 context.setConnecting(attemptedPort: port)
-                print("[Realtime] connector requesting local server restart on port \(port)")
+                log.info("[Realtime] connector requesting local server restart on port \(port, privacy: .public)")
             }
 
             do {
@@ -102,19 +104,19 @@ struct RealtimeServerConnector<Content: View>: View {
                 try Task.checkCancellation()
 
                 await MainActor.run {
-                    print("[Realtime] connector local restart completed on port \(port)")
+                    log.info("[Realtime] connector local restart completed on port \(port, privacy: .public)")
                     context.setConnected(port: port)
                 }
                 return .succeeded
             } catch is CancellationError {
                 await MainActor.run {
-                    print("[Realtime] connector local restart cancelled; resetting state")
+                    log.info("[Realtime] connector local restart cancelled; resetting state")
                     context.setIdle()
                 }
                 return .cancelled
             } catch {
                 await MainActor.run {
-                    print("[Realtime] connector local restart failed with error: \(error)")
+                    log.error("[Realtime] connector local restart failed with error: \(String(describing: error), privacy: .public)")
                     context.setError(error, attemptedPort: port)
                 }
                 return .failed(error)
@@ -124,7 +126,8 @@ struct RealtimeServerConnector<Content: View>: View {
             await MainActor.run {
                 let currentPort = context.lastAttemptPort ?? deps.settings.realtimeLocalServerPort
                 context.setDisconnecting(currentPort: currentPort)
-                print("[Realtime] connector transitioning to remote host=\(host.isEmpty ? "<empty>" : host) port=\(port); shutting down local server")
+                let hostDescription = host.isEmpty ? "<empty>" : host
+                log.info("[Realtime] connector transitioning to remote host=\(hostDescription, privacy: .public) port=\(port, privacy: .public); shutting down local server")
             }
 
             do {
@@ -133,19 +136,20 @@ struct RealtimeServerConnector<Content: View>: View {
                 try Task.checkCancellation()
 
                 await MainActor.run {
-                    print("[Realtime] connector finished local shutdown for remote host=\(host.isEmpty ? "<empty>" : host) port=\(port)")
+                    let hostDescription = host.isEmpty ? "<empty>" : host
+                    log.info("[Realtime] connector finished local shutdown for remote host=\(hostDescription, privacy: .public) port=\(port, privacy: .public)")
                     context.setIdle()
                 }
                 return .succeeded
             } catch is CancellationError {
                 await MainActor.run {
-                    print("[Realtime] connector remote transition cancelled; resetting state")
+                    log.info("[Realtime] connector remote transition cancelled; resetting state")
                     context.setIdle()
                 }
                 return .cancelled
             } catch {
                 await MainActor.run {
-                    print("[Realtime] connector remote transition failed with error: \(error)")
+                    log.error("[Realtime] connector remote transition failed with error: \(String(describing: error), privacy: .public)")
                     context.setError(error, attemptedPort: nil)
                 }
                 return .failed(error)
@@ -163,7 +167,7 @@ struct RealtimeServerConnector<Content: View>: View {
         let hasSupersedingTransition = activeTransition != nil && !isActiveTransition
 
         if hasSupersedingTransition {
-            print("[Realtime] connector ignoring completion for superseded transition \(mode.logDescription)")
+            log.info("[Realtime] connector ignoring completion for superseded transition \(mode.logDescription, privacy: .public)")
             lastCompletedTransitionID = id
             return
         }
@@ -174,11 +178,11 @@ struct RealtimeServerConnector<Content: View>: View {
 
         switch result {
         case .succeeded:
-            print("[Realtime] connector transition to \(mode.logDescription) completed successfully")
+            log.info("[Realtime] connector transition to \(mode.logDescription, privacy: .public) completed successfully")
         case .cancelled:
-            print("[Realtime] connector transition to \(mode.logDescription) ended due to cancellation")
+            log.info("[Realtime] connector transition to \(mode.logDescription, privacy: .public) ended due to cancellation")
         case let .failed(error):
-            print("[Realtime] connector transition to \(mode.logDescription) ended with error: \(error)")
+            log.error("[Realtime] connector transition to \(mode.logDescription, privacy: .public) ended with error: \(String(describing: error), privacy: .public)")
         }
 
         lastCompletedTransitionID = id
