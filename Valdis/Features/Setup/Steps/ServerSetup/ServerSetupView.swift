@@ -184,7 +184,7 @@ struct ServerSetupView: View {
                 .animation(.easeInOut(duration: 0.2), value: realtimeConnection.status)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("We recommend Tailscale to access your Realtime server from iPhone or another Mac.")
+                    Text("We recommend Tailscale to access your Realtime server from iPhone, iPad or another Mac.")
                         .foregroundStyle(.secondary)
                     Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
                         .foregroundStyle(.secondary)

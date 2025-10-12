@@ -198,7 +198,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
         reconnectWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         log.info(
-            "Scheduled reconnect attempt #\\(self.reconnectAttempts) in \\(delay)s"
+            "Scheduled reconnect attempt #\(self.reconnectAttempts) in \(delay)s"
         )
     }
 
@@ -310,11 +310,12 @@ final class RealtimeAgent: NSObject, ObservableObject {
         manualDisconnect = false
         reconnectAttempts = 0
         guard let wsURL = normalizeWebSocketURL(url) else {
-            log.error("RealtimeAgent: invalid URL (expected ws/wss/http/https): \(url.absoluteString)")
+            log.error("invalid URL (expected ws/wss/http/https): \(url.absoluteString)")
             connectionState = .disconnected
             notifyClosed()
             return
         }
+        log.info("Connecting to WebSocket: \(wsURL.absoluteString)")
         lastURL = wsURL
         task = session.webSocketTask(with: wsURL)
         task?.resume()
@@ -323,6 +324,8 @@ final class RealtimeAgent: NSObject, ObservableObject {
     }
 
     func disconnect() {
+        log.info("Disconnecting WebSocket")
+        log.debug("manualDisconnect set to true (disconnect called)")
         manualDisconnect = true
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
@@ -377,9 +380,11 @@ final class RealtimeAgent: NSObject, ObservableObject {
         reconnectWorkItem?.cancel()
         reconnectWorkItem = nil
         let previousTask = task
+        log.debug("manualDisconnect set to true (restarting connection)")
         manualDisconnect = true
         previousTask?.cancel(with: .goingAway, reason: nil)
         manualDisconnect = false
+        log.debug("manualDisconnect reset to false (restarting connection)")
         cancelAckWaitersDueToReconnect()
         lastURL = url
         task = session.webSocketTask(with: url)
@@ -461,6 +466,7 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
         Task { @MainActor [weak self] in
             guard let self, webSocketTask === self.task else { return }
             self.connectionState = .connected
+            self.log.info("WebSocket connected: \(webSocketTask.currentRequest?.url?.absoluteString ?? "unknown URL")")
             self.notifyOpened()
         }
     }
@@ -474,7 +480,9 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
         Task { @MainActor [weak self] in
             guard let self, webSocketTask === self.task else { return }
             self.task = nil
+            self.log.info("WebSocket closed (code: \(closeCode.rawValue))")
             if self.manualDisconnect {
+                self.log.debug("manualDisconnect is true (socket closed manually)")
                 self.manualDisconnect = false
                 return
             }
@@ -488,8 +496,14 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
             guard let self, webSocketTask === self.task else { return }
             self.task = nil
             guard self.manualDisconnect == false else {
+                self.log.debug("manualDisconnect reset to false (didCompleteWithError)")
                 self.manualDisconnect = false
                 return
+            }
+            if let error = error {
+                self.log.error("WebSocket connection error: \(error.localizedDescription)")
+            } else {
+                self.log.info("WebSocket task completed without error")
             }
             if error == nil {
                 return

@@ -26,17 +26,17 @@ final class RealtimeServerManager {
     private func start(port: Int) async throws {
         // If already running on the same port, do nothing
         if let app, app.http.server.configuration.port == port {
-            log.info("[Realtime] start requested on \(port) but server already running")
+            log.info("start requested on \(port) but server already running")
             return
         }
         // If running on a different port – restart
         if app != nil {
-            log.info("[Realtime] start requested on \(port) while running; delegating to restart")
+            log.info("start requested on \(port) while running; delegating to restart")
             try await restart(port: port)
             return
         }
 
-        log.info("[Realtime] start server on port \(port)")
+        log.info("start server on port \(port)")
 
         var env = try Environment.detect()
         // Strip custom CLI flags so Vapor doesn't try to parse app args
@@ -58,15 +58,15 @@ final class RealtimeServerManager {
             try server.boot()
             try await app.startup()
 
-            log.info("[Realtime] listening at ws://\(app.http.server.configuration.hostname):\(port)/api/v1/realtime")
+            log.info("listening at ws://\(app.http.server.configuration.hostname):\(port)/api/v1/realtime")
         } catch {
             // Ensure clean shutdown on failure to avoid deinit assertions
             do { try await app.asyncShutdown() } catch {
                 let shutdownError = error
-                log.error("[Realtime] asyncShutdown after failure error: \(String(describing: shutdownError))")
+                log.error("asyncShutdown after failure error: \(String(describing: shutdownError))")
             }
             self.app = nil
-            log.error("[Realtime] start error: \(String(describing: error))")
+            log.error("start error: \(String(describing: error))")
             throw error
         }
     }
@@ -74,29 +74,29 @@ final class RealtimeServerManager {
     /// Gracefully stop the server.
     func shutdown() async {
         guard let app else {
-            log.info("[Realtime] shutdown requested but server not running")
+            log.info("shutdown requested but server not running")
             return
         }
         self.app = nil
         do {
-            log.info("[Realtime] shutting down server")
+            log.info("shutting down server")
             try await app.asyncShutdown()
-            log.info("[Realtime] shutdown complete")
+            log.info("shutdown complete")
         } catch {
-            log.error("[Realtime] shutdown error: \(String(describing: error))")
+            log.error("shutdown error: \(String(describing: error))")
         }
     }
 
     /// Restart the server on the given port.
     func restart(port: Int) async throws {
-        log.info("[Realtime] restart requested on port \(port)")
+        log.info("restart requested on port \(port)")
         if app != nil {
-            log.info("[Realtime] restart initiating shutdown")
+            log.info("restart initiating shutdown")
             await shutdown()
         } else {
-            log.info("[Realtime] restart found no running server; starting fresh")
+            log.info("restart found no running server; starting fresh")
         }
-        log.info("[Realtime] restart starting server")
+        log.info("restart starting server")
         try await start(port: port)
     }
 }
