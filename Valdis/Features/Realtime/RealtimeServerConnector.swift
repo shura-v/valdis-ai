@@ -58,18 +58,23 @@ struct RealtimeServerConnector<Content: View>: View {
             context.setConnecting(attemptedPort: port)
 
             do {
+                try Task.checkCancellation()
                 try await realtimeServer.restart(port: port)
-                guard !Task.isCancelled else { return }
+                context.setIdle()
+            } catch is CancellationError {
                 context.setIdle()
             } catch {
-                guard !Task.isCancelled else { return }
                 context.setError(error, attemptedPort: port)
             }
             return
         }
 
-        await realtimeServer.shutdown()
-        guard !Task.isCancelled else { return }
-        context.setIdle()
+        do {
+            try Task.checkCancellation()
+            await realtimeServer.shutdown()
+            context.setIdle()
+        } catch is CancellationError {
+            context.setIdle()
+        }
     }
 }
