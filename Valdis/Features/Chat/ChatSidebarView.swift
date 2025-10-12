@@ -21,14 +21,6 @@ struct ChatSidebarView: View {
         }
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(backgroundColor.opacity(0.5))
-    }
-
-    private var backgroundColor: Color {
-        #if os(macOS)
-            return Color(nsColor: .windowBackgroundColor)
-        #else
-            return Color(uiColor: .secondarySystemBackground)
-        #endif
+        .background(TranslucentSidebarBackground())
     }
 }
