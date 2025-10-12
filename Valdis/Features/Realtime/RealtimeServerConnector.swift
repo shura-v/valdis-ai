@@ -122,6 +122,8 @@ struct RealtimeServerConnector<Content: View>: View {
 
         case let .remote(host, port):
             await MainActor.run {
+                let currentPort = context.lastAttemptPort ?? deps.settings.realtimeLocalServerPort
+                context.setDisconnecting(currentPort: currentPort)
                 print("[Realtime] connector transitioning to remote host=\(host.isEmpty ? "<empty>" : host) port=\(port); shutting down local server")
             }
 

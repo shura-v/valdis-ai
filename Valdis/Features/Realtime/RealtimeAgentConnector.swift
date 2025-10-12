@@ -19,6 +19,7 @@ struct RealtimeAgentConnector<Content: View>: View {
         switch connection.status {
         case .idle: statusKey = "idle"
         case .connecting: statusKey = "connecting"
+        case .disconnecting: statusKey = "disconnecting"
         case .connected: statusKey = "connected"
         case .error: statusKey = "error"
         }

@@ -283,6 +283,15 @@ struct ServerSetupView: View {
                     .foregroundStyle(.secondary)
             }
             .contentTransition(.opacity)
+        case .disconnecting:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                Text("Stopping server…")
+                    .foregroundStyle(.secondary)
+            }
+            .contentTransition(.opacity)
         case .connected:
             Label("Server is running ✨", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
@@ -351,7 +360,7 @@ struct ServerSetupView: View {
     }
 
     private var canSubmitLocal: Bool {
-        if realtimeConnection.status == .connecting { return false }
+        if realtimeConnection.status == .connecting || realtimeConnection.status == .disconnecting { return false }
         return hasPendingLocalChanges || realtimeConnection.status == .error
     }
 
