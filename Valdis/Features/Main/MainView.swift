@@ -65,18 +65,20 @@ struct MainView: View {
                     ChatInterfaceView()
                         .toolbar { toolbar }
                 }
-                .overlay(
-                    isSidebarPresented
-                        ? Color.gray.opacity(0.3)
-                            .ignoresSafeArea()
-                            .onTapGesture {
-                                withAnimation(.easeInOut(duration: 0.15)) {
-                                    isSidebarPresented = false
-                                }
+                .overlay {
+                    Color.gray
+                        .opacity(isSidebarPresented ? 0.3 : 0)
+                        .ignoresSafeArea()
+                        .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
+                        .contentShape(Rectangle())
+                        .allowsHitTesting(isSidebarPresented)
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                isSidebarPresented = false
                             }
-                            .contentShape(Rectangle())
-                        : nil
-                )
+                        }
+                        .animation(.easeInOut(duration: 0.3), value: isSidebarPresented)
+                }
                 .frame(width: viewportWidth)  // Используем ширину viewport'а
                 // Добавляем полупрозрачный overlay когда сайдбар открыт
 
