@@ -44,6 +44,10 @@ final class LLMSetupService {
         self.agent = agent
     }
 
+    func ensureAgentConnected(timeout seconds: Double = 5) async -> Bool {
+        await agent.waitUntilConnected(timeout: seconds)
+    }
+
     func getCurrentModels() async throws -> [String] {
         if selection.llmProvider != nil {
             guard let provider = selection.llmProvider else {
