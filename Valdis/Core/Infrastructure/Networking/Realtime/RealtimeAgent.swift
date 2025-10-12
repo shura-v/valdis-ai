@@ -131,6 +131,58 @@ final class RealtimeAgent: NSObject, ObservableObject {
         }
     }
 
+    /// Waits for the realtime connection to reach the `.connected` state.
+    /// - Parameter seconds: Maximum time, in seconds, to wait for the connection.
+    /// - Returns: `true` if the agent connected within the timeout window, otherwise `false`.
+    func waitUntilConnected(timeout seconds: Double = 5) async -> Bool {
+        if connectionState == .connected {
+            return true
+        }
+
+        return await withCheckedContinuation { continuation in
+            var hasResumed = false
+            let openedStream = self.opened()
+            var listener: Task<Void, Never>?
+
+            listener = Task { @MainActor in
+                for await _ in openedStream {
+                    guard !hasResumed else { return }
+                    hasResumed = true
+                    continuation.resume(returning: true)
+                    return
+                }
+
+                guard !hasResumed else { return }
+                hasResumed = true
+                continuation.resume(returning: false)
+            }
+
+            let clampedSeconds = max(0, seconds)
+            let nanos = min(UInt64(clampedSeconds * 1_000_000_000), UInt64(Int.max))
+            let deadline = DispatchTime.now() + .nanoseconds(Int(nanos))
+            DispatchQueue.main.asyncAfter(deadline: deadline) { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self else {
+                        guard !hasResumed else { return }
+                        hasResumed = true
+                        listener?.cancel()
+                        continuation.resume(returning: false)
+                        return
+                    }
+                    guard !hasResumed else { return }
+                    hasResumed = true
+                    listener?.cancel()
+
+                    if self.connectionState == .connected {
+                        continuation.resume(returning: true)
+                    } else {
+                        continuation.resume(returning: false)
+                    }
+                }
+            }
+        }
+    }
+
     /// Socket.io-style emitWithAck: send a request event and await one matching response.
     /// - Parameters:
     ///   - request: outbound event to send
