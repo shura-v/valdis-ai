@@ -27,7 +27,12 @@ struct RealtimeAgentConnector<Content: View>: View {
     var body: some View {
         content()
             .task(id: taskKey) {
-                guard connection.status == .idle, let url = deps.settings.realtimeWebSocketURL else {
+                guard let url = deps.settings.realtimeWebSocketURL else {
+                    realtimeAgent.disconnect()
+                    return
+                }
+
+                if deps.settings.isUsingLocalRealtimeServer, connection.status != .idle {
                     realtimeAgent.disconnect()
                     return
                 }
