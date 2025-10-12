@@ -1,15 +1,5 @@
 import SwiftUI
 
-private struct OuterWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
-private struct InnerWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 struct ChatConversationView: View {
     let messages: [MessageSnapshot]
     let assistantState: ChatConversationService.State
@@ -19,14 +9,6 @@ struct ChatConversationView: View {
     let availableHeight: CGFloat
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var proxy: ScrollViewProxy?
-    @State private var outerWidth: CGFloat = 0
-    @State private var innerWidth: CGFloat = 0
-
-    private var padLeft: CGFloat {
-        outerWidth > 0 && innerWidth > 0
-            ? max(0, outerWidth - innerWidth)
-            : 0
-    }
 
     var body: some View {
         Group {
@@ -61,35 +43,26 @@ struct ChatConversationView: View {
                     Spacer(minLength: 20)
 
                     messagesColumn
-                        .frame(maxWidth: 960)
-                        .padding(.horizontal, 24)
-                        .padding(.leading, padLeft / 2)
+                        .frame(maxWidth: ChatStyles.conversationMaxWidth)
+                        .padding(.trailing, ChatStyles.conversationPaddingHorizontal)
                     Color.clear
                         .id(Self.bottomAnchor)
                 }
+                .frame(minHeight: 0)
                 .frame(maxWidth: .infinity)
-                .overlay(
-                    GeometryReader { g in
-                        Color.clear.preference(key: InnerWidthKey.self, value: g.size.width)
-                    }
-                )
                 .onAppear {
                     Task {
                         proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                     }
                 }
+                #if os(macOS)
+                    .overlayScrollbars()
+                #endif
             }
-            .overlay(
-                GeometryReader { g in
-                    Color.clear.preference(key: OuterWidthKey.self, value: g.size.width)
-                }
-            )
             .onAppear {
                 self.proxy = proxy
             }
         }
-        .onPreferenceChange(OuterWidthKey.self) { outerWidth = $0 }
-        .onPreferenceChange(InnerWidthKey.self) { innerWidth = $0 }
     }
 
     private var messagesColumn: some View {

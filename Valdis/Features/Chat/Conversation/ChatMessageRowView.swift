@@ -61,8 +61,8 @@ struct ChatMessageRowView: View {
                 Spacer()
 
                 markdown(message.text)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 14)
+                    .padding(.vertical, ChatStyles.messageRowPaddingVertical)
+                    .padding(.horizontal, ChatStyles.messageRowPaddingHorizontal)
                     .background(.gray.opacity(0.2))
                     .cornerRadius(16)
                     .frame(maxWidth: containerWidth * 2 / 3, alignment: .trailing)
@@ -91,23 +91,27 @@ struct ChatMessageRowView: View {
     }
 }
 
-fileprivate extension ChatMessageRowView {
-    func markdown(_ text: String) -> some View {
+extension ChatMessageRowView {
+    fileprivate func markdown(_ text: String) -> some View {
         Markdown(message.text)
             .markdownTheme(.docC)
-            .markdownTextStyle { FontSize(15) }
+            #if os(macOS)
+                .markdownTextStyle { FontSize(15) }
+            #else
+                .markdownTextStyle { FontSize(17) }
+            #endif
             .textSelection(.enabled)
     }
 }
 
-fileprivate extension ChatMessageRowView {
+extension ChatMessageRowView {
     @ViewBuilder
-    var copyButton: some View {
+    fileprivate var copyButton: some View {
         Button(action: copyToClipboard) {
             Image(systemName: "list.clipboard")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-                .padding(6)  // Увеличиваем область клика
+                .padding(6)
         }
         .buttonStyle(.plain)
         .help("Copy to clipboard")
@@ -122,7 +126,7 @@ fileprivate extension ChatMessageRowView {
         }
     }
 
-    func copyToClipboard() {
+    fileprivate func copyToClipboard() {
         #if os(macOS)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(message.text, forType: .string)
