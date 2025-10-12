@@ -10,7 +10,7 @@ struct ChatComposerView: View {
 
     private func sendTapped() {
         #if os(iOS)
-        isFocused = false
+            isFocused = false
         #endif
         onSend()
     }
@@ -40,22 +40,18 @@ struct ChatComposerView: View {
                 .disabled(!canSend)
             }
         }
-        #if os(iOS)
-        .padding(.top, 6)
-        .padding(.bottom, 12)
-        #else
-        .padding(.vertical, 12)
-        #endif
-        .padding(.horizontal, 12)
+        .padding(.horizontal, ChatStyles.composerPaddingHorizontal)
+        .padding(.top, ChatStyles.composerPaddingTop)
+        .padding(.bottom, ChatStyles.composerPaddingBottom)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(.windowBackground.opacity(0.5))
                 .fill(colorScheme == .dark ? .white.opacity(0.05) : .black.opacity(0.05))
         )
         .modifier(GlassEffectModifier())
+        .frame(maxWidth: ChatStyles.composerMaxWidth)
     }
 }
-
 
 struct GlassEffectModifier: ViewModifier {
     func body(content: Content) -> some View {
