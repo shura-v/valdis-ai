@@ -47,7 +47,11 @@ struct RealtimeServerConnector<Content: View>: View {
 
     @MainActor
     private func connectIfNeeded() async {
-        if isConnecting { return }
+        print("[Realtime] connector connectIfNeeded invoked (isUsingLocal=\(deps.settings.isUsingLocalRealtimeServer))")
+        if isConnecting {
+            print("[Realtime] connector connectIfNeeded ignored because a connection attempt is already in progress")
+            return
+        }
         isConnecting = true
         defer { isConnecting = false }
 
