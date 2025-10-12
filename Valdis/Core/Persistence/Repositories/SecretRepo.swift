@@ -11,12 +11,10 @@ enum KeychainError: Error { case unexpectedStatus(OSStatus) }
 
 final class SecretRepo {
     /// Сервис (scoping) для записей Keychain — используем bundle id приложения.
-    private let service = Bundle.main.bundleIdentifier ?? "Valdis"
-    
     static let shared = SecretRepo()
 
     func namespacedAccount(for key: String) -> String {
-        return "\(service)::\(key)"
+        return "\(AppEnvironment.shared.appName)::\(key)"
     }
 
     @discardableResult
@@ -27,7 +25,7 @@ final class SecretRepo {
         // MARK: - update
         let updateQuery = NSMutableDictionary()
         updateQuery[kSecClass] = kSecClassGenericPassword
-        updateQuery[kSecAttrService] = service
+        updateQuery[kSecAttrService] = AppEnvironment.shared.appName
         updateQuery[kSecAttrAccount] = account
         
         if let sync = synchronizable {
@@ -47,7 +45,7 @@ final class SecretRepo {
         // MARK: - add
         let addQuery = NSMutableDictionary()
         addQuery[kSecClass] = kSecClassGenericPassword
-        addQuery[kSecAttrService] = service
+        addQuery[kSecAttrService] = AppEnvironment.shared.appName
         addQuery[kSecAttrAccount] = account
         addQuery[kSecValueData] = Data(secret.utf8)
         addQuery[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
@@ -63,7 +61,7 @@ final class SecretRepo {
     func get(for ref: String) throws -> String? {
         let query = NSMutableDictionary()
         query[kSecClass] = kSecClassGenericPassword
-        query[kSecAttrService] = service
+        query[kSecAttrService] = AppEnvironment.shared.appName
         query[kSecAttrAccount] = namespacedAccount(for: ref)
         query[kSecMatchLimit] = kSecMatchLimitOne
         query[kSecReturnData] = kCFBooleanTrue
@@ -82,7 +80,7 @@ final class SecretRepo {
     func delete(for ref: String) throws -> Bool {
         let query = NSMutableDictionary()
         query[kSecClass] = kSecClassGenericPassword
-        query[kSecAttrService] = service
+        query[kSecAttrService] = AppEnvironment.shared.appName
         query[kSecAttrAccount] = namespacedAccount(for: ref)
         query[kSecAttrSynchronizable] = kSecAttrSynchronizableAny
         
@@ -96,7 +94,7 @@ final class SecretRepo {
     func deleteAll() throws -> Bool {
         let query = NSMutableDictionary()
         query[kSecClass] = kSecClassGenericPassword
-        query[kSecAttrService] = service
+        query[kSecAttrService] = AppEnvironment.shared.appName
         query[kSecAttrSynchronizable] = kSecAttrSynchronizableAny
 
         let status = SecItemDelete(query)

@@ -125,19 +125,19 @@ struct ValdisApp: App {
 
     @MainActor var body: some Scene {
         #if os(macOS)
-            Window("Valdis", id: "valdis") {
+            Window(AppEnvironment.shared.appName, id: AppEnvironment.shared.appName.lowercased()) {
                 applyAppEnvironment(rootView)
             }
             Settings {
                 applyAppEnvironment(
                     SelectionContextProvider(shouldBootstrapIfNeeded: false) {
                         SetupTabsView()
-                            .frame(minWidth: 600, minHeight: 400)
                     }
                 )
+                .frame(minWidth: 600, minHeight: 400)
             }
         #else
-            WindowGroup("Valdis", id: "valdis") {
+            WindowGroup(AppEnvironment.shared.appName, id: AppEnvironment.shared.appName.lowercased()) {
                 applyAppEnvironment(rootView)
             }
         #endif
@@ -145,31 +145,33 @@ struct ValdisApp: App {
 
     @ViewBuilder
     var rootView: some SwiftUI.View {
-        AppRootContainer {
-            RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
-                RealtimeAgentConnector {
-                    RealtimeAgentEventBridge {
-                        SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                            RootView()
+        Group {
+            AppRootContainer {
+                RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
+                    RealtimeAgentConnector {
+                        RealtimeAgentEventBridge {
+                            SelectionContextProvider(shouldBootstrapIfNeeded: true) {
+                                RootView()
+                            }
                         }
                     }
                 }
             }
+            .background(.background.opacity(0.5))
+            #if os(iOS)
+                .sheet(isPresented: $setupPresentation.isSheetPresented) {
+                    applyAppEnvironment(
+                        SelectionContextProvider(shouldBootstrapIfNeeded: false) {
+                            SetupTabsView()
+                                .presentationDetents([.medium, .large])
+                        }
+                    )
+                }
+            #endif
+            #if os(macOS)
+                .frame(minWidth: 600, minHeight: 400)
+            #endif
         }
-        .background(.background.opacity(0.5))
-        #if os(iOS)
-            .sheet(isPresented: $setupPresentation.isSheetPresented) {
-                applyAppEnvironment(
-                    SelectionContextProvider(shouldBootstrapIfNeeded: false) {
-                        SetupTabsView()
-                            .presentationDetents([.medium, .large])
-                    }
-                )
-            }
-        #endif
-        #if os(macOS)
-            .frame(minWidth: 600, minHeight: 400)
-        #endif
     }
 
     @ViewBuilder

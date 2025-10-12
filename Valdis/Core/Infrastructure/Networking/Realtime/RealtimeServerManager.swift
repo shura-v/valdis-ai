@@ -7,7 +7,7 @@
 import Vapor
 import Logging
 
-// Wraps Vapor server lifecycle. ValdisApp calls only these methods.
+// Wraps Vapor server lifecycle. App calls only these methods.
 final class RealtimeServerManager {
     private var app: Application?
     private let deps: AppDependencies
