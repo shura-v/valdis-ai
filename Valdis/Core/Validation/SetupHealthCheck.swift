@@ -88,7 +88,7 @@ public final class SetupHealthCheck: ObservableObject {
             items.append(serverItem)
         }
 
-        let providerItem = SetupHealthItem(title: "LLM provider", symbolSystemName: "compass.drawing") { [weak self] in
+        let providerItem = SetupHealthItem(title: "Provider", symbolSystemName: "compass.drawing") { [weak self] in
             guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
             return await self.checkProvider()
         }
