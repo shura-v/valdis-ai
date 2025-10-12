@@ -69,12 +69,6 @@ struct ChatListView: View {
                 ChatListRow(
                     conversation: conversation,
                     isSelected: conversationStore.currentConversationId == conversation.id,
-                    onSelect: {
-                        chatConversationService.setConversationId(conversation.id)
-                        #if os(iOS)
-                        onSidebarClose?()
-                        #endif
-                    },
                     onRename: {
                         renamingConversation = conversation
                     },
@@ -85,12 +79,13 @@ struct ChatListView: View {
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+                .tag(conversation.id)
             }
         }
     }
 
     private var list: some View {
-        List {
+        List(selection: selectedConversationId) {
             content
         }
         .listStyle(.sidebar)
@@ -105,6 +100,24 @@ struct ChatListView: View {
                     .padding(.top, 8)
             }
         }
+    }
+
+    private var selectedConversationId: Binding<UUID?> {
+        Binding(
+            get: {
+                conversationStore.currentConversationId
+            },
+            set: { newValue in
+                if conversationStore.currentConversationId != newValue {
+                    chatConversationService.setConversationId(newValue)
+                }
+#if os(iOS)
+                if newValue != nil {
+                    onSidebarClose?()
+                }
+#endif
+            }
+        )
     }
 
     private var shouldShowLoadingOverlay: Bool {
@@ -160,30 +173,26 @@ struct ChatListView: View {
 private struct ChatListRow: View {
     let conversation: ChatListService.ConversationSummary
     let isSelected: Bool
-    let onSelect: () -> Void
     let onRename: () -> Void
     let onDelete: () -> Void
 
     var body: some View {
-        Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
 
-                Text(timestamp)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 8)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(background)
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(timestamp)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(background)
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contextMenu {
             Button(action: onRename) {
                 Label("Rename", systemImage: "pencil")
