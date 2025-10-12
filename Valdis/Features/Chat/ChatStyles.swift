@@ -4,7 +4,7 @@
 //
 //  Created by super on 12.10.2025.
 //
-import Foundation
+import SwiftUI
 
 struct ChatStyles {
     static let conversationMaxWidth: CGFloat = 952.0
