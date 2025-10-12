@@ -15,7 +15,6 @@ struct RealtimeServerConnector<Content: View>: View {
     private let content: () -> Content
 
     @State private var connectNonce: Int = 0
-    @State private var currentMode: ConnectionMode?
     @State private var activeTransition: ActiveTransition?
     @State private var lastCompletedTransitionID: UUID?
 
@@ -54,13 +53,6 @@ struct RealtimeServerConnector<Content: View>: View {
         let desiredMode = makeDesiredMode()
         print("[Realtime] connector connectIfNeeded invoked -> desired \(desiredMode.logDescription)")
 
-        if let activeTransition, activeTransition.mode == desiredMode {
-            print("[Realtime] connector awaiting existing transition to \(desiredMode.logDescription)")
-            let result = await activeTransition.task.value
-            finalizeTransition(id: activeTransition.id, mode: activeTransition.mode, result: result)
-            return
-        }
-
         if let activeTransition {
             print("[Realtime] connector cancelling transition to \(activeTransition.mode.logDescription) in favour of \(desiredMode.logDescription)")
             activeTransition.task.cancel()
@@ -72,12 +64,8 @@ struct RealtimeServerConnector<Content: View>: View {
             }
         }
 
-        if currentMode == desiredMode, context.status == .idle {
-            print("[Realtime] connector already settled in \(desiredMode.logDescription); skipping")
-            return
-        }
-
         let transitionID = UUID()
+        print("[Realtime] connector starting transition to \(desiredMode.logDescription)")
         let task = Task<TransitionResult, Never> {
             await performTransition(to: desiredMode)
         }
@@ -184,7 +172,6 @@ struct RealtimeServerConnector<Content: View>: View {
 
         switch result {
         case .succeeded:
-            currentMode = mode
             print("[Realtime] connector transition to \(mode.logDescription) completed successfully")
         case .cancelled:
             print("[Realtime] connector transition to \(mode.logDescription) ended due to cancellation")
