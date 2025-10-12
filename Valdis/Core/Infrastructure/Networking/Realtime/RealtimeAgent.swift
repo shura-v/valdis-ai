@@ -14,7 +14,7 @@
 import Combine
 import Foundation
 import Network
-import os
+import Logging
 
 #if canImport(UIKit)
     import UIKit
@@ -48,7 +48,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
     private var openContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var closeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
-    private let log = Logger(subsystem: "Valdis", category: "RealtimeAgent")
+    private let log = Logger(label: "RealtimeAgent")
 
     private struct AckWaiter {
         let id: UUID
@@ -116,17 +116,17 @@ final class RealtimeAgent: NSObject, ObservableObject {
         do {
             let eventType = eventTypeName(for: event)
             let text = try RealtimeEventCodec.encodeString(event)
-            log.debug("Sending event: \(eventType, privacy: .public) -> \(text, privacy: .public)")
+            log.debug("Sending event: \(eventType) -> \(text)")
             task?.send(.string(text)) { [log, eventType] error in
                 if let error {
                     log.error(
-                        "Failed to send event \(eventType, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                        "Failed to send event \(eventType): \(error.localizedDescription)"
                     )
                 }
             }
         } catch {
             log.error(
-                "Failed to encode event \(self.eventTypeName(for: event), privacy: .public): \(error.localizedDescription, privacy: .public)"
+                "Failed to encode event \(self.eventTypeName(for: event)): \(error.localizedDescription)"
             )
         }
     }
@@ -198,7 +198,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
         reconnectWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         log.info(
-            "Scheduled reconnect attempt #\\(self.reconnectAttempts, privacy: .public) in \\(delay, privacy: .public)s"
+            "Scheduled reconnect attempt #\(self.reconnectAttempts) in \(delay)s"
         )
     }
 
@@ -218,7 +218,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
                             do {
                                 let event = try RealtimeEventCodec.decode(data)
                                 self.log.debug(
-                                    "Received event (string): \(self.eventTypeName(for: event), privacy: .public)"
+                                    "Received event (string): \(self.eventTypeName(for: event))"
                                 )
                                 // First, try to satisfy a pending emitWithAck waiter
                                 if !self.ackWaiters.isEmpty {
@@ -226,16 +226,16 @@ final class RealtimeAgent: NSObject, ObservableObject {
                                         if w.match(event) {
                                             self.ackWaiters.removeValue(forKey: key)
                                             self.log.debug(
-                                                "Matched ack waiter for event: \(self.eventTypeName(for: event), privacy: .public)"
+                                                "Matched ack waiter for event: \(self.eventTypeName(for: event))"
                                             )
                                             if let err = w.mapError(event) {
                                                 self.log.debug(
-                                                    "Ack waiter mapped error for event: \(self.eventTypeName(for: event), privacy: .public)"
+                                                    "Ack waiter mapped error for event: \(self.eventTypeName(for: event))"
                                                 )
                                                 w.cont.resume(throwing: err)
                                             } else {
                                                 self.log.debug(
-                                                    "Ack waiter satisfied by event: \(self.eventTypeName(for: event), privacy: .public)"
+                                                    "Ack waiter satisfied by event: \(self.eventTypeName(for: event))"
                                                 )
                                                 w.cont.resume(returning: event)
                                             }
@@ -246,35 +246,35 @@ final class RealtimeAgent: NSObject, ObservableObject {
                                 }
                                 // Otherwise, forward to general callback
                                 self.log.debug(
-                                    "Dispatching event to listeners: \(self.eventTypeName(for: event), privacy: .public)"
+                                    "Dispatching event to listeners: \(self.eventTypeName(for: event))"
                                 )
                                 self.dispatch(event: event)
                             } catch {
                                 self.log.error(
-                                    "Failed to decode string event: \(error.localizedDescription, privacy: .public)"
+                                    "Failed to decode string event: \(error.localizedDescription)"
                                 )
                             }
                         }
                     case .data(let data):
                         do {
                             let event = try RealtimeEventCodec.decode(data)
-                            self.log.debug("Received event (data): \(self.eventTypeName(for: event), privacy: .public)")
+                            self.log.debug("Received event (data): \(self.eventTypeName(for: event))")
                             // First, try to satisfy a pending emitWithAck waiter
                             if !self.ackWaiters.isEmpty {
                                 for (key, w) in self.ackWaiters {  // copy-safe iteration
                                     if w.match(event) {
                                         self.ackWaiters.removeValue(forKey: key)
                                         self.log.debug(
-                                            "Matched ack waiter for event: \(self.eventTypeName(for: event), privacy: .public)"
+                                            "Matched ack waiter for event: \(self.eventTypeName(for: event))"
                                         )
                                         if let err = w.mapError(event) {
                                             self.log.debug(
-                                                "Ack waiter mapped error for event: \(self.eventTypeName(for: event), privacy: .public)"
+                                                "Ack waiter mapped error for event: \(self.eventTypeName(for: event))"
                                             )
                                             w.cont.resume(throwing: err)
                                         } else {
                                             self.log.debug(
-                                                "Ack waiter satisfied by event: \(self.eventTypeName(for: event), privacy: .public)"
+                                                "Ack waiter satisfied by event: \(self.eventTypeName(for: event))"
                                             )
                                             w.cont.resume(returning: event)
                                         }
@@ -285,12 +285,12 @@ final class RealtimeAgent: NSObject, ObservableObject {
                             }
                             // Otherwise, forward to general callback
                             self.log.debug(
-                                "Dispatching event to listeners: \(self.eventTypeName(for: event), privacy: .public)"
+                                "Dispatching event to listeners: \(self.eventTypeName(for: event))"
                             )
                             self.dispatch(event: event)
                         } catch {
                             self.log.error(
-                                "Failed to decode data event: \(error.localizedDescription, privacy: .public)"
+                                "Failed to decode data event: \(error.localizedDescription)"
                             )
                         }
                     @unknown default:
@@ -310,11 +310,12 @@ final class RealtimeAgent: NSObject, ObservableObject {
         manualDisconnect = false
         reconnectAttempts = 0
         guard let wsURL = normalizeWebSocketURL(url) else {
-            print("RealtimeAgent: invalid URL (expected ws/wss/http/https): \(url)")
+            log.error("invalid URL (expected ws/wss/http/https): \(url.absoluteString)")
             connectionState = .disconnected
             notifyClosed()
             return
         }
+        log.info("Connecting to WebSocket: \(wsURL.absoluteString)")
         lastURL = wsURL
         task = session.webSocketTask(with: wsURL)
         task?.resume()
@@ -323,6 +324,8 @@ final class RealtimeAgent: NSObject, ObservableObject {
     }
 
     func disconnect() {
+        log.info("Disconnecting WebSocket")
+        log.debug("manualDisconnect set to true (disconnect called)")
         manualDisconnect = true
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
@@ -377,9 +380,11 @@ final class RealtimeAgent: NSObject, ObservableObject {
         reconnectWorkItem?.cancel()
         reconnectWorkItem = nil
         let previousTask = task
+        log.debug("manualDisconnect set to true (restarting connection)")
         manualDisconnect = true
         previousTask?.cancel(with: .goingAway, reason: nil)
         manualDisconnect = false
+        log.debug("manualDisconnect reset to false (restarting connection)")
         cancelAckWaitersDueToReconnect()
         lastURL = url
         task = session.webSocketTask(with: url)
@@ -461,6 +466,7 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
         Task { @MainActor [weak self] in
             guard let self, webSocketTask === self.task else { return }
             self.connectionState = .connected
+            self.log.info("WebSocket connected: \(webSocketTask.currentRequest?.url?.absoluteString ?? "unknown URL")")
             self.notifyOpened()
         }
     }
@@ -474,7 +480,9 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
         Task { @MainActor [weak self] in
             guard let self, webSocketTask === self.task else { return }
             self.task = nil
+            self.log.info("WebSocket closed (code: \(closeCode.rawValue))")
             if self.manualDisconnect {
+                self.log.debug("manualDisconnect is true (socket closed manually)")
                 self.manualDisconnect = false
                 return
             }
@@ -488,8 +496,14 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
             guard let self, webSocketTask === self.task else { return }
             self.task = nil
             guard self.manualDisconnect == false else {
+                self.log.debug("manualDisconnect reset to false (didCompleteWithError)")
                 self.manualDisconnect = false
                 return
+            }
+            if let error = error {
+                self.log.error("WebSocket connection error: \(error.localizedDescription)")
+            } else {
+                self.log.info("WebSocket task completed without error")
             }
             if error == nil {
                 return

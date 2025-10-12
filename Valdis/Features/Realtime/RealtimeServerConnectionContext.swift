@@ -11,6 +11,8 @@ final class RealtimeServerConnectionContext: ObservableObject {
     enum Status: Equatable {
         case idle
         case connecting
+        case disconnecting
+        case connected
         case error
     }
 
@@ -33,6 +35,19 @@ final class RealtimeServerConnectionContext: ObservableObject {
     func setIdle() {
         status = .idle
         lastError = nil
+        lastAttemptPort = nil
+    }
+
+    func setDisconnecting(currentPort: Int?) {
+        status = .disconnecting
+        lastError = nil
+        lastAttemptPort = currentPort
+    }
+
+    func setConnected(port: Int?) {
+        status = .connected
+        lastError = nil
+        lastAttemptPort = port
     }
 
     func setError(_ error: Error, attemptedPort: Int?) {

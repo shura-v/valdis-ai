@@ -23,3 +23,4 @@ data_layer:
           state: ConversationState { get/set через stateRaw }
       - Во всех SwiftData моделях enum-поля должны иметь raw-поля для хранения и вычисляемые свойства для доступа.
       - В #Predicate и FetchDescriptor использовать только raw-поля (например, $0.stateRaw == ConversationStateCase.streaming.rawValue)
+      - Always use 'Logger' from the 'Logging' framework, and only initialize it with the 'label' parameter. Example: 'let logger = Logger(label: "ClassName")'
