@@ -65,22 +65,27 @@ struct RealtimeServerConnector<Content: View>: View {
             do {
                 try Task.checkCancellation()
                 try await realtimeServer.restart(port: port)
+                print("[Realtime] connector local restart completed on port \(port)")
                 context.setIdle()
             } catch is CancellationError {
+                print("[Realtime] connector local restart cancelled; resetting state")
                 context.setIdle()
             } catch {
+                print("[Realtime] connector local restart failed with error: \(error)")
                 context.setError(error, attemptedPort: port)
             }
             return
         }
 
         if Task.isCancelled {
+            print("[Realtime] connector cancelled before switching to remote; resetting state")
             context.setIdle()
             return
         }
 
         print("[Realtime] connector using remote server; shutting down local instance if running")
         await realtimeServer.shutdown()
+        print("[Realtime] connector finished local shutdown for remote usage")
         context.setIdle()
     }
 }
