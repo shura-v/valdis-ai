@@ -5,7 +5,7 @@
 //  Created by super on 24.09.2025.
 //
 import Vapor
-import os
+import Logging
 
 // Wraps Vapor server lifecycle. ValdisApp calls only these methods.
 final class RealtimeServerManager {
@@ -13,7 +13,7 @@ final class RealtimeServerManager {
     private let deps: AppDependencies
     private let selection: SelectionContext
     private lazy var graphRunner = GraphRunner(deps: deps, selection: selection)
-    private let log = Logger(subsystem: "Valdis", category: "Realtime/ServerManager")
+    private let log = Logger(label: "RealtimeServerManager")
 
     var isRunning: Bool { app != nil }
    
@@ -26,17 +26,17 @@ final class RealtimeServerManager {
     private func start(port: Int) async throws {
         // If already running on the same port, do nothing
         if let app, app.http.server.configuration.port == port {
-            log.info("[Realtime] start requested on \(port, privacy: .public) but server already running")
+            log.info("[Realtime] start requested on \(port) but server already running")
             return
         }
         // If running on a different port – restart
         if app != nil {
-            log.info("[Realtime] start requested on \(port, privacy: .public) while running; delegating to restart")
+            log.info("[Realtime] start requested on \(port) while running; delegating to restart")
             try await restart(port: port)
             return
         }
 
-        log.info("[Realtime] start server on port \(port, privacy: .public)")
+        log.info("[Realtime] start server on port \(port)")
 
         var env = try Environment.detect()
         // Strip custom CLI flags so Vapor doesn't try to parse app args
@@ -58,15 +58,15 @@ final class RealtimeServerManager {
             try server.boot()
             try await app.startup()
 
-            log.info("[Realtime] listening at ws://\(app.http.server.configuration.hostname, privacy: .public):\(port, privacy: .public)/api/v1/realtime")
+            log.info("[Realtime] listening at ws://\(app.http.server.configuration.hostname):\(port)/api/v1/realtime")
         } catch {
             // Ensure clean shutdown on failure to avoid deinit assertions
             do { try await app.asyncShutdown() } catch {
                 let shutdownError = error
-                log.error("[Realtime] asyncShutdown after failure error: \(String(describing: shutdownError), privacy: .public)")
+                log.error("[Realtime] asyncShutdown after failure error: \(String(describing: shutdownError))")
             }
             self.app = nil
-            log.error("[Realtime] start error: \(String(describing: error), privacy: .public)")
+            log.error("[Realtime] start error: \(String(describing: error))")
             throw error
         }
     }
@@ -83,13 +83,13 @@ final class RealtimeServerManager {
             try await app.asyncShutdown()
             log.info("[Realtime] shutdown complete")
         } catch {
-            log.error("[Realtime] shutdown error: \(String(describing: error), privacy: .public)")
+            log.error("[Realtime] shutdown error: \(String(describing: error))")
         }
     }
 
     /// Restart the server on the given port.
     func restart(port: Int) async throws {
-        log.info("[Realtime] restart requested on port \(port, privacy: .public)")
+        log.info("[Realtime] restart requested on port \(port)")
         if app != nil {
             log.info("[Realtime] restart initiating shutdown")
             await shutdown()

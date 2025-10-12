@@ -1,5 +1,5 @@
 import Foundation
-import os
+import Logging
 
 struct ProviderDraft: Equatable {
     var baseURL: String = ""
@@ -28,7 +28,7 @@ final class LLMSetupService {
     // Dependencies
     private let deps: AppDependencies
     private let agent: RealtimeAgent
-    private static let log = Logger(subsystem: "Valdis", category: "Setup/Provider")
+    private static let log = Logger(label: "LLMSetupService")
 
     // Public state for UI binding (view will read this later)
     var status: SetupStatus = SetupStatus()
@@ -207,7 +207,7 @@ final class LLMSetupService {
     }
 
     private func onProbeError(_ err: ErrorEvent) {
-        Self.log.error("Setup ERROR msg=\(err.error.message, privacy: .public)")
+        Self.log.error("Setup ERROR msg=\(err.error.message)")
         status.phase = .error
         status.isBusy = false
         status.isValid = false
