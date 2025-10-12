@@ -7,6 +7,7 @@ struct ChatListView: View {
     @EnvironmentObject private var conversationListStore: ChatListService.ConversationListStore
     @State private var renamingConversation: ChatListService.ConversationSummary?
     @State private var deletingConversation: ChatListService.ConversationSummary?
+    @State private var selection: UUID?
     
     /// Callback для закрытия sidebar на iOS (опциональный)
     let onSidebarClose: (() -> Void)?
@@ -85,7 +86,7 @@ struct ChatListView: View {
     }
 
     private var list: some View {
-        List(selection: selectedConversationId) {
+        List(selection: $selection) {
             content
         }
         .listStyle(.sidebar)
@@ -93,6 +94,22 @@ struct ChatListView: View {
             \.defaultMinListRowHeight,
             0
         )
+        .onAppear {
+            selection = conversationStore.currentConversationId
+        }
+        .onChange(of: selection) { newValue in
+            guard conversationStore.currentConversationId != newValue else { return }
+            chatConversationService.setConversationId(newValue)
+#if os(iOS)
+            if newValue != nil {
+                onSidebarClose?()
+            }
+#endif
+        }
+        .onChange(of: conversationStore.currentConversationId) { newValue in
+            guard selection != newValue else { return }
+            selection = newValue
+        }
         .overlay(alignment: .top) {
             if shouldShowLoadingOverlay {
                 ProgressView()
@@ -100,24 +117,6 @@ struct ChatListView: View {
                     .padding(.top, 8)
             }
         }
-    }
-
-    private var selectedConversationId: Binding<UUID?> {
-        Binding(
-            get: {
-                conversationStore.currentConversationId
-            },
-            set: { newValue in
-                if conversationStore.currentConversationId != newValue {
-                    chatConversationService.setConversationId(newValue)
-                }
-#if os(iOS)
-                if newValue != nil {
-                    onSidebarClose?()
-                }
-#endif
-            }
-        )
     }
 
     private var shouldShowLoadingOverlay: Bool {
