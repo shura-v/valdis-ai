@@ -23,12 +23,13 @@ struct ChatListRow: View {
             #if os(macOS)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                .background(isSelected ? Color.gray.opacity(0.2) : Color.clear)
+                .cornerRadius(8)
             #else
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                .cornerRadius(12)
             #endif
-            .background(isSelected ? Color.gray.opacity(0.2) : Color.clear)
-            .cornerRadius(8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

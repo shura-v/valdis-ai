@@ -18,6 +18,8 @@ struct ComposerContainer: View {
             canSend: canSend,
             onSend: sendMessage
         )
+        .padding(.horizontal, ChatStyles.composerContainerPaddingHorizontal)
+        .padding(.bottom, ChatStyles.composerContainerPaddingBottom)
     }
 
     private var canSend: Bool {

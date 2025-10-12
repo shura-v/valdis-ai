@@ -18,6 +18,7 @@ struct MainView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isSidebarPresented: Bool = false
     @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
@@ -62,23 +63,23 @@ struct MainView: View {
                 // Основной контент
                 NavigationStack {
                     ChatInterfaceView()
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .toolbar { toolbar }
                 }
-                .frame(width: viewportWidth)  // Используем ширину viewport'а
-                // Добавляем полупрозрачный overlay когда сайдбар открыт
                 .overlay(
                     isSidebarPresented
-                        ? Color.black.opacity(0.3)
+                        ? Color.gray.opacity(0.3)
                             .ignoresSafeArea()
                             .onTapGesture {
-                                withAnimation(.easeInOut(duration: 0.3)) {
+                                withAnimation(.easeInOut(duration: 0.15)) {
                                     isSidebarPresented = false
                                 }
                             }
+                            .contentShape(Rectangle())
                         : nil
                 )
+                .frame(width: viewportWidth)  // Используем ширину viewport'а
+                // Добавляем полупрозрачный overlay когда сайдбар открыт
+
             }
             .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
             .gesture(sidebarDragGesture)
@@ -103,7 +104,6 @@ struct MainView: View {
             #endif
         } detail: {
             ChatInterfaceView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .toolbar { toolbar }
         }
         .onAppear(perform: configureInitialVisibility)
