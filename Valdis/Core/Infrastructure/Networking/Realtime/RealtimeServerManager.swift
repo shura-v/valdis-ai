@@ -23,9 +23,18 @@ final class RealtimeServerManager {
     /// Start the embedded Vapor server on the given port.
     private func start(port: Int) async throws {
         // If already running on the same port, do nothing
-        if let app, app.http.server.configuration.port == port { return }
+        if let app, app.http.server.configuration.port == port {
+            print("[Realtime] start requested on \(port) but server already running")
+            return
+        }
         // If running on a different port – restart
-        if app != nil { try await restart(port: port); return }
+        if app != nil {
+            print("[Realtime] start requested on \(port) while running; delegating to restart")
+            try await restart(port: port)
+            return
+        }
+
+        print("[Realtime] start server on port \(port)")
 
         var env = try Environment.detect()
         // Strip custom CLI flags so Vapor doesn't try to parse app args
@@ -61,9 +70,13 @@ final class RealtimeServerManager {
 
     /// Gracefully stop the server.
     func shutdown() async {
-        guard let app else { return }
+        guard let app else {
+            print("[Realtime] shutdown requested but server not running")
+            return
+        }
         self.app = nil
         do {
+            print("[Realtime] shutting down server")
             try await app.asyncShutdown()
             print("[Realtime] shutdown complete")
         } catch {
@@ -73,9 +86,12 @@ final class RealtimeServerManager {
 
     /// Restart the server on the given port.
     func restart(port: Int) async throws {
+        print("[Realtime] restart requested on port \(port)")
         if app != nil {
+            print("[Realtime] restart initiating shutdown")
             await shutdown()
         }
+        print("[Realtime] restart starting server")
         try await start(port: port)
     }
 }
