@@ -19,6 +19,7 @@ struct RealtimeAgentConnector<Content: View>: View {
         switch connection.status {
         case .idle: statusKey = "idle"
         case .connecting: statusKey = "connecting"
+        case .connected: statusKey = "connected"
         case .error: statusKey = "error"
         }
         return "\(urlKey)|\(statusKey)"
@@ -32,7 +33,7 @@ struct RealtimeAgentConnector<Content: View>: View {
                     return
                 }
 
-                if deps.settings.isUsingLocalRealtimeServer, connection.status != .idle {
+                if deps.settings.isUsingLocalRealtimeServer, connection.status != .connected {
                     realtimeAgent.disconnect()
                     return
                 }

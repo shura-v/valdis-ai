@@ -271,8 +271,8 @@ struct ServerSetupView: View {
     private var localStatusIndicator: some View {
         switch realtimeConnection.status {
         case .idle:
-            Label("Server is running ✨", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+            Label("Server is stopped", systemImage: "pause.circle.fill")
+                .foregroundStyle(.secondary)
                 .contentTransition(.opacity)
         case .connecting:
             HStack(spacing: 6) {
@@ -283,6 +283,10 @@ struct ServerSetupView: View {
                     .foregroundStyle(.secondary)
             }
             .contentTransition(.opacity)
+        case .connected:
+            Label("Server is running ✨", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .contentTransition(.opacity)
         case .error:
             VStack(alignment: .leading, spacing: 4) {
                 if let primary = localPrimaryErrorText {
@@ -391,7 +395,7 @@ struct ServerSetupView: View {
     private var baseValidity: Bool {
         switch mode {
         case .local:
-            return validateLocalPort() != nil && realtimeConnection.status == .idle
+            return validateLocalPort() != nil && realtimeConnection.status == .connected
         case .remote:
             return remoteStatus == .ok
         }

@@ -103,7 +103,7 @@ struct RealtimeServerConnector<Content: View>: View {
 
                 await MainActor.run {
                     print("[Realtime] connector local restart completed on port \(port)")
-                    context.setIdle()
+                    context.setConnected(port: port)
                 }
                 return .succeeded
             } catch is CancellationError {
