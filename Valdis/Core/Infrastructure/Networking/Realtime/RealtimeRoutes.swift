@@ -269,7 +269,12 @@ final class RealtimeRoutes: @unchecked Sendable {
             logger.debug("[MessagesSend] Starting new inference \(inferenceId.uuidString) for conversation \(conversationId.uuidString)")
             await inferenceStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
             await applyConversationState(conversationId, state: .streaming)
-            await startInference(conversationId: conversationId, inferenceId: inferenceId)
+            await startInference(
+                conversationId: conversationId,
+                inferenceId: inferenceId,
+                model: event.model,
+                params: event.params
+            )
 
             logger.debug("[MessagesSend] Successfully completed handleMessagesSend for conversation \(conversationId.uuidString)")
         } catch {
@@ -424,11 +429,16 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    private func startInference(conversationId: UUID, inferenceId: UUID) async {
-        let task = Task { [weak self] in
+    private func startInference(conversationId: UUID, inferenceId: UUID, model: String, params: LLMParams?) async {
+        let task = Task { [weak self, model, params] in
             guard let self else { return }
             do {
-                let text = try await self.runInference(conversationId: conversationId, inferenceId: inferenceId)
+                let text = try await self.runInference(
+                    conversationId: conversationId,
+                    inferenceId: inferenceId,
+                    model: model,
+                    params: params
+                )
                 let stillActive = await self.inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
                 guard stillActive else { return }
                 try await self.handleInferenceSuccess(
@@ -449,10 +459,20 @@ final class RealtimeRoutes: @unchecked Sendable {
         await inferenceStore.attachTask(conversationId: conversationId, inferenceId: inferenceId, task: task)
     }
 
-    private func runInference(conversationId: UUID, inferenceId: UUID) async throws -> String {
+    private func runInference(
+        conversationId: UUID,
+        inferenceId: UUID,
+        model: String,
+        params: LLMParams?
+    ) async throws -> String {
         try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask { [graphRunner] in
-                try await graphRunner.run(runId: inferenceId.uuidString, conversationId: conversationId)
+            group.addTask { [graphRunner, model, params] in
+                try await graphRunner.run(
+                    runId: inferenceId.uuidString,
+                    conversationId: conversationId,
+                    model: model,
+                    params: params
+                )
             }
 
             group.addTask {
