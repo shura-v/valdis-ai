@@ -102,7 +102,7 @@ final class ChatListService: ObservableObject {
         hasLoadedConversationList = true
     }
 
-    func handleConversationsListResult(_ result: ConversationsListResultEvent) {
+    func handleConversationListResponse(_ result: ConversationListResponseEvent) {
         guard result.request_id == pendingConversationListRequestId else { return }
         pendingConversationListRequestId = nil
         hasLoadedConversationList = true
@@ -128,7 +128,7 @@ final class ChatListService: ObservableObject {
         removeConversation(id)
     }
 
-    func handleMessageCreated(_ event: MessageCreatedEvent) {
+    func handleConversationMessageCreated(_ event: ConversationMessageCreatedEvent) {
         let didUpdate = markActivity(
             conversationId: event.conversation_id,
             lastActivityAt: event.message.updated_at
@@ -138,7 +138,7 @@ final class ChatListService: ObservableObject {
         }
     }
 
-    func handleMessageUpdated(_ event: MessageUpdatedEvent) {
+    func handleConversationMessageUpdated(_ event: ConversationMessageUpdatedEvent) {
         let didUpdate = markActivity(
             conversationId: event.conversation_id,
             lastActivityAt: event.message.updated_at
@@ -152,7 +152,7 @@ final class ChatListService: ObservableObject {
         guard let requestIdString = error.error.details["request_id"],
               let requestId = UUID(uuidString: requestIdString),
               requestId == pendingConversationListRequestId,
-              error.error.details["type"] == RealtimeEventType.conversationsListRequest.rawValue else {
+              error.error.details["type"] == RealtimeEventType.conversationListRequest.rawValue else {
             return false
         }
         pendingConversationListRequestId = nil
@@ -179,7 +179,7 @@ final class ChatListService: ObservableObject {
         let requestId = UUID()
         pendingConversationListRequestId = requestId
         scheduleConversationListTimeout(for: requestId)
-        let event = ConversationsListRequestEvent(request_id: requestId)
+        let event = ConversationListRequestEvent(request_id: requestId)
         agent.send(event: event)
     }
 
