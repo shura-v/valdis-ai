@@ -135,7 +135,7 @@ struct OllamaSetupView: View {
             SetupFooterText("\(appName) needs an OpenAI-compatible API server. Today, \(appName) supports Ollama.")
 
             #if os(macOS)
-                SetupFooterText("On this Mac: install and run Ollama server locally, then press “Poke”.")
+                SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")
             #endif
 
             SetupFooterText("On another Mac/PC: keep Ollama running and enter its address here.")
