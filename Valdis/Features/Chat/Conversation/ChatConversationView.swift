@@ -147,7 +147,7 @@ struct ChatConversationView: View {
                     Button(action: retryAction) {
                         Image(systemName: "arrow.clockwise.circle.fill")
                             .resizable()
-                            .frame(width: 24, height: 24)
+                            .frame(width: 20, height: 20)
                             .foregroundStyle(color)
                     }
                     .buttonStyle(.plain)

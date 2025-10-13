@@ -9,7 +9,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let inferenceStore = InferenceContextStore()
     private let socketStore = SocketStore()
     private let logger = Logger(label: "RealtimeRoutes")
-    
+
 
     init(
         deps: AppDependencies,
@@ -298,7 +298,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 conversation_id: event.conversation_id,
                 messages: dto
             )
-//            logger.debug("Sending \(RealtimeEventType.conversationHistoryResult.rawValue) for request \(event.request_id.uuidString) on conversation \(event.conversation_id.uuidString)")
+            logger.debug("Sending \(RealtimeEventType.conversationHistoryResult.rawValue) for request \(event.request_id.uuidString) on conversation \(event.conversation_id.uuidString)")
             try await ws.send(RealtimeEventCodec.encodeString(result))
         } catch {
             await sendError(
@@ -322,7 +322,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 request_id: event.request_id,
                 conversations: dto
             )
-//            logger.debug("Sending \(RealtimeEventType.conversationsListResult.rawValue) for request \(event.request_id.uuidString)")
+            logger.debug("Sending \(RealtimeEventType.conversationsListResult.rawValue) for request \(event.request_id.uuidString)")
             try await ws.send(RealtimeEventCodec.encodeString(result))
         } catch {
             await sendError(
@@ -355,7 +355,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             }
             let dto = ConversationDTO(snapshot: snapshot)
             let updated = ConversationUpdatedEvent(conversation_id: snapshot.id, conversation: dto)
-//            logger.debug("Sending \(RealtimeEventType.conversationUpdated.rawValue) to connection \(connectionId.uuidString) for conversation \(snapshot.id.uuidString)")
+            logger.debug("Sending \(RealtimeEventType.conversationUpdated.rawValue) to connection \(connectionId.uuidString) for conversation \(snapshot.id.uuidString)")
             try await ws.send(RealtimeEventCodec.encodeString(updated))
             await broadcastToAllConnections(updated, excluding: connectionId)
         } catch {
@@ -396,7 +396,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 }
             }
             let deleted = ConversationDeletedEvent(conversation_id: snapshot.id)
-//            logger.debug("Sending \(RealtimeEventType.conversationDeleted.rawValue) to connection \(connectionId.uuidString) for conversation \(snapshot.id.uuidString)")
+            logger.debug("Sending \(RealtimeEventType.conversationDeleted.rawValue) to connection \(connectionId.uuidString) for conversation \(snapshot.id.uuidString)")
             try await ws.send(RealtimeEventCodec.encodeString(deleted))
             await broadcastToAllConnections(deleted, excluding: connectionId)
         } catch {
@@ -505,14 +505,14 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func sendMessageIgnored(id: UUID, connectionId: UUID) async {
         guard let payload = try? RealtimeEventCodec.encodeString(MessageIgnoredEvent(message_id: id)) else { return }
         if let ws = await socketStore.socket(for: connectionId) {
-//            logger.debug("Sending \(RealtimeEventType.messageIgnored.rawValue) to connection \(connectionId.uuidString) for message \(id.uuidString)")
+            logger.debug("Sending \(RealtimeEventType.messageIgnored.rawValue) to connection \(connectionId.uuidString) for message \(id.uuidString)")
             do {
                 try await ws.send(payload)
             } catch {
-//                logger.error("Failed to send \(RealtimeEventType.messageIgnored.rawValue) to connection \(connectionId.uuidString): \(String(describing: error))")
+                logger.error("Failed to send \(RealtimeEventType.messageIgnored.rawValue) to connection \(connectionId.uuidString): \(String(describing: error))")
             }
         } else {
-//            logger.debug("No active socket for connection \(connectionId.uuidString) when sending \(RealtimeEventType.messageIgnored.rawValue)")
+            logger.debug("No active socket for connection \(connectionId.uuidString) when sending \(RealtimeEventType.messageIgnored.rawValue)")
         }
     }
 
@@ -520,15 +520,15 @@ final class RealtimeRoutes: @unchecked Sendable {
         let event = MessageCreatedEvent(conversation_id: conversationId, message: dto)
         let payload = try RealtimeEventCodec.encodeString(event)
         if let ws = await socketStore.socket(for: initiating) {
-//            logger.debug("Sending \(RealtimeEventType.messageCreated.rawValue) to initiating connection \(initiating.uuidString) for conversation \(conversationId.uuidString) message \(dto.id.uuidString)")
+            logger.debug("Sending \(RealtimeEventType.messageCreated.rawValue) to initiating connection \(initiating.uuidString) for conversation \(conversationId.uuidString) message \(dto.id.uuidString)")
             do {
                 try await ws.send(payload)
             } catch {
-//                logger.error("Failed to send \(RealtimeEventType.messageCreated.rawValue) to connection \(initiating.uuidString): \(String(describing: error))")
+                logger.error("Failed to send \(RealtimeEventType.messageCreated.rawValue) to connection \(initiating.uuidString): \(String(describing: error))")
                 throw error
             }
         } else {
-//            logger.debug("No active socket for initiating connection \(initiating.uuidString) when sending \(RealtimeEventType.messageCreated.rawValue)")
+            logger.debug("No active socket for initiating connection \(initiating.uuidString) when sending \(RealtimeEventType.messageCreated.rawValue)")
         }
         await broadcastPayload(payload, conversationId: conversationId, excluding: initiating)
     }
