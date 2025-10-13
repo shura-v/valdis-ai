@@ -120,8 +120,7 @@ final class ChatConversationService: ObservableObject {
         chatListService.setState(.sending, for: conversationId)
         conversationStore.setConversationState(.streaming)
 
-        let event = MessagesSendEvent(conversation_id: conversationId, messages: [])
-        agent.send(event: event)
+        flushBufferedMessages(forcingConversations: [conversationId])
     }
 
     func requestHistoryForCurrentConversation(shouldFlush: Bool) {
@@ -195,9 +194,14 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private func flushBufferedMessages() {
+    private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
         guard agent.connectionState == .connected else { return }
-        let grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
+        var grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
+        for conversationId in forcedConversationIds {
+            if grouped[conversationId] == nil {
+                grouped[conversationId] = []
+            }
+        }
         for (conversationId, bufferedMessages) in grouped {
             guard pendingConversationCreations.contains(conversationId) == false else { continue }
             let messages = bufferedMessages
