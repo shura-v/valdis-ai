@@ -113,6 +113,16 @@ final class ChatConversationService: ObservableObject {
         flushBufferedMessages()
     }
 
+    func retryActiveInference() {
+        guard agent.connectionState == .connected else { return }
+        guard let conversationId = conversationStore.currentConversationId else { return }
+
+        chatListService.setState(.sending, for: conversationId)
+        conversationStore.setConversationState(.streaming)
+
+        flushBufferedMessages(forcingConversations: [conversationId])
+    }
+
     func requestHistoryForCurrentConversation(shouldFlush: Bool) {
         guard agent.connectionState == .connected else { return }
         guard let conversationId = conversationStore.currentConversationId else {
@@ -184,15 +194,19 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private func flushBufferedMessages() {
+    private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
         guard agent.connectionState == .connected else { return }
-        let grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
+        var grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
+        for conversationId in forcedConversationIds {
+            if grouped[conversationId] == nil {
+                grouped[conversationId] = []
+            }
+        }
         for (conversationId, bufferedMessages) in grouped {
             guard pendingConversationCreations.contains(conversationId) == false else { continue }
             let messages = bufferedMessages
                 .sorted(by: { $0.order < $1.order })
                 .map(\.payload)
-            guard messages.isEmpty == false else { continue }
 
             let event = MessagesSendEvent(conversation_id: conversationId, messages: messages)
             agent.send(event: event)
