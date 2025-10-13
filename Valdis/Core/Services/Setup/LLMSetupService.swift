@@ -70,13 +70,13 @@ final class LLMSetupService {
                 throw SetupProbeError.generic
             }
             let requestId = UUID().uuidString
-            let event = ModelsListRequestEvent(request_id: requestId)
+            let event = ProviderModelListRequestEvent(request_id: requestId)
             let inbound = try await agent.emitWithAck(
                 request: event,
                 timeout: 10,
                 match: { ev in
                     switch ev {
-                    case let ok as ModelsListResultEvent:
+                    case let ok as ProviderModelListResponseEvent:
                         return ok.request_id == requestId
                     case let er as ErrorEvent:
                         return er.error.details["request_id"] == requestId
@@ -91,7 +91,7 @@ final class LLMSetupService {
                     return nil
                 }
             )
-            if let res = inbound as? ModelsListResultEvent {
+            if let res = inbound as? ProviderModelListResponseEvent {
                 return res.data.map { $0.id }
             }
             throw SetupProbeError.unexpected
@@ -133,7 +133,7 @@ final class LLMSetupService {
         inflightRequestId = requestId
 
         // Build the request event payload expected by your WS router
-        let event = SetupProviderProbeRequestEvent(
+        let event = ProviderProbeRequestEvent(
             request_id: requestId,
             provider_kind: kind.rawValue,
             baseURL: baseURL,
@@ -148,7 +148,7 @@ final class LLMSetupService {
             timeout: 10,
             match: { ev in
                 switch ev {
-                case let ok as SetupProviderProbeResultEvent:
+                case let ok as ProviderProbeResponseEvent:
                     return ok.request_id == requestId
                 case let er as ErrorEvent:
                     return er.error.details["request_id"] == requestId
@@ -165,7 +165,7 @@ final class LLMSetupService {
         )
 
         // Success path: persist and finalize
-        guard let res = inbound as? SetupProviderProbeResultEvent else {
+        guard let res = inbound as? ProviderProbeResponseEvent else {
             throw SetupProbeError.unexpected
         }
         onProbeResult(res)
@@ -176,8 +176,8 @@ final class LLMSetupService {
         // Only react if this event matches our current request
 
         switch type(of: event).eventType {
-        case .setupProviderProbeResult:
-            guard let result = event as? SetupProviderProbeResultEvent
+        case .providerProbeResponse:
+            guard let result = event as? ProviderProbeResponseEvent
             else { return }
             onProbeResult(result)
         case .error:
@@ -188,7 +188,7 @@ final class LLMSetupService {
         }
     }
 
-    private func onProbeResult(_ res: SetupProviderProbeResultEvent) {
+    private func onProbeResult(_ res: ProviderProbeResponseEvent) {
         if let id = selection.llmProvider?.id {
             Task { [deps, draft] in
                 _ = await deps.providerInstances.edit(
