@@ -7,6 +7,7 @@ struct ChatConversationView: View {
     let assistantStatus: ChatListService.ConversationSummary.UIState
     let availableWidth: CGFloat
     let availableHeight: CGFloat
+    let onRetry: (() -> Void)? = nil
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var proxy: ScrollViewProxy?
 
@@ -119,12 +120,17 @@ struct ChatConversationView: View {
                     }
                 }
         case .error(let message):
-            indicatorRow(text: message, color: .red, showsSpinner: false)
+            indicatorRow(text: message, color: .red, showsSpinner: false, retryAction: onRetry)
         }
     }
 
     @ViewBuilder
-    private func indicatorRow(text: String, color: Color, showsSpinner: Bool) -> some View {
+    private func indicatorRow(
+        text: String,
+        color: Color,
+        showsSpinner: Bool,
+        retryAction: (() -> Void)? = nil
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 if showsSpinner {
@@ -136,6 +142,17 @@ struct ChatConversationView: View {
                 Text(text)
                     .font(.system(size: 15))
                     .foregroundStyle(color)
+
+                if let retryAction {
+                    Button(action: retryAction) {
+                        Image(systemName: "arrow.clockwise.circle.fill")
+                            .resizable()
+                            .frame(width: 24, height: 24)
+                            .foregroundStyle(color)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Retry inference")
+                }
             }
 
             Spacer()

@@ -113,6 +113,17 @@ final class ChatConversationService: ObservableObject {
         flushBufferedMessages()
     }
 
+    func retryActiveInference() {
+        guard agent.connectionState == .connected else { return }
+        guard let conversationId = conversationStore.currentConversationId else { return }
+
+        chatListService.setState(.sending, for: conversationId)
+        conversationStore.setConversationState(.streaming)
+
+        let event = MessagesSendEvent(conversation_id: conversationId, messages: [])
+        agent.send(event: event)
+    }
+
     func requestHistoryForCurrentConversation(shouldFlush: Bool) {
         guard agent.connectionState == .connected else { return }
         guard let conversationId = conversationStore.currentConversationId else {
@@ -192,7 +203,6 @@ final class ChatConversationService: ObservableObject {
             let messages = bufferedMessages
                 .sorted(by: { $0.order < $1.order })
                 .map(\.payload)
-            guard messages.isEmpty == false else { continue }
 
             let event = MessagesSendEvent(conversation_id: conversationId, messages: messages)
             agent.send(event: event)

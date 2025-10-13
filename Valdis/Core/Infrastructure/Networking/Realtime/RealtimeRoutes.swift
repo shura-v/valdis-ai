@@ -156,13 +156,8 @@ final class RealtimeRoutes: @unchecked Sendable {
         logger.debug("[MessagesSend] Received \(event.messages.count) messages for conversation \(event.conversation_id.uuidString)")
 
         do {
-            guard event.messages.isEmpty == false else {
-                logger.debug("[MessagesSend] No messages in event, returning early")
-                return
-            }
-
             let conversationId = event.conversation_id
-            guard try await deps.conversations.find(conversationId) != nil else {
+            guard let conversation = try await deps.conversations.find(conversationId) else {
                 logger.error("[MessagesSend] Conversation \(conversationId.uuidString) not found")
                 await sendError(
                     msg: "Conversation not found",
@@ -175,6 +170,15 @@ final class RealtimeRoutes: @unchecked Sendable {
                 return
             }
 
+            let hadActiveInference = await inferenceStore.hasActiveInference(for: conversationId)
+
+            if event.messages.isEmpty,
+               hadActiveInference,
+               conversation.state != .error {
+                logger.debug("[MessagesSend] Empty payload with active inference and non-error state, returning early")
+                return
+            }
+
             logger.debug("[MessagesSend] Marking activity for conversation \(conversationId.uuidString)")
             try await deps.conversations.markActivity(conversationId: conversationId, at: now)
 
@@ -183,6 +187,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             var offset: TimeInterval = 0
 
             logger.debug("[MessagesSend] Processing \(event.messages.count) message payloads for conversation \(conversationId.uuidString)")
+
+            let isRetryRequest = event.messages.isEmpty
 
             // Process each message payload
             for (index, payload) in event.messages.enumerated() {
@@ -225,22 +231,24 @@ final class RealtimeRoutes: @unchecked Sendable {
                 await sendMessageIgnored(id: ignoredId, connectionId: connectionId)
             }
 
-            guard createdMessages.isEmpty == false else {
+            if createdMessages.isEmpty {
                 logger.debug("[MessagesSend] No messages were created")
-                if await inferenceStore.hasActiveInference(for: conversationId) {
-                    logger.debug("[MessagesSend] Active inference exists for conversation \(conversationId.uuidString), returning early")
+                if isRetryRequest == false {
+                    if hadActiveInference {
+                        logger.debug("[MessagesSend] Active inference exists for conversation \(conversationId.uuidString), returning early")
+                        return
+                    }
+                    logger.debug("[MessagesSend] No active inference, returning early")
                     return
                 }
-                logger.debug("[MessagesSend] No active inference, returning early")
-                return
-            }
-
-            // Send message created events
-            logger.debug("[MessagesSend] Broadcasting \(createdMessages.count) MessageCreated events")
-            let userDTOs = createdMessages.map { MessageDTO(snapshot: $0.toSnapshot()) }
-            for dto in userDTOs {
-                logger.debug("[MessagesSend] Broadcasting MessageCreated for message \(dto.id.uuidString)")
-                try await sendMessageCreated(dto, conversationId: conversationId, initiating: connectionId)
+            } else {
+                // Send message created events
+                logger.debug("[MessagesSend] Broadcasting \(createdMessages.count) MessageCreated events")
+                let userDTOs = createdMessages.map { MessageDTO(snapshot: $0.toSnapshot()) }
+                for dto in userDTOs {
+                    logger.debug("[MessagesSend] Broadcasting MessageCreated for message \(dto.id.uuidString)")
+                    try await sendMessageCreated(dto, conversationId: conversationId, initiating: connectionId)
+                }
             }
 
             // Cancel existing inference if any

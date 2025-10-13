@@ -47,7 +47,8 @@ struct ChatInterfaceView: View {
                     conversationState: conversationStore.conversationState,
                     assistantStatus: currentAssistantStatus,
                     availableWidth: geometry.size.width,
-                    availableHeight: geometry.size.height
+                    availableHeight: geometry.size.height,
+                    onRetry: chatConversationService.retryActiveInference
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
