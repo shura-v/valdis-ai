@@ -355,8 +355,6 @@ final class ChatConversationService: ObservableObject {
             guard let deleted = event as? ConversationDeletedEvent else { return }
             chatListService.handleConversationDeleted(deleted.conversation_id)
             handleConversationDeleted(deleted.conversation_id)
-        case .providerResponseCreated:
-            break
         case .error:
             guard let err = event as? ErrorEvent else { return }
             if chatListService.handleConversationListError(err) {
