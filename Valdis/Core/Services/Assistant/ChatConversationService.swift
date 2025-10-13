@@ -34,7 +34,7 @@ final class ChatConversationService: ObservableObject {
 
     private struct BufferedMessage {
         let conversationId: UUID
-        let payload: MessagesSendEvent.Message
+        let payload: ProviderResponseCreateEvent.Message
         let order: Int
     }
 
@@ -70,7 +70,7 @@ final class ChatConversationService: ObservableObject {
         } else {
             conversationStore.setState(.idle)
             conversationStore.setConversationState(.idle)
-            sendSessionUpdate(conversationId: nil, after: nil)
+            sendConversationSubscribe(conversationId: nil, after: nil)
         }
     }
 
@@ -95,7 +95,7 @@ final class ChatConversationService: ObservableObject {
         let normalizedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard normalizedText.isEmpty == false else { return }
 
-        let messagePayload = MessagesSendEvent.Message(text: normalizedText, id: userMessageId)
+        let messagePayload = ProviderResponseCreateEvent.Message(text: normalizedText, id: userMessageId)
 
         let userSnapshot = MessageSnapshot(
             id: userMessageId,
@@ -163,7 +163,7 @@ final class ChatConversationService: ObservableObject {
         agent.send(event: event)
     }
 
-    private func storeBufferedMessage(_ message: MessagesSendEvent.Message, conversationId: UUID) {
+    private func storeBufferedMessage(_ message: ProviderResponseCreateEvent.Message, conversationId: UUID) {
         outgoingMessageBufferSequence += 1
         outgoingMessageBuffer[message.id] = BufferedMessage(
             conversationId: conversationId,
@@ -214,7 +214,7 @@ final class ChatConversationService: ObservableObject {
             let snapshot = selection.llm
             let model = snapshot?.resourceID ?? ""
             let params = snapshot?.params
-            let event = MessagesSendEvent(
+            let event = ProviderResponseCreateEvent(
                 conversation_id: conversationId,
                 messages: messages,
                 model: model,
@@ -254,11 +254,11 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func subscribe(to conversationId: UUID, after seq: Int?) {
-        sendSessionUpdate(conversationId: conversationId, after: seq)
+        sendConversationSubscribe(conversationId: conversationId, after: seq)
     }
 
-    private func sendSessionUpdate(conversationId: UUID?, after: Int?) {
-        let event = SessionUpdateEvent(
+    private func sendConversationSubscribe(conversationId: UUID?, after: Int?) {
+        let event = ConversationSubscribeEvent(
             conversation_id: conversationId,
             after_seq: after
         )
@@ -301,8 +301,8 @@ final class ChatConversationService: ObservableObject {
             if updated.conversation_id == conversationStore.currentConversationId {
                 conversationStore.setConversationState(updated.conversation.state)
             }
-        case .conversationHistoryResult:
-            guard let result = event as? ConversationHistoryResultEvent else { return }
+        case .conversationHistoryResponse:
+            guard let result = event as? ConversationHistoryResponseEvent else { return }
             guard let pending = pendingHistoryRequest, result.request_id == pending.id else { return }
             pendingHistoryRequest = nil
             guard result.conversation_id == conversationStore.currentConversationId else { return }
@@ -334,19 +334,19 @@ final class ChatConversationService: ObservableObject {
                 shouldFlushBufferAfterHistory = false
                 flushBufferedMessages()
             }
-        case .messageCreated:
-            guard let created = event as? MessageCreatedEvent else { return }
+        case .conversationMessageCreated:
+            guard let created = event as? ConversationMessageCreatedEvent else { return }
             removeBufferedMessage(id: created.message.id)
-            chatListService.handleMessageCreated(created)
+            chatListService.handleConversationMessageCreated(created)
             guard created.conversation_id == conversationStore.currentConversationId else { return }
             conversationStore.upsert(created.message.toSnapshot())
             refreshComposerState()
-        case .messageIgnored:
-            guard let ignored = event as? MessageIgnoredEvent else { return }
+        case .conversationMessageIgnored:
+            guard let ignored = event as? ConversationMessageIgnoredEvent else { return }
             removeBufferedMessage(id: ignored.message_id)
-        case .messageUpdated:
-            guard let updated = event as? MessageUpdatedEvent else { return }
-            chatListService.handleMessageUpdated(updated)
+        case .conversationMessageUpdated:
+            guard let updated = event as? ConversationMessageUpdatedEvent else { return }
+            chatListService.handleConversationMessageUpdated(updated)
             guard updated.conversation_id == conversationStore.currentConversationId else { return }
             let message = updated.message.toSnapshot()
             conversationStore.upsert(message)
@@ -355,7 +355,7 @@ final class ChatConversationService: ObservableObject {
             guard let deleted = event as? ConversationDeletedEvent else { return }
             chatListService.handleConversationDeleted(deleted.conversation_id)
             handleConversationDeleted(deleted.conversation_id)
-        case .messageSendAck:
+        case .providerResponseCreated:
             break
         case .error:
             guard let err = event as? ErrorEvent else { return }
@@ -398,9 +398,9 @@ final class ChatConversationService: ObservableObject {
                 conversationStore.setState(.error(err.error.humanMessage()))
                 refreshComposerState()
             }
-        case .conversationsListResult:
-            guard let result = event as? ConversationsListResultEvent else { return }
-            chatListService.handleConversationsListResult(result)
+        case .conversationListResponse:
+            guard let result = event as? ConversationListResponseEvent else { return }
+            chatListService.handleConversationListResponse(result)
         default:
             break
         }

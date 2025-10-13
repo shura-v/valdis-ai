@@ -9,29 +9,29 @@ import Foundation
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
     case conversationCreate = "conversation.create"
-    case messagesSend = "messages.send"
+    case providerResponseCreate = "provider.response.create"
     case conversationHistoryRequest = "conversation.history.request"
-    case sessionUpdate = "session.update"
-    case conversationsListRequest = "conversations.list.request"
+    case conversationSubscribe = "conversation.subscribe"
+    case conversationListRequest = "conversation.list.request"
     case conversationRenameRequest = "conversation.rename.request"
     case conversationDeleteRequest = "conversation.delete.request"
-    case setupProviderProbeRequest = "setup.provider.probe.request"
-    case modelsListRequest = "models.list.request"
+    case providerProbeRequest = "provider.probe.request"
+    case providerModelListRequest = "provider.model.list.request"
 
     // outbound (server → client)
     case error = "error"
 
-    case messageSendAck = "message.send.ack"
+    case providerResponseCreated = "provider.response.created"
     case conversationCreated = "conversation.created"
     case conversationUpdated = "conversation.updated"
     case conversationDeleted = "conversation.deleted"
-    case conversationsListResult = "conversations.list.result"
-    case conversationHistoryResult = "conversation.history.result"
-    case messageCreated = "message.created"
-    case messageIgnored = "message.ignored"
-    case messageUpdated = "message.updated"
-    case setupProviderProbeResult = "setup.provider.probe.result"
-    case modelsListResult = "models.list.result"
+    case conversationListResponse = "conversation.list.response"
+    case conversationHistoryResponse = "conversation.history.response"
+    case conversationMessageCreated = "conversation.message.created"
+    case conversationMessageIgnored = "conversation.message.ignored"
+    case conversationMessageUpdated = "conversation.message.updated"
+    case providerProbeResponse = "provider.probe.response"
+    case providerModelListResponse = "provider.model.list.response"
 }
 
 struct RealtimeErrorPayload: Codable, Equatable, Sendable {
@@ -117,13 +117,13 @@ struct ConversationCreateEvent: RealtimeEvent {
     let conversation_id: UUID
 }
 
-struct MessagesSendEvent: RealtimeEvent {
+struct ProviderResponseCreateEvent: RealtimeEvent {
     struct Message: Codable, Equatable {
         let text: String
         let id: UUID
     }
 
-    static let eventType = RealtimeEventType.messagesSend
+    static let eventType = RealtimeEventType.providerResponseCreate
 
     let conversation_id: UUID
     let messages: [Message]
@@ -131,15 +131,15 @@ struct MessagesSendEvent: RealtimeEvent {
     let params: LLMParams?
 }
 
-struct SessionUpdateEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.sessionUpdate
+struct ConversationSubscribeEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationSubscribe
 
     let conversation_id: UUID?
     let after_seq: Int?
 }
 
-struct ConversationsListRequestEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.conversationsListRequest
+struct ConversationListRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationListRequest
 
     let request_id: UUID
 }
@@ -174,8 +174,8 @@ struct ConversationCreatedEvent: RealtimeEvent {
     let conversation: ConversationDTO?
 }
 
-struct MessageSendAckEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.messageSendAck
+struct ProviderResponseCreatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.providerResponseCreated
 
     let response_id: String
     let conversation_id: UUID
@@ -194,43 +194,43 @@ struct ConversationDeletedEvent: RealtimeEvent {
     let conversation_id: UUID
 }
 
-struct ConversationsListResultEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.conversationsListResult
+struct ConversationListResponseEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationListResponse
 
     let request_id: UUID
     let conversations: [ConversationDTO]
 }
 
-struct ConversationHistoryResultEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.conversationHistoryResult
+struct ConversationHistoryResponseEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationHistoryResponse
 
     let request_id: UUID
     let conversation_id: UUID
     let messages: [MessageDTO]
 }
 
-struct MessageCreatedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.messageCreated
+struct ConversationMessageCreatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationMessageCreated
 
     let conversation_id: UUID
     let message: MessageDTO
 }
 
-struct MessageIgnoredEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.messageIgnored
+struct ConversationMessageIgnoredEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationMessageIgnored
 
     let message_id: UUID
 }
 
-struct MessageUpdatedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.messageUpdated
+struct ConversationMessageUpdatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationMessageUpdated
 
     let conversation_id: UUID
     let message: MessageDTO
 }
 
-struct SetupProviderProbeRequestEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.setupProviderProbeRequest
+struct ProviderProbeRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.providerProbeRequest
 
     let request_id: String
     let provider_kind: String
@@ -240,22 +240,22 @@ struct SetupProviderProbeRequestEvent: RealtimeEvent {
     let connection_type: String
 }
 
-struct SetupProviderProbeResultEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.setupProviderProbeResult
+struct ProviderProbeResponseEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.providerProbeResponse
 
     let request_id: String
     let provider_kind: String
     let ok: Bool
 }
 
-struct ModelsListRequestEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.modelsListRequest
+struct ProviderModelListRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.providerModelListRequest
 
     let request_id: String
 }
 
-struct ModelsListResultEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.modelsListResult
+struct ProviderModelListResponseEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.providerModelListResponse
 
     let request_id: String
     let data: [ModelInfo]
