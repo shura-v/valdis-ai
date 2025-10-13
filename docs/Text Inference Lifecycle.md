@@ -1,11 +1,11 @@
 # Text Inference Lifecycle
 
 1. Client ensures a conversation exists. When starting a new thread it emits `ConversationCreateEvent` with a client-generated `conversation_id` and waits for the matching `conversation.created`.
-2. Client sends `MessagesSendEvent` (with a required `conversation_id`) and immediately sets the active conversation's `ConversationSummary.state = .sending`.
+2. Client sends `MessagesSendEvent` (with required `conversation_id`, `model`, and optional `params`) and immediately sets the active conversation's `ConversationSummary.state = .sending`.
 3. Server builds two lists:
     - for existing message IDs in database emits `message.ignored`
     - for new messages persists user messages with role = user, emits `message.created` in a loop (regardless of outcome of the inference)
-4. Если новых сообщений пусто И `activeInferenceId[conversationId]` (мапка на инстансе в памяти) exists → exit
+4. Если после обработки не появилось новых сообщений (все пэйлоады уже существовали) и это не retry-запрос с пустым `messages` → сервер завершает обработку (если инференс уже активен — он продолжает работать как есть).
 5. Иначе: если `activeInferenceId[conversationId]` exists → cancel в фоне и продолжаем
 6. Server assigns a fresh `activeInferenceId[conversationId]` for that conversation.
 7. Server broadcasts `conversation.updated { conversationId, state: .streaming }` to every subscriber.

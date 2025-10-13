@@ -127,6 +127,8 @@ struct MessagesSendEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let messages: [Message]
+    let model: String
+    let params: LLMParams?
 }
 
 struct SessionUpdateEvent: RealtimeEvent {

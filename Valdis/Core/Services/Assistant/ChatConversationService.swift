@@ -13,6 +13,7 @@ import Foundation
 final class ChatConversationService: ObservableObject {
     private let conversationStore: ConversationStore
     private let chatListService: ChatListService
+    private let selection: SelectionContext
 
     var state: State { conversationStore.state }
     var currentConversationId: UUID? { conversationStore.currentConversationId }
@@ -45,11 +46,13 @@ final class ChatConversationService: ObservableObject {
     init(
         agent: RealtimeAgent,
         conversationStore: ConversationStore,
-        chatListService: ChatListService
+        chatListService: ChatListService,
+        selection: SelectionContext
     ) {
         self.agent = agent
         self.conversationStore = conversationStore
         self.chatListService = chatListService
+        self.selection = selection
 
     }
 
@@ -208,7 +211,15 @@ final class ChatConversationService: ObservableObject {
                 .sorted(by: { $0.order < $1.order })
                 .map(\.payload)
 
-            let event = MessagesSendEvent(conversation_id: conversationId, messages: messages)
+            let snapshot = selection.llm
+            let model = snapshot?.resourceID ?? ""
+            let params = snapshot?.params
+            let event = MessagesSendEvent(
+                conversation_id: conversationId,
+                messages: messages,
+                model: model,
+                params: params
+            )
             agent.send(event: event)
         }
     }
