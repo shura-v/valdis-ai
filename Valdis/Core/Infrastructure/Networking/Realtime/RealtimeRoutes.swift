@@ -172,9 +172,16 @@ final class RealtimeRoutes: @unchecked Sendable {
 
             let hadActiveInference = await inferenceStore.hasActiveInference(for: conversationId)
 
+            let isErrorState: Bool
+            if case .error = conversation.state {
+                isErrorState = true
+            } else {
+                isErrorState = false
+            }
+
             if event.messages.isEmpty,
                hadActiveInference,
-               conversation.state != .error {
+               isErrorState == false {
                 logger.debug("[MessagesSend] Empty payload with active inference and non-error state, returning early")
                 return
             }

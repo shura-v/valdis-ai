@@ -7,7 +7,7 @@ struct ChatConversationView: View {
     let assistantStatus: ChatListService.ConversationSummary.UIState
     let availableWidth: CGFloat
     let availableHeight: CGFloat
-    let onRetry: (() -> Void)? = nil
+    let onRetry: () -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var proxy: ScrollViewProxy?
 
