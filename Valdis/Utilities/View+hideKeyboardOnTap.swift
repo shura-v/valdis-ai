@@ -2,7 +2,9 @@
 //  View+hideKeyboardOnTap.swift
 //  Valdis
 //
-//  UIKit-backed helper to dismiss the keyboard without interfering with controls.
+//  Wraps the SwiftUI hierarchy in a hosting controller that installs a
+//  tap recogniser calling `view.endEditing(true)` so the keyboard dismisses
+//  when tapping outside of controls.
 //
 #if os(iOS)
 import SwiftUI
@@ -10,60 +12,56 @@ import UIKit
 
 public extension View {
     func hideKeyboardOnTap() -> some View {
-        background(HideKeyboardInstaller())
+        HideKeyboardHosting(rootView: self)
     }
 }
 
-private struct HideKeyboardInstaller: UIViewRepresentable {
-    func makeCoordinator() -> Coordinator {
-        Coordinator()
+private struct HideKeyboardHosting<Content: View>: UIViewControllerRepresentable {
+    let rootView: Content
+
+    func makeUIViewController(context: Context) -> HostingController<Content> {
+        HostingController(rootView: rootView)
     }
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        return view
+    func updateUIViewController(_ controller: HostingController<Content>, context: Context) {
+        controller.rootView = rootView
+    }
+}
+
+@MainActor
+private final class HostingController<Content: View>: UIHostingController<Content>, UIGestureRecognizerDelegate {
+    override init(rootView: Content) {
+        super.init(rootView: rootView)
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
-        DispatchQueue.main.async {
-            guard let hostView = uiView.superview else { return }
-            context.coordinator.installGesture(in: hostView)
-        }
+    @MainActor @available(*, unavailable)
+    required dynamic init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        private weak var gesture: UITapGestureRecognizer?
+    override func viewDidLoad() {
+        super.viewDidLoad()
 
-        func installGesture(in view: UIView) {
-            guard gesture?.view !== view else { return }
+        let tapGesture = UITapGestureRecognizer(target: view, action: #selector(UIView.endEditing))
+        tapGesture.cancelsTouchesInView = false
+        tapGesture.delegate = self
+        view.addGestureRecognizer(tapGesture)
+    }
 
-            if let gesture, let attachedView = gesture.view {
-                attachedView.removeGestureRecognizer(gesture)
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let touchedView = touch.view else { return true }
+
+        if touchedView is UIControl { return false }
+
+        var responder: UIResponder? = touchedView
+        while let current = responder {
+            if current is UITextField || current is UITextView {
+                return false
             }
-
-            let tapGesture = UITapGestureRecognizer(target: view, action: #selector(UIView.endEditing))
-            tapGesture.cancelsTouchesInView = false
-            tapGesture.delegate = self
-            view.addGestureRecognizer(tapGesture)
-            gesture = tapGesture
+            responder = current.next
         }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let touchedView = touch.view else { return true }
-
-            if touchedView is UIControl { return false }
-
-            var responder: UIResponder? = touchedView
-            while let current = responder {
-                if current is UITextField || current is UITextView {
-                    return false
-                }
-                responder = current.next
-            }
-
-            return true
-        }
+        return true
     }
 }
 #endif
