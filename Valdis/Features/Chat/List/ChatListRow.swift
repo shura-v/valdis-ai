@@ -14,11 +14,12 @@ struct ChatListRow: View {
     let onDelete: () -> Void
 
     var body: some View {
-        rowContent
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onSelect)
-            .accessibilityAddTraits(.isButton)
-            .contextMenu {
+        Button(action: onSelect) {
+            rowContent
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
             Button(action: onRename) {
                 Label("Rename", systemImage: "pencil")
             }
@@ -27,6 +28,7 @@ struct ChatListRow: View {
                 Label("Delete", systemImage: "trash")
             }
         }
+        .accessibilityAddTraits(.isButton)
     }
 
     private var title: String {
@@ -53,8 +55,10 @@ struct ChatListRow: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
-            .cornerRadius(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.12) : Color.clear)
+            )
         #endif
     }
 }
