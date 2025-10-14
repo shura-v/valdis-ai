@@ -194,9 +194,5 @@ struct ValdisApp: App {
             .environmentObject(realtimeAgent)
             .environmentObject(realtimeConnection)
             .environmentObject(setupPresentation)
-
-            #if os(iOS)
-//                .hideKeyboardOnTap()
-            #endif
     }
 }

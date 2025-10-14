@@ -18,7 +18,6 @@ struct WelcomeView: View {
         VStack {
             Text("Welcome to \(AppEnvironment.shared.appName)").font(.largeTitle).bold()
             Button("Start Setup") {
-                print("SHOPZA")
                 deps.settings.isFirstLaunch = false
                 router.toSetup()
             }

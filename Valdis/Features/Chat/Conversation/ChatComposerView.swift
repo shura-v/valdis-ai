@@ -43,23 +43,22 @@ struct ChatComposerView: View {
         .padding(.horizontal, ChatStyles.composerPaddingHorizontal)
         .padding(.top, ChatStyles.composerPaddingTop)
         .padding(.bottom, ChatStyles.composerPaddingBottom)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.windowBackground.opacity(0.5))
-                .fill(colorScheme == .dark ? .white.opacity(0.05) : .black.opacity(0.05))
-        )
-        .modifier(GlassEffectModifier())
+        .modifier(GlassEffectModifier(radius: 20))
         .frame(maxWidth: ChatStyles.composerMaxWidth)
     }
 }
 
 struct GlassEffectModifier: ViewModifier {
+    var radius: CGFloat
+    
     func body(content: Content) -> some View {
         if #available(macOS 26.0, iOS 26.0, *) {
             content
-                .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                .glassEffect(.regular, in: .rect(cornerRadius: radius))
         } else {
             content
+                .cornerRadius(radius)
+                .background(.thickMaterial, in: .rect(cornerRadius: radius))
         }
     }
 }

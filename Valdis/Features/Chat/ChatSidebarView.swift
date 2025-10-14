@@ -15,11 +15,9 @@ struct ChatSidebarView: View {
     }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ChatListView(onSidebarClose: onSidebarClose)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ChatListView(onSidebarClose: onSidebarClose)
+        #if os(iOS)
+            .keyboardSuspendRestore()
+        #endif
     }
 }

@@ -65,39 +65,47 @@ struct ChatListView: View {
     }
 
     private var listView: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(conversationListStore.conversations, id: \.id) { conversation in
-                    let isSelected = conversationStore.currentConversationId == conversation.id
-                    ChatListRow(
-                        conversation: conversation,
-                        isSelected: isSelected,
-                        onSelect: {
-                            if conversationStore.currentConversationId != conversation.id {
-                                chatConversationService.setConversationId(conversation.id)
-                                #if os(iOS)
-                                onSidebarClose?()
-                                #endif
-                            }
-                        },
-                        onRename: {
-                            renamingConversation = conversation
-                        },
-                        onDelete: {
-                            deletingConversation = conversation
-                        }
-                    )
-                }
+        List(selection: $selection) {
+            ForEach(conversationListStore.conversations, id: \.id) { conversation in
+                let isSelected = conversationStore.currentConversationId == conversation.id
+                ChatListRow(
+                    conversation: conversation,
+                    isSelected: isSelected,
+                    onSelect: {
+                        chatConversationService.setConversationId(conversation.id)
+                        #if os(iOS)
+                        onSidebarClose?()
+                        #endif
+                    },
+                    onRename: {
+                        renamingConversation = conversation
+                    },
+                    onDelete: {
+                        deletingConversation = conversation
+                    }
+                )
+                .listRowSeparator(.hidden, edges: .all)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .listRowBackground(Color.clear)
+                .tag(conversation.id)
+                .id(conversation.id)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 12)
         }
+        .scrollContentBackground(.hidden)
+        .listStyle(.sidebar)
         .onAppear {
+            // Keep List selection in sync with current conversation
             selection = conversationStore.currentConversationId
         }
-        .onChange(of: conversationStore.currentConversationId) { _, newValue in
-            guard selection != newValue else { return }
-            selection = newValue
+        .onChange(of: selection) { _, newValue in
+            guard let id = newValue, id != conversationStore.currentConversationId else { return }
+            chatConversationService.setConversationId(id)
+            #if os(iOS)
+            onSidebarClose?()
+            #endif
+        }
+        .onChange(of: conversationListStore.conversations.count) { _, _ in
+            // Ensure List recalculates rows after data reload
         }
         .overlay(alignment: .top) {
             if shouldShowLoadingOverlay {
