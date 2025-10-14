@@ -20,7 +20,8 @@ public extension View {
                         for: nil
                     )
                 }
-            }
+            },
+            including: .gesture
         )
     }
 }
