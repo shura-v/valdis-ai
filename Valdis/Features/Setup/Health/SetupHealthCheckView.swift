@@ -23,15 +23,19 @@ public struct SetupHealthCheckView: View {
                 }
             }
         }
+        #if os(iOS)
+            .keyboardSuspendRestore()
+        #endif
     }
 
     private func openSettings() {
         setupPresentation.present()
     }
-    
+
     private var shouldShowOpenSettings: Bool {
-        vm.visibleCount == vm.items.count && vm.items.contains { item in
-            if case .error = item.status { return true } else { return false }
-        }
+        vm.visibleCount == vm.items.count
+            && vm.items.contains { item in
+                if case .error = item.status { return true } else { return false }
+            }
     }
 }
