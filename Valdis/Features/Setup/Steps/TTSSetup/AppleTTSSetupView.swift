@@ -45,12 +45,17 @@ struct AppleTTSSetupView: View {
         .onChange(of: vm.selectedVoiceID) { isValid = vm.formValid }
         .task(id: selection.tts?.resourceID) {
             await MainActor.run {
-                vm.selectedLanguage = selection.tts?.resourceID
+                let newLanguage = selection.tts?.resourceID
+                guard vm.selectedLanguage != newLanguage else { return }
+                vm.selectedLanguage = newLanguage
             }
         }
         .task(id: selection.tts?.instanceId) {
             await MainActor.run {
-                vm.loadInitial(deps: deps, instanceId: selection.tts?.instanceId)
+                let newInstanceId = selection.tts?.instanceId
+                guard vm.instanceId != newInstanceId || vm.deps == nil else { return }
+
+                vm.loadInitial(deps: deps, instanceId: newInstanceId)
                 isValid = vm.formValid
             }
         }
