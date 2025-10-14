@@ -2,66 +2,53 @@
 //  View+hideKeyboardOnTap.swift
 //  Valdis
 //
-//  Wraps the SwiftUI hierarchy in a hosting controller that installs a
-//  tap recogniser calling `view.endEditing(true)` so the keyboard dismisses
-//  when tapping outside of controls.
+//  Shows a transparent overlay when the keyboard is visible so a tap
+//  outside dismisses it.
 //
+
 #if os(iOS)
+import Combine
 import SwiftUI
-import UIKit
 
 public extension View {
     func hideKeyboardOnTap() -> some View {
-        HideKeyboardHosting(rootView: self)
+        modifier(HideKeyboardOnTapModifier())
     }
 }
 
-private struct HideKeyboardHosting<Content: View>: UIViewControllerRepresentable {
-    let rootView: Content
+private struct HideKeyboardOnTapModifier: ViewModifier {
+    @State private var isKeyboardVisible = false
 
-    func makeUIViewController(context: Context) -> HostingController<Content> {
-        HostingController(rootView: rootView)
-    }
-
-    func updateUIViewController(_ controller: HostingController<Content>, context: Context) {
-        controller.rootView = rootView
-    }
-}
-
-@MainActor
-private final class HostingController<Content: View>: UIHostingController<Content>, UIGestureRecognizerDelegate {
-    override init(rootView: Content) {
-        super.init(rootView: rootView)
-    }
-
-    @MainActor @available(*, unavailable)
-    required dynamic init?(coder aDecoder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-
-        let tapGesture = UITapGestureRecognizer(target: view, action: #selector(UIView.endEditing))
-        tapGesture.cancelsTouchesInView = false
-        tapGesture.delegate = self
-        view.addGestureRecognizer(tapGesture)
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let touchedView = touch.view else { return true }
-
-        if touchedView is UIControl { return false }
-
-        var responder: UIResponder? = touchedView
-        while let current = responder {
-            if current is UITextField || current is UITextView {
-                return false
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topLeading) {
+                if isKeyboardVisible {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .ignoresSafeArea(.all, edges: .all)
+                        .onTapGesture {
+                            Keyboard.dismiss()
+                        }
+                }
             }
-            responder = current.next
-        }
+            .onReceive(keyboardWillShow) { _ in
+                isKeyboardVisible = true
+            }
+            .onReceive(keyboardWillHide) { _ in
+                isKeyboardVisible = false
+            }
+    }
 
-        return true
+    private var keyboardWillShow: AnyPublisher<Notification, Never> {
+        NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillShowNotification)
+            .eraseToAnyPublisher()
+    }
+
+    private var keyboardWillHide: AnyPublisher<Notification, Never> {
+        NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillHideNotification)
+            .eraseToAnyPublisher()
     }
 }
 #endif
