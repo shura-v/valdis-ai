@@ -45,12 +45,17 @@ struct AppleTTSSetupView: View {
         .onChange(of: vm.selectedVoiceID) { isValid = vm.formValid }
         .task(id: selection.tts?.resourceID) {
             await MainActor.run {
-                vm.selectedLanguage = selection.tts?.resourceID
+                let newLanguage = selection.tts?.resourceID
+                guard vm.selectedLanguage != newLanguage else { return }
+                vm.selectedLanguage = newLanguage
             }
         }
         .task(id: selection.tts?.instanceId) {
             await MainActor.run {
-                vm.loadInitial(deps: deps, instanceId: selection.tts?.instanceId)
+                let newInstanceId = selection.tts?.instanceId
+                guard vm.instanceId != newInstanceId || vm.deps == nil else { return }
+
+                vm.loadInitial(deps: deps, instanceId: newInstanceId)
                 isValid = vm.formValid
             }
         }
@@ -151,7 +156,7 @@ final class AppleTTSSetupVM {
     var errorMessage: String? = nil
 
     @discardableResult
-    func updateVoices() -> Task<Void, Never> {
+    func updateVoices(forceRefresh: Bool = false) -> Task<Void, Never> {
         // Cancel any in-flight loading
         voicesTask?.cancel()
 
@@ -163,6 +168,10 @@ final class AppleTTSSetupVM {
             guard let deps = self.deps else {
                 allVoices = []
                 return
+            }
+
+            if forceRefresh {
+                await AppleTTSProvider.invalidateVoiceCache()
             }
 
             let facade = await deps.makeTTSFacade(kind: .apple)
@@ -233,7 +242,7 @@ final class AppleTTSSetupVM {
 
     func refreshVoices() {
         errorMessage = nil
-        let task = updateVoices()
+        let task = updateVoices(forceRefresh: true)
         Task {
             _ = await task.value
             coerceSelections()

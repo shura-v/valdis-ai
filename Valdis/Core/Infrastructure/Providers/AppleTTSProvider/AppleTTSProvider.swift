@@ -8,18 +8,61 @@
 import Foundation
 import AVFoundation
 
+private actor AppleTTSVoiceCatalog {
+    static let shared = AppleTTSVoiceCatalog()
+
+    private var cachedVoices: [TTSVoice]? = nil
+    private var ongoingTask: Task<[TTSVoice], Never>? = nil
+    private var generation: UInt64 = 0
+
+    func load(forceRefresh: Bool) async -> [TTSVoice] {
+        if forceRefresh {
+            generation &+= 1
+            cachedVoices = nil
+            ongoingTask?.cancel()
+            ongoingTask = nil
+        } else if let cached = cachedVoices {
+            return cached
+        } else if let current = ongoingTask {
+            return await current.value
+        }
+
+        let currentGeneration = generation
+        let task = Task<[TTSVoice], Never> {
+            await MainActor.run {
+                AVSpeechSynthesisVoice
+                    .speechVoices()
+                    .filter { $0.quality == .enhanced || $0.quality == .premium }
+                    .map { TTSVoice(id: $0.identifier, name: $0.name, language: $0.language) }
+            }
+        }
+        ongoingTask = task
+
+        let result = await task.value
+        if generation == currentGeneration {
+            cachedVoices = result
+            ongoingTask = nil
+        }
+        return result
+    }
+
+    func invalidate() {
+        generation &+= 1
+        cachedVoices = nil
+        ongoingTask?.cancel()
+        ongoingTask = nil
+    }
+}
+
 private var synth = AVSpeechSynthesizer()
 
 final class AppleTTSProvider: TTSProvider {
     func listVoices() async throws -> [TTSVoice] {
-        let voices: [AVSpeechSynthesisVoice] = await withCheckedContinuation { cont in
-            DispatchQueue.main.async {
-                cont.resume(returning: AVSpeechSynthesisVoice.speechVoices())
-            }
-        }
-        return voices
-            .filter { $0.quality == .enhanced || $0.quality == .premium }
-            .map { .init(id: $0.identifier, name: $0.name, language: $0.language) }
+        await AppleTTSVoiceCatalog.shared.load(forceRefresh: false)
+    }
+
+    static func invalidateVoiceCache() async {
+        await AppleTTSVoiceCatalog.shared.invalidate()
     }
 
     func probeConnection() async throws {
