@@ -6,31 +6,36 @@ struct RootView: View {
     @EnvironmentObject private var deps: AppDependencies
     @EnvironmentObject private var healthCheck: SetupHealthCheck
     @EnvironmentObject private var selection: SelectionContext
+    @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
     @EnvironmentObject private var setupPresentation: SetupPresentationController
 
     var body: some View {
-        Group {
-            if appRouter.route == .main {
-                mainContent
-            } else {
-                navigationContent
-            }
-        }
-        .id(appRouter.route)
-        .animation(.easeInOut, value: appRouter.route)
-        .onAppear {
-            let modalRouter = self.modalRouter
-            let healthCheck = self.healthCheck
-            setupPresentation.defaultDismissHandler = { [weak modalRouter, weak healthCheck] in
-                guard let modalRouter, let healthCheck else { return }
-                DispatchQueue.main.async {
-                    modalRouter.present(.healthCheck)
-                    healthCheck.start(restart: true)
+        RealtimeAgentConnector {
+            RealtimeAgentEventBridge {
+                Group {
+                    if appRouter.route == .main {
+                        mainContent
+                    } else {
+                        navigationContent
+                    }
+                }
+                .id(appRouter.route)
+                .animation(.easeInOut, value: appRouter.route)
+                .onAppear {
+                    let modalRouter = self.modalRouter
+                    let healthCheck = self.healthCheck
+                    setupPresentation.defaultDismissHandler = { [weak modalRouter, weak healthCheck] in
+                        guard let modalRouter, let healthCheck else { return }
+                        DispatchQueue.main.async {
+                            modalRouter.present(.healthCheck)
+                            healthCheck.start(restart: true)
+                        }
+                    }
+                }
+                .onDisappear {
+                    setupPresentation.defaultDismissHandler = nil
                 }
             }
-        }
-        .onDisappear {
-            setupPresentation.defaultDismissHandler = nil
         }
     }
 

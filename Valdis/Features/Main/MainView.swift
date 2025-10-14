@@ -52,8 +52,8 @@ struct MainView: View {
                         }
                     })
                     .toolbar { sidebarToolbar }
-                    .navigationTitle(AppEnvironment.shared.appName)
                     #if os(iOS)
+                        .navigationTitle(AppEnvironment.shared.appName)
                         .navigationBarTitleDisplayMode(.inline)
                     #endif
                 }

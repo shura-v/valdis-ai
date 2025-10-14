@@ -83,7 +83,7 @@ struct AppleTTSSetupView: View {
                 }
             } else if vm.voicesForSelectedLanguage.isEmpty {
                 Text(
-                    "No enhanced or premium voices installed. Click below to install."
+                    "No enhanced or premium voices installed. See info below."
                 )
                 .foregroundStyle(.secondary)
             } else {
@@ -110,7 +110,7 @@ struct AppleTTSSetupView: View {
     var footer: some View {
         SetupFooterView {
             SetupFooterText(
-                "To install or manage voices, go to Settings → Accessibility → **Spoken Content**."
+                "To install or manage voices, go to Settings → Search for **Spoken Content**."
             )
             
             SetupFooterText("Note: Only Enhanced and Premium voices are supported. Siri voices are not supported.")

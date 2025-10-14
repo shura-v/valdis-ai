@@ -21,12 +21,6 @@ struct ChatInterfaceView: View {
                     .ignoresSafeArea(edges: .bottom)
             }
             .scrollDismissesKeyboard(.interactively)
-            .if(shouldShowTitle) { view in
-                view.navigationTitle(currentConversationTitle)
-            }
-            #if !os(macOS)
-                .navigationBarTitleDisplayMode(.inline)
-            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: realtimeConnection.status) { _, newStatus in
@@ -55,19 +49,6 @@ struct ChatInterfaceView: View {
         } else {
             Spacer()
         }
-    }
-
-    private var shouldShowTitle: Bool {
-        #if os(macOS)
-            return true
-        #else
-            return horizontalSizeClass != .compact
-        #endif
-    }
-
-    private var currentConversationTitle: String {
-        guard let id = conversationStore.currentConversationId else { return "New chat" }
-        return conversationListStore.conversations.first(where: { $0.id == id })?.displayTitle ?? "New chat"
     }
 
     private var currentAssistantStatus: ChatListService.ConversationSummary.UIState {

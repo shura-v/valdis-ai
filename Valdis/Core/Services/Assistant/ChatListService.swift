@@ -30,10 +30,6 @@ final class ChatListService: ObservableObject {
 
     var conversations: [ConversationSummary] { conversationListStore.conversations }
 
-    func title(for conversationId: UUID?) -> String {
-        conversationListStore.title(for: conversationId)
-    }
-
     func loadConversationListIfNeeded() {
         guard pendingConversationListRequestId == nil else { return }
         guard hasLoadedConversationList == false else { return }

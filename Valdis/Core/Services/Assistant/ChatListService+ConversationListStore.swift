@@ -55,11 +55,6 @@ extension ChatListService {
             return true
         }
 
-        func title(for conversationId: UUID?) -> String {
-            guard let conversationId else { return "New chat" }
-            return conversations.first(where: { $0.id == conversationId })?.displayTitle ?? "New chat"
-        }
-
         private static func compare(
             _ lhs: ConversationSummary,
             _ rhs: ConversationSummary
