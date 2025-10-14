@@ -64,6 +64,7 @@ struct ValdisApp: App {
 
             let realtimeAgent = RealtimeAgent()
             _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
+
             let connectionContext = RealtimeServerConnectionContext()
             _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
@@ -84,15 +85,19 @@ struct ValdisApp: App {
 
             let conversationStore = ChatConversationService.ConversationStore()
             _conversationStore = StateObject(wrappedValue: conversationStore)
+
             let conversationListStore = ChatListService.ConversationListStore()
             _conversationListStore = StateObject(wrappedValue: conversationListStore)
+
             let composerStore = ChatConversationService.ComposerStore()
             _composerStore = StateObject(wrappedValue: composerStore)
+
             let chatListService = ChatListService(
                 agent: realtimeAgent,
                 conversationListStore: conversationListStore
             )
             _chatListService = StateObject(wrappedValue: chatListService)
+
             let chatConversationService = ChatConversationService(
                 agent: realtimeAgent,
                 conversationStore: conversationStore,
@@ -148,13 +153,9 @@ struct ValdisApp: App {
     var rootView: some SwiftUI.View {
         Group {
             AppRootContainer {
-                RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
-                    RealtimeAgentConnector {
-                        RealtimeAgentEventBridge {
-                            SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                                RootView()
-                            }
-                        }
+                SelectionContextProvider(shouldBootstrapIfNeeded: true) {
+                    RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
+                        RootView()
                     }
                 }
             }
@@ -193,5 +194,9 @@ struct ValdisApp: App {
             .environmentObject(realtimeAgent)
             .environmentObject(realtimeConnection)
             .environmentObject(setupPresentation)
+
+            #if os(iOS)
+                .hideKeyboardOnTap()
+            #endif
     }
 }

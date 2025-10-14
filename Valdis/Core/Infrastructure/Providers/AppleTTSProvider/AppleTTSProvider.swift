@@ -8,9 +8,9 @@
 import Foundation
 import AVFoundation
 
-final class AppleTTSProvider: TTSProvider {
-    private let synth = AVSpeechSynthesizer()
+private var synth = AVSpeechSynthesizer()
 
+final class AppleTTSProvider: TTSProvider {
     func listVoices() async throws -> [TTSVoice] {
         let voices: [AVSpeechSynthesisVoice] = await withCheckedContinuation { cont in
             DispatchQueue.main.async {
