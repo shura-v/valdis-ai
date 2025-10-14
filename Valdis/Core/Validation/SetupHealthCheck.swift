@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Logging
 import SwiftUI
 
 private struct HCError: LocalizedError {
@@ -61,12 +62,19 @@ public final class SetupHealthCheck: ObservableObject {
     private let setupService: SetupService
     private let selection: SelectionContext
 
+    private let logger = Logger(label: "SetupHealthCheck")
+
     public let minStepDuration: Duration
 
     private var task: Task<Void, Never>?
 
     /// Designated initializer with custom items.
-    init(deps: AppDependencies, selection: SelectionContext, setupService: SetupService, minStepDuration: Duration = .milliseconds(404)) {
+    init(
+        deps: AppDependencies,
+        selection: SelectionContext,
+        setupService: SetupService,
+        minStepDuration: Duration = .milliseconds(404)
+    ) {
         self.deps = deps
         self.selection = selection
         self.setupService = setupService
@@ -74,14 +82,15 @@ public final class SetupHealthCheck: ObservableObject {
         self.minStepDuration = minStepDuration
         self.items = makeItems()
     }
-    
+
     deinit { task?.cancel() }
 
     private func makeItems() -> [SetupHealthItem] {
         var items: [SetupHealthItem] = []
 
         if deps.settings.isUsingLocalRealtimeServer {
-            let serverItem = SetupHealthItem(title: "Realtime server", symbolSystemName: "macmini.fill") { [weak self] in
+            let serverItem = SetupHealthItem(title: "Realtime server", symbolSystemName: "macmini.fill") {
+                [weak self] in
                 guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
                 return await self.checkServer()
             }
@@ -106,7 +115,7 @@ public final class SetupHealthCheck: ObservableObject {
             SetupHealthItem(title: "Text to speech", symbolSystemName: "mouth.fill") { [weak self] in
                 guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
                 return await self.checkTTS()
-            }
+            },
         ])
 
         return items
@@ -301,10 +310,11 @@ public final class SetupHealthCheck: ObservableObject {
         }
 
         switch result {
-            case .success:
-                updateItem(i) { $0.status = .ok }
-            case .failure(let error):
-                updateItem(i) { $0.status = .error(error.localizedDescription) }
+        case .success:
+            updateItem(i) { $0.status = .ok }
+        case .failure(let error):
+            logger.error("\(error.localizedDescription)")
+            updateItem(i) { $0.status = .error(error.localizedDescription) }
         }
     }
 
@@ -319,6 +329,6 @@ public final class SetupHealthCheck: ObservableObject {
         guard items.indices.contains(index) else { return }
         var item = items[index]
         mutate(&item)
-        items[index] = item // triggers @Published
+        items[index] = item  // triggers @Published
     }
 }

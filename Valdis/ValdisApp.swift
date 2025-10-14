@@ -196,7 +196,7 @@ struct ValdisApp: App {
             .environmentObject(setupPresentation)
 
             #if os(iOS)
-                .hideKeyboardOnTap()
+//                .hideKeyboardOnTap()
             #endif
     }
 }

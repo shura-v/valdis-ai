@@ -34,6 +34,7 @@ struct WhisperSetupView: View {
     @State var showDeleteConfirm: Bool = false
     @State var installedSize: Int64 = 0
     @State private var validityTask: Task<Void, Never>? = nil
+    @State private var hasAutoAppliedDefaultModel = false
 
     init(isValid: Binding<Bool>) {
         self._isValid = isValid
@@ -52,6 +53,7 @@ struct WhisperSetupView: View {
         }
         .task(id: selection.stt?.instanceId) {
             await MainActor.run { selectedInstanceId = selection.stt?.instanceId }
+            await autoApplyDefaultModelIfNeeded()
         }
         .onDisappear { validityTask?.cancel() }
     }
@@ -71,6 +73,7 @@ struct WhisperSetupView: View {
                 selectedModel = selection.stt?.resourceID ?? ""
                 recomputeValidity(for: selectedModel)
             }
+            await autoApplyDefaultModelIfNeeded()
         }
         .task(id: vm.isDownloading) {
             // When a download completes, reflect the new local size
@@ -234,6 +237,31 @@ struct WhisperSetupView: View {
             }
             recomputeValidity(for: self.selectedModel)
         }
+        await autoApplyDefaultModelIfNeeded()
+    }
+
+    @MainActor
+    private func autoApplyDefaultModelIfNeeded() async {
+        guard hasAutoAppliedDefaultModel == false else { return }
+
+        guard let snapshot = selection.stt else { return }
+
+        if !snapshot.resourceID.isEmpty {
+            hasAutoAppliedDefaultModel = true
+            return
+        }
+
+        let model = selectedModel.isEmpty ? modelSupport.defaultModel : selectedModel
+        guard !model.isEmpty else { return }
+
+        hasAutoAppliedDefaultModel = true
+
+        await deps.applySelection(
+            capability: .stt,
+            providerKind: .whisper,
+            instanceId: snapshot.instanceId,
+            resourceID: model
+        )
     }
 
     @MainActor
