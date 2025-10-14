@@ -73,7 +73,7 @@ struct HealthCheckButton: View {
     
     var body: some View {
         Button(action: action) {
-            Image(systemName: "arrow.trianglehead.clockwise.heart.fill")
+            Image(systemName: "stethoscope")
         }
         .accessibilityLabel("Run health check")
         .help("Run health check")
