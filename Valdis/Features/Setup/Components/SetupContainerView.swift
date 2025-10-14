@@ -20,7 +20,7 @@ struct SetupContainerView<Content: View>: View {
 
     var body: some View {
         ZStack(alignment: alignment) {
-            VStack {
+            VStack(spacing: 0) {
                 content()
             }
         }
