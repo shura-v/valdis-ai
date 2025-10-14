@@ -156,7 +156,7 @@ final class AppleTTSSetupVM {
     var errorMessage: String? = nil
 
     @discardableResult
-    func updateVoices() -> Task<Void, Never> {
+    func updateVoices(forceRefresh: Bool = false) -> Task<Void, Never> {
         // Cancel any in-flight loading
         voicesTask?.cancel()
 
@@ -168,6 +168,10 @@ final class AppleTTSSetupVM {
             guard let deps = self.deps else {
                 allVoices = []
                 return
+            }
+
+            if forceRefresh {
+                await AppleTTSProvider.invalidateVoiceCache()
             }
 
             let facade = await deps.makeTTSFacade(kind: .apple)
@@ -238,7 +242,7 @@ final class AppleTTSSetupVM {
 
     func refreshVoices() {
         errorMessage = nil
-        let task = updateVoices()
+        let task = updateVoices(forceRefresh: true)
         Task {
             _ = await task.value
             coerceSelections()
