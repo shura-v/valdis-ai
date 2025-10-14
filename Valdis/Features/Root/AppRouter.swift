@@ -20,7 +20,6 @@ final class AppRouter: ObservableObject {
     func startInitialSetup() {
         settings.isFirstLaunch = false
         route = .setup
-        print("ZHOPA")
     }
 
     func completeInitialSetup() {

@@ -2,17 +2,53 @@
 //  View+hideKeyboardOnTap.swift
 //  Valdis
 //
-//  Ultra‑minimal helper to dismiss keyboard on outside tap (iOS 17+)
+//  Shows a transparent overlay when the keyboard is visible so a tap
+//  outside dismisses it.
 //
+
 #if os(iOS)
+import Combine
 import SwiftUI
-import UIKit
 
 public extension View {
     func hideKeyboardOnTap() -> some View {
-        simultaneousGesture(TapGesture().onEnded {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        })
+        modifier(HideKeyboardOnTapModifier())
+    }
+}
+
+private struct HideKeyboardOnTapModifier: ViewModifier {
+    @State private var isKeyboardVisible = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topLeading) {
+                if isKeyboardVisible {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .ignoresSafeArea(.all, edges: .all)
+                        .onTapGesture {
+                            Keyboard.dismiss()
+                        }
+                }
+            }
+            .onReceive(keyboardWillShow) { _ in
+                isKeyboardVisible = true
+            }
+            .onReceive(keyboardWillHide) { _ in
+                isKeyboardVisible = false
+            }
+    }
+
+    private var keyboardWillShow: AnyPublisher<Notification, Never> {
+        NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillShowNotification)
+            .eraseToAnyPublisher()
+    }
+
+    private var keyboardWillHide: AnyPublisher<Notification, Never> {
+        NotificationCenter.default
+            .publisher(for: UIResponder.keyboardWillHideNotification)
+            .eraseToAnyPublisher()
     }
 }
 #endif

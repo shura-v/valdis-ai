@@ -35,6 +35,9 @@ struct ChatConversationView: View {
                 .font(.system(size: 15))
             }
         }
+        #if os(iOS)
+            .hideKeyboardOnTap()
+        #endif
     }
 
     var conversations: some View {

@@ -27,6 +27,11 @@ struct MainView: View {
             } else {
                 regularLayout
             }
+            #if os(iOS)
+            if isSidebarPresented {
+                KeyboardSuspendRestore()
+            }
+            #endif
         }
         .onAppear {
             // Запускаем healthcheck при появлении MainView
@@ -47,9 +52,7 @@ struct MainView: View {
                 // Сайдбар
                 NavigationStack {
                     ChatSidebarView(onSidebarClose: {
-                        withAnimation(.easeInOut(duration: 0.3)) {
-                            isSidebarPresented = false
-                        }
+                        setSidebarPresented(false)
                     })
                     .toolbar { sidebarToolbar }
                     #if os(iOS)
@@ -73,11 +76,8 @@ struct MainView: View {
                         .contentShape(Rectangle())
                         .allowsHitTesting(isSidebarPresented)
                         .onTapGesture {
-                            withAnimation(.easeInOut(duration: 0.15)) {
-                                isSidebarPresented = false
-                            }
+                            setSidebarPresented(false)
                         }
-                        .animation(.easeInOut(duration: 0.3), value: isSidebarPresented)
                 }
                 .frame(width: viewportWidth)  // Используем ширину viewport'а
                 // Добавляем полупрозрачный overlay когда сайдбар открыт
@@ -91,19 +91,19 @@ struct MainView: View {
     private var regularLayout: some View {
         // iPad/macOS: split view
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            #if os(macOS)
-                Backdrop {
+            Group {
+                #if os(macOS)
+                    Backdrop {
+                        ChatSidebarView()
+                            .background(Color.clear)
+                    }
+                #else
                     ChatSidebarView()
-                        .background(Color.clear)
-                }
-                .toolbar { sidebarToolbar }
-                .navigationSplitViewStyle(.automatic)
-                .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
-            #else
-                ChatSidebarView()
-                    .toolbar { sidebarToolbar }
-                    .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 360)
-            #endif
+                #endif
+            }
+            .navigationSplitViewStyle(.balanced)
+            .toolbar { sidebarToolbar }
+            .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
         } detail: {
             ChatInterfaceView()
                 .toolbar { toolbar }
@@ -123,17 +123,17 @@ struct MainView: View {
                 let threshold: CGFloat = 50
 
                 if !isSidebarPresented && value.translation.width > threshold && value.startLocation.x < 30 {
-                    // Открываем сайдбар
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        isSidebarPresented = true
-                    }
+                    setSidebarPresented(true)
                 } else if isSidebarPresented && value.translation.width < -threshold {
-                    // Закрываем сайдбар
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        isSidebarPresented = false
-                    }
+                    setSidebarPresented(false)
                 }
             }
+    }
+
+    private func setSidebarPresented(_ presented: Bool) {
+        withAnimation(.easeInOut(duration: 0.3)) {
+            isSidebarPresented = presented
+        }
     }
 
     private var sidebarToolbar: some ToolbarContent {
@@ -210,9 +210,7 @@ struct MainView: View {
         chatConversationService.setConversationId(nil)
         #if os(iOS)
             if horizontalSizeClass == .compact {
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    isSidebarPresented = false
-                }
+                setSidebarPresented(false)
             }
         #endif
     }

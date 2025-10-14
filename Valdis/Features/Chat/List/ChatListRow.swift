@@ -14,41 +14,47 @@ struct ChatListRow: View {
     let onDelete: () -> Void
 
     var body: some View {
-        Button(action: onSelect) {
-            HStack {
-                Text(title)
-                    .lineLimit(1)
-                Spacer()
-            }
+        content
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             #if os(macOS)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(isSelected ? Color.gray.opacity(0.2) : Color.clear)
-                .cornerRadius(8)
-            #else
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .cornerRadius(12)
+            .onTapGesture(perform: onSelect)
+            .accessibilityAddTraits(.isButton)
             #endif
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button(action: onRename) {
-                Label("Rename", systemImage: "pencil")
+            #if os(iOS)
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive, action: onDelete) {
+                    Label("Delete", systemImage: "trash")
+                }
+                Button(action: onRename) {
+                    Label("Rename", systemImage: "pencil")
+                }
             }
-
-            Button(role: .destructive, action: onDelete) {
-                Label("Delete", systemImage: "trash")
+            #endif
+            .contextMenu {
+                Button(action: onRename) {
+                    Label("Rename", systemImage: "pencil")
+                }
+                Button(role: .destructive, action: onDelete) {
+                    Label("Delete", systemImage: "trash")
+                }
             }
-        }
     }
 
-    private var title: String {
-        conversation.listDisplayTitle
-    }
-
-    private var timestamp: String {
-        conversation.lastActivityAt.formatted(date: .abbreviated, time: .shortened)
+    @ViewBuilder
+    private var content: some View {
+        HStack {
+            Text(conversation.listDisplayTitle)
+                .lineLimit(1)
+            Spacer()
+        }
+        #if os(macOS)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        #else
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        #endif
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? .gray.opacity(0.3) : .clear, in: .rect(cornerRadius: 8))
     }
 }
