@@ -9,8 +9,7 @@ struct MultilineTextInput: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             baseEditor(textBinding: $placeholderText)
-                .foregroundStyle(.secondary)
-                .opacity(text.isEmpty ? 1 : 0)
+                .opacity(text.isEmpty ? 0.5 : 0)
                 .allowsHitTesting(false)
 
             baseEditor(textBinding: $text)
@@ -21,18 +20,10 @@ struct MultilineTextInput: View {
     private func baseEditor(textBinding: Binding<String>) -> some View {
         TextEditor(text: textBinding)
             .padding(0)
-            #if os(iOS)
-                .font(.system(size: 18))
-            #else
-                .font(.system(size: 15))
-            #endif
+            .font(inputFont)
             .lineSpacing(4)
             .scrollContentBackground(.hidden)
-            #if os(iOS)
-                .scrollIndicators(.visible)
-            #else
-                .scrollIndicators(.automatic)
-            #endif
+            .scrollIndicators(.hidden)
             .frame(minHeight: 32, maxHeight: maxEditorHeight)
             .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
@@ -53,8 +44,16 @@ struct MultilineTextInput: View {
             #endif
             .onSubmit { trySend() }
     }
+    
+    private var inputFont: Font {
+        #if os(iOS)
+        .system(size: 18)
+        #else
+        .system(size: 15)
+        #endif
+    }
 
-    func trySend() {
+    private func trySend() {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
             DispatchQueue.main.async {

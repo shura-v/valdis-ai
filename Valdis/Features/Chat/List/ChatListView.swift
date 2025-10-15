@@ -67,16 +67,8 @@ struct ChatListView: View {
     private var listView: some View {
         List(selection: $selection) {
             ForEach(conversationListStore.conversations, id: \.id) { conversation in
-                let isSelected = conversationStore.currentConversationId == conversation.id
                 ChatListRow(
                     conversation: conversation,
-                    isSelected: isSelected,
-                    onSelect: {
-                        chatConversationService.setConversationId(conversation.id)
-                        #if os(iOS)
-                        onSidebarClose?()
-                        #endif
-                    },
                     onRename: {
                         renamingConversation = conversation
                     },
@@ -85,14 +77,16 @@ struct ChatListView: View {
                     }
                 )
                 .listRowSeparator(.hidden, edges: .all)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                .listRowBackground(Color.clear)
                 .tag(conversation.id)
                 .id(conversation.id)
+                .contentShape(Rectangle())
+                .cornerRadius(8)
             }
         }
         .scrollContentBackground(.hidden)
-        .listStyle(.sidebar)
+        #if os(iOS)
+        .listStyle(.plain)
+        #endif
         .onAppear {
             // Keep List selection in sync with current conversation
             selection = conversationStore.currentConversationId

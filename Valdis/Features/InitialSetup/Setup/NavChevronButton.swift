@@ -16,9 +16,9 @@ struct NavChevronButton: View {
             let icon = direction == .left ? "chevron.compact.left" : "chevron.compact.right"
             VStack {
                 Image(systemName: icon)
-                    .font(.system(size: 36))
+                    .font(.system(size: 24))
             }
-            .frame(height: 72)
+            .frame(height: 64)
         }
     }
 }

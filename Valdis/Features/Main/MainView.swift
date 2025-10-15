@@ -18,8 +18,8 @@ struct MainView: View {
     @State private var isSidebarPresented: Bool = false
     @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
     @State private var isHealthCheckPresented: Bool = false
-    @State private var chatInteraction: ChatAudioInteraction = .text
-    
+@State private var chatInteraction: ChatAudioInteraction = .text
+
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -104,11 +104,12 @@ struct MainView: View {
             }
             .navigationSplitViewStyle(.balanced)
             .toolbar { sidebarToolbar }
-            .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 360)
         } detail: {
             ChatInterfaceView(interaction: chatInteraction)
                 .toolbar { toolbar }
         }
+        .navigationTitle("")
         .onAppear(perform: configureInitialVisibility)
         .onChange(of: horizontalSizeClass) { _, newValue in
             configureInitialVisibility(for: newValue)
@@ -156,13 +157,11 @@ struct MainView: View {
             #endif
 
             ToolbarItemGroup(placement: .primaryAction) {
-                Group {
-                    ChatAudioInteractionToggleButton(interaction: $chatInteraction)
-                    HealthCheckButton(action: {
-                        isHealthCheckPresented = true
-                    })
-                    SettingsButton(action: openSettings)
-                }
+                ChatAudioInteractionToggleButton(interaction: $chatInteraction)
+                HealthCheckButton(action: {
+                    isHealthCheckPresented = true
+                })
+                SettingsButton(action: openSettings)
             }
         }
     }

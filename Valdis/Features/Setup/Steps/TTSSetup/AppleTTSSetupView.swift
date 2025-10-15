@@ -116,6 +116,7 @@ struct AppleTTSSetupView: View {
             )
             
             SetupFooterText("Note: Only Enhanced and Premium voices are supported. Siri voices are not supported.")
+                .padding(.bottom, 4)
 
             #if os(macOS)
                 Button("Open System Settings") {

@@ -9,14 +9,14 @@ import SwiftUI
 
 enum SetupFooterStyle {
     #if os(macOS)
-        static let boxAlignment: HorizontalAlignment = .center
-        static let textAlignment: TextAlignment = .center
-        static let frameAlignment: Alignment = .center
+        static let boxAlignment: HorizontalAlignment = .leading
+        static let textAlignment: TextAlignment = .leading
+        static let frameAlignment: Alignment = .leading
         static let height: Double = 132
     #else
-        static let boxAlignment: HorizontalAlignment = .center
-        static let textAlignment: TextAlignment = .center
-        static let frameAlignment: Alignment = .center
+        static let boxAlignment: HorizontalAlignment = .leading
+        static let textAlignment: TextAlignment = .leading
+        static let frameAlignment: Alignment = .leading
         static let height: Double = 160
     #endif
 }
@@ -30,13 +30,13 @@ struct SetupFooterView<Content: View>: View {
     init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
     }
-
     var body: some View {
         VStack(alignment: SetupFooterStyle.boxAlignment, spacing: 0) {
-            content().frame(maxWidth: 600)
+            content()
+                .frame(maxWidth: 600, alignment: .leading)
         }
-        .padding(.horizontal, 60)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 80)
+        .frame(maxWidth: .infinity, alignment: SetupFooterStyle.frameAlignment)
         .frame(height: SetupFooterStyle.height)
         .background(bgColor)
         .ignoresSafeArea(edges: .bottom)

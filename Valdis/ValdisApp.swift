@@ -153,11 +153,20 @@ struct ValdisApp: App {
             WindowGroup(appName, id: appIdentifier) {
                 applyAppEnvironment(
                     RootView()
-                        .sheet(isPresented: $setupPresentation.isSheetPresented) {
-                            applyAppEnvironment(
-                                SetupTabsView()
-                                    .presentationDetents([.medium, .large])
-                            )
+                        .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
+                            NavigationStack {
+                                applyAppEnvironment(
+                                    SetupTabsView()
+                                        .presentationDetents([.medium, .large])
+                                )
+                                .navigationTitle("Assemble the squad")
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar {
+                                    ToolbarItem(placement: .topBarTrailing) {
+                                        Button("Done") { setupPresentation.handleDismiss() }
+                                    }
+                                }
+                            }
                         }
                 )
             }

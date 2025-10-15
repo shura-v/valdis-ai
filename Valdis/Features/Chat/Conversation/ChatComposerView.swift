@@ -16,48 +16,30 @@ struct ChatComposerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 4) {
             MultilineTextInput(
                 text: $text,
                 onSend: sendTapped
             )
             .focused($isFocused)
 
-            HStack(spacing: 12) {
+            HStack {
                 Spacer()
+                
                 Button(action: sendTapped) {
-                    ZStack {
-                        Circle()
-                            .fill(colorScheme == .dark ? .white : .black)
-                            .frame(width: 34, height: 34)
-
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 16, weight: .bold))
-                    }
-                    .foregroundStyle(colorScheme == .dark ? .black : .white)
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 16, weight: .bold))
                 }
-                .buttonStyle(.plain)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
                 .disabled(!canSend)
+                .modifier(GlassButton())
             }
         }
         .padding(.horizontal, ChatStyles.composerPaddingHorizontal)
         .padding(.top, ChatStyles.composerPaddingTop)
         .padding(.bottom, ChatStyles.composerPaddingBottom)
-        .modifier(GlassEffectModifier(radius: 20))
+        .background(.regularMaterial, in: .rect(cornerRadius: 20))
         .frame(maxWidth: ChatStyles.composerMaxWidth)
-    }
-}
-
-struct GlassEffectModifier: ViewModifier {
-    var radius: CGFloat
-    
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, iOS 26.0, *) {
-            content
-                .glassEffect(.regular, in: .rect(cornerRadius: radius))
-        } else {
-            content
-                .background(.regularMaterial, in: .rect(cornerRadius: radius))
-        }
     }
 }

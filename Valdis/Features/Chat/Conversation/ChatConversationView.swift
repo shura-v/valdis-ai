@@ -37,14 +37,13 @@ struct ChatConversationView: View {
         }
         #if os(iOS)
             .hideKeyboardOnTap()
-//            .scrollDismissesKeyboard(.immediately)
         #endif
     }
 
     var conversations: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                VStack {
+                VStack(spacing: 0) {
                     Spacer(minLength: 20)
 
                     messagesColumn

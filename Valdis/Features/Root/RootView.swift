@@ -35,7 +35,7 @@ struct RootView: View {
     private var navigationContent: some View {
         NavigationStack {
             nonMainContent
-                #if !os(macOS)
+                #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
                 #else
                     .navigationTitle(navigationTitle)
