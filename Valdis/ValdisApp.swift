@@ -151,9 +151,7 @@ struct ValdisApp: App {
     var rootView: some SwiftUI.View {
         Group {
             AppRootContainer {
-                RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
-                    RootView()
-                }
+                RootView()
             }
             #if os(iOS)
                 .sheet(isPresented: $setupPresentation.isSheetPresented) {
@@ -171,10 +169,12 @@ struct ValdisApp: App {
 
     @ViewBuilder
     private func applyAppEnvironment<Content: SwiftUI.View>(_ content: Content) -> some SwiftUI.View {
-        SelectionContextProvider {
-            RealtimeAgentConnector {
-                RealtimeAgentEventBridge {
-                    content
+        RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
+            SelectionContextProvider {
+                RealtimeAgentConnector {
+                    RealtimeAgentEventBridge {
+                        content
+                    }
                 }
             }
         }
