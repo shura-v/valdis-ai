@@ -11,6 +11,8 @@ import SwiftUI
 @main
 struct ValdisApp: App {
     private let modelContainer: ModelContainer
+    private let appName: String
+    private let appIdentifier: String
 
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
@@ -29,6 +31,10 @@ struct ValdisApp: App {
 
     private let realtimeServer: RealtimeServerManager
     init() {
+        let appName = AppEnvironment.shared.appName
+        self.appName = appName
+        self.appIdentifier = appName.lowercased()
+
         if CommandLine.arguments.contains("--reset-settings") {
             AppSettings.reset()
         }
@@ -131,7 +137,7 @@ struct ValdisApp: App {
 
     @MainActor var body: some Scene {
         #if os(macOS)
-            Window(AppEnvironment.shared.appName, id: AppEnvironment.shared.appName.lowercased()) {
+            Window(appName, id: appIdentifier) {
                 applyAppEnvironment(
                     RootView()
                         .frame(minWidth: 600, minHeight: 400)
@@ -144,7 +150,7 @@ struct ValdisApp: App {
                 .frame(minWidth: 600, minHeight: 400)
             }
         #else
-            WindowGroup(AppEnvironment.shared.appName, id: AppEnvironment.shared.appName.lowercased()) {
+            WindowGroup(appName, id: appIdentifier) {
                 applyAppEnvironment(
                     RootView()
                         .sheet(isPresented: $setupPresentation.isSheetPresented) {
