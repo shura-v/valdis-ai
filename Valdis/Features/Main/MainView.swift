@@ -13,11 +13,12 @@ struct MainView: View {
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @EnvironmentObject private var healthCheck: SetupHealthCheck
-    
+
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isSidebarPresented: Bool = false
     @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
     @State private var isHealthCheckPresented: Bool = false
+    @State private var chatInteraction: ChatAudioInteraction = .text
     
     @Environment(\.colorScheme) private var colorScheme
 
@@ -65,7 +66,7 @@ struct MainView: View {
 
                 // Основной контент
                 NavigationStack {
-                    ChatInterfaceView()
+                    ChatInterfaceView(interaction: chatInteraction)
                         .toolbar { toolbar }
                 }
                 .overlay {
@@ -105,7 +106,7 @@ struct MainView: View {
             .toolbar { sidebarToolbar }
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 360)
         } detail: {
-            ChatInterfaceView()
+            ChatInterfaceView(interaction: chatInteraction)
                 .toolbar { toolbar }
         }
         .onAppear(perform: configureInitialVisibility)
@@ -156,6 +157,7 @@ struct MainView: View {
 
             ToolbarItemGroup(placement: .primaryAction) {
                 Group {
+                    ChatAudioInteractionToggleButton(interaction: $chatInteraction)
                     HealthCheckButton(action: {
                         isHealthCheckPresented = true
                     })

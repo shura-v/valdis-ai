@@ -1,34 +1,59 @@
 import SwiftUI
 
+enum ChatAudioInteraction {
+    case text
+    case audio
+}
+
 struct ChatInterfaceView: View {
+    let interaction: ChatAudioInteraction
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
     @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @EnvironmentObject private var conversationListStore: ChatListService.ConversationListStore
     @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
-        Group {
-            VStack(spacing: 0) {
-                conversationContent
-                    .padding(.leading, ChatStyles.conversationPaddingHorizontal)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom) {
-                ComposerContainer()
-                    .frame(maxWidth: .infinity)
-                    .ignoresSafeArea(edges: .bottom)
-            }
-            .scrollDismissesKeyboard(.interactively)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        contentView
         .onChange(of: realtimeConnection.status) { _, newStatus in
             if newStatus == .connected {
                 chatListService.loadConversationListIfNeeded()
                 chatConversationService.requestHistoryForCurrentConversation(shouldFlush: true)
             }
         }
+    }
+
+    @ViewBuilder
+    private var contentView: some View {
+        switch interaction {
+        case .text:
+            textInteractionView
+        case .audio:
+            audioInteractionView
+        }
+    }
+
+    private var textInteractionView: some View {
+        VStack(spacing: 0) {
+            conversationContent
+                .padding(.leading, ChatStyles.conversationPaddingHorizontal)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            ComposerContainer()
+                .frame(maxWidth: .infinity)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var audioInteractionView: some View {
+        ZStack {
+            Text("Audio chat")
+                .font(.title2)
+                .fontWeight(.semibold)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
