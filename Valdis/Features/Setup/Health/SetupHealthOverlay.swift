@@ -34,7 +34,7 @@ private struct SetupHealthOverlay: ViewModifier {
 }
 
 extension View {
-    func setupHealtchOverlay(isPresented: Binding<Bool>) -> some View {
+    func setupHealthOverlay(isPresented: Binding<Bool>) -> some View {
         modifier(SetupHealthOverlay(isPresented: isPresented))
     }
 }

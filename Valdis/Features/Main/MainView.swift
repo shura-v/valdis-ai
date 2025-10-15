@@ -34,7 +34,7 @@ struct MainView: View {
             }
             #endif
         }
-        .setupHealtchOverlay(isPresented: $isHealthCheckPresented)
+        .setupHealthOverlay(isPresented: $isHealthCheckPresented)
         .onAppear {
             isHealthCheckPresented = true
         }
