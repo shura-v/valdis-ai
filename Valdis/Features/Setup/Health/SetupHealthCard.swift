@@ -8,7 +8,6 @@ import SwiftUI
 
 struct SetupHealthCard: View {
     var onClose: () -> Void
-    var onSuccess: (() -> Void)? = nil
 
     @EnvironmentObject var vm: SetupHealthCheck
     @State private var didFireSuccess = false
@@ -45,7 +44,7 @@ struct SetupHealthCard: View {
         guard !didFireSuccess else { return }
         if !vm.items.isEmpty && vm.items.allSatisfy({ $0.status == .ok }) {
             didFireSuccess = true
-            onSuccess?()
+            onClose()
         }
     }
 }

@@ -57,8 +57,7 @@ struct GlassEffectModifier: ViewModifier {
                 .glassEffect(.regular, in: .rect(cornerRadius: radius))
         } else {
             content
-                .cornerRadius(radius)
-                .background(.thickMaterial, in: .rect(cornerRadius: radius))
+                .background(.regularMaterial, in: .rect(cornerRadius: radius))
         }
     }
 }

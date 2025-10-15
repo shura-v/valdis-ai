@@ -9,15 +9,16 @@ import SwiftUI
 
 struct MainView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @EnvironmentObject private var modalRouter: ModalRouter
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @EnvironmentObject private var healthCheck: SetupHealthCheck
-
+    
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isSidebarPresented: Bool = false
     @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
+    @State private var isHealthCheckPresented: Bool = false
+    
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -33,10 +34,9 @@ struct MainView: View {
             }
             #endif
         }
+        .setupHealtchOverlay(isPresented: $isHealthCheckPresented)
         .onAppear {
-            // Запускаем healthcheck при появлении MainView
-            modalRouter.present(.healthCheck)
-            healthCheck.start(restart: true)
+            isHealthCheckPresented = true
         }
     }
 
@@ -156,7 +156,9 @@ struct MainView: View {
 
             ToolbarItemGroup(placement: .primaryAction) {
                 Group {
-                    HealthCheckButton(action: startHealthCheck)
+                    HealthCheckButton(action: {
+                        isHealthCheckPresented = true
+                    })
                     SettingsButton(action: openSettings)
                 }
             }
@@ -195,13 +197,7 @@ struct MainView: View {
         }
     }
 
-    // MARK: - Actions
-
-    private func startHealthCheck() {
-        modalRouter.present(.healthCheck)
-        healthCheck.start(restart: true)
-    }
-
+    // MARK: - Action
     private func openSettings() {
         setupPresentation.present()
     }

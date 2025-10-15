@@ -11,10 +11,11 @@ import SwiftUI
 @main
 struct ValdisApp: App {
     private let modelContainer: ModelContainer
+    private let appName: String
+    private let appIdentifier: String
 
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
-    @StateObject private var modalRouter: ModalRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var conversationStore: ChatConversationService.ConversationStore
@@ -30,6 +31,10 @@ struct ValdisApp: App {
 
     private let realtimeServer: RealtimeServerManager
     init() {
+        let appName = AppEnvironment.shared.appName
+        self.appName = appName
+        self.appIdentifier = appName.lowercased()
+
         if CommandLine.arguments.contains("--reset-settings") {
             AppSettings.reset()
         }
@@ -66,9 +71,6 @@ struct ValdisApp: App {
 
             let appRouter = AppRouter(settings: appDeps.settings)
             _router = StateObject(wrappedValue: appRouter)
-
-            let modalRouter = ModalRouter()
-            _modalRouter = StateObject(wrappedValue: modalRouter)
 
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
@@ -116,7 +118,6 @@ struct ValdisApp: App {
         }
     }
 
-
     static func reset(context: ModelContext) {
         // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
         do {
@@ -136,8 +137,11 @@ struct ValdisApp: App {
 
     @MainActor var body: some Scene {
         #if os(macOS)
-            Window(AppEnvironment.shared.appName, id: AppEnvironment.shared.appName.lowercased()) {
-                applyAppEnvironment(rootView)
+            Window(appName, id: appIdentifier) {
+                applyAppEnvironment(
+                    RootView()
+                        .frame(minWidth: 600, minHeight: 400)
+                )
             }
             Settings {
                 applyAppEnvironment(
@@ -146,30 +150,18 @@ struct ValdisApp: App {
                 .frame(minWidth: 600, minHeight: 400)
             }
         #else
-            WindowGroup(AppEnvironment.shared.appName, id: AppEnvironment.shared.appName.lowercased()) {
-                applyAppEnvironment(rootView)
+            WindowGroup(appName, id: appIdentifier) {
+                applyAppEnvironment(
+                    RootView()
+                        .sheet(isPresented: $setupPresentation.isSheetPresented) {
+                            applyAppEnvironment(
+                                SetupTabsView()
+                                    .presentationDetents([.medium, .large])
+                            )
+                        }
+                )
             }
         #endif
-    }
-
-    @ViewBuilder
-    var rootView: some SwiftUI.View {
-        Group {
-            AppRootContainer {
-                RootView()
-            }
-            #if os(iOS)
-                .sheet(isPresented: $setupPresentation.isSheetPresented) {
-                    applyAppEnvironment(
-                        SetupTabsView()
-                            .presentationDetents([.medium, .large])
-                    )
-                }
-            #endif
-            #if os(macOS)
-                .frame(minWidth: 600, minHeight: 400)
-            #endif
-        }
     }
 
     @ViewBuilder
@@ -186,7 +178,6 @@ struct ValdisApp: App {
         .modelContainer(modelContainer)
         .environmentObject(deps)
         .environmentObject(router)
-        .environmentObject(modalRouter)
         .environmentObject(setupHealthCheck)
         .environmentObject(chatConversationService)
         .environmentObject(chatListService)
