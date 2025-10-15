@@ -7,7 +7,6 @@
 
 #if os(iOS)
     import SwiftUI
-    import UIKit
 
     extension UIResponder {
         private static weak var _currentFirstResponder: UIResponder?

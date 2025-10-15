@@ -37,6 +37,7 @@ struct ChatConversationView: View {
         }
         #if os(iOS)
             .hideKeyboardOnTap()
+//            .scrollDismissesKeyboard(.immediately)
         #endif
     }
 
@@ -52,7 +53,6 @@ struct ChatConversationView: View {
                     Color.clear
                         .id(Self.bottomAnchor)
                 }
-                .frame(minHeight: 0)
                 .frame(maxWidth: .infinity)
                 .onAppear {
                     Task {

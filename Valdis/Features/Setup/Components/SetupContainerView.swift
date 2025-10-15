@@ -7,26 +7,18 @@
 import SwiftUI
 
 struct SetupContainerView<Content: View>: View {
-    var alignment: Alignment
+    var title: String
+    var alignment: Alignment = .center
     @ViewBuilder var content: () -> Content
 
-    init(
-        alignment: Alignment = .center,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.alignment = alignment
-        self.content = content
-    }
-
     var body: some View {
-        ZStack(alignment: alignment) {
-            VStack(spacing: 0) {
-                content()
-            }
+        VStack(spacing: 0) {
+            SetupContainerTitle(text: title)
+            content()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #if os(iOS)
-            .hideKeyboardOnTap()
+//            .hideKeyboardOnTap()
         #endif
     }
 }

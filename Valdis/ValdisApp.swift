@@ -136,9 +136,7 @@ struct ValdisApp: App {
             }
             Settings {
                 applyAppEnvironment(
-                    SelectionContextProvider(shouldBootstrapIfNeeded: false) {
-                        SetupTabsView()
-                    }
+                    SetupTabsView()
                 )
                 .frame(minWidth: 600, minHeight: 400)
             }
@@ -153,20 +151,15 @@ struct ValdisApp: App {
     var rootView: some SwiftUI.View {
         Group {
             AppRootContainer {
-                SelectionContextProvider(shouldBootstrapIfNeeded: true) {
-                    RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
-                        RootView()
-                    }
+                RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
+                    RootView()
                 }
             }
-            .background(.background.opacity(0.5))
             #if os(iOS)
                 .sheet(isPresented: $setupPresentation.isSheetPresented) {
                     applyAppEnvironment(
-                        SelectionContextProvider(shouldBootstrapIfNeeded: false) {
-                            SetupTabsView()
-                                .presentationDetents([.medium, .large])
-                        }
+                        SetupTabsView()
+                            .presentationDetents([.medium, .large])
                     )
                 }
             #endif
@@ -178,21 +171,27 @@ struct ValdisApp: App {
 
     @ViewBuilder
     private func applyAppEnvironment<Content: SwiftUI.View>(_ content: Content) -> some SwiftUI.View {
-        content
-            .modelContainer(modelContainer)
-            .environmentObject(deps)
-            .environmentObject(router)
-            .environmentObject(modalRouter)
-            .environmentObject(setupHealthCheck)
-            .environmentObject(chatConversationService)
-            .environmentObject(chatListService)
-            .environmentObject(conversationStore)
-            .environmentObject(conversationListStore)
-            .environmentObject(composerStore)
-            .environmentObject(setupService)
-            .environmentObject(selection)
-            .environmentObject(realtimeAgent)
-            .environmentObject(realtimeConnection)
-            .environmentObject(setupPresentation)
+        SelectionContextProvider {
+            RealtimeAgentConnector {
+                RealtimeAgentEventBridge {
+                    content
+                }
+            }
+        }
+        .modelContainer(modelContainer)
+        .environmentObject(deps)
+        .environmentObject(router)
+        .environmentObject(modalRouter)
+        .environmentObject(setupHealthCheck)
+        .environmentObject(chatConversationService)
+        .environmentObject(chatListService)
+        .environmentObject(conversationStore)
+        .environmentObject(conversationListStore)
+        .environmentObject(composerStore)
+        .environmentObject(setupService)
+        .environmentObject(selection)
+        .environmentObject(realtimeAgent)
+        .environmentObject(realtimeConnection)
+        .environmentObject(setupPresentation)
     }
 }

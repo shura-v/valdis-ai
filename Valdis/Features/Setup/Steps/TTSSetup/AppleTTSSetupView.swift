@@ -25,12 +25,9 @@ struct AppleTTSSetupView: View {
     }
 
     var body: some View {
-        SetupContainerView {
-            SetupContainerTitle("Assistant voice")
-
-            self.form
-            Spacer()
-            self.footer
+        SetupContainerView(title: "Assistant voice") {
+            form
+            footer
         }
     }
 

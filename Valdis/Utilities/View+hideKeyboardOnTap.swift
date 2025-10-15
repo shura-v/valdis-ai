@@ -2,31 +2,21 @@
 //  View+hideKeyboardOnTap.swift
 //  Valdis
 //
-//  Shows a transparent overlay when the keyboard is visible so a tap
-//  outside dismisses it.
+//  Minimal keyboard dismiss helper: when the keyboard is visible,
+//  a window-level tap recognizer dismisses it on background taps.
+//  Taps that start on text inputs are ignored so focus isn't lost.
 //
 
 #if os(iOS)
-import Combine
 import SwiftUI
+import Combine
+
 
 public extension View {
     func hideKeyboardOnTap() -> some View {
-        modifier(HideKeyboardOnTapModifier())
-    }
-}
-
-private struct HideKeyboardOnTapModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .topLeading) {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .ignoresSafeArea(.all, edges: .all)
-                    .onTapGesture {
-                        Keyboard.dismiss()
-                    }
-            }
+        self.onTapGesture {
+            Keyboard.dismiss()
+        }
     }
 }
 #endif

@@ -28,7 +28,6 @@ struct SetupTabsView: View {
             .animation(.easeInOut(duration: 0.2), value: selected)
         }
         #if os(macOS)
-            .navigationTitle("Assemble the squad")
             .frame(minWidth: 600, minHeight: 400)
         #endif
         .setupDisplayContext(.settings)
@@ -44,7 +43,7 @@ struct SetupTabsView: View {
     }
 }
 
-private extension SetupTabsView {
+extension SetupTabsView {
     private var selectionBinding: Binding<SetupStep> {
         Binding(
             get: {
@@ -67,18 +66,23 @@ private extension SetupTabsView {
         case .server:
             ServerSetupView()
                 .tabItem { Label("Server", systemImage: "macmini.fill") }
+                .setupTitle()
         case .provider:
             LLMProviderSetupView()
                 .tabItem { Label("Provider", systemImage: "compass.drawing") }
+                .setupTitle()
         case .model:
             LLMModelSetupView()
                 .tabItem { Label("Model", systemImage: "brain") }
+                .setupTitle()
         case .stt:
             STTSetupView()
                 .tabItem { Label("STT", systemImage: "waveform") }
+                .setupTitle()
         case .tts:
             TTSSetupView()
                 .tabItem { Label("TTS", systemImage: "mouth.fill") }
+                .setupTitle()
         }
     }
 
@@ -87,5 +91,12 @@ private extension SetupTabsView {
         if !availableSteps.contains(selected) {
             selected = first
         }
+    }
+}
+
+extension View {
+    func setupTitle() -> some View {
+        self
+            .navigationTitle("Assemble the squad")
     }
 }

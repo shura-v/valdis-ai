@@ -25,21 +25,32 @@ enum SetupFooterStyle {
 /// Use inside a Form/ScrollView; it will expand to the container width with nice insets.
 struct SetupFooterView<Content: View>: View {
     let content: () -> Content
+    @Environment(\.setupDisplayContext) private var displayContext
 
     init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
     }
 
     var body: some View {
-        ZStack {
-            VStack(alignment: SetupFooterStyle.boxAlignment) {
-                content().frame(maxWidth: 600)
-            }
-            .padding(.horizontal, 60)
-            .frame(maxWidth: .infinity)
-            .frame(height: SetupFooterStyle.height)
-            .background(.ultraThinMaterial)
-            .ignoresSafeArea(edges: .bottom)
+        VStack(alignment: SetupFooterStyle.boxAlignment, spacing: 0) {
+            content().frame(maxWidth: 600)
         }
+        .padding(.horizontal, 60)
+        .frame(maxWidth: .infinity)
+        .frame(height: SetupFooterStyle.height)
+        .background(bgColor)
+        .ignoresSafeArea(edges: .bottom)
+        #if os(iOS)
+            .hideKeyboardOnTap()
+        #endif
+    }
+
+    var bgColor: AnyShapeStyle {
+        let filled = AnyShapeStyle(.ultraThinMaterial)
+        #if os(iOS)
+            return displayContext == .onboarding ? filled : AnyShapeStyle(.clear)
+        #else
+            return filled
+        #endif
     }
 }
