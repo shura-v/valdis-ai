@@ -28,7 +28,6 @@ struct SetupTabsView: View {
             .animation(.easeInOut(duration: 0.2), value: selected)
         }
         #if os(macOS)
-            .navigationTitle("Assemble the squad")
             .frame(minWidth: 600, minHeight: 400)
         #endif
         .setupDisplayContext(.settings)
@@ -67,18 +66,23 @@ private extension SetupTabsView {
         case .server:
             ServerSetupView()
                 .tabItem { Label("Server", systemImage: "macmini.fill") }
+                .navigationTitle("Assemble the squad")
         case .provider:
             LLMProviderSetupView()
                 .tabItem { Label("Provider", systemImage: "compass.drawing") }
+                .navigationTitle("Assemble the squad")
         case .model:
             LLMModelSetupView()
                 .tabItem { Label("Model", systemImage: "brain") }
+                .navigationTitle("Assemble the squad")
         case .stt:
             STTSetupView()
                 .tabItem { Label("STT", systemImage: "waveform") }
+                .navigationTitle("Assemble the squad")
         case .tts:
             TTSSetupView()
                 .tabItem { Label("TTS", systemImage: "mouth.fill") }
+                .navigationTitle("Assemble the squad")
         }
     }
 

@@ -65,9 +65,7 @@ struct ServerSetupView: View {
     }
 
     var body: some View {
-        SetupContainerView {
-            SetupContainerTitle("Realtime server")
-
+        SetupContainerView(title: "Realtime server") {
             if showsModePicker {
                 modePicker
                     .padding(.horizontal)
@@ -83,8 +81,6 @@ struct ServerSetupView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: mode)
-
-            Spacer()
 
             footer
         }

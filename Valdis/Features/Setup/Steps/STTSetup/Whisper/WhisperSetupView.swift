@@ -41,12 +41,9 @@ struct WhisperSetupView: View {
     }
 
     var body: some View {
-        SetupContainerView {
-            SetupContainerTitle("Speech recognition")
-
-            self.form
-            Spacer()
-            self.footer
+        SetupContainerView(title: "Speech recognition") {
+            form
+            footer
         }
         .task {
             await updateModelSupport()

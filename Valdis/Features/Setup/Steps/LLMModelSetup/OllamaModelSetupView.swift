@@ -19,11 +19,9 @@ struct OllamaModelSetupView: View {
     }
 
     var body: some View {
-        SetupContainerView {
-            SetupContainerTitle("Pick your model")
-            self.form
-            Spacer()
-            self.footer
+        SetupContainerView(title: "Pick your model") {
+            form
+            footer
         }
     }
 
