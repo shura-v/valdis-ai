@@ -73,7 +73,7 @@ struct HealthCheckButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "stethoscope")
+            Label("Health check", systemImage: "stethoscope")
         }
         .accessibilityLabel("Run health check")
         .help("Run health check")
@@ -85,7 +85,7 @@ struct ChatAudioInteractionToggleButton: View {
 
     var body: some View {
         Button(action: toggleInteraction) {
-            Image(systemName: iconName)
+            Label(buttonTitle, systemImage: iconName)
         }
         .accessibilityLabel(accessibilityLabel)
         .help(accessibilityLabel)
@@ -99,6 +99,10 @@ struct ChatAudioInteractionToggleButton: View {
         interaction == .text ? "waveform.and.person.filled" : "bubble.left.and.text.bubble.right.fill"
     }
 
+    private var buttonTitle: String {
+        interaction == .text ? "Audio" : "Text"
+    }
+
     private var accessibilityLabel: String {
         interaction == .text ? "Switch to audio chat" : "Switch to text chat"
     }
@@ -109,7 +113,7 @@ struct SettingsButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "gear")
+            Label("Settings", systemImage: "gear")
         }
         .accessibilityLabel("Settings")
         .help("Settings")
