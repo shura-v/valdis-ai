@@ -7,11 +7,6 @@
 
 import SwiftData
 import SwiftUI
-import Vapor
-
-#if os(macOS)
-    import AppKit
-#endif
 
 @main
 struct ValdisApp: App {
@@ -178,7 +173,7 @@ struct ValdisApp: App {
     }
 
     @ViewBuilder
-    private func applyAppEnvironment<Content: SwiftUI.View>(_ content: Content) -> some SwiftUI.View {
+    private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
         RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer) {
             SelectionContextProvider(bootstrapper: environmentCoordinator.selectionBootstrapper) {
                 RealtimeAgentConnector(coordinator: environmentCoordinator.realtimeAgentConnector) {
