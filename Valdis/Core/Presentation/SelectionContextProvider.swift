@@ -18,7 +18,6 @@ struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
     @EnvironmentObject private var deps: AppDependencies
     @Environment(\.modelContext) private var modelContext
-    private let shouldBootstrapIfNeeded: Bool
     @State private var isReady = false
     
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
@@ -35,8 +34,7 @@ struct SelectionContextProvider<Content: View>: View {
     
     let content: Content
     
-    init(shouldBootstrapIfNeeded: Bool = true, @ViewBuilder content: () -> Content) {
-        self.shouldBootstrapIfNeeded = shouldBootstrapIfNeeded
+    init(@ViewBuilder content: () -> Content) {
         self.content = content()
     }
     
@@ -56,10 +54,8 @@ struct SelectionContextProvider<Content: View>: View {
                 isReady = true
             }
             // 2) Then perform bootstrap; changes will retrigger sync via onChange
-            if shouldBootstrapIfNeeded {
-                await deps.bootstrapSelectionsIfNeeded(store)
-                await MainActor.run { sync() }
-            }
+            await deps.bootstrapSelectionsIfNeeded(store)
+            await MainActor.run { sync() }
         }
         // React both to insertion (count change) and updates (updatedAt change)
         .onChange(of: llmSel.count) { sync() }

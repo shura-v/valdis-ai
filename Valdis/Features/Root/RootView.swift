@@ -4,19 +4,15 @@ struct RootView: View {
     @EnvironmentObject private var appRouter: AppRouter
 
     var body: some View {
-        RealtimeAgentConnector {
-            RealtimeAgentEventBridge {
-                Group {
-                    if appRouter.route == .main {
-                        mainContent
-                    } else {
-                        navigationContent
-                    }
-                }
-                .id(appRouter.route)
-                .animation(.easeInOut, value: appRouter.route)
+        Group {
+            if appRouter.route == .main {
+                mainContent
+            } else {
+                navigationContent
             }
         }
+        .id(appRouter.route)
+        .animation(.easeInOut, value: appRouter.route)
     }
 
     private var navigationButtons: some View {

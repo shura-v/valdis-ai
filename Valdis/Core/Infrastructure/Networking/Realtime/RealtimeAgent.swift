@@ -16,10 +16,6 @@ import Foundation
 import Network
 import Logging
 
-#if canImport(UIKit)
-    import UIKit
-#endif
-
 @MainActor
 final class RealtimeAgent: NSObject, ObservableObject {
     enum ConnectionState {

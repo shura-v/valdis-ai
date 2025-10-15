@@ -21,14 +21,9 @@ struct OllamaSetupView: View {
     }
 
     var body: some View {
-        SetupContainerView {
-            SetupContainerTitle("Poke your llama")
-
-            self.form
-
-            Spacer()
-
-            self.footer
+        SetupContainerView(title: "Poke your llama") {
+            form
+            footer
         }
         .task(id: vm.isChecking) {
             if vm.isChecking {

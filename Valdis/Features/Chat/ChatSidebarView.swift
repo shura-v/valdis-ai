@@ -1,11 +1,5 @@
 import SwiftUI
 
-#if os(macOS)
-    import AppKit
-#else
-    import UIKit
-#endif
-
 struct ChatSidebarView: View {
     /// Callback для закрытия sidebar на iOS (опциональный)
     let onSidebarClose: (() -> Void)?

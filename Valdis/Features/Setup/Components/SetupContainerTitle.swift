@@ -1,4 +1,3 @@
-
 //
 //  FooterText.swift
 //  Valdis
@@ -7,44 +6,22 @@
 //
 import SwiftUI
 
-enum SetupDisplayContext: Equatable {
-    case onboarding
-    case settings
-}
-
-private struct SetupDisplayContextKey: EnvironmentKey {
-    static let defaultValue: SetupDisplayContext = .onboarding
-}
-
-extension EnvironmentValues {
-    var setupDisplayContext: SetupDisplayContext {
-        get { self[SetupDisplayContextKey.self] }
-        set { self[SetupDisplayContextKey.self] = newValue }
-    }
-}
-
-extension View {
-    func setupDisplayContext(_ context: SetupDisplayContext) -> some View {
-        environment(\.setupDisplayContext, context)
-    }
-}
-
 struct SetupContainerTitle: View {
     let text: String
     @Environment(\.setupDisplayContext) private var displayContext
 
-    init(_ text: String) {
-        self.text = text
-    }
-
     var body: some View {
-        Group {
+        #if os(iOS)
+            Color.clear
+                .frame(height: 0)
+                .navigationTitle(text)
+        #else
             if displayContext == .onboarding {
                 Text(.init(self.text))
                     .font(.title)
                     .bold()
                     .padding(.top, 24)
             }
-        }
+        #endif
     }
 }
