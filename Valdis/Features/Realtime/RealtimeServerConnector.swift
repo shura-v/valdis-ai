@@ -50,6 +50,7 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
     private var isExecuting = false
     private var pendingSnapshot: SettingsSnapshot?
     private var lastSnapshot: SettingsSnapshot?
+    private var lastHandledTaskNonce: Int?
 
     init(server: RealtimeServerManager, context: RealtimeServerConnectionContext) {
         self.realtimeServer = server
@@ -70,16 +71,29 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
         subscriberCount = max(0, subscriberCount - 1)
         if subscriberCount == 0 {
             context.clearRetryAction()
+            lastHandledTaskNonce = nil
         }
     }
 
     func connectIfNeeded(settings: AppSettings) async {
+        let snapshot = SettingsSnapshot(settings: settings)
+
         guard subscriberCount > 0 else {
-            lastSnapshot = SettingsSnapshot(settings: settings)
+            lastSnapshot = snapshot
+            lastHandledTaskNonce = nil
             return
         }
 
-        pendingSnapshot = SettingsSnapshot(settings: settings)
+        let currentNonce = taskNonce
+        let hasPendingWork = pendingSnapshot != nil || isExecuting
+        let isDuplicateSnapshot = snapshot == lastSnapshot
+        let isDuplicateNonce = lastHandledTaskNonce == currentNonce
+
+        guard hasPendingWork || !isDuplicateSnapshot || !isDuplicateNonce else {
+            return
+        }
+
+        pendingSnapshot = snapshot
 
         guard !isExecuting else { return }
 
@@ -87,6 +101,7 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
             pendingSnapshot = nil
             lastSnapshot = snapshot
             await performConnect(using: snapshot)
+            lastHandledTaskNonce = taskNonce
         }
     }
 
