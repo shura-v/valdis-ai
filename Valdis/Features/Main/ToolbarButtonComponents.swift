@@ -70,7 +70,7 @@ struct CompactSidebarToggleButton: View {
 
 struct HealthCheckButton: View {
     let action: () -> Void
-    
+
     var body: some View {
         Button(action: action) {
             Image(systemName: "stethoscope")
@@ -80,9 +80,33 @@ struct HealthCheckButton: View {
     }
 }
 
+struct ChatAudioInteractionToggleButton: View {
+    @Binding var interaction: ChatAudioInteraction
+
+    var body: some View {
+        Button(action: toggleInteraction) {
+            Image(systemName: iconName)
+        }
+        .accessibilityLabel(accessibilityLabel)
+        .help(accessibilityLabel)
+    }
+
+    private func toggleInteraction() {
+        interaction = interaction == .text ? .audio : .text
+    }
+
+    private var iconName: String {
+        interaction == .text ? "waveform.and.person.filled" : "bubble.left.and.text.bubble.right.fill"
+    }
+
+    private var accessibilityLabel: String {
+        interaction == .text ? "Switch to audio chat" : "Switch to text chat"
+    }
+}
+
 struct SettingsButton: View {
     let action: () -> Void
-    
+
     var body: some View {
         Button(action: action) {
             Image(systemName: "gear")
