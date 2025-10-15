@@ -14,7 +14,6 @@ struct ValdisApp: App {
 
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
-    @StateObject private var modalRouter: ModalRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var conversationStore: ChatConversationService.ConversationStore
@@ -66,9 +65,6 @@ struct ValdisApp: App {
 
             let appRouter = AppRouter(settings: appDeps.settings)
             _router = StateObject(wrappedValue: appRouter)
-
-            let modalRouter = ModalRouter()
-            _modalRouter = StateObject(wrappedValue: modalRouter)
 
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
@@ -155,9 +151,7 @@ struct ValdisApp: App {
     @ViewBuilder
     var rootView: some SwiftUI.View {
         Group {
-            AppRootContainer {
-                RootView()
-            }
+            RootView()
             #if os(iOS)
                 .sheet(isPresented: $setupPresentation.isSheetPresented) {
                     applyAppEnvironment(
@@ -186,7 +180,6 @@ struct ValdisApp: App {
         .modelContainer(modelContainer)
         .environmentObject(deps)
         .environmentObject(router)
-        .environmentObject(modalRouter)
         .environmentObject(setupHealthCheck)
         .environmentObject(chatConversationService)
         .environmentObject(chatListService)
