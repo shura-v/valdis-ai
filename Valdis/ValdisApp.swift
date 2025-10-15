@@ -112,7 +112,6 @@ struct ValdisApp: App {
         }
     }
 
-
     static func reset(context: ModelContext) {
         // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
         do {
@@ -133,7 +132,10 @@ struct ValdisApp: App {
     @MainActor var body: some Scene {
         #if os(macOS)
             Window(AppEnvironment.shared.appName, id: AppEnvironment.shared.appName.lowercased()) {
-                applyAppEnvironment(rootView)
+                applyAppEnvironment(
+                    RootView()
+                        .frame(minWidth: 600, minHeight: 400)
+                )
             }
             Settings {
                 applyAppEnvironment(
@@ -143,27 +145,17 @@ struct ValdisApp: App {
             }
         #else
             WindowGroup(AppEnvironment.shared.appName, id: AppEnvironment.shared.appName.lowercased()) {
-                applyAppEnvironment(rootView)
+                applyAppEnvironment(
+                    RootView()
+                        .sheet(isPresented: $setupPresentation.isSheetPresented) {
+                            applyAppEnvironment(
+                                SetupTabsView()
+                                    .presentationDetents([.medium, .large])
+                            )
+                        }
+                )
             }
         #endif
-    }
-
-    @ViewBuilder
-    var rootView: some SwiftUI.View {
-        Group {
-            RootView()
-            #if os(iOS)
-                .sheet(isPresented: $setupPresentation.isSheetPresented) {
-                    applyAppEnvironment(
-                        SetupTabsView()
-                            .presentationDetents([.medium, .large])
-                    )
-                }
-            #endif
-            #if os(macOS)
-                .frame(minWidth: 600, minHeight: 400)
-            #endif
-        }
     }
 
     @ViewBuilder
