@@ -1,9 +1,5 @@
 import SwiftUI
 
-#if os(iOS)
-import UIKit
-#endif
-
 enum Keyboard {
     static func dismiss() {
         #if os(iOS)

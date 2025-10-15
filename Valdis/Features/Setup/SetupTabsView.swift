@@ -43,7 +43,7 @@ struct SetupTabsView: View {
     }
 }
 
-private extension SetupTabsView {
+extension SetupTabsView {
     private var selectionBinding: Binding<SetupStep> {
         Binding(
             get: {
@@ -66,23 +66,23 @@ private extension SetupTabsView {
         case .server:
             ServerSetupView()
                 .tabItem { Label("Server", systemImage: "macmini.fill") }
-                .navigationTitle("Assemble the squad")
+                .setupTitle()
         case .provider:
             LLMProviderSetupView()
                 .tabItem { Label("Provider", systemImage: "compass.drawing") }
-                .navigationTitle("Assemble the squad")
+                .setupTitle()
         case .model:
             LLMModelSetupView()
                 .tabItem { Label("Model", systemImage: "brain") }
-                .navigationTitle("Assemble the squad")
+                .setupTitle()
         case .stt:
             STTSetupView()
                 .tabItem { Label("STT", systemImage: "waveform") }
-                .navigationTitle("Assemble the squad")
+                .setupTitle()
         case .tts:
             TTSSetupView()
                 .tabItem { Label("TTS", systemImage: "mouth.fill") }
-                .navigationTitle("Assemble the squad")
+                .setupTitle()
         }
     }
 
@@ -91,5 +91,12 @@ private extension SetupTabsView {
         if !availableSteps.contains(selected) {
             selected = first
         }
+    }
+}
+
+extension View {
+    func setupTitle() -> some View {
+        self
+            .navigationTitle("Assemble the squad")
     }
 }

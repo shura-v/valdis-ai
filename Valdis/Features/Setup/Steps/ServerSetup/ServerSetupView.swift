@@ -8,12 +8,6 @@
 import Foundation
 import SwiftUI
 
-#if os(macOS)
-    import AppKit
-#elseif os(iOS)
-    import UIKit
-#endif
-
 private enum ServerDefaults {
     static var defaultPort: Int { ProviderDefaults.Transport.Realtime.defaultPort }
 
