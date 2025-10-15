@@ -5,9 +5,9 @@ enum AppRoute: Equatable { case welcome, setup, main }
 @MainActor
 final class AppRouter: ObservableObject {
     @Published var route: AppRoute
-    private let settings: AppSettingsType
+    private let settings: AppSettings
 
-    init(settings: AppSettingsType) {
+    init(settings: AppSettings) {
         self.settings = settings
         self.route = Self.computeRoute(from: settings)
     }
@@ -38,7 +38,7 @@ final class AppRouter: ObservableObject {
     }
 
     // MARK: - Logic
-    private static func computeRoute(from s: AppSettingsType) -> AppRoute {
+    private static func computeRoute(from s: AppSettings) -> AppRoute {
         if s.isInitialSetupComplete { return .main }
         if s.isFirstLaunch { return .welcome }
         return .setup

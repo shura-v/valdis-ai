@@ -235,6 +235,7 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
 }
 
 extension RealtimeServerConnectorCoordinator {
+    @MainActor
     private struct SettingsSnapshot: Equatable {
         let isUsingLocalServer: Bool
         let localPort: Int

@@ -9,22 +9,9 @@ import Foundation
 import Logging
 import Observation
 
-/// Абстракция настроек приложения для DI/моков
-@MainActor
-protocol AppSettingsType: AnyObject {
-    var isFirstLaunch: Bool { get set }
-    var isInitialSetupComplete: Bool { get set }
-
-    var isUsingLocalRealtimeServer: Bool { get set }
-    var realtimeRemoteServerHost: String { get set }
-    var realtimeRemoteServerPort: Int { get set }
-    var realtimeLocalServerPort: Int { get set }
-    var realtimeWebSocketURL: URL? { get }
-}
-
 @MainActor
 @Observable
-final class AppSettings: AppSettingsType {
+final class AppSettings {
     @ObservationIgnored private let defaults: DefaultsService
     static let shared = AppSettings(defaults: UserDefaultsService())
     private static let log = Logger(label: "AppSettings")
