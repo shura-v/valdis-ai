@@ -7,52 +7,91 @@
 
 import SwiftUI
 
-/// Bridges `RealtimeAgent` async streams into the SwiftUI view tree using `.task` modifiers.
-///
-/// Compared to handling the streams inside `ChatConversationService`, driving the loops from the
-/// view keeps lifecycle and cancellation bound to the UI hierarchy (the "SwiftUI way"). It also
-/// keeps the transient stream handles in light-weight `@State` storage and makes it obvious where
-/// the consumption happens. The service-managed approach still has merits (centralised logic,
-/// minimal view surface area), but it hides cancellation semantics and can leave long-lived tasks
-/// running even when the UI hierarchy disappears.
+/// Bridges `RealtimeAgent` async streams into the SwiftUI view tree.
 struct RealtimeAgentEventBridge<Content: View>: View {
-    @EnvironmentObject private var agent: RealtimeAgent
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
-
-    @State private var eventsToken = UUID()
-    @State private var openedToken = UUID()
-    @State private var closedToken = UUID()
+    @ObservedObject private var coordinator: RealtimeAgentEventBridgeCoordinator
 
     let content: () -> Content
 
-    init(@ViewBuilder content: @escaping () -> Content) {
+    init(
+        coordinator: RealtimeAgentEventBridgeCoordinator,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self._coordinator = ObservedObject(wrappedValue: coordinator)
         self.content = content
     }
 
     var body: some View {
         content()
-            .task(id: eventsToken) {
-                for await event in agent.events() {
-                    await MainActor.run {
-                        chatConversationService.handleAgentEvent(event)
-                    }
+            .onAppear {
+                coordinator.activate(
+                    chatConversationService: chatConversationService,
+                    chatListService: chatListService
+                )
+            }
+            .onDisappear {
+                coordinator.deactivate()
+            }
+    }
+}
+
+@MainActor
+final class RealtimeAgentEventBridgeCoordinator: ObservableObject {
+    private let agent: RealtimeAgent
+    private var subscriberCount = 0
+
+    private var eventsTask: Task<Void, Never>?
+    private var openedTask: Task<Void, Never>?
+    private var closedTask: Task<Void, Never>?
+
+    init(agent: RealtimeAgent) {
+        self.agent = agent
+    }
+
+    func activate(chatConversationService: ChatConversationService, chatListService: ChatListService) {
+        subscriberCount += 1
+        guard subscriberCount == 1 else { return }
+
+        eventsTask = Task {
+            for await event in agent.events() {
+                await MainActor.run {
+                    chatConversationService.handleAgentEvent(event)
                 }
             }
-            .task(id: openedToken) {
-                for await _ in agent.opened() {
-                    await MainActor.run {
-                        chatListService.handleAgentOpened()
-                        chatConversationService.handleAgentOpened()
-                    }
+        }
+
+        openedTask = Task {
+            for await _ in agent.opened() {
+                await MainActor.run {
+                    chatListService.handleAgentOpened()
+                    chatConversationService.handleAgentOpened()
                 }
             }
-            .task(id: closedToken) {
-                for await _ in agent.closed() {
-                    await MainActor.run {
-                        chatConversationService.handleAgentClosed()
-                    }
+        }
+
+        closedTask = Task {
+            for await _ in agent.closed() {
+                await MainActor.run {
+                    chatConversationService.handleAgentClosed()
                 }
             }
+        }
+    }
+
+    func deactivate() {
+        guard subscriberCount > 0 else { return }
+        subscriberCount -= 1
+        guard subscriberCount == 0 else { return }
+
+        eventsTask?.cancel()
+        eventsTask = nil
+
+        openedTask?.cancel()
+        openedTask = nil
+
+        closedTask?.cancel()
+        closedTask = nil
     }
 }

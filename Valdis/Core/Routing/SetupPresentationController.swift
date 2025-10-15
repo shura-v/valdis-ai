@@ -7,10 +7,6 @@
 
 import SwiftUI
 
-#if os(macOS)
-    import AppKit
-#endif
-
 @MainActor
 final class SetupPresentationController: ObservableObject {
     #if os(iOS)
