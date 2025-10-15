@@ -18,6 +18,7 @@ struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
     @EnvironmentObject private var deps: AppDependencies
     @Environment(\.modelContext) private var modelContext
+    @ObservedObject private var bootstrapper: SelectionBootstrapper
     @State private var isReady = false
     
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
@@ -33,8 +34,9 @@ struct SelectionContextProvider<Content: View>: View {
     private var ttsSel: [RoleSelection]
     
     let content: Content
-    
-    init(@ViewBuilder content: () -> Content) {
+
+    init(bootstrapper: SelectionBootstrapper, @ViewBuilder content: () -> Content) {
+        self._bootstrapper = ObservedObject(wrappedValue: bootstrapper)
         self.content = content()
     }
     
@@ -54,7 +56,7 @@ struct SelectionContextProvider<Content: View>: View {
                 isReady = true
             }
             // 2) Then perform bootstrap; changes will retrigger sync via onChange
-            await deps.bootstrapSelectionsIfNeeded(store)
+            await bootstrapper.bootstrapIfNeeded(deps: deps, store: store)
             await MainActor.run { sync() }
         }
         // React both to insertion (count change) and updates (updatedAt change)
@@ -110,5 +112,23 @@ struct SelectionContextProvider<Content: View>: View {
         var fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         fd.fetchLimit = 1
         return try? modelContext.fetch(fd).first
+    }
+}
+
+@MainActor
+final class SelectionBootstrapper: ObservableObject {
+    private var bootstrapTask: Task<Void, Never>?
+
+    func bootstrapIfNeeded(deps: AppDependencies, store: SelectionContext) async {
+        if let bootstrapTask {
+            await bootstrapTask.value
+            return
+        }
+
+        let task = Task {
+            await deps.bootstrapSelectionsIfNeeded(store)
+        }
+        bootstrapTask = task
+        await task.value
     }
 }

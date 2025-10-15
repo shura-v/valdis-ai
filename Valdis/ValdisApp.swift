@@ -7,11 +7,6 @@
 
 import SwiftData
 import SwiftUI
-import Vapor
-
-#if os(macOS)
-    import AppKit
-#endif
 
 @main
 struct ValdisApp: App {
@@ -31,6 +26,7 @@ struct ValdisApp: App {
     @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
+    @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
 
     private let realtimeServer: RealtimeServerManager
     init() {
@@ -106,11 +102,20 @@ struct ValdisApp: App {
             )
             _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
-            realtimeServer = RealtimeServerManager(deps: appDeps, selection: selection)
+            let realtimeServer = RealtimeServerManager(deps: appDeps, selection: selection)
+            self.realtimeServer = realtimeServer
+
+            let environmentCoordinator = AppEnvironmentCoordinator(
+                realtimeServerManager: realtimeServer,
+                connectionContext: connectionContext,
+                realtimeAgent: realtimeAgent
+            )
+            _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
     }
+
 
     static func reset(context: ModelContext) {
         // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
@@ -168,11 +173,11 @@ struct ValdisApp: App {
     }
 
     @ViewBuilder
-    private func applyAppEnvironment<Content: SwiftUI.View>(_ content: Content) -> some SwiftUI.View {
-        RealtimeServerConnector(server: realtimeServer, context: realtimeConnection) {
-            SelectionContextProvider {
-                RealtimeAgentConnector {
-                    RealtimeAgentEventBridge {
+    private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
+        RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer) {
+            SelectionContextProvider(bootstrapper: environmentCoordinator.selectionBootstrapper) {
+                RealtimeAgentConnector(coordinator: environmentCoordinator.realtimeAgentConnector) {
+                    RealtimeAgentEventBridge(coordinator: environmentCoordinator.realtimeAgentEventBridge) {
                         content
                     }
                 }

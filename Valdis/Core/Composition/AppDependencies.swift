@@ -13,9 +13,9 @@ import SwiftData
 final class AppDependencies: ObservableObject {
     // MARK: Core
     let modelContainer: ModelContainer
-    let settings: AppSettingsType
+    let settings: AppSettings
 
-    init(container: ModelContainer, appSettings: AppSettingsType) {
+    init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
         settings = appSettings
     }

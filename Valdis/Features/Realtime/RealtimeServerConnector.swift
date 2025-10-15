@@ -11,48 +11,106 @@ import Logging
 
 struct RealtimeServerConnector<Content: View>: View {
     @EnvironmentObject private var deps: AppDependencies
-    @ObservedObject private var context: RealtimeServerConnectionContext
-    private let realtimeServer: RealtimeServerManager
+    @ObservedObject private var coordinator: RealtimeServerConnectorCoordinator
     private let content: () -> Content
-    private let log = Logger(label: "RealtimeServerConnector")
-
-    @State private var connectNonce: Int = 0
-    @State private var activeTransition: ActiveTransition?
-    @State private var lastCompletedTransitionID: UUID?
 
     init(
-        server: RealtimeServerManager,
-        context: RealtimeServerConnectionContext,
+        coordinator: RealtimeServerConnectorCoordinator,
         @ViewBuilder content: @escaping () -> Content
     ) {
-        self.realtimeServer = server
-        self._context = ObservedObject(wrappedValue: context)
+        self._coordinator = ObservedObject(wrappedValue: coordinator)
         self.content = content
     }
 
     var body: some View {
         content()
-            .environmentObject(context)
-            .task(id: taskKey) {
-                await connectIfNeeded()
+            .task(id: coordinator.taskKey(using: deps.settings)) {
+                await coordinator.connectIfNeeded(settings: deps.settings)
             }
             .onAppear {
-                context.retryAction = { connectNonce += 1 }
+                coordinator.onAppear()
             }
             .onDisappear {
-                context.clearRetryAction()
+                coordinator.onDisappear()
             }
     }
+}
 
-    private var taskKey: String {
-        "\(deps.settings.isUsingLocalRealtimeServer)-\(deps.settings.realtimeLocalServerPort)-\(deps.settings.realtimeRemoteServerHost)-\(deps.settings.realtimeRemoteServerPort)-\(connectNonce)"
+@MainActor
+final class RealtimeServerConnectorCoordinator: ObservableObject {
+    private let realtimeServer: RealtimeServerManager
+    private let context: RealtimeServerConnectionContext
+    private let log = Logger(label: "RealtimeServerConnector")
+
+    @Published private var taskNonce: Int = 0
+
+    private var activeTransition: ActiveTransition?
+    private var lastCompletedTransitionID: UUID?
+    private var subscriberCount = 0
+    private var isExecuting = false
+    private var pendingSnapshot: SettingsSnapshot?
+    private var lastSnapshot: SettingsSnapshot?
+
+    init(server: RealtimeServerManager, context: RealtimeServerConnectionContext) {
+        self.realtimeServer = server
+        self.context = context
     }
 
-    @MainActor
-    private func connectIfNeeded() async {
-        guard !Task.isCancelled else { return }
+    func taskKey(using settings: AppSettings) -> String {
+        let snapshot = SettingsSnapshot(settings: settings)
+        return snapshot.key + "-\(taskNonce)"
+    }
 
-        let desiredMode = makeDesiredMode()
+    func onAppear() {
+        subscriberCount += 1
+        installRetryActionIfNeeded()
+    }
+
+    func onDisappear() {
+        subscriberCount = max(0, subscriberCount - 1)
+        if subscriberCount == 0 {
+            context.clearRetryAction()
+        }
+    }
+
+    func connectIfNeeded(settings: AppSettings) async {
+        guard subscriberCount > 0 else {
+            lastSnapshot = SettingsSnapshot(settings: settings)
+            return
+        }
+
+        pendingSnapshot = SettingsSnapshot(settings: settings)
+
+        guard !isExecuting else { return }
+
+        while let snapshot = pendingSnapshot {
+            pendingSnapshot = nil
+            lastSnapshot = snapshot
+            await performConnect(using: snapshot)
+        }
+    }
+
+    private func installRetryActionIfNeeded() {
+        guard context.retryAction == nil else { return }
+        context.retryAction = { [weak self] in
+            Task { @MainActor in
+                self?.requestRetry()
+            }
+        }
+    }
+
+    private func requestRetry() {
+        taskNonce &+= 1
+        pendingSnapshot = lastSnapshot
+    }
+
+    private func performConnect(using snapshot: SettingsSnapshot) async {
+        guard !Task.isCancelled else { return }
+        isExecuting = true
+
+        defer { isExecuting = false }
+
+        let desiredMode = snapshot.makeDesiredMode()
         log.info("connectIfNeeded invoked -> desired \(desiredMode.logDescription)")
 
         if let activeTransition {
@@ -69,7 +127,7 @@ struct RealtimeServerConnector<Content: View>: View {
         let transitionID = UUID()
         log.info("starting transition to \(desiredMode.logDescription)")
         let task = Task<TransitionResult, Never> {
-            await performTransition(to: desiredMode)
+            await self.performTransition(to: desiredMode, snapshot: snapshot)
         }
 
         activeTransition = ActiveTransition(id: transitionID, mode: desiredMode, task: task)
@@ -78,19 +136,7 @@ struct RealtimeServerConnector<Content: View>: View {
         finalizeTransition(id: transitionID, mode: desiredMode, result: result)
     }
 
-    @MainActor
-    private func makeDesiredMode() -> ConnectionMode {
-        if deps.settings.isUsingLocalRealtimeServer {
-            return .local(port: deps.settings.realtimeLocalServerPort)
-        }
-
-        return .remote(
-            host: deps.settings.realtimeRemoteServerHost,
-            port: deps.settings.realtimeRemoteServerPort
-        )
-    }
-
-    private func performTransition(to mode: ConnectionMode) async -> TransitionResult {
+    private func performTransition(to mode: ConnectionMode, snapshot: SettingsSnapshot) async -> TransitionResult {
         switch mode {
         case let .local(port):
             await MainActor.run {
@@ -124,7 +170,7 @@ struct RealtimeServerConnector<Content: View>: View {
 
         case let .remote(host, port):
             await MainActor.run {
-                let currentPort = context.lastAttemptPort ?? deps.settings.realtimeLocalServerPort
+                let currentPort = context.lastAttemptPort ?? snapshot.localPort
                 context.setDisconnecting(currentPort: currentPort)
                 let hostDescription = host.isEmpty ? "<empty>" : host
                 log.info("transitioning to remote host=\(hostDescription) port=\(port); shutting down local server")
@@ -157,7 +203,6 @@ struct RealtimeServerConnector<Content: View>: View {
         }
     }
 
-    @MainActor
     private func finalizeTransition(id: UUID, mode: ConnectionMode, result: TransitionResult) {
         if lastCompletedTransitionID == id {
             return
@@ -189,7 +234,33 @@ struct RealtimeServerConnector<Content: View>: View {
     }
 }
 
-extension RealtimeServerConnector {
+extension RealtimeServerConnectorCoordinator {
+    @MainActor
+    private struct SettingsSnapshot: Equatable {
+        let isUsingLocalServer: Bool
+        let localPort: Int
+        let remoteHost: String
+        let remotePort: Int
+
+        init(settings: AppSettings) {
+            self.isUsingLocalServer = settings.isUsingLocalRealtimeServer
+            self.localPort = settings.realtimeLocalServerPort
+            self.remoteHost = settings.realtimeRemoteServerHost
+            self.remotePort = settings.realtimeRemoteServerPort
+        }
+
+        var key: String {
+            "\(isUsingLocalServer)-\(localPort)-\(remoteHost)-\(remotePort)"
+        }
+
+        func makeDesiredMode() -> ConnectionMode {
+            if isUsingLocalServer {
+                return .local(port: localPort)
+            }
+            return .remote(host: remoteHost, port: remotePort)
+        }
+    }
+
     private enum ConnectionMode: Equatable {
         case local(port: Int)
         case remote(host: String, port: Int)
