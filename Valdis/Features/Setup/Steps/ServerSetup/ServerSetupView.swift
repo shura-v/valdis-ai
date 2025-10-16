@@ -238,6 +238,7 @@ struct ServerSetupView: View {
                         case .fail:
                             Label(remoteFailureMessage, systemImage: "xmark.octagon.fill")
                                 .foregroundStyle(.red)
+                                .contentTransition(.opacity)
                         }
                     }
                     .animation(.easeInOut(duration: 0.2), value: remoteStatus)

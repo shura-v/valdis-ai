@@ -119,13 +119,11 @@ struct OllamaModelSetupView: View {
     var footer: some View {
         SetupFooterView {
             SetupFooterText("Install models with Ollama:")
-                .font(.footnote)
                 .foregroundStyle(.secondary)
             SetupFooterText("ollama pull llama3")
                 .font(.callout)
                 .monospaced()
             SetupFooterText("Then come back and refresh the list.")
-                .font(.footnote)
                 .foregroundStyle(.secondary)
             SetupFooterLink(
                 title: "Models library",

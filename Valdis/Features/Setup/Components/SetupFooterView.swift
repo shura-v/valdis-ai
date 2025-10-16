@@ -30,13 +30,17 @@ struct SetupFooterView<Content: View>: View {
     init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
     }
-
     var body: some View {
         VStack(alignment: SetupFooterStyle.boxAlignment, spacing: 0) {
-            content().frame(maxWidth: 600)
+            content()
+                .frame(maxWidth: 600, alignment: SetupFooterStyle.frameAlignment)
         }
+        #if os(iOS)
         .padding(.horizontal, 60)
-        .frame(maxWidth: .infinity)
+        #else
+        .padding(.horizontal, 80)
+        #endif
+        .frame(maxWidth: .infinity, alignment: SetupFooterStyle.frameAlignment)
         .frame(height: SetupFooterStyle.height)
         .background(bgColor)
         .ignoresSafeArea(edges: .bottom)

@@ -103,6 +103,7 @@ struct OllamaSetupView: View {
                                     systemImage: "xmark.octagon.fill"
                                 )
                                 .foregroundStyle(.red)
+                                .contentTransition(.opacity)
                             case .none:
                                 EmptyView()
                             }
@@ -127,7 +128,8 @@ struct OllamaSetupView: View {
         let appName = AppEnvironment.shared.appName
         
         return SetupFooterView {
-            SetupFooterText("\(appName) needs an OpenAI-compatible API server. Today, \(appName) supports Ollama.")
+            SetupFooterText("\(appName) needs an OpenAI-compatible API server.")
+            SetupFooterText("Today, \(appName) supports Ollama.")
 
             #if os(macOS)
                 SetupFooterText("On this Mac: install and run Ollama, then press “Poke”.")

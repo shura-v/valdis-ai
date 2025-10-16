@@ -1,12 +1,14 @@
 import SwiftUI
 
 struct ChatComposerView: View {
+    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @Binding var text: String
+    @Environment(\.colorScheme) private var colorScheme
+
     var canSend: Bool
     var onSend: () -> Void
-    @FocusState private var isFocused: Bool
 
-    @Environment(\.colorScheme) private var colorScheme
+    @FocusState private var isFocused: Bool
 
     private func sendTapped() {
         #if os(iOS)
@@ -16,48 +18,39 @@ struct ChatComposerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: spacing) {
             MultilineTextInput(
                 text: $text,
                 onSend: sendTapped
             )
             .focused($isFocused)
 
-            HStack(spacing: 12) {
-                Spacer()
-                Button(action: sendTapped) {
-                    ZStack {
-                        Circle()
-                            .fill(colorScheme == .dark ? .white : .black)
-                            .frame(width: 34, height: 34)
-
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 16, weight: .bold))
-                    }
-                    .foregroundStyle(colorScheme == .dark ? .black : .white)
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
+            HStack {
+                Spacer(minLength: 0)
+                sendButton
             }
         }
-        .padding(.horizontal, ChatStyles.composerPaddingHorizontal)
-        .padding(.top, ChatStyles.composerPaddingTop)
-        .padding(.bottom, ChatStyles.composerPaddingBottom)
-        .modifier(GlassEffectModifier(radius: 20))
-        .frame(maxWidth: ChatStyles.composerMaxWidth)
+        .appComposerPadding()
+        .appComposerMaxWidth()
+        .appComposerBackground()
+        .cornerRadius(16)
     }
-}
 
-struct GlassEffectModifier: ViewModifier {
-    var radius: CGFloat
-    
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, iOS 26.0, *) {
-            content
-                .glassEffect(.regular, in: .rect(cornerRadius: radius))
-        } else {
-            content
-                .background(.regularMaterial, in: .rect(cornerRadius: radius))
+    private var spacing: CGFloat {
+        #if os(macOS)
+            4
+        #else
+            0
+        #endif
+    }
+
+    private var sendButton: some View {
+        Button(action: sendTapped) {
+            Image(systemName: "arrow.up")
         }
+        .controlSize(.extraLarge)
+        .buttonBorderShape(.circle)
+        .disabled(!canSend)
+        .buttonStyle(.borderedProminent)
     }
 }

@@ -61,16 +61,16 @@ struct ChatMessageRowView: View {
                 Spacer()
 
                 markdown(message.text)
-                    .padding(.vertical, ChatStyles.messageRowPaddingVertical)
-                    .padding(.horizontal, ChatStyles.messageRowPaddingHorizontal)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 12)
                     .background(.gray.opacity(0.2))
-                    .cornerRadius(16)
+                    .cornerRadius(12)
                     .frame(maxWidth: containerWidth * 2 / 3, alignment: .trailing)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
-
+    
     // Определяем, нужно ли показывать тулбар
     private var shouldShowToolbar: Bool {
         return !message.text.isEmpty
@@ -95,11 +95,24 @@ extension ChatMessageRowView {
     fileprivate func markdown(_ text: String) -> some View {
         Markdown(message.text)
             .markdownTheme(.docC)
-            #if os(macOS)
-                .markdownTextStyle { FontSize(15) }
-            #else
-                .markdownTextStyle { FontSize(17) }
-            #endif
+            .markdownTextStyle { FontSize(AppFonts.conversation) }
+
+//            .markdownBlockStyle(\.blockquote) { configuration in
+//                configuration.label
+//                    .padding()
+//                    .markdownTextStyle {
+//                        FontCapsVariant(.lowercaseSmallCaps)
+//                        FontWeight(.semibold)
+//                        BackgroundColor(nil)
+//                    }
+//                    .overlay(alignment: .leading) {
+//                        Rectangle()
+//                            .fill(Color.teal)
+//                            .frame(width: 4)
+//                    }
+//                    .background(Color.teal.opacity(0.5))
+//            }
+
             .textSelection(.enabled)
     }
 }
