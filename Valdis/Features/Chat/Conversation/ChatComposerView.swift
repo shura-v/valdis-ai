@@ -3,9 +3,9 @@ import SwiftUI
 struct ChatComposerView: View {
     @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @Binding var text: String
+    @Binding var interaction: ChatAudioInteraction
     @Environment(\.colorScheme) private var colorScheme
 
-    var canSend: Bool
     var onSend: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -25,9 +25,9 @@ struct ChatComposerView: View {
             )
             .focused($isFocused)
 
-            HStack {
+            HStack(alignment: .bottom, spacing: 0) {
                 Spacer(minLength: 0)
-                sendButton
+                mainButton
             }
         }
         .appComposerPadding()
@@ -44,13 +44,43 @@ struct ChatComposerView: View {
         #endif
     }
 
-    private var sendButton: some View {
-        Button(action: sendTapped) {
-            Image(systemName: "arrow.up")
+    private var mainButton: some View {
+        Button(action: {
+            if text.isEmpty {
+                interaction = .audio
+            } else {
+                sendTapped()
+            }
+        }) {
+            ZStack {
+                if text.isEmpty {
+                    Image(systemName: "waveform")
+                        .transition(
+                            .asymmetric(
+                                insertion: .move(edge: .top).combined(with: .opacity),
+                                removal: .move(edge: .top).combined(with: .opacity)
+                            )
+                        )
+                        .id("icon-audio")
+                } else {
+                    Image(systemName: "arrow.up")
+                        .transition(
+                            .asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .move(edge: .bottom).combined(with: .opacity)
+                            )
+                        )
+                        .id("icon-send")
+                }
+            }
+            .frame(width: 24, height: 24)
+            .font(.system(size: 18, weight: .semibold))
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: text.isEmpty)
         }
-        .controlSize(.extraLarge)
         .buttonBorderShape(.circle)
-        .disabled(!canSend)
+        .clipShape(.circle)
         .buttonStyle(.borderedProminent)
+        .accessibilityLabel(text.isEmpty ? "Audio" : "Send message")
+        .help(text.isEmpty ? "Switch to audio chat" : "Send message")
     }
 }
