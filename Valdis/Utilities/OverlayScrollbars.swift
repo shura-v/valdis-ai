@@ -5,11 +5,8 @@ import SwiftUI
 
 public extension View {
     /// Forces overlay-style scrollbars for the nearest NSScrollView in this view subtree.
-    func overlayScrollbars(
-        autohide: Bool = true,
-        style: NSScroller.Style = .overlay
-    ) -> some View {
-        modifier(ScrollbarOverlayModifier(autohide: autohide, style: style))
+    func overlayScrollbars(autohide: Bool = true) -> some View {
+        modifier(ScrollbarOverlayModifier(autohide: autohide))
     }
 }
 
@@ -17,10 +14,9 @@ public extension View {
 
 private struct ScrollbarOverlayModifier: ViewModifier {
     let autohide: Bool
-    let style: NSScroller.Style
 
     func body(content: Content) -> some View {
-        content.overlay(_OverlayScrollbars(autohide: autohide, style: style).allowsHitTesting(false))
+        content.overlay(_OverlayScrollbars(autohide: autohide).allowsHitTesting(false))
     }
 }
 
@@ -28,7 +24,7 @@ private struct ScrollbarOverlayModifier: ViewModifier {
 
 private struct _OverlayScrollbars: NSViewRepresentable {
     let autohide: Bool
-    let style: NSScroller.Style
+    private let style: NSScroller.Style = .overlay
 
     func makeNSView(context: Context) -> _OverlayStyleView {
         let v = _OverlayStyleView()
