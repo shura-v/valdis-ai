@@ -19,10 +19,6 @@ final class ChatConversationService: ObservableObject {
     var currentConversationId: UUID? { conversationStore.currentConversationId }
     var messages: [MessageSnapshot] { conversationStore.messages }
     var conversationState: ConversationState { conversationStore.conversationState }
-    var isAwaitingConversationAck: Bool {
-        guard let currentConversationId else { return false }
-        return pendingConversationCreations.contains(currentConversationId)
-    }
 
     private let agent: RealtimeAgent
 

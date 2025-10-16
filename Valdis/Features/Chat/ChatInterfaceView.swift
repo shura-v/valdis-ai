@@ -6,7 +6,7 @@ enum ChatAudioInteraction {
 }
 
 struct ChatInterfaceView: View {
-    let interaction: ChatAudioInteraction
+    @Binding var interaction: ChatAudioInteraction
     @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
@@ -45,7 +45,7 @@ struct ChatInterfaceView: View {
         }
         .frame(maxHeight: .infinity)
         .safeAreaInset(edge: .bottom) {
-            ComposerContainer()
+            ComposerContainer(interaction: $interaction)
                 .ignoresSafeArea(edges: .bottom)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -76,7 +76,7 @@ struct ChatInterfaceView: View {
     }
 
     private var composer: some View {
-        ComposerContainer()
+        ComposerContainer(interaction: $interaction)
             .frame(maxWidth: .infinity, alignment: .bottom)
             .ignoresSafeArea(edges: .bottom)
     }

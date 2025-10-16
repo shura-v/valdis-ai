@@ -11,18 +11,15 @@ struct ComposerContainer: View {
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var composerStore: ChatConversationService.ComposerStore
     @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
+    @Binding var interaction: ChatAudioInteraction
 
     var body: some View {
         ChatComposerView(
             text: draftBinding,
-            canSend: canSend,
+            interaction: $interaction,
             onSend: sendMessage
         )
         .appComposerContainerPadding()
-    }
-
-    private var canSend: Bool {
-        chatConversationService.isAwaitingConversationAck == false
     }
 
     private var draftBinding: Binding<String> {
