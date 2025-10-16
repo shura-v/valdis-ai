@@ -76,11 +76,15 @@ extension View {
 
     @ViewBuilder
     public func appComposerPadding() -> some View {
-        self.padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .padding(.bottom, 6)
-            #if os(macOS)
-                .padding(.top, 8)
+        self
+            #if os(iOS)
+                .padding(.top, 4)
+                .padding(.trailing, 4)
+                .padding(.bottom, 8)
+                .padding(.leading, 8)
+            #else
+                .padding(10)
+                .padding(.top, 4)
             #endif
     }
 }

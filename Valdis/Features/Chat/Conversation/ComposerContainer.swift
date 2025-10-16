@@ -17,14 +17,9 @@ struct ComposerContainer: View {
         ChatComposerView(
             text: draftBinding,
             interaction: $interaction,
-            canSend: canSend,
             onSend: sendMessage
         )
         .appComposerContainerPadding()
-    }
-
-    private var canSend: Bool {
-        chatConversationService.isAwaitingConversationAck == false
     }
 
     private var draftBinding: Binding<String> {

@@ -155,6 +155,7 @@ struct MainView: View {
             #endif
 
             ToolbarItemGroup(placement: .primaryAction) {
+                ChatAudioInteractionToggleButton(interaction: $chatInteraction)
                 HealthCheckButton(action: {
                     isHealthCheckPresented = true
                 })
