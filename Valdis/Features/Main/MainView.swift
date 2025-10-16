@@ -66,7 +66,7 @@ struct MainView: View {
 
                 // Основной контент
                 NavigationStack {
-                    ChatInterfaceView(interaction: chatInteraction)
+                    ChatInterfaceView(interaction: $chatInteraction)
                         .toolbar { toolbar }
                 }
                 .overlay {
@@ -104,7 +104,7 @@ struct MainView: View {
             .toolbar { sidebarToolbar }
             .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 360)
         } detail: {
-            ChatInterfaceView(interaction: chatInteraction)
+            ChatInterfaceView(interaction: $chatInteraction)
                 .toolbar { toolbar }
         }
         .navigationTitle("")
@@ -155,7 +155,6 @@ struct MainView: View {
             #endif
 
             ToolbarItemGroup(placement: .primaryAction) {
-                ChatAudioInteractionToggleButton(interaction: $chatInteraction)
                 HealthCheckButton(action: {
                     isHealthCheckPresented = true
                 })

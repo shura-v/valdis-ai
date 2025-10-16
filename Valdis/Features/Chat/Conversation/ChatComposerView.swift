@@ -3,6 +3,7 @@ import SwiftUI
 struct ChatComposerView: View {
     @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @Binding var text: String
+    @Binding var interaction: ChatAudioInteraction
     @Environment(\.colorScheme) private var colorScheme
 
     var canSend: Bool
@@ -25,7 +26,8 @@ struct ChatComposerView: View {
             )
             .focused($isFocused)
 
-            HStack {
+            HStack(spacing: 8) {
+                audioInteractionButton
                 Spacer(minLength: 0)
                 sendButton
             }
@@ -42,6 +44,12 @@ struct ChatComposerView: View {
         #else
             0
         #endif
+    }
+
+    private var audioInteractionButton: some View {
+        ChatAudioInteractionToggleButton(interaction: $interaction)
+            .controlSize(.extraLarge)
+            .buttonStyle(.bordered)
     }
 
     private var sendButton: some View {
