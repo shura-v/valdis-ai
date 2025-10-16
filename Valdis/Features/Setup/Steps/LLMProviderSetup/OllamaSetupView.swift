@@ -44,7 +44,7 @@ struct OllamaSetupView: View {
     }
 
     var form: some View {
-        StyledForm {
+        Form {
             Section {
                 HStack {
                     TextField("Ollama base URL", text: $vm.baseURL)
@@ -122,6 +122,7 @@ struct OllamaSetupView: View {
                 }
             }
         }
+        .styledForm()
     }
 
     var footer: some View {

@@ -56,7 +56,7 @@ struct WhisperSetupView: View {
     }
 
     var form: some View {
-        StyledForm {
+        Form {
             Group {
                 if modelSupport.supportedModels.isEmpty {
                     self.modelPreloader
@@ -65,6 +65,7 @@ struct WhisperSetupView: View {
                 }
             }
         }
+        .styledForm()
         .task(id: selection.stt?.resourceID) {
             await MainActor.run {
                 selectedModel = selection.stt?.resourceID ?? ""
@@ -206,7 +207,7 @@ struct WhisperSetupView: View {
     var footer: some View {
         SetupFooterView {
             SetupFooterText(
-                "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
+                "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
             )
             SetupFooterLink(
                 title: "OpenAI Whisper – models & languages",

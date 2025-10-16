@@ -101,7 +101,7 @@ struct ServerSetupView: View {
     }
 
     private var localForm: some View {
-        StyledForm {
+        Form {
             Section {
                 LabeledContent {
                     HStack() {
@@ -172,7 +172,7 @@ struct ServerSetupView: View {
                         .disabled(!canSubmitLocal)
                 }
                 .animation(.easeInOut(duration: 0.2), value: realtimeConnection.status)
-
+            } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("We recommend Tailscale to access your Realtime server from iPhone, iPad or another Mac.")
                         .foregroundStyle(.secondary)
@@ -180,16 +180,17 @@ struct ServerSetupView: View {
                         .foregroundStyle(.secondary)
                     Link("Download Tailscale", destination: URL(string: "https://tailscale.com/download")!)
                 }
-                .padding(.top, 8)
+
             }
         }
         .onChange(of: localPort) { _, _ in
             refreshValidity()
         }
+        .styledForm()
     }
 
     private var remoteForm: some View {
-        StyledForm {
+        Form {
             Section {
                 TextField("Server host", text: $remoteHost)
                     .submitLabel(.next)
@@ -253,6 +254,7 @@ struct ServerSetupView: View {
                 }
             }
         }
+        .styledForm()
         .onChange(of: remoteStatus) { _, _ in
             refreshValidity()
         }
@@ -313,8 +315,8 @@ struct ServerSetupView: View {
             }
         case .remote:
             SetupFooterView {
-                SetupFooterText("Keep \(AppEnvironment.shared.appName) running on a Mac and expose its Realtime server.")
-                SetupFooterText("Enter its IP or hostname and port, then tap “Poke”.")
+                SetupFooterText("Keep \(AppEnvironment.shared.appName) running on a Mac and expose its Realtime server.\n" +
+                                "Enter its IP or hostname and port, then tap “Poke”.")
             }
         }
     }

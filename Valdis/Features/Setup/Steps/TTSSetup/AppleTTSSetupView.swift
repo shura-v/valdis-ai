@@ -32,12 +32,13 @@ struct AppleTTSSetupView: View {
     }
 
     var form: some View {
-        StyledForm {
+        Form {
             if !vm.voicesForSelectedLanguage.isEmpty {
                 languageSelection
             }
             voiceSelection
         }
+        .styledForm()
         .onChange(of: vm.selectedLanguage) { isValid = vm.formValid }
         .onChange(of: vm.selectedVoiceID) { isValid = vm.formValid }
         .task(id: selection.tts?.resourceID) {
@@ -112,7 +113,7 @@ struct AppleTTSSetupView: View {
     var footer: some View {
         SetupFooterView {
             SetupFooterText(
-                "To install or manage voices, go to Settings → Search for **Spoken Content**."
+                "To install or manage voices, go to Settings → **Spoken Content**."
             )
             
             SetupFooterText("Note: We recommend Enhanced and Premium voices. Siri voices are not supported.")

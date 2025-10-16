@@ -26,7 +26,7 @@ struct OllamaModelSetupView: View {
     }
 
     var form: some View {
-        StyledForm {
+        Form {
             Section {
                 if vm.isLoading {
                     VStack(spacing: 8) {
@@ -75,6 +75,7 @@ struct OllamaModelSetupView: View {
             }
 
         }
+        .styledForm()
         .task(id: vm.isLoading) {
             if vm.isLoading {
                 isValid = false
