@@ -23,7 +23,7 @@ struct RenameConversationSheet: View {
 
     var body: some View {
         NavigationStack {
-            StyledForm {
+            Form {
                 Section {
                     TextField("Chat title", text: $title)
                         .focused($isFieldFocused)
@@ -31,6 +31,7 @@ struct RenameConversationSheet: View {
                         .onSubmit(submit)
                 }
             }
+            .styledForm()
             .navigationTitle("Rename Chat")
 #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

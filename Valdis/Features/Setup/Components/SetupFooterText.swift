@@ -18,6 +18,8 @@ struct SetupFooterText: View {
             .multilineTextAlignment(SetupFooterStyle.textAlignment)
         #if os(iOS)
             .font(.footnote)
+        #else
+            .font(.system(size: 13))
         #endif
     }
 }
