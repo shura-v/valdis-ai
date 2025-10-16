@@ -32,7 +32,7 @@ private actor AppleTTSVoiceCatalog {
             await MainActor.run {
                 AVSpeechSynthesisVoice
                     .speechVoices()
-                    .filter { $0.quality == .enhanced || $0.quality == .premium }
+//                    .filter { $0.quality == .enhanced || $0.quality == .premium }
                     .map { TTSVoice(id: $0.identifier, name: $0.name, language: $0.language) }
             }
         }
