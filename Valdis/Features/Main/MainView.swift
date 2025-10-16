@@ -18,7 +18,7 @@ struct MainView: View {
     @State private var isSidebarPresented: Bool = false
     @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
     @State private var isHealthCheckPresented: Bool = false
-@State private var chatInteraction: ChatAudioInteraction = .text
+    @State private var chatInteraction: ChatAudioInteraction = .text
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -30,9 +30,9 @@ struct MainView: View {
                 regularLayout
             }
             #if os(iOS)
-            if isSidebarPresented {
-                KeyboardSuspendRestore()
-            }
+                if isSidebarPresented {
+                    KeyboardSuspendRestore()
+                }
             #endif
         }
         .setupHealthOverlay(isPresented: $isHealthCheckPresented)
@@ -94,10 +94,8 @@ struct MainView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             Group {
                 #if os(macOS)
-                    Backdrop {
-                        ChatSidebarView()
-                            .background(Color.clear)
-                    }
+                    ChatSidebarView()
+                        .background(Color.clear)
                 #else
                     ChatSidebarView()
                 #endif

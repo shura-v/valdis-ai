@@ -12,6 +12,28 @@ struct ChatConversationView: View {
     @State private var proxy: ScrollViewProxy?
 
     var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: 0) {
+                    content
+                        .id(Self.bottomAnchor)
+                }
+                .padding(.top, 16)
+
+                #if os(iOS)
+                    .hideKeyboardOnTap()
+                #else
+                    .overlayScrollbars()
+                #endif
+            }
+            .frame(maxWidth: .infinity)
+            .onAppear {
+                self.proxy = proxy
+            }
+        }
+    }
+
+    var content: some View {
         Group {
             switch assistantState {
             case .idle:
@@ -21,54 +43,25 @@ struct ChatConversationView: View {
                     ProgressView()
                         .progressViewStyle(.circular)
                         .controlSize(.small)
-
                     Text("Loading conversation…")
                         .font(.system(size: 15))
                         .foregroundStyle(.secondary)
+                    Spacer()
                 }
+                .padding(.top, 20)
             case .error(let message):
                 HStack(spacing: 4) {
                     Image(systemName: "xmark.octagon.fill")
                     Text(message)
+                    Spacer()
                 }
                 .foregroundStyle(.red)
                 .font(.system(size: 15))
             }
         }
-        #if os(iOS)
-            .hideKeyboardOnTap()
-        #endif
     }
 
-    var conversations: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 20)
-
-                    messagesColumn
-                        .frame(maxWidth: ChatStyles.conversationMaxWidth)
-                        .padding(.trailing, ChatStyles.conversationPaddingHorizontal)
-                    Color.clear
-                        .id(Self.bottomAnchor)
-                }
-                .frame(maxWidth: .infinity)
-                .onAppear {
-                    Task {
-                        proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
-                    }
-                }
-                #if os(macOS)
-                    .overlayScrollbars()
-                #endif
-            }
-            .onAppear {
-                self.proxy = proxy
-            }
-        }
-    }
-
-    private var messagesColumn: some View {
+    private var conversations: some View {
         VStack(spacing: 0) {
             let visibleMessages = messages.filter(shouldDisplayMessage)
             ForEach(visibleMessages, id: \.id) { message in
@@ -81,6 +74,13 @@ struct ChatConversationView: View {
 
             statusIndicator
                 .animation(.easeInOut(duration: 0.3), value: assistantStatus)
+        }
+        .appConversationMaxWidth()
+        .appConversationPaddingHorizontal()
+        .onAppear {
+            Task {
+                proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+            }
         }
     }
 

@@ -12,10 +12,10 @@ struct GlassButton: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, iOS 26.0, *) {
             content
-                .buttonStyle(.glass)
+                .buttonStyle(.glassProminent)
         } else {
             content
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderedProminent)
         }
     }
 }

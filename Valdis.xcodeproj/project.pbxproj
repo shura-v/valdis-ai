@@ -41,6 +41,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				Utilities/Untitled.swift,
 			);
 			target = BF2078EB2E2BC46200801105 /* Valdis */;
 		};

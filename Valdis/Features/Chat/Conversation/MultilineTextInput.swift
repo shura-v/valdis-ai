@@ -4,7 +4,7 @@ struct MultilineTextInput: View {
     @Binding var text: String
     @State var placeholderText = "Ask a question…"
     var onSend: () -> Void
-    private let maxEditorHeight: CGFloat = 204
+    private let maxEditorHeight: CGFloat = 200
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -19,13 +19,10 @@ struct MultilineTextInput: View {
     @ViewBuilder
     private func baseEditor(textBinding: Binding<String>) -> some View {
         TextEditor(text: textBinding)
-            .padding(0)
-            .font(inputFont)
+            .font(.system(size: AppFonts.conversation))
             .lineSpacing(4)
             .scrollContentBackground(.hidden)
-            .scrollIndicators(.hidden)
             .frame(minHeight: 32, maxHeight: maxEditorHeight)
-            .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
                 .onKeyPress(.return, phases: .down) { press in
                     if press.modifiers.contains(.shift) {
@@ -43,14 +40,6 @@ struct MultilineTextInput: View {
                 }
             #endif
             .onSubmit { trySend() }
-    }
-    
-    private var inputFont: Font {
-        #if os(iOS)
-        .system(size: 18)
-        #else
-        .system(size: 15)
-        #endif
     }
 
     private func trySend() {

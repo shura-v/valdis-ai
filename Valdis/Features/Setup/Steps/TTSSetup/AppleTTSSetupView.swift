@@ -115,7 +115,7 @@ struct AppleTTSSetupView: View {
                 "To install or manage voices, go to Settings → Search for **Spoken Content**."
             )
             
-            SetupFooterText("Note: Only Enhanced and Premium voices are supported. Siri voices are not supported.")
+            SetupFooterText("Note: We recommend Enhanced and Premium voices. Siri voices are not supported.")
                 .padding(.bottom, 4)
 
             #if os(macOS)

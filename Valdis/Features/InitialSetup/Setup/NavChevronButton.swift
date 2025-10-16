@@ -14,11 +14,10 @@ struct NavChevronButton: View {
     var body: some View {
         Button(action: action) {
             let icon = direction == .left ? "chevron.compact.left" : "chevron.compact.right"
-            VStack {
-                Image(systemName: icon)
-                    .font(.system(size: 24))
-            }
-            .frame(height: 64)
+            Image(systemName: icon)
+                .font(.system(size: 24))
+                .frame(height: 72)
         }
+        .buttonStyle(.bordered)
     }
 }

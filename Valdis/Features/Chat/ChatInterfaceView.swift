@@ -7,6 +7,7 @@ enum ChatAudioInteraction {
 
 struct ChatInterfaceView: View {
     let interaction: ChatAudioInteraction
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
     @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
@@ -25,28 +26,31 @@ struct ChatInterfaceView: View {
 
     @ViewBuilder
     private var contentView: some View {
-        switch interaction {
-        case .text:
-            textInteractionView
-        case .audio:
-            audioInteractionView
+        Group {
+            switch interaction {
+            case .text:
+                textInteractionView
+            case .audio:
+                audioInteractionView
+            }
         }
     }
 
     private var textInteractionView: some View {
-        let hasActiveConversation = conversationStore.currentConversationId != nil
-
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
+            let hasActiveConversation = conversationStore.currentConversationId != nil
             if hasActiveConversation {
                 conversationContent
             }
-            
-            Spacer(minLength: 0)
-            
-            composer
+        }
+        .frame(maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            ComposerContainer()
+                .ignoresSafeArea(edges: .bottom)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
-
+    
     private var audioInteractionView: some View {
         ZStack {
             Text("Audio chat")
@@ -68,12 +72,9 @@ struct ChatInterfaceView: View {
                 availableHeight: geometry.size.height,
                 onRetry: chatConversationService.retryActiveInference
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .padding(.leading, ChatStyles.conversationPaddingHorizontal)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+       }
     }
-    
+
     private var composer: some View {
         ComposerContainer()
             .frame(maxWidth: .infinity, alignment: .bottom)

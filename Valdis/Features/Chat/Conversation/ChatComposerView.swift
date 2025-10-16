@@ -1,12 +1,14 @@
 import SwiftUI
 
 struct ChatComposerView: View {
+    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @Binding var text: String
+    @Environment(\.colorScheme) private var colorScheme
+
     var canSend: Bool
     var onSend: () -> Void
-    @FocusState private var isFocused: Bool
 
-    @Environment(\.colorScheme) private var colorScheme
+    @FocusState private var isFocused: Bool
 
     private func sendTapped() {
         #if os(iOS)
@@ -16,7 +18,7 @@ struct ChatComposerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: spacing) {
             MultilineTextInput(
                 text: $text,
                 onSend: sendTapped
@@ -24,22 +26,31 @@ struct ChatComposerView: View {
             .focused($isFocused)
 
             HStack {
-                Spacer()
-                
-                Button(action: sendTapped) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 16, weight: .bold))
-                }
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .disabled(!canSend)
-                .modifier(GlassButton())
+                Spacer(minLength: 0)
+                sendButton
             }
         }
-        .padding(.horizontal, ChatStyles.composerPaddingHorizontal)
-        .padding(.top, ChatStyles.composerPaddingTop)
-        .padding(.bottom, ChatStyles.composerPaddingBottom)
-        .background(.regularMaterial, in: .rect(cornerRadius: 20))
-        .frame(maxWidth: ChatStyles.composerMaxWidth)
+        .appComposerPadding()
+        .appComposerMaxWidth()
+        .appComposerBackground()
+        .cornerRadius(16)
+    }
+
+    private var spacing: CGFloat {
+        #if os(macOS)
+            4
+        #else
+            0
+        #endif
+    }
+
+    private var sendButton: some View {
+        Button(action: sendTapped) {
+            Image(systemName: "arrow.up")
+        }
+        .controlSize(.extraLarge)
+        .buttonBorderShape(.circle)
+        .disabled(!canSend)
+        .buttonStyle(.borderedProminent)
     }
 }
