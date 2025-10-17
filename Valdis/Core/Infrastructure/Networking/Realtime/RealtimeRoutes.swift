@@ -204,7 +204,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             "Delegating provider response",
             metadata: ["connectionId": .string(connectionId.uuidString)]
         )
-        guard let (provider, _) = await deps.acquireCurrentLLM(from: selection) else {
+        guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else {
             await eventEmitter.sendError(
                 msg: "LLM provider not configured",
                 ws: nil,

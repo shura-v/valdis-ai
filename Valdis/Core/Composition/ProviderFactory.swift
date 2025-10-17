@@ -71,7 +71,6 @@ struct ProviderFactory {
         }
     }
 
-    @MainActor
     static func makeTTS(
         kind: ProviderKind,
         baseURL: String = "",
@@ -85,7 +84,6 @@ struct ProviderFactory {
         }
     }
 
-    @MainActor
     static func makeTTS(
         kind: ProviderKind,
         baseURL: String = "",

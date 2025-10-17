@@ -24,9 +24,11 @@ public protocol TTSPlayback {
     func stop()
 }
 
-@MainActor
-protocol TTSProvider {
+protocol TTSProvider: Sendable {
+    @MainActor
     func listVoices() async throws -> [TTSVoice]
+    @MainActor
     func probeConnection() async throws
+    @MainActor
     func speak(_ text: String, params: TTSSpeakParams?) throws -> TTSPlayback
 }

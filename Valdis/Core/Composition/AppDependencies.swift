@@ -43,7 +43,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
 
-    @MainActor
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
         if selection.llmProvider == nil {
             let connection: ConnectionType
@@ -150,9 +149,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         )
     }
 
-    // MARK: - TTS Facade
-    @MainActor
-    func makeTTSFacade(for instance: ProviderInstance) async -> TTSFacadeType {
+    func makeTTSFacade(for instance: ProviderInstance) -> TTSFacadeType {
         TTSFacade(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
@@ -161,13 +158,12 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         )
     }
 
-    @MainActor
     func makeTTSFacade(
         kind: ProviderKind,
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String = ""
-    ) async -> TTSFacadeType {
+    )  -> TTSFacadeType {
         TTSFacade(
             kind: kind,
             baseURL: baseURL,
@@ -176,7 +172,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         )
     }
 
-    @MainActor
     func acquireCurrentLLM(from selection: SelectionContext) -> (
         provider: any LLMProvider, RoleSelectionSnapshot<LLMParams>
     )? {
@@ -186,7 +181,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         return (provider, llmProviderSel)
     }
 
-    @MainActor
     func acquireCurrentSTT(from selection: SelectionContext) -> (
         facade: any STTFacadeType, RoleSelectionSnapshot<STTParams>
     )? {
@@ -195,13 +189,12 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         return (makeSTTFacade(for: inst), sttSel)
     }
 
-    @MainActor
-    func acquireCurrentTTS(from selection: SelectionContext) async -> (
+    func acquireCurrentTTS(from selection: SelectionContext) -> (
         facade: any TTSFacadeType, RoleSelectionSnapshot<TTSParams>
     )? {
         guard let ttsSel = selection.tts, let inst = selection.ttsProvider
         else { return nil }
-        return (await makeTTSFacade(for: inst), ttsSel)
+        return (makeTTSFacade(for: inst), ttsSel)
     }
 
     // MARK: - Apply & remember (single entry point for UI)
@@ -214,7 +207,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     ///   - params: If `nil` — do not change parameters; otherwise repositories will JSON-encode them.
     ///   - clearParams: If `true` — clear parameters (empty JSON), regardless of `params`.
 
-    @MainActor
     func applySelection(
         capability: Capability,
         providerKind: ProviderKind,
