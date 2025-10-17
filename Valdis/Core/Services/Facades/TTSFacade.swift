@@ -7,15 +7,16 @@
 import Foundation
 
 
-@MainActor
 protocol TTSFacadeType: Sendable {
     init(kind: ProviderKind, baseURL: String, keychainRef: String, credentials: String)
+    @MainActor
     func listVoices() async throws -> [TTSVoice]
+    @MainActor
     func probeConnection() async throws
+    @MainActor
     func speak(_ text: String, params: TTSSpeakParams?) throws -> TTSPlayback
 }
 
-@MainActor
 final class TTSFacade: TTSFacadeType {
     let provider: TTSProvider
 
@@ -27,14 +28,17 @@ final class TTSFacade: TTSFacadeType {
         }
     }
 
+    @MainActor
     func listVoices() async throws -> [TTSVoice] {
         try await provider.listVoices()
     }
 
+    @MainActor
     func probeConnection() async throws {
         try await provider.probeConnection()
     }
 
+    @MainActor
     func speak(_ text: String, params: TTSSpeakParams?) throws -> TTSPlayback {
         try provider.speak(text, params: params)
     }
