@@ -13,7 +13,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let uuidGenerator: UUIDGenerator
     private let dateProvider: DateProvider
     private let makeActiveLLMProvider: () async throws -> LLMProvider?
-    private let logger = Logger(label: "Valdis.RealtimeRoutes")
+    private let logger = Logger(label: "RealtimeRoutes")
 
 
     init(
@@ -42,13 +42,17 @@ final class RealtimeRoutes: @unchecked Sendable {
             self.makeActiveLLMProvider = providerResolver
         } else {
             self.makeActiveLLMProvider = { [deps, selection, inferenceStore, graphRunner, eventEmitter, uuidGenerator, dateProvider] in
-                let providerId = await MainActor.run { selection.llm?.instanceId }
-                guard let providerId else { return nil }
-                guard let configuration = await deps.providerInstances.configuration(id: providerId) else { return nil }
+                guard let (_, activeSelection) = await MainActor.run({ deps.acquireCurrentLLM(from: selection) }) else {
+                    return nil
+                }
+                guard let providerInstance = await MainActor.run({ selection.llmProvider }),
+                      providerInstance.id == activeSelection.instanceId else {
+                    return nil
+                }
                 return try ProviderFactory.makeLLM(
-                    kind: configuration.providerKind,
-                    baseURL: configuration.baseURL,
-                    keychainRef: configuration.keychainRef,
+                    kind: providerInstance.providerKind,
+                    baseURL: providerInstance.baseURL,
+                    keychainRef: providerInstance.keychainRef,
                     conversationRepo: deps.conversations,
                     messageRepo: deps.messages,
                     inferenceStore: inferenceStore,

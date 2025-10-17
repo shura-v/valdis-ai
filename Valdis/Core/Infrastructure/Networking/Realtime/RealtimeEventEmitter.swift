@@ -33,7 +33,7 @@ protocol RealtimeEventEmitting: Sendable {
 final class RealtimeEventEmitter: RealtimeEventEmitting {
     private let socketStore: SocketStore
     private let settings: AppSettings
-    private let logger = Logger(label: "Valdis.RealtimeEventEmitter")
+    private let logger = Logger(label: "RealtimeEventEmitter")
 
     init(socketStore: SocketStore, settings: AppSettings) {
         self.socketStore = socketStore

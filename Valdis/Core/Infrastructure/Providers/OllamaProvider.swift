@@ -38,7 +38,7 @@ final class OllamaProvider: LLMProvider {
     private let uuidGenerator: UUIDGenerator
     private let dateProvider: DateProvider
     private let eventEmitter: (any RealtimeEventEmitting)?
-    private let logger = Logger(label: "Valdis.OllamaProvider")
+    private let logger = Logger(label: "OllamaProvider")
 
     init(
         baseURL: String,
