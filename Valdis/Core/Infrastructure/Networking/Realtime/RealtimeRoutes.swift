@@ -204,39 +204,23 @@ final class RealtimeRoutes: @unchecked Sendable {
             "Delegating provider response",
             metadata: ["connectionId": .string(connectionId.uuidString)]
         )
-        do {
-            guard let (provider, _) = await MainActor.run({
-                deps.acquireCurrentLLM(from: selection)
-            }) else {
-                await eventEmitter.sendError(
-                    msg: "LLM provider not configured",
-                    ws: nil,
-                    connectionId: connectionId,
-                    details: [
-                        "conversation_id": event.conversation_id.uuidString,
-                        "type": RealtimeEventType.providerResponseCreate.rawValue
-                    ]
-                )
-                return
-            }
-            await provider.handleProviderResponseCreate(
-                event,
-                connectionId: connectionId,
-                context: realtimeContext
-            )
-        } catch {
-            let details: [String: String] = [
-                "error": String(describing: error),
-                "conversation_id": event.conversation_id.uuidString,
-                "type": RealtimeEventType.providerResponseCreate.rawValue
-            ]
+        guard let (provider, _) = await deps.acquireCurrentLLM(from: selection) else {
             await eventEmitter.sendError(
-                msg: "Failed to handle provider.response.create",
+                msg: "LLM provider not configured",
                 ws: nil,
                 connectionId: connectionId,
-                details: details
+                details: [
+                    "conversation_id": event.conversation_id.uuidString,
+                    "type": RealtimeEventType.providerResponseCreate.rawValue
+                ]
             )
+            return
         }
+        await provider.handleProviderResponseCreate(
+            event,
+            connectionId: connectionId,
+            context: realtimeContext
+        )
     }
 
 
@@ -430,7 +414,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             )
             logger.debug(
                 "Sending provider probe response",
-                metadata: ["requestId": .string(req.request_id.uuidString)]
+                metadata: ["requestId": .string(req.request_id)]
             )
             try await ws.send(RealtimeEventCodec.encodeString(out))
         } catch {
@@ -462,7 +446,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             logger.debug(
                 "Sending provider model list response",
                 metadata: [
-                    "requestId": .string(req.request_id.uuidString),
+                    "requestId": .string(req.request_id),
                     "modelCount": .stringConvertible(modelNames.count)
                 ]
             )
@@ -477,4 +461,3 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 }
-
