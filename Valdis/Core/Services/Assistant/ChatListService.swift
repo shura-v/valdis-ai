@@ -22,10 +22,6 @@ final class ChatListService: ObservableObject {
         self.agent = agent
     }
 
-    deinit {
-        cancelConversationListTimeout()
-    }
-
     func loadConversationListIfNeeded() {
         guard pendingConversationListRequestId == nil else { return }
         guard hasLoadedConversationList == false else { return }
