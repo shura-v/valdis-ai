@@ -118,7 +118,7 @@ final class ChatConversationService: ObservableObject {
         guard let conversationId = targetConversationId else { return }
 
         let payload = ProviderResponseCreateEvent.Message(text: normalized, id: messageId)
-        let model = Message(
+        let snapshot = MessageSnapshot(
             id: messageId,
             conversationId: conversationId,
             seq: 0,
@@ -127,11 +127,10 @@ final class ChatConversationService: ObservableObject {
             createdAt: now,
             updatedAt: now
         )
-        let snapshot = model.toSnapshot()
 
         enqueuePersistenceWork { [messageRepo, log, snapshot] in
             do {
-                try await messageRepo.upsert(snapshot.toModel())
+                try await messageRepo.upsert(snapshot)
             } catch {
                 log.error("Failed to persist user message \(snapshot.id): \(String(describing: error))")
             }
