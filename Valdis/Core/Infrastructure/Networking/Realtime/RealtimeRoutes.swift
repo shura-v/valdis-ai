@@ -388,22 +388,62 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     private func handleProbe(_ req: ProviderProbeRequestEvent, ws: WebSocket) async throws {
-        let llmProvider: (any LLMProvider)?
-
-        switch req.provider_kind {
-        case "ollama":
-            guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return }
-            llmProvider = provider
-        default:
-            await eventEmitter.sendError(msg: "Unsupported provider", ws: ws, connectionId: nil, details: ["provider_kind": req.provider_kind])
+        guard let capability = Capability(rawValue: req.capability) else {
+            await eventEmitter.sendError(
+                msg: "Unsupported capability",
+                ws: ws,
+                connectionId: nil,
+                details: [
+                    "capability": req.capability,
+                    "request_id": req.request_id
+                ]
+            )
             return
         }
 
-        do {
-            try await llmProvider?.probeConnection()
+        switch capability {
+        case .llm:
+            guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else {
+                await eventEmitter.sendError(
+                    msg: "LLM provider not selected",
+                    ws: ws,
+                    connectionId: nil,
+                    details: [
+                        "capability": req.capability,
+                        "request_id": req.request_id
+                    ]
+                )
+                return
+            }
+
+            do {
+                try await provider.probeConnection()
+                let out = ProviderProbeResponseEvent(
+                    request_id: req.request_id,
+                    capability: req.capability,
+                    ok: true
+                )
+                logger.debug(
+                    "Sending provider probe response",
+                    metadata: ["requestId": .string(req.request_id)]
+                )
+                try await ws.send(RealtimeEventCodec.encodeString(out))
+            } catch {
+                await eventEmitter.sendError(
+                    msg: "Probe failed",
+                    ws: ws,
+                    connectionId: nil,
+                    details: [
+                        "capability": req.capability,
+                        "request_id": req.request_id,
+                        "error": String(describing: error)
+                    ]
+                )
+            }
+        case .stt, .tts:
             let out = ProviderProbeResponseEvent(
                 request_id: req.request_id,
-                provider_kind: req.provider_kind,
+                capability: req.capability,
                 ok: true
             )
             logger.debug(
@@ -411,16 +451,6 @@ final class RealtimeRoutes: @unchecked Sendable {
                 metadata: ["requestId": .string(req.request_id)]
             )
             try await ws.send(RealtimeEventCodec.encodeString(out))
-        } catch {
-            await eventEmitter.sendError(
-                msg: "Probe failed",
-                ws: ws,
-                connectionId: nil,
-                details: [
-                    "provider_kind": req.provider_kind,
-                    "error": String(describing: error)
-                ]
-            )
         }
     }
 
