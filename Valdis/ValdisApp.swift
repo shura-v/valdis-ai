@@ -81,7 +81,10 @@ struct ValdisApp: App {
             let healthCheck = SetupHealthCheck(deps: appDeps, selection: selection, setupService: setupService)
             _setupHealthCheck = StateObject(wrappedValue: healthCheck)
 
-            let conversationStore = ChatConversationService.ConversationStore()
+            let conversationStore = ChatConversationService.ConversationStore(
+                conversationRepo: appDeps.conversations,
+                messageRepo: appDeps.messages
+            )
             _conversationStore = StateObject(wrappedValue: conversationStore)
 
             let conversationListStore = ChatListService.ConversationListStore()

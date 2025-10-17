@@ -134,6 +134,13 @@ actor MessageRepo {
         try modelContext.save()
     }
 
+    func delete(_ id: UUID) async throws {
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == id })
+        guard let message = try modelContext.fetch(fetch).first else { return }
+        modelContext.delete(message)
+        try modelContext.save()
+    }
+
     private func assignSequenceIfNeeded(_ message: Message) throws {
         guard message.seq == 0 else { return }
         message.seq = try nextSequence(for: message.conversationId)

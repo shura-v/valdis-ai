@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 enum ChatAudioInteraction {
@@ -63,16 +64,21 @@ struct ChatInterfaceView: View {
     @ViewBuilder
     private var conversationContent: some View {
         GeometryReader { geometry in
-            ChatConversationView(
-                messages: conversationStore.messages,
-                assistantState: conversationStore.state,
-                conversationState: conversationStore.conversationState,
-                assistantStatus: currentAssistantStatus,
-                availableWidth: geometry.size.width,
-                availableHeight: geometry.size.height,
-                onRetry: chatConversationService.retryActiveInference
-            )
-       }
+            Group {
+                if let conversationId = conversationStore.currentConversationId {
+                    ChatConversationDataView(
+                        conversationId: conversationId,
+                        assistantState: conversationStore.state,
+                        assistantStatus: currentAssistantStatus,
+                        availableWidth: geometry.size.width,
+                        availableHeight: geometry.size.height,
+                        onRetry: chatConversationService.retryActiveInference
+                    )
+                } else {
+                    EmptyView()
+                }
+            }
+        }
     }
 
     private var composer: some View {
@@ -89,5 +95,57 @@ struct ChatInterfaceView: View {
         }
 
         return .idle
+    }
+}
+
+private struct ChatConversationDataView: View {
+    let conversationId: UUID
+    let assistantState: ChatConversationService.State
+    let assistantStatus: ChatListService.ConversationSummary.UIState
+    let availableWidth: CGFloat
+    let availableHeight: CGFloat
+    let onRetry: () -> Void
+
+    @Query private var conversation: [Conversation]
+    @Query private var messages: [Message]
+
+    init(
+        conversationId: UUID,
+        assistantState: ChatConversationService.State,
+        assistantStatus: ChatListService.ConversationSummary.UIState,
+        availableWidth: CGFloat,
+        availableHeight: CGFloat,
+        onRetry: @escaping () -> Void
+    ) {
+        self.conversationId = conversationId
+        self.assistantState = assistantState
+        self.assistantStatus = assistantStatus
+        self.availableWidth = availableWidth
+        self.availableHeight = availableHeight
+        self.onRetry = onRetry
+        _conversation = Query(filter: #Predicate { $0.id == conversationId })
+        _messages = Query(
+            filter: #Predicate { $0.conversationId == conversationId },
+            sort: [
+                SortDescriptor(\.seq, order: .forward),
+                SortDescriptor(\.createdAt, order: .forward),
+                SortDescriptor(\.id, order: .forward)
+            ]
+        )
+    }
+
+    var body: some View {
+        let conversationState = conversation.first?.state ?? .idle
+        let snapshots = messages.map { $0.toSnapshot() }
+
+        ChatConversationView(
+            messages: snapshots,
+            assistantState: assistantState,
+            conversationState: conversationState,
+            assistantStatus: assistantStatus,
+            availableWidth: availableWidth,
+            availableHeight: availableHeight,
+            onRetry: onRetry
+        )
     }
 }
