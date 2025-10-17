@@ -98,8 +98,6 @@ struct ValdisApp: App {
 
             let chatConversationService = ChatConversationService(
                 agent: realtimeAgent,
-                conversationRepo: appDeps.conversations,
-                messageRepo: appDeps.messages,
                 conversationStore: conversationStore,
                 chatListService: chatListService,
                 selection: selection

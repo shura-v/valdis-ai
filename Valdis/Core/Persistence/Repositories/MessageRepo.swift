@@ -10,27 +10,6 @@ import SwiftData
 
 @ModelActor
 actor MessageRepo {
-    public func importMessage(_ dto: MessageDTO) async throws {
-        try modelContext.transaction {
-            _ = try Self.apply(dto: dto, in: modelContext)
-            if modelContext.hasChanges {
-                try modelContext.save()
-            }
-        }
-    }
-
-    public func importMessages(_ dtos: [MessageDTO]) async throws {
-        guard dtos.isEmpty == false else { return }
-        try modelContext.transaction {
-            for dto in dtos {
-                _ = try Self.apply(dto: dto, in: modelContext)
-            }
-            if modelContext.hasChanges {
-                try modelContext.save()
-            }
-        }
-    }
-
     func getSnapshot(_ id: UUID) throws -> MessageSnapshot? {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == id })
         guard let message = try modelContext.fetch(fetch).first else { return nil }
@@ -178,57 +157,5 @@ actor MessageRepo {
             try modelContext.save()
         }
         return records
-    }
-
-    private static func apply(dto: MessageDTO, in context: ModelContext) throws -> Message {
-        if let byId = try context.fetch(FetchDescriptor<Message>(predicate: #Predicate { $0.id == dto.id })).first {
-            update(byId, with: dto)
-            return byId
-        }
-
-        if let bySeq = try context.fetch(
-            FetchDescriptor<Message>(
-                predicate: #Predicate { $0.conversationId == dto.conversation_id && $0.seq == dto.seq }
-            )
-        ).first {
-            if bySeq.id != dto.id {
-                bySeq.id = dto.id
-            }
-            update(bySeq, with: dto)
-            return bySeq
-        }
-
-        let message = Message(
-            id: dto.id,
-            conversationId: dto.conversation_id,
-            seq: dto.seq,
-            role: dto.role,
-            text: dto.text,
-            createdAt: dto.created_at,
-            updatedAt: dto.updated_at
-        )
-        context.insert(message)
-        return message
-    }
-
-    private static func update(_ message: Message, with dto: MessageDTO) {
-        if message.conversationId != dto.conversation_id {
-            message.conversationId = dto.conversation_id
-        }
-        if message.seq != dto.seq {
-            message.seq = dto.seq
-        }
-        if message.role != dto.role {
-            message.role = dto.role
-        }
-        if message.text != dto.text {
-            message.text = dto.text
-        }
-        if message.createdAt != dto.created_at {
-            message.createdAt = dto.created_at
-        }
-        if message.updatedAt != dto.updated_at {
-            message.updatedAt = dto.updated_at
-        }
     }
 }
