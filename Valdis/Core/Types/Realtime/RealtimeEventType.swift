@@ -225,18 +225,14 @@ struct ProviderProbeRequestEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.providerProbeRequest
 
     let request_id: String
-    let provider_kind: String
-    let baseURL: String
-    let bearer: String
-    let keychain_ref: String
-    let connection_type: String
+    let capability: String
 }
 
 struct ProviderProbeResponseEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.providerProbeResponse
 
     let request_id: String
-    let provider_kind: String
+    let capability: String
     let ok: Bool
 }
 
