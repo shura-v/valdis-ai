@@ -48,7 +48,7 @@ actor MessageRepo {
         try modelContext.save()
     }
 
-    func upsert(_ value: Message) async throws {
+    func upsert(_ value: MessageSnapshot) async throws {
         let messageId = value.id
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageId })
         if let existing = try modelContext.fetch(fetch).first {
@@ -61,8 +61,9 @@ actor MessageRepo {
                 try assignSequenceIfNeeded(existing)
             }
         } else {
-            try assignSequenceIfNeeded(value)
-            modelContext.insert(value)
+            let model = value.toModel()
+            try assignSequenceIfNeeded(model)
+            modelContext.insert(model)
         }
         try modelContext.save()
     }
