@@ -112,11 +112,11 @@ final class LLMSetupService {
     }
 
     func poke(
-        kind: ProviderKind,
+        kind _: ProviderKind,
         baseURL: String,
         keychainRef: String,
         bearer: String = "",
-        connectionType: ConnectionType
+        connectionType _: ConnectionType
     ) async throws {
         status.phase = .probing
         status.isBusy = true
@@ -135,11 +135,7 @@ final class LLMSetupService {
         // Build the request event payload expected by your WS router
         let event = ProviderProbeRequestEvent(
             request_id: requestId,
-            provider_kind: kind.rawValue,
-            baseURL: baseURL,
-            bearer: draft.bearer,
-            keychain_ref: keychainRef,
-            connection_type: connectionType.rawValue
+            capability: Capability.llm.rawValue
         )
 
         // Send and await a single terminal response (result | error)
@@ -189,15 +185,19 @@ final class LLMSetupService {
     }
 
     private func onProbeResult(_ res: ProviderProbeResponseEvent) {
-        if let id = selection.llmProvider?.id {
+        guard res.capability == Capability.llm.rawValue else {
+            Self.log.error("Unexpected capability in probe result: \(res.capability)")
+            return
+        }
+        if let provider = selection.llmProvider {
             Task { [deps, draft] in
                 _ = await deps.providerInstances.edit(
-                    id: id,
+                    id: provider.id,
                     baseURL: draft.baseURL,
                     secret: draft.keychainRef.isEmpty ? draft.bearer : nil
                 )
-                let kind = ProviderKind(rawValue: res.provider_kind) ?? .ollama
-                await deps.applySelection(capability: .llm, providerKind: kind, instanceId: id)
+                let providerKind = provider.providerKind
+                await deps.applySelection(capability: .llm, providerKind: providerKind, instanceId: provider.id)
             }
         } else {
             Self.log.error("Setup RESULT but selectedInstanceId is nil — cannot persist/apply selection")
