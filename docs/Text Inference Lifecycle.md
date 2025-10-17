@@ -43,7 +43,7 @@
 
 ## Retry Handling
 - A user-initiated retry sends another `ProviderResponseCreateEvent` with the same `conversation_id` and an intentionally empty `messages` array to signal a replay of the last exchange.
-- The client still transitions the local `ConversationSummary.state` to `.sending`, which flows into the standard inference steps.
+- The client still transitions the local `Conversation.state` to `.sending`, which flows into the standard inference steps.
 - During the deduplication check (Standard Flow step 3), the server recognizes the empty `messages` array as a retry signal and continues processing even though no new user messages were persisted.
 - If an earlier inference is still running, the retry request triggers the cancellation path described in Standard Flow step 4, ensuring the old inference is stopped before the new run proceeds.
 - The remaining steps (assignment of a new `activeInferenceId`, state broadcasts, inference execution, and success/error handling) follow the same sequence as a normal request.
