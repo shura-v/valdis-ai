@@ -18,8 +18,8 @@ final class ChatConversationService: ObservableObject {
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
     private let log: Logger
-    private let persistenceCoordinator: ConversationPersistenceCoordinator
     private var persistenceTask: Task<Void, Never>?
+    private var deletedConversationIds: Set<UUID> = []
 
     var state: State { conversationStore.state }
     var currentConversationId: UUID? { conversationStore.currentConversationId }
@@ -62,13 +62,8 @@ final class ChatConversationService: ObservableObject {
         self.selection = selection
         let logger = Logger(label: "ChatConversationService")
         self.log = logger
-        self.persistenceCoordinator = ConversationPersistenceCoordinator(
-            conversationRepo: conversationRepo,
-            messageRepo: messageRepo,
-            log: logger
-        )
-        conversationStore.setMessagePersistenceFilter { [persistenceCoordinator] conversationId in
-            await persistenceCoordinator.canPersistMessages(conversationId: conversationId)
+        conversationStore.setMessagePersistenceFilter { [weak self] conversationId in
+            await self?.shouldPersistMessages(conversationId: conversationId) ?? false
         }
     }
 
@@ -461,28 +456,64 @@ final class ChatConversationService: ObservableObject {
 
     private func persistConversations(_ dtos: [ConversationDTO]) {
         guard dtos.isEmpty == false else { return }
-        enqueuePersistenceWork { [persistenceCoordinator] in
-            await persistenceCoordinator.importConversations(dtos)
+        enqueuePersistenceWork { [conversationRepo, log = self.log] in
+            do {
+                try await conversationRepo.importConversations(dtos)
+            } catch {
+                log.error("Failed to import conversations: \(String(describing: error))")
+            }
         }
     }
 
     private func persistMessages(_ dtos: [MessageDTO]) {
         guard dtos.isEmpty == false else { return }
-        enqueuePersistenceWork { [persistenceCoordinator] in
-            await persistenceCoordinator.importMessages(dtos)
+        enqueuePersistenceWork { [weak self, messageRepo, log = self.log] in
+            guard let self else { return }
+            var filtered: [MessageDTO] = []
+            var cache: [UUID: Bool] = [:]
+            for dto in dtos {
+                let conversationId = dto.conversation_id
+                if let cached = cache[conversationId] {
+                    if cached { filtered.append(dto) }
+                    continue
+                }
+                let allow = await self.shouldPersistMessages(conversationId: conversationId)
+                cache[conversationId] = allow
+                if allow { filtered.append(dto) }
+            }
+            guard filtered.isEmpty == false else { return }
+            do {
+                try await messageRepo.importMessages(filtered)
+            } catch {
+                log.error("Failed to import messages: \(String(describing: error))")
+            }
         }
     }
 
     private func deleteConversationData(_ id: UUID) {
-        enqueuePersistenceWork { [persistenceCoordinator] in
-            await persistenceCoordinator.deleteConversation(id)
+        enqueuePersistenceWork { [weak self, conversationRepo, log = self.log] in
+            do {
+                _ = try await conversationRepo.delete(id)
+                await MainActor.run {
+                    self?.deletedConversationIds.insert(id)
+                }
+            } catch {
+                log.error("Failed to soft-delete conversation \(id): \(String(describing: error))")
+            }
         }
     }
 
     private func allowPersistence(for ids: [UUID]) {
         guard ids.isEmpty == false else { return }
-        enqueuePersistenceWork { [persistenceCoordinator] in
-            await persistenceCoordinator.allowConversations(ids)
+        enqueuePersistenceWork { [weak self, conversationRepo, log = self.log] in
+            do {
+                try await conversationRepo.setDeletionState(false, for: ids)
+                await MainActor.run {
+                    self?.deletedConversationIds.subtract(ids)
+                }
+            } catch {
+                log.error("Failed to clear deletion state for conversations \(ids): \(String(describing: error))")
+            }
         }
     }
 
@@ -494,97 +525,8 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private func refreshComposerState() {
-        // Composer state no longer tracks responding flags.
-    }
-}
-
-private actor ConversationPersistenceCoordinator {
-    private let conversationRepo: ConversationRepo
-    private let messageRepo: MessageRepo
-    private let log: Logger
-    private var deletedConversationIds: Set<UUID> = []
-
-    init(conversationRepo: ConversationRepo, messageRepo: MessageRepo, log: Logger) {
-        self.conversationRepo = conversationRepo
-        self.messageRepo = messageRepo
-        self.log = log
-    }
-
-    func allowConversations(_ ids: [UUID]) async {
-        guard ids.isEmpty == false else { return }
-        do {
-            try await conversationRepo.setDeletionState(false, for: ids)
-        } catch {
-            log.error("Failed to clear deletion flag for conversations \(ids): \(String(describing: error))")
-        }
-        for id in ids {
-            deletedConversationIds.remove(id)
-        }
-    }
-
-    func canPersistMessages(conversationId: UUID) async -> Bool {
-        await shouldAllowPersistence(for: conversationId)
-    }
-
-    func importConversations(_ dtos: [ConversationDTO]) async {
-        guard dtos.isEmpty == false else { return }
-        var filtered: [ConversationDTO] = []
-        var cache: [UUID: Bool] = [:]
-        for dto in dtos {
-            if let cached = cache[dto.id] {
-                if cached { filtered.append(dto) }
-                continue
-            }
-            let allow = await shouldAllowPersistence(for: dto.id)
-            cache[dto.id] = allow
-            if allow { filtered.append(dto) }
-        }
-        guard filtered.isEmpty == false else { return }
-        do {
-            try await conversationRepo.importConversations(filtered)
-        } catch {
-            log.error("Failed to import conversations: \(String(describing: error))")
-        }
-    }
-
-    func importMessages(_ dtos: [MessageDTO]) async {
-        guard dtos.isEmpty == false else { return }
-        var filtered: [MessageDTO] = []
-        var cache: [UUID: Bool] = [:]
-        for dto in dtos {
-            let conversationId = dto.conversation_id
-            if let cached = cache[conversationId] {
-                if cached { filtered.append(dto) }
-                continue
-            }
-            let allow = await shouldAllowPersistence(for: conversationId)
-            cache[conversationId] = allow
-            if allow { filtered.append(dto) }
-        }
-        guard filtered.isEmpty == false else { return }
-        do {
-            try await messageRepo.importMessages(filtered)
-        } catch {
-            log.error("Failed to import messages: \(String(describing: error))")
-        }
-    }
-
-    func deleteConversation(_ id: UUID) async {
-        deletedConversationIds.insert(id)
-        do {
-            try await messageRepo.deleteConversation(id)
-        } catch {
-            log.error("Failed to delete messages for conversation \(id): \(String(describing: error))")
-        }
-        do {
-            _ = try await conversationRepo.delete(id)
-        } catch {
-            log.error("Failed to delete conversation \(id): \(String(describing: error))")
-        }
-    }
-
-    private func shouldAllowPersistence(for conversationId: UUID) async -> Bool {
+    @MainActor
+    private func shouldPersistMessages(conversationId: UUID) async -> Bool {
         if deletedConversationIds.contains(conversationId) {
             return false
         }
@@ -597,5 +539,9 @@ private actor ConversationPersistenceCoordinator {
             log.error("Failed to fetch deletion state for conversation \(conversationId): \(String(describing: error))")
         }
         return true
+    }
+
+    private func refreshComposerState() {
+        // Composer state no longer tracks responding flags.
     }
 }
