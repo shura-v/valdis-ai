@@ -1,3 +1,29 @@
+language:
+  swift_version: 6
+  rationale: >
+    The codebase is fully migrated to Swift 6, enforcing strict Sendable checking,
+    actor isolation, and modern concurrency safety patterns.
+
+logging:
+  framework: swift-log
+  rationale: >
+    Unified logging improves observability and avoids ad-hoc prints. We standardize on
+    Swift Log (apple/swift-log) for portability and testability.
+  rules:
+    - Do not use `print`/`NSLog`. Always use `Logger` from the `Logging` framework.
+    - Initialize with label only: `let logger = Logger(label: "Module.Class")`.
+    - One logger per type (store as a property or static if appropriate).
+    - Prefer structured metadata: `logger.info("msg", metadata: ["id": "\(id)"])`.
+    - Avoid hot-loop spam (throttle or sample when needed).
+  example: |
+    import Logging
+    final class GraphRunner {
+        private let logger = Logger(label: "Valdis.GraphRunner")
+        func run() async {
+            logger.info("Run started", metadata: ["conversationId": "\(conversationId)"])
+        }
+    }
+
 data_layer:
     model_policy:
       no_optionals: true
@@ -23,4 +49,3 @@ data_layer:
           state: ConversationState { get/set через stateRaw }
       - Во всех SwiftData моделях enum-поля должны иметь raw-поля для хранения и вычисляемые свойства для доступа.
       - В #Predicate и FetchDescriptor использовать только raw-поля (например, $0.stateRaw == ConversationStateCase.streaming.rawValue)
-      - Always use 'Logger' from the 'Logging' framework, and only initialize it with the 'label' parameter. Example: 'let logger = Logger(label: "ClassName")'
