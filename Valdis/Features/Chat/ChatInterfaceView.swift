@@ -69,7 +69,6 @@ struct ChatInterfaceView: View {
                     ChatConversationDataView(
                         conversationId: conversationId,
                         assistantState: conversationStore.state,
-                        assistantStatus: currentAssistantStatus,
                         availableWidth: geometry.size.width,
                         availableHeight: geometry.size.height,
                         onRetry: chatConversationService.retryActiveInference
@@ -87,21 +86,11 @@ struct ChatInterfaceView: View {
             .ignoresSafeArea(edges: .bottom)
     }
 
-    private var currentAssistantStatus: ChatListService.ConversationSummary.UIState {
-        if let id = conversationStore.currentConversationId,
-            let summary = conversationListStore.conversations.first(where: { $0.id == id })
-        {
-            return summary.state
-        }
-
-        return .idle
-    }
 }
 
 private struct ChatConversationDataView: View {
     let conversationId: UUID
     let assistantState: ChatConversationService.State
-    let assistantStatus: ChatListService.ConversationSummary.UIState
     let availableWidth: CGFloat
     let availableHeight: CGFloat
     let onRetry: () -> Void
@@ -112,14 +101,12 @@ private struct ChatConversationDataView: View {
     init(
         conversationId: UUID,
         assistantState: ChatConversationService.State,
-        assistantStatus: ChatListService.ConversationSummary.UIState,
         availableWidth: CGFloat,
         availableHeight: CGFloat,
         onRetry: @escaping () -> Void
     ) {
         self.conversationId = conversationId
         self.assistantState = assistantState
-        self.assistantStatus = assistantStatus
         self.availableWidth = availableWidth
         self.availableHeight = availableHeight
         self.onRetry = onRetry
@@ -142,7 +129,6 @@ private struct ChatConversationDataView: View {
             messages: snapshots,
             assistantState: assistantState,
             conversationState: conversationState,
-            assistantStatus: assistantStatus,
             availableWidth: availableWidth,
             availableHeight: availableHeight,
             onRetry: onRetry

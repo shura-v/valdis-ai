@@ -115,7 +115,6 @@ final class ChatConversationService: ObservableObject {
         )
 
         conversationStore.upsert(userSnapshot)
-        conversationStore.setConversationState(.streaming)
 
         chatListService.setState(.sending, for: conversationId)
 
@@ -128,7 +127,6 @@ final class ChatConversationService: ObservableObject {
         guard let conversationId = conversationStore.currentConversationId else { return }
 
         chatListService.setState(.sending, for: conversationId)
-        conversationStore.setConversationState(.streaming)
 
         flushBufferedMessages(forcingConversations: [conversationId])
     }
@@ -218,9 +216,6 @@ final class ChatConversationService: ObservableObject {
                 .sorted(by: { $0.order < $1.order })
                 .map(\.payload)
 
-            if conversationId == conversationStore.currentConversationId {
-                conversationStore.setConversationState(.streaming)
-            }
             chatListService.setState(.sending, for: conversationId)
 
             let snapshot = selection.llm
