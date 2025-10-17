@@ -439,11 +439,11 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     private func handleProbe(_ req: ProviderProbeRequestEvent, ws: WebSocket) async throws {
-        let llmFacade: LLMFacadeType?
+        let llmProvider: (any LLMProvider)?
 
         switch req.provider_kind {
         case "ollama":
-            llmFacade = deps.makeLLMFacade(
+            llmProvider = try? deps.makeLLMProvider(
                 kind: .ollama,
                 baseURL: req.baseURL,
                 keychainRef: req.keychain_ref,
@@ -455,7 +455,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
 
         do {
-            try await llmFacade?.probeConnection()
+            try await llmProvider?.probeConnection()
             let out = ProviderProbeResponseEvent(
                 request_id: req.request_id,
                 provider_kind: req.provider_kind,

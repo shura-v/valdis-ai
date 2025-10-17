@@ -29,6 +29,30 @@ extension LLMProvider {
         startStreamingCompletion(model: model, promptParts: [prompt])
     }
 
+    func complete(model: String, promptParts: [String]) async throws -> String {
+        let stream = startStreamingCompletion(model: model, promptParts: promptParts)
+        var aggregated = ""
+
+        do {
+            for try await event in stream {
+                if Task.isCancelled {
+                    throw CancellationError()
+                }
+
+                switch event {
+                case .token(let token):
+                    aggregated.append(token.textChunk)
+                case .done:
+                    return aggregated
+                }
+            }
+
+            return aggregated
+        } catch {
+            throw error
+        }
+    }
+
     func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async {
         // Default implementations can ignore realtime events.
     }

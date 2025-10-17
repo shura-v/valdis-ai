@@ -83,23 +83,33 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         }
     }
 
-    func makeLLMFacade(for instance: ProviderInstance) -> LLMFacadeType {
-        LLMFacade(
+    func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
+        try ProviderFactory.makeLLM(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
     }
 
-    func makeLLMFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "")
-        -> LLMFacadeType
-    {
-        LLMFacade(
-            kind: kind,
-            baseURL: baseURL,
-            keychainRef: keychainRef,
-            credentials: credentials
-        )
+    func makeLLMProvider(
+        kind: ProviderKind,
+        baseURL: String = "",
+        keychainRef: String = "",
+        credentials: String = ""
+    ) throws -> any LLMProvider {
+        if credentials.isEmpty {
+            return try ProviderFactory.makeLLM(
+                kind: kind,
+                baseURL: baseURL,
+                keychainRef: keychainRef
+            )
+        } else {
+            return try ProviderFactory.makeLLM(
+                kind: kind,
+                baseURL: baseURL,
+                credentials: credentials
+            )
+        }
     }
 
     // MARK: - STT Facade
@@ -153,11 +163,12 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
 
     @MainActor
     func acquireCurrentLLM(from selection: SelectionContext) -> (
-        facade: any LLMFacadeType, RoleSelectionSnapshot<LLMParams>
+        provider: any LLMProvider, RoleSelectionSnapshot<LLMParams>
     )? {
         guard let llmProviderSel = selection.llm, let inst = selection.llmProvider
         else { return nil }
-        return (makeLLMFacade(for: inst), llmProviderSel)
+        guard let provider = try? makeLLMProvider(for: inst) else { return nil }
+        return (provider, llmProviderSel)
     }
 
     @MainActor
