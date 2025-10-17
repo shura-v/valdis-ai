@@ -392,12 +392,8 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         switch req.provider_kind {
         case "ollama":
-            llmProvider = try? deps.makeLLMProvider(
-                kind: .ollama,
-                baseURL: req.baseURL,
-                keychainRef: req.keychain_ref,
-                credentials: req.bearer
-            )
+            guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return }
+            llmProvider = provider
         default:
             await eventEmitter.sendError(msg: "Unsupported provider", ws: ws, connectionId: nil, details: ["provider_kind": req.provider_kind])
             return
@@ -430,9 +426,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleModelsList(_ req: ProviderModelListRequestEvent, ws: WebSocket) async throws {
         do {
-            let active = await MainActor.run { [deps = deps, selection = selection] in
-                deps.acquireCurrentLLM(from: selection)
-            }
+            let active = deps.acquireCurrentLLM(from: selection)
             var modelNames: [String] = []
             if let (llm, _) = active {
                 modelNames = try await llm.listModels()
