@@ -218,6 +218,11 @@ final class ChatConversationService: ObservableObject {
                 .sorted(by: { $0.order < $1.order })
                 .map(\.payload)
 
+            if conversationId == conversationStore.currentConversationId {
+                conversationStore.setConversationState(.streaming)
+            }
+            chatListService.setState(.sending, for: conversationId)
+
             let snapshot = selection.llm
             let model = snapshot?.resourceID ?? ""
             let params = snapshot?.params
@@ -296,7 +301,6 @@ final class ChatConversationService: ObservableObject {
                 subscribe(to: conversationId, after: nil)
                 if conversationStore.currentConversationId == conversationId {
                     conversationStore.setState(.idle)
-                    refreshComposerState()
                 }
             } else if conversationStore.currentConversationId == nil
                         || conversationStore.currentConversationId == conversationId {
@@ -304,7 +308,6 @@ final class ChatConversationService: ObservableObject {
                 conversationStore.setState(.loading)
                 subscribe(to: conversationId, after: nil)
                 requestHistory(for: conversationId)
-                refreshComposerState()
             }
 
             flushBufferedMessages()
@@ -345,7 +348,6 @@ final class ChatConversationService: ObservableObject {
             }
             conversationStore.setState(.idle)
             conversationStore.setConversationState(.idle)
-            refreshComposerState()
             if shouldFlushBufferAfterHistory {
                 shouldFlushBufferAfterHistory = false
                 flushBufferedMessages()
@@ -357,7 +359,6 @@ final class ChatConversationService: ObservableObject {
             persistMessages([created.message])
             guard created.conversation_id == conversationStore.currentConversationId else { return }
             conversationStore.upsert(created.message.toSnapshot())
-            refreshComposerState()
         case .conversationMessageIgnored:
             guard let ignored = event as? ConversationMessageIgnoredEvent else { return }
             removeBufferedMessage(id: ignored.message_id)
@@ -368,7 +369,6 @@ final class ChatConversationService: ObservableObject {
             guard updated.conversation_id == conversationStore.currentConversationId else { return }
             let message = updated.message.toSnapshot()
             conversationStore.upsert(message)
-            refreshComposerState()
         case .conversationDeleted:
             guard let deleted = event as? ConversationDeletedEvent else { return }
             chatListService.handleConversationDeleted(deleted.conversation_id)
@@ -388,7 +388,6 @@ final class ChatConversationService: ObservableObject {
                 if pending.conversationId == conversationStore.currentConversationId,
                    conversationStore.state == .loading {
                     conversationStore.setState(.error(err.error.humanMessage()))
-                    refreshComposerState()
                 }
                 if shouldFlushBufferAfterHistory {
                     shouldFlushBufferAfterHistory = false
@@ -407,13 +406,11 @@ final class ChatConversationService: ObservableObject {
                 chatListService.setState(.idle, for: conversationId)
                 if conversationStore.currentConversationId == conversationId {
                     conversationStore.setConversationState(.error(err.error.humanMessage()))
-                    refreshComposerState()
                 }
                 return
             }
             if conversationStore.state == .loading {
                 conversationStore.setState(.error(err.error.humanMessage()))
-                refreshComposerState()
             }
         case .conversationListResponse:
             guard let result = event as? ConversationListResponseEvent else { return }
@@ -440,8 +437,6 @@ final class ChatConversationService: ObservableObject {
             conversationStore.setState(.idle)
             conversationStore.setConversationState(.idle)
         }
-
-        refreshComposerState()
     }
 
     private func startPrimarySyncIfNeeded() {
@@ -499,9 +494,5 @@ final class ChatConversationService: ObservableObject {
             await previous?.value
             await operation()
         }
-    }
-
-    private func refreshComposerState() {
-        // Composer state no longer tracks responding flags.
     }
 }
