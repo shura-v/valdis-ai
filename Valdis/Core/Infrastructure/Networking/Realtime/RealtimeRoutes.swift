@@ -50,31 +50,25 @@ final class RealtimeRoutes: @unchecked Sendable {
                 uuidGenerator,
                 dateProvider
             ] in
-                guard let (resolvedProvider, activeSelection) = await MainActor.run({
+                guard let (resolvedProvider, _) = await MainActor.run({
                     deps.acquireCurrentLLM(from: selection)
                 }) else {
                     return nil
                 }
 
-                guard let providerInstance = await MainActor.run({ selection.llmProvider }),
-                      providerInstance.id == activeSelection.instanceId else {
-                    return nil
+                if let ollama = resolvedProvider as? OllamaProvider {
+                    ollama.configureRealtimeContext(
+                        conversationRepo: deps.conversations,
+                        messageRepo: deps.messages,
+                        inferenceStore: inferenceStore,
+                        graphRunner: graphRunner,
+                        uuidGenerator: uuidGenerator,
+                        dateProvider: dateProvider,
+                        eventEmitter: eventEmitter
+                    )
                 }
 
-                _ = resolvedProvider
-
-                return try ProviderFactory.makeLLM(
-                    kind: providerInstance.providerKind,
-                    baseURL: providerInstance.baseURL,
-                    keychainRef: providerInstance.keychainRef,
-                    conversationRepo: deps.conversations,
-                    messageRepo: deps.messages,
-                    inferenceStore: inferenceStore,
-                    graphRunner: graphRunner,
-                    uuidGenerator: uuidGenerator,
-                    dateProvider: dateProvider,
-                    eventEmitter: eventEmitter
-                )
+                return resolvedProvider
             }
         }
 

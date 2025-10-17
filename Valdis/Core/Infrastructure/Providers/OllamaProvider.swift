@@ -31,13 +31,13 @@ protocol GraphRunning: Sendable {
 final class OllamaProvider: LLMProvider {
     let baseURL: String
     private let bearer: String?
-    private let conversationRepo: (any ConversationRepository)?
-    private let messageRepo: (any MessageRepository)?
-    private let inferenceStore: InferenceContextStore?
-    private let graphRunner: (any GraphRunning)?
-    private let uuidGenerator: UUIDGenerator
-    private let dateProvider: DateProvider
-    private let eventEmitter: (any RealtimeEventEmitting)?
+    private var conversationRepo: (any ConversationRepository)?
+    private var messageRepo: (any MessageRepository)?
+    private var inferenceStore: InferenceContextStore?
+    private var graphRunner: (any GraphRunning)?
+    private var uuidGenerator: UUIDGenerator
+    private var dateProvider: DateProvider
+    private var eventEmitter: (any RealtimeEventEmitting)?
     private let logger = Logger(label: "OllamaProvider")
 
     init(
@@ -59,6 +59,24 @@ final class OllamaProvider: LLMProvider {
             let token = try SecretRepo.shared.get(for: keychainRef)
             self.bearer = HTTPAuth.normalizeBearer(token ?? "")
         }
+        self.conversationRepo = conversationRepo
+        self.messageRepo = messageRepo
+        self.inferenceStore = inferenceStore
+        self.graphRunner = graphRunner
+        self.uuidGenerator = uuidGenerator
+        self.dateProvider = dateProvider
+        self.eventEmitter = eventEmitter
+    }
+
+    func configureRealtimeContext(
+        conversationRepo: any ConversationRepository,
+        messageRepo: any MessageRepository,
+        inferenceStore: InferenceContextStore,
+        graphRunner: any GraphRunning,
+        uuidGenerator: UUIDGenerator,
+        dateProvider: DateProvider,
+        eventEmitter: any RealtimeEventEmitting
+    ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
         self.inferenceStore = inferenceStore
