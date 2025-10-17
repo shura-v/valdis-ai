@@ -41,14 +41,28 @@ final class RealtimeRoutes: @unchecked Sendable {
         if let providerResolver {
             self.makeActiveLLMProvider = providerResolver
         } else {
-            self.makeActiveLLMProvider = { [deps, selection, inferenceStore, graphRunner, eventEmitter, uuidGenerator, dateProvider] in
-                guard let (_, activeSelection) = await MainActor.run({ deps.acquireCurrentLLM(from: selection) }) else {
+            self.makeActiveLLMProvider = { [
+                deps,
+                selection,
+                inferenceStore,
+                graphRunner,
+                eventEmitter,
+                uuidGenerator,
+                dateProvider
+            ] in
+                guard let (resolvedProvider, activeSelection) = await MainActor.run({
+                    deps.acquireCurrentLLM(from: selection)
+                }) else {
                     return nil
                 }
+
                 guard let providerInstance = await MainActor.run({ selection.llmProvider }),
                       providerInstance.id == activeSelection.instanceId else {
                     return nil
                 }
+
+                _ = resolvedProvider
+
                 return try ProviderFactory.makeLLM(
                     kind: providerInstance.providerKind,
                     baseURL: providerInstance.baseURL,
