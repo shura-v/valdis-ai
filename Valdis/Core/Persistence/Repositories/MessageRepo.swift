@@ -41,9 +41,10 @@ actor MessageRepo {
         return message.toSnapshot()
     }
     
-    func insert(_ value: Message) async throws {
-        try assignSequenceIfNeeded(value)
-        modelContext.insert(value)
+    func insert(_ value: MessageSnapshot) async throws {
+        let model = value.toModel()
+        try assignSequenceIfNeeded(model)
+        modelContext.insert(model)
         try modelContext.save()
     }
 

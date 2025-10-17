@@ -42,7 +42,7 @@ enum GraphRunnerError: Error {
     }
 }
 
-final class GraphRunner {
+final class GraphRunner: @unchecked Sendable {
     private let deps: AppDependencies
     private let selection: SelectionContext
     private let logger = Logger(label: "GraphRunner")

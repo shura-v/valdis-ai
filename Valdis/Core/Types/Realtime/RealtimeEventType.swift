@@ -63,7 +63,7 @@ struct ErrorEvent: RealtimeEvent {
     let error: RealtimeErrorPayload
 }
 
-protocol RealtimeEvent: Codable {
+protocol RealtimeEvent: Codable, Sendable {
     static var eventType: RealtimeEventType { get }
     static func fromJSON(_ data: Data) throws -> Self
     func toJSON() throws -> Data
@@ -72,11 +72,11 @@ protocol RealtimeEvent: Codable {
 extension RealtimeEvent {
     private static var decoder: JSONDecoder {
         let d = JSONDecoder()
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         d.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let string = try container.decode(String.self)
+            let f = ISO8601DateFormatter()
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             if let date = f.date(from: string) {
                 return date
             }
@@ -90,10 +90,10 @@ extension RealtimeEvent {
 
     private static var encoder: JSONEncoder {
         let e = JSONEncoder()
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         e.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
+            let f = ISO8601DateFormatter()
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             try container.encode(f.string(from: date))
         }
         return e

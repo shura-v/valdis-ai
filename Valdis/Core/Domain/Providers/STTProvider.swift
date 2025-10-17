@@ -12,12 +12,12 @@ struct STTModelSupport {
     var supportedModels: [String]
 }
 
-protocol STTProvider {
+protocol STTProvider: Sendable {
     func loadModelSupport() async -> STTModelSupport
     
     func download(
         variant: String,
         useBackgroundSession: Bool,
-        onProgress: @MainActor @escaping @Sendable (Progress) -> Void
+        onProgress: @MainActor @escaping @Sendable (Double) -> Void
     ) async throws -> URL
 }

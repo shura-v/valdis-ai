@@ -8,7 +8,7 @@
 import Foundation
 
 
-protocol LLMProvider {
+protocol LLMProvider: Sendable {
     func probeConnection() async throws
     func listModels() async throws -> [String]
     /// Start a streaming completion for a specific model and prompt parts.

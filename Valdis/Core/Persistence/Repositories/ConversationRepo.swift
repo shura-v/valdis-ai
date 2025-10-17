@@ -11,7 +11,7 @@ import SwiftData
 
 
 @ModelActor
-actor ConversationRepo {
+actor ConversationRepo: Sendable {
     public func importConversation(_ dto: ConversationDTO) async throws {
         try modelContext.transaction {
             _ = try Self.apply(dto: dto, in: modelContext)

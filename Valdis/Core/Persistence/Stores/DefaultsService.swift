@@ -5,7 +5,10 @@
 //  Created by Alexander Vlasov on 16. 8. 2025..
 //
 
+
 import Foundation
+
+private struct _ObserverTokenBox: @unchecked Sendable { let token: NSObjectProtocol }
 
 // MARK: - Typed key
 
@@ -53,7 +56,7 @@ public protocol DefaultsService: Sendable {
     func remove<Value>(_ key: DefaultsKey<Value>)
 
     /// Very light observation (re-emits current value immediately; then on any defaults change).
-    func observe<Value: Codable>(_ key: DefaultsKey<Value>) -> AsyncStream<
+    func observe<Value: Codable & Sendable>(_ key: DefaultsKey<Value>) -> AsyncStream<
         Value?
     >
 }
@@ -148,7 +151,7 @@ public final class UserDefaultsService: DefaultsService, @unchecked Sendable {
         defaults.removeObject(forKey: key.rawValue)
     }
 
-    public func observe<Value: Codable>(_ key: DefaultsKey<Value>)
+    public func observe<Value: Codable & Sendable>(_ key: DefaultsKey<Value>)
         -> AsyncStream<Value?>
     {
         AsyncStream { continuation in
@@ -163,8 +166,9 @@ public final class UserDefaultsService: DefaultsService, @unchecked Sendable {
                 guard let self else { return }
                 continuation.yield(self.get(Value.self, forKey: key))
             }
-            continuation.onTermination = { [center] termination in
-                center.removeObserver(token)
+            let tokenBox = _ObserverTokenBox(token: token)
+            continuation.onTermination = { _ in
+                NotificationCenter.default.removeObserver(tokenBox.token)
             }
         }
     }

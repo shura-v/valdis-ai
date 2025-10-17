@@ -16,14 +16,13 @@ struct TagsResponse: Decodable {
 final class OllamaProvider: LLMProvider {
     let baseURL: String
     private let bearer: String?
-    let secretRepo = SecretRepo.shared
 
     init(baseURL: String, keychainRef: String = "", credentials: String = "") throws {
         self.baseURL = baseURL
         if keychainRef.isEmpty {
             self.bearer = HTTPAuth.normalizeBearer(credentials)
         } else {
-            let token = try secretRepo.get(for: keychainRef)
+            let token = try SecretRepo.shared.get(for: keychainRef)
             self.bearer = HTTPAuth.normalizeBearer(token ?? "")
         }
     }
@@ -55,12 +54,25 @@ final class OllamaProvider: LLMProvider {
     }
     
     func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error> {
-        AsyncThrowingStream { continuation in
+        // Capture local copies of state and a local request builder to avoid capturing self in Task
+        let _baseURL = self.baseURL
+        let _bearer = self.bearer
+        func _makeRequest(path: String) -> URLRequest? {
+            guard let url = URL(string: path, relativeTo: URL(string: _baseURL)) else { return nil }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 5
+            req.setValue("application/json", forHTTPHeaderField: "Accept")
+            if let header = HTTPAuth.bearerHeader(from: _bearer) {
+                req.setValue(header.value, forHTTPHeaderField: header.field)
+            }
+            return req
+        }
+        return AsyncThrowingStream { continuation in
             Task {
                 struct GenerateRequest: Encodable { let model: String; let prompt: String; let stream: Bool = true }
                 struct GenerateChunk: Decodable { let response: String?; let done: Bool? }
                 do {
-                    guard var req = makeRequest(path: "/api/generate") else { throw URLError(.badURL) }
+                    guard var req = _makeRequest(path: "/api/generate") else { throw URLError(.badURL) }
                     req.httpMethod = "POST"
                     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     // Streaming requests can take long; override the short default
