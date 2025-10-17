@@ -83,7 +83,8 @@ struct ValdisApp: App {
 
             let conversationStore = ChatConversationService.ConversationStore(
                 conversationRepo: appDeps.conversations,
-                messageRepo: appDeps.messages
+                messageRepo: appDeps.messages,
+                settings: appDeps.settings
             )
             _conversationStore = StateObject(wrappedValue: conversationStore)
 

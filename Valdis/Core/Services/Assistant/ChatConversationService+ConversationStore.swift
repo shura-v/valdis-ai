@@ -13,12 +13,19 @@ extension ChatConversationService {
     @MainActor
     final class ConversationStore: ObservableObject {
         @Published private(set) var state: State = .idle
-        @Published private(set) var currentConversationId: UUID?
+        @Published private(set) var currentConversationId: UUID? {
+            didSet {
+                if settings.activeConversationId != currentConversationId {
+                    settings.activeConversationId = currentConversationId
+                }
+            }
+        }
         @Published private(set) var messages: [MessageSnapshot] = []
         @Published private(set) var conversationState: ConversationState = .idle
 
         private let conversationRepo: ConversationRepo
         private let messageRepo: MessageRepo
+        private let settings: AppSettings
         private let log: Logger
 
         private var messagePersistenceTask: Task<Void, Never>?
@@ -29,11 +36,21 @@ extension ChatConversationService {
         init(
             conversationRepo: ConversationRepo,
             messageRepo: MessageRepo,
+            settings: AppSettings,
             log: Logger = Logger(label: "ChatConversationService.ConversationStore")
         ) {
             self.conversationRepo = conversationRepo
             self.messageRepo = messageRepo
+            self.settings = settings
             self.log = log
+
+            let initialConversationId = settings.activeConversationId
+            self.currentConversationId = initialConversationId
+
+            if let initialConversationId {
+                reloadMessages(for: initialConversationId)
+                loadConversationState(for: initialConversationId)
+            }
         }
 
         deinit {
