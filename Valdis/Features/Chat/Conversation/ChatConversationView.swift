@@ -4,6 +4,7 @@ struct ChatConversationView: View {
     let messages: [MessageSnapshot]
     let assistantState: ChatConversationService.State
     let conversationState: ConversationState
+    let assistantStatus: ChatListService.ConversationSummary.UIState
     let availableWidth: CGFloat
     let availableHeight: CGFloat
     let onRetry: () -> Void
@@ -71,13 +72,8 @@ struct ChatConversationView: View {
                 .id(message.id)
             }
 
-            ChatConversationStatusIndicator(
-                conversationState: conversationState,
-                availableHeight: availableHeight,
-                onRetry: onRetry,
-                scrollToBottom: scrollToBottom
-            )
-            .animation(.easeInOut(duration: 0.3), value: conversationState)
+            statusIndicator
+                .animation(.easeInOut(duration: 0.3), value: assistantStatus)
         }
         .appConversationMaxWidth()
         .appConversationPaddingHorizontal()
@@ -92,9 +88,77 @@ struct ChatConversationView: View {
         return !message.text.isEmpty
     }
 
-    private func scrollToBottom() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+    @ViewBuilder
+    private var statusIndicator: some View {
+        switch assistantStatus {
+        case .idle:
+            EmptyView()
+        case .sending:
+            indicatorRow(text: "Sending...", color: .secondary, showsSpinner: true)
+                .frame(minHeight: availableHeight - 100)
+                .transition(
+                    .asymmetric(
+                        insertion: .opacity.combined(with: .move(edge: .bottom)),
+                        removal: .opacity.combined(with: .scale(scale: 0.8))
+                    )
+                )
+                .onAppear {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    }
+                }
+        case .streaming:
+            indicatorRow(text: "\(AppEnvironment.shared.appName) is thinking...", color: .secondary, showsSpinner: true)
+                .frame(minHeight: availableHeight - 100)
+                .transition(
+                    .asymmetric(
+                        insertion: .opacity.combined(with: .move(edge: .bottom)),
+                        removal: .opacity.combined(with: .scale(scale: 0.8))
+                    )
+                )
+                .onAppear {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                    }
+                }
+        case .error(let message):
+            indicatorRow(text: message, color: .red, showsSpinner: false, retryAction: onRetry)
         }
+    }
+
+    @ViewBuilder
+    private func indicatorRow(
+        text: String,
+        color: Color,
+        showsSpinner: Bool,
+        retryAction: (() -> Void)? = nil
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                if showsSpinner {
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                        .controlSize(.small)
+                }
+
+                Text(text)
+                    .font(.system(size: 15))
+                    .foregroundStyle(color)
+
+                if let retryAction {
+                    Button(action: retryAction) {
+                        Image(systemName: "arrow.clockwise.circle.fill")
+                            .resizable()
+                            .frame(width: 20, height: 20)
+                            .foregroundStyle(color)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Retry inference")
+                }
+            }
+
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

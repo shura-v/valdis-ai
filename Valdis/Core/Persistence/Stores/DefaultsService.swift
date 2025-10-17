@@ -29,10 +29,6 @@ extension DefaultsKey where Value == Int {
     public static let realtimeRemoteServerPort = DefaultsKey<Int>("realtimeRemoteServerPort")
 }
 
-extension DefaultsKey where Value == UUID {
-    public static let activeConversationId = DefaultsKey<UUID>("activeConversationId")
-}
-
 // Sugar for RawRepresentable enums with String rawValue
 extension DefaultsService {
     public func get<E: RawRepresentable>(_ key: DefaultsKey<String>, as type: E.Type) -> E?

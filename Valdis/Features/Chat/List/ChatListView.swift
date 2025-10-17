@@ -1,21 +1,12 @@
-import SwiftData
 import SwiftUI
 
 struct ChatListView: View {
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
-    private static let sortDescriptors: [SortDescriptor<Conversation>] = [
-        SortDescriptor(\Conversation.lastActivityAt, order: .reverse),
-        SortDescriptor(\Conversation.createdAt, order: .reverse)
-    ]
-
-    private static let predicate = #Predicate<Conversation> { !$0.isDeleted }
-    @Query(
-        filter: ChatListView.predicate,
-        sort: ChatListView.sortDescriptors
-    ) private var conversations: [Conversation]
-    @State private var renamingConversation: ConversationPresentation?
-    @State private var deletingConversation: ConversationPresentation?
+    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
+    @EnvironmentObject private var conversationListStore: ChatListService.ConversationListStore
+    @State private var renamingConversation: ChatListService.ConversationSummary?
+    @State private var deletingConversation: ChatListService.ConversationSummary?
     @State private var selection: UUID?
 
     /// Callback для закрытия sidebar на iOS (опциональный)
@@ -27,7 +18,7 @@ struct ChatListView: View {
 
     var body: some View {
         Group {
-            if conversations.isEmpty {
+            if conversationListStore.conversations.isEmpty {
                 loadingView
             } else {
                 listView
@@ -36,9 +27,9 @@ struct ChatListView: View {
         .task {
             chatListService.loadConversationListIfNeeded()
         }
-        .sheet(item: $renamingConversation, onDismiss: { renamingConversation = nil }) { presentation in
-            RenameConversationSheet(initialTitle: presentation.title ?? "") { newTitle in
-                chatListService.renameConversation(presentation.id, title: newTitle)
+        .sheet(item: $renamingConversation, onDismiss: { renamingConversation = nil }) { conversation in
+            RenameConversationSheet(initialTitle: conversation.title ?? "") { newTitle in
+                chatListService.renameConversation(conversation.id, title: newTitle)
             }
         }
         .confirmationDialog(
@@ -48,19 +39,19 @@ struct ChatListView: View {
                 set: { if !$0 { deletingConversation = nil } }
             ),
             presenting: deletingConversation
-        ) { presentation in
+        ) { conversation in
             Button("Delete Chat", role: .destructive) {
-                chatListService.deleteConversation(presentation.id)
+                chatListService.deleteConversation(conversation.id)
                 deletingConversation = nil
             }
-        } message: { _ in
+        } message: { conversation in
             Text("This will remove the chat and its messages.")
         }
     }
 
     private var loadingView: some View {
         VStack(alignment: .center, spacing: 8) {
-        switch chatListService.state {
+        switch conversationListStore.state {
             case .loading:
                 loadingState
             case .error(let message):
@@ -75,20 +66,14 @@ struct ChatListView: View {
 
     private var listView: some View {
         List(selection: $selection) {
-            ForEach(conversations, id: \.id) { conversation in
+            ForEach(conversationListStore.conversations, id: \.id) { conversation in
                 ChatListRow(
                     conversation: conversation,
                     onRename: {
-                        renamingConversation = ConversationPresentation(
-                            id: conversation.id,
-                            title: conversation.title
-                        )
+                        renamingConversation = conversation
                     },
                     onDelete: {
-                        deletingConversation = ConversationPresentation(
-                            id: conversation.id,
-                            title: conversation.title
-                        )
+                        deletingConversation = conversation
                     }
                 )
                 .listRowSeparator(.hidden, edges: .all)
@@ -104,19 +89,17 @@ struct ChatListView: View {
         #endif
         .onAppear {
             // Keep List selection in sync with current conversation
-            selection = chatConversationService.currentConversationId
+            selection = conversationStore.currentConversationId
         }
         .onChange(of: selection) { _, newValue in
-            guard let id = newValue, id != chatConversationService.currentConversationId else { return }
+            guard let id = newValue, id != conversationStore.currentConversationId else { return }
             chatConversationService.setConversationId(id)
             #if os(iOS)
             onSidebarClose?()
             #endif
         }
-        .onChange(of: chatConversationService.currentConversationId) { _, newValue in
-            if selection != newValue {
-                selection = newValue
-            }
+        .onChange(of: conversationListStore.conversations.count) { _, _ in
+            // Ensure List recalculates rows after data reload
         }
         .overlay(alignment: .top) {
             if shouldShowLoadingOverlay {
@@ -128,8 +111,8 @@ struct ChatListView: View {
     }
 
     private var shouldShowLoadingOverlay: Bool {
-        if case .loading = chatListService.state,
-            conversations.isEmpty == false
+        if case .loading = conversationListStore.state,
+            conversationListStore.conversations.isEmpty == false
         {
             return true
         }
@@ -172,9 +155,4 @@ struct ChatListView: View {
             .buttonStyle(.borderedProminent)
         }
     }
-}
-
-private struct ConversationPresentation: Identifiable {
-    let id: UUID
-    var title: String?
 }

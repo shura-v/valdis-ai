@@ -32,9 +32,6 @@ final class AppSettings {
     var realtimeRemoteServerPort: Int {
         didSet { defaults.set(realtimeRemoteServerPort, forKey: .realtimeRemoteServerPort) }
     }
-    var activeConversationId: UUID? {
-        didSet { defaults.set(activeConversationId, forKey: .activeConversationId) }
-    }
 
     var realtimeWebSocketURL: URL? {
         if isUsingLocalRealtimeServer {
@@ -70,7 +67,6 @@ final class AppSettings {
         self.realtimeRemoteServerPort =
             defaults.get(Int.self, forKey: .realtimeRemoteServerPort)
             ?? ProviderDefaults.Transport.Realtime.defaultPort
-        self.activeConversationId = defaults.get(UUID.self, forKey: .activeConversationId)
     }
 
     private func makeRealtimeWebSocketURL(base: String, port: Int?, apiPath: String) -> URL? {
@@ -129,7 +125,6 @@ final class AppSettings {
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.realtimeRemoteServerHost)
         defaults.remove(.realtimeRemoteServerPort)
-        defaults.remove(.activeConversationId)
     }
 
     private func joinedPath(_ lhs: String, _ rhs: String) -> String {

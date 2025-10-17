@@ -10,6 +10,7 @@ import SwiftUI
 struct ComposerContainer: View {
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var composerStore: ChatConversationService.ComposerStore
+    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @Binding var interaction: ChatAudioInteraction
 
     var body: some View {
@@ -22,12 +23,12 @@ struct ComposerContainer: View {
     }
 
     private var draftBinding: Binding<String> {
-        composerStore.binding(for: chatConversationService.currentConversationId)
+        composerStore.binding(for: conversationStore.currentConversationId)
     }
 
     private func sendMessage() {
         let currentText = draftBinding.wrappedValue
         chatConversationService.sendText(currentText)
-        composerStore.clearDraft(for: chatConversationService.currentConversationId)
+        composerStore.clearDraft(for: conversationStore.currentConversationId)
     }
 }

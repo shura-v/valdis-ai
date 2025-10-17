@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChatComposerView: View {
+    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @Binding var text: String
     @Binding var interaction: ChatAudioInteraction
     @Environment(\.colorScheme) private var colorScheme

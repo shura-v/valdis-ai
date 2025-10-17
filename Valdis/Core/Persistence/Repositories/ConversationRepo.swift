@@ -35,9 +35,7 @@ actor ConversationRepo {
 
     public func upsert(_ value: Conversation) async throws {
         let targetId = value.id
-        let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == targetId && $0.isDeleted == false }
-        )
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == targetId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.title = value.title
             existing.lastActivityAt = value.lastActivityAt
@@ -59,8 +57,7 @@ actor ConversationRepo {
             title: title,
             createdAt: createdAt,
             lastActivityAt: createdAt,
-            state: state,
-            isDeleted: false
+            state: state
         )
         modelContext.insert(conversation)
         try modelContext.save()
@@ -82,8 +79,7 @@ actor ConversationRepo {
             title: title,
             createdAt: createdAt,
             lastActivityAt: createdAt,
-            state: state,
-            isDeleted: false
+            state: state
         )
         modelContext.insert(conversation)
         try modelContext.save()
@@ -91,9 +87,7 @@ actor ConversationRepo {
 
     @discardableResult
     public func rename(_ id: UUID, title: String?) async throws -> ConversationSnapshot? {
-        let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == id && $0.isDeleted == false }
-        )
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
         guard let conversation = try modelContext.fetch(fetch).first else {
             return nil
         }
@@ -112,30 +106,23 @@ actor ConversationRepo {
         }
 
         let snapshot = conversation.toSnapshot()
-        if conversation.isDeleted == false {
-            conversation.isDeleted = true
-            try modelContext.save()
-        }
+        modelContext.delete(conversation)
+        try modelContext.save()
         return snapshot
     }
 
     public func find(_ id: UUID) async throws -> Conversation? {
-        let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == id && $0.isDeleted == false }
-        )
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
         return try modelContext.fetch(fetch).first
     }
 
     public func snapshot(_ id: UUID) async throws -> ConversationSnapshot? {
-        let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == id && $0.isDeleted == false }
-        )
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
         return try modelContext.fetch(fetch).first?.toSnapshot()
     }
 
     public func listOrderedByActivity() async throws -> [ConversationSnapshot] {
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.isDeleted == false },
             sortBy: [
                 SortDescriptor(\Conversation.lastActivityAt, order: .reverse),
                 SortDescriptor(\Conversation.createdAt, order: .reverse)
@@ -145,9 +132,7 @@ actor ConversationRepo {
     }
 
     public func markActivity(conversationId: UUID, at date: Date) async throws {
-        let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == conversationId && $0.isDeleted == false }
-        )
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == conversationId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.lastActivityAt = date
             try modelContext.save()
@@ -155,9 +140,7 @@ actor ConversationRepo {
     }
 
     public func updateState(conversationId: UUID, state: ConversationState) async throws {
-        let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.id == conversationId && $0.isDeleted == false }
-        )
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == conversationId })
         if let existing = try modelContext.fetch(fetch).first {
             existing.state = state
             try modelContext.save()
@@ -166,12 +149,8 @@ actor ConversationRepo {
 
     public func resetStreamingStates() async throws {
         let streamingStateRaw = ConversationStateCase.streaming.rawValue
-        let sendingStateRaw = ConversationStateCase.sending.rawValue
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate {
-                $0.isDeleted == false &&
-                    ($0.stateRaw == streamingStateRaw || $0.stateRaw == sendingStateRaw)
-            }
+            predicate: #Predicate { $0.stateRaw == streamingStateRaw }
         )
         let conversations = try modelContext.fetch(fetch)
         guard conversations.isEmpty == false else { return }
@@ -181,28 +160,9 @@ actor ConversationRepo {
         try modelContext.save()
     }
 
-    public func setDeletionState(_ isDeleted: Bool, for ids: [UUID]) async throws {
-        guard ids.isEmpty == false else { return }
-        try modelContext.transaction {
-            var didChange = false
-            for id in ids {
-                let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
-                if let conversation = try modelContext.fetch(fetch).first,
-                   conversation.isDeleted != isDeleted {
-                    conversation.isDeleted = isDeleted
-                    didChange = true
-                }
-            }
-            if didChange, modelContext.hasChanges {
-                try modelContext.save()
-            }
-        }
-    }
-
     private static func apply(dto: ConversationDTO, in context: ModelContext) throws -> Bool {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == dto.id })
         if let existing = try context.fetch(fetch).first {
-            guard existing.isDeleted == false else { return false }
             var didChange = false
             if existing.title != dto.title {
                 existing.title = dto.title
