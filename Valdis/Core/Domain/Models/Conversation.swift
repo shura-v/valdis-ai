@@ -16,11 +16,13 @@ public enum ConversationState: Codable, Equatable, Sendable {
 
     private enum CaseName: String, Codable {
         case idle
+        case sending
         case streaming
         case error
     }
 
     case idle
+    case sending
     case streaming
     case error(String)
 
@@ -30,6 +32,8 @@ public enum ConversationState: Codable, Equatable, Sendable {
         switch caseName {
         case .idle:
             self = .idle
+        case .sending:
+            self = .sending
         case .streaming:
             self = .streaming
         case .error:
@@ -43,6 +47,8 @@ public enum ConversationState: Codable, Equatable, Sendable {
         switch self {
         case .idle:
             try container.encode(CaseName.idle, forKey: .caseName)
+        case .sending:
+            try container.encode(CaseName.sending, forKey: .caseName)
         case .streaming:
             try container.encode(CaseName.streaming, forKey: .caseName)
         case .error(let message):
@@ -61,6 +67,9 @@ public final class Conversation {
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     public var lastActivityAt: Date = Date()
 
+    /// Indicates whether the conversation has been soft-deleted locally.
+    public var isDeleted: Bool = false
+
     public var stateRaw: String = ConversationStateCase.idle.rawValue
     public var stateErrorMessage: String? = nil
 
@@ -70,6 +79,8 @@ public final class Conversation {
             switch stored {
             case .idle:
                 return .idle
+            case .sending:
+                return .sending
             case .streaming:
                 return .streaming
             case .error:
@@ -80,6 +91,9 @@ public final class Conversation {
             switch newValue {
             case .idle:
                 stateRaw = ConversationStateCase.idle.rawValue
+                stateErrorMessage = nil
+            case .sending:
+                stateRaw = ConversationStateCase.sending.rawValue
                 stateErrorMessage = nil
             case .streaming:
                 stateRaw = ConversationStateCase.streaming.rawValue
@@ -96,13 +110,15 @@ public final class Conversation {
         title: String? = nil,
         createdAt: Date = Date(),
         lastActivityAt: Date = Date(),
-        state: ConversationState = .idle
+        state: ConversationState = .idle,
+        isDeleted: Bool = false
     ) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
         self.state = state
+        self.isDeleted = isDeleted
     }
 
     public func markActivity(at date: Date = Date()) {
@@ -132,6 +148,32 @@ public extension Conversation {
 
 enum ConversationStateCase: String {
     case idle
+    case sending
     case streaming
     case error
+}
+
+public extension Conversation {
+    var displayTitle: String {
+        if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), title.isEmpty == false {
+            return title
+        }
+        return "New chat"
+    }
+
+    var listDisplayTitle: String {
+        if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), title.isEmpty == false {
+            return title
+        }
+
+        let formatted = Conversation.fallbackDateFormatter.string(from: lastActivityAt)
+        return "New chat (\(formatted))"
+    }
+
+    private static let fallbackDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.dateFormat = "d MMMM HH:mm"
+        return formatter
+    }()
 }

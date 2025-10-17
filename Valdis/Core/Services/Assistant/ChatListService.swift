@@ -5,30 +5,22 @@
 //  Created by ChatGPT on 2025-10-07.
 //
 
+import Combine
 import Foundation
 
 @MainActor
 final class ChatListService: ObservableObject {
     private let agent: RealtimeAgent
-    private let conversationListStore: ConversationListStore
     private var pendingConversationListRequestId: UUID?
     private var shouldRequestConversationListOnConnect = false
     private var conversationListTimeoutTask: Task<Void, Never>?
     private(set) var hasLoadedConversationList = false
 
-    init(agent: RealtimeAgent, conversationListStore: ConversationListStore) {
+    @Published private(set) var state: State = .idle
+
+    init(agent: RealtimeAgent) {
         self.agent = agent
-        self.conversationListStore = conversationListStore
     }
-
-    @MainActor
-    deinit {
-        cancelConversationListTimeout()
-    }
-
-    var state: State { conversationListStore.state }
-
-    var conversations: [ConversationSummary] { conversationListStore.conversations }
 
     func loadConversationListIfNeeded() {
         guard pendingConversationListRequestId == nil else { return }
@@ -65,7 +57,7 @@ final class ChatListService: ObservableObject {
         shouldRequestConversationListOnConnect = false
         hasLoadedConversationList = false
         cancelConversationListTimeout()
-        conversationListStore.setState(.idle)
+        state = .idle
     }
 
     func handleAgentOpened() {
@@ -76,71 +68,23 @@ final class ChatListService: ObservableObject {
         }
     }
 
-    func setState(_ state: ConversationSummary.UIState, for conversationId: UUID) {
-        conversationListStore.setState(state, for: conversationId)
-    }
-
-    @discardableResult
-    func markActivity(conversationId: UUID, lastActivityAt: Date) -> Bool {
-        conversationListStore.markActivity(conversationId: conversationId, lastActivityAt: lastActivityAt)
-    }
-
-    func removeConversation(_ id: UUID) {
-        conversationListStore.remove(id)
-    }
-
-    func upsertConversation(_ summary: ConversationSummary) {
-        conversationListStore.upsert(summary)
-    }
-
-    func replaceConversations(_ summaries: [ConversationSummary]) {
-        conversationListStore.replace(summaries)
-        hasLoadedConversationList = true
-    }
-
     func handleConversationListResponse(_ result: ConversationListResponseEvent) {
         guard result.request_id == pendingConversationListRequestId else { return }
         pendingConversationListRequestId = nil
         hasLoadedConversationList = true
         cancelConversationListTimeout()
-        let summaries = result.conversations.map { ConversationSummary(dto: $0) }
-        conversationListStore.replace(summaries)
-        conversationListStore.setState(.idle)
+        state = .idle
     }
 
     func handleConversationCreated(_ event: ConversationCreatedEvent) {
-        if let dto = event.conversation {
-            upsertConversation(ConversationSummary(dto: dto))
-        } else if hasLoadedConversationList {
+        if event.conversation == nil, hasLoadedConversationList {
             reloadConversationList()
         }
-    }
-
-    func handleConversationUpdated(_ event: ConversationUpdatedEvent) {
-        upsertConversation(ConversationSummary(dto: event.conversation))
     }
 
     func handleConversationDeleted(_ id: UUID) {
-        removeConversation(id)
-    }
-
-    func handleConversationMessageCreated(_ event: ConversationMessageCreatedEvent) {
-        let didUpdate = markActivity(
-            conversationId: event.conversation_id,
-            lastActivityAt: event.message.updated_at
-        )
-        if didUpdate == false, hasLoadedConversationList {
-            reloadConversationList()
-        }
-    }
-
-    func handleConversationMessageUpdated(_ event: ConversationMessageUpdatedEvent) {
-        let didUpdate = markActivity(
-            conversationId: event.conversation_id,
-            lastActivityAt: event.message.updated_at
-        )
-        if didUpdate == false, hasLoadedConversationList {
-            reloadConversationList()
+        if hasLoadedConversationList == false {
+            return
         }
     }
 
@@ -153,7 +97,7 @@ final class ChatListService: ObservableObject {
         }
         pendingConversationListRequestId = nil
         cancelConversationListTimeout()
-        conversationListStore.setState(.error(error.error.humanMessage()))
+        state = .error(error.error.humanMessage())
         hasLoadedConversationList = false
         return true
     }
@@ -161,8 +105,8 @@ final class ChatListService: ObservableObject {
     private func requestConversationListOrDefer(forceLoadingState: Bool = false) {
         guard agent.connectionState == .connected else {
             shouldRequestConversationListOnConnect = true
-            if forceLoadingState || conversationListStore.state == .idle {
-                conversationListStore.setState(.loading)
+            if forceLoadingState || state == .idle {
+                state = .loading
             }
             return
         }
@@ -171,7 +115,7 @@ final class ChatListService: ObservableObject {
 
     private func requestConversationList() {
         shouldRequestConversationListOnConnect = false
-        conversationListStore.setState(.loading)
+        state = .loading
         let requestId = UUID()
         pendingConversationListRequestId = requestId
         scheduleConversationListTimeout(for: requestId)
@@ -187,7 +131,7 @@ final class ChatListService: ObservableObject {
             await MainActor.run {
                 guard self.pendingConversationListRequestId == requestId else { return }
                 self.pendingConversationListRequestId = nil
-                self.conversationListStore.setState(.error("Failed to load chats. Please try again."))
+                self.state = .error("Failed to load chats. Please try again.")
                 self.hasLoadedConversationList = false
             }
         }

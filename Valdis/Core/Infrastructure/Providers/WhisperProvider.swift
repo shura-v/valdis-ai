@@ -40,14 +40,14 @@ final class WhisperProvider: STTProvider {
     func download(
         variant: String,
         useBackgroundSession: Bool = false,
-        onProgress: @MainActor @escaping @Sendable (Progress) -> Void
+        onProgress: @MainActor @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
         try await WhisperKit.download(
             variant: variant,
             useBackgroundSession: useBackgroundSession,
         ) { progress in
             Task { @MainActor in
-                onProgress(progress)
+                onProgress(progress.fractionCompleted)
             }
         }
     }

@@ -9,18 +9,19 @@ import Foundation
 
 /// Facade/Router for LLM operations used by view-models.
 /// Centralizes provider construction, lightweight caching and error normalization.
+
 protocol STTFacadeType: Sendable {
     init(kind: ProviderKind, baseURL: String, keychainRef: String, credentials: String)
     func loadModelSupport() async -> STTModelSupport
     func download(
         variant: String,
         useBackgroundSession: Bool,
-        onProgress: @MainActor @escaping @Sendable (Progress) -> Void
+        onProgress: @MainActor @escaping @Sendable (Double) -> Void
     ) async throws -> URL
 }
 
 /// Thread-safe facade with tiny in-memory cache (to avoid spamming list endpoints during UI updates).
-actor STTFacade: STTFacadeType {
+struct STTFacade: STTFacadeType {
     let provider: STTProvider
 
     init(kind: ProviderKind, baseURL: String, keychainRef: String = "", credentials: String = "") {
@@ -38,7 +39,7 @@ actor STTFacade: STTFacadeType {
     func download(
         variant: String,
         useBackgroundSession: Bool,
-        onProgress: @escaping @MainActor @Sendable (Progress) -> Void
+        onProgress: @escaping @MainActor @Sendable (Double) -> Void
     ) async throws -> URL {
         try await provider.download(variant: variant, useBackgroundSession: useBackgroundSession, onProgress: onProgress)
     }

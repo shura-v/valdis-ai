@@ -81,3 +81,17 @@ public extension Message {
         )
     }
 }
+
+public extension MessageSnapshot {
+    func toModel() -> Message {
+        Message(
+            id: id,
+            conversationId: conversationId,
+            seq: seq,
+            role: role,
+            text: text,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+    }
+}
