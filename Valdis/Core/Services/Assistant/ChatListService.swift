@@ -10,6 +10,8 @@ import Foundation
 
 @MainActor
 final class ChatListService: ObservableObject {
+    // NOTE: Сервис пока напрямую владеет RealtimeAgent. После появления ConversationDirectoryClient
+    // он станет зависеть от него, чтобы поддерживать альтернативные транспорты (iCloud, peer-to-peer, оффлайн).
     private let agent: RealtimeAgent
     private var pendingConversationListRequestId: UUID?
     private var shouldRequestConversationListOnConnect = false
