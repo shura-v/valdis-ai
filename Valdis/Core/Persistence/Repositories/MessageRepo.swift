@@ -124,6 +124,31 @@ actor MessageRepo {
         return nil
     }
 
+    func highestAcknowledgedSequence(
+        conversationId: UUID,
+        excluding pendingMessageIds: Set<UUID>
+    ) async throws -> Int? {
+        var fetch = FetchDescriptor<Message>(
+            predicate: #Predicate { $0.conversationId == conversationId },
+            sortBy: [
+                SortDescriptor(\.seq, order: .reverse),
+                SortDescriptor(\.createdAt, order: .reverse),
+                SortDescriptor(\.id, order: .reverse)
+            ]
+        )
+        var records = try modelContext.fetch(fetch)
+        if records.contains(where: { $0.seq == 0 }) {
+            records = try assignSequences(conversationId: conversationId)
+        }
+        records.sort(by: Self.compareBySequence)
+        for message in records.reversed() {
+            if pendingMessageIds.contains(message.id) == false {
+                return message.seq
+            }
+        }
+        return nil
+    }
+
     func deleteConversation(_ id: UUID) async throws {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == id })
         let messages = try modelContext.fetch(fetch)

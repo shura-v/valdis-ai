@@ -11,6 +11,12 @@ struct ChatConversationStatusIndicator: View {
             switch conversationState {
             case .idle:
                 EmptyView()
+            case .sending:
+                indicatorRow(
+                    text: "Sending…",
+                    color: .secondary,
+                    showsSpinner: true
+                )
             case .streaming:
                 indicatorRow(
                     text: "\(AppEnvironment.shared.appName) is thinking...",

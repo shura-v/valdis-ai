@@ -11,7 +11,6 @@ struct MainView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var chatConversationService: ChatConversationService
-    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
     @EnvironmentObject private var healthCheck: SetupHealthCheck
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -175,7 +174,7 @@ struct MainView: View {
     // MARK: - Computed Properties
 
     private var hasActiveConversation: Bool {
-        conversationStore.currentConversationId != nil
+        chatConversationService.currentConversationId != nil
     }
 
     // MARK: - Helper Methods

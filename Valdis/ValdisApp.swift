@@ -18,8 +18,6 @@ struct ValdisApp: App {
     @StateObject private var router: AppRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
     @StateObject private var setupPresentation = SetupPresentationController()
-    @StateObject private var conversationStore: ChatConversationService.ConversationStore
-    @StateObject private var conversationListStore: ChatListService.ConversationListStore
     @StateObject private var composerStore: ChatConversationService.ComposerStore
     @StateObject private var chatListService: ChatListService
     @StateObject private var chatConversationService: ChatConversationService
@@ -81,22 +79,11 @@ struct ValdisApp: App {
             let healthCheck = SetupHealthCheck(deps: appDeps, selection: selection, setupService: setupService)
             _setupHealthCheck = StateObject(wrappedValue: healthCheck)
 
-            let conversationStore = ChatConversationService.ConversationStore(
-                conversationRepo: appDeps.conversations,
-                messageRepo: appDeps.messages,
-                settings: appDeps.settings
-            )
-            _conversationStore = StateObject(wrappedValue: conversationStore)
-
-            let conversationListStore = ChatListService.ConversationListStore()
-            _conversationListStore = StateObject(wrappedValue: conversationListStore)
-
             let composerStore = ChatConversationService.ComposerStore()
             _composerStore = StateObject(wrappedValue: composerStore)
 
             let chatListService = ChatListService(
-                agent: realtimeAgent,
-                conversationListStore: conversationListStore
+                agent: realtimeAgent
             )
             _chatListService = StateObject(wrappedValue: chatListService)
 
@@ -104,9 +91,9 @@ struct ValdisApp: App {
                 agent: realtimeAgent,
                 conversationRepo: appDeps.conversations,
                 messageRepo: appDeps.messages,
-                conversationStore: conversationStore,
                 chatListService: chatListService,
-                selection: selection
+                selection: selection,
+                settings: appDeps.settings
             )
             _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
@@ -196,8 +183,6 @@ struct ValdisApp: App {
         .environmentObject(setupHealthCheck)
         .environmentObject(chatConversationService)
         .environmentObject(chatListService)
-        .environmentObject(conversationStore)
-        .environmentObject(conversationListStore)
         .environmentObject(composerStore)
         .environmentObject(setupService)
         .environmentObject(selection)

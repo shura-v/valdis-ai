@@ -11,8 +11,6 @@ struct ChatInterfaceView: View {
     @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
-    @EnvironmentObject private var conversationStore: ChatConversationService.ConversationStore
-    @EnvironmentObject private var conversationListStore: ChatListService.ConversationListStore
     @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
 
     var body: some View {
@@ -39,7 +37,7 @@ struct ChatInterfaceView: View {
 
     private var textInteractionView: some View {
         VStack(spacing: 0) {
-            let hasActiveConversation = conversationStore.currentConversationId != nil
+            let hasActiveConversation = chatConversationService.currentConversationId != nil
             if hasActiveConversation {
                 conversationContent
             }
@@ -65,10 +63,10 @@ struct ChatInterfaceView: View {
     private var conversationContent: some View {
         GeometryReader { geometry in
             Group {
-                if let conversationId = conversationStore.currentConversationId {
+                if let conversationId = chatConversationService.currentConversationId {
                     ChatConversationDataView(
                         conversationId: conversationId,
-                        assistantState: conversationStore.state,
+                        assistantState: chatConversationService.state,
                         availableWidth: geometry.size.width,
                         availableHeight: geometry.size.height,
                         onRetry: chatConversationService.retryActiveInference

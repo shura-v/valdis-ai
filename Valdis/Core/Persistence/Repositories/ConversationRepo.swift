@@ -166,8 +166,12 @@ actor ConversationRepo {
 
     public func resetStreamingStates() async throws {
         let streamingStateRaw = ConversationStateCase.streaming.rawValue
+        let sendingStateRaw = ConversationStateCase.sending.rawValue
         let fetch = FetchDescriptor<Conversation>(
-            predicate: #Predicate { $0.stateRaw == streamingStateRaw && $0.isDeleted == false }
+            predicate: #Predicate {
+                $0.isDeleted == false &&
+                    ($0.stateRaw == streamingStateRaw || $0.stateRaw == sendingStateRaw)
+            }
         )
         let conversations = try modelContext.fetch(fetch)
         guard conversations.isEmpty == false else { return }

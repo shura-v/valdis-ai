@@ -7,7 +7,7 @@
 import SwiftUI
 
 struct ChatListRow: View {
-    let conversation: ChatListService.ConversationSummary
+    let conversation: Conversation
     let onRename: () -> Void
     let onDelete: () -> Void
 

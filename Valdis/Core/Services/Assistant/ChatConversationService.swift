@@ -5,28 +5,18 @@
 //  Created by super on 21.09.2025.
 //
 
-import SwiftUI
 import Combine
 import Foundation
 import Logging
+import SwiftUI
 
 @MainActor
 final class ChatConversationService: ObservableObject {
-    private let conversationStore: ConversationStore
-    private let chatListService: ChatListService
-    private let selection: SelectionContext
-    private let conversationRepo: ConversationRepo
-    private let messageRepo: MessageRepo
-    private let log: Logger
-    private var persistenceTask: Task<Void, Never>?
-
-    var state: State { conversationStore.state }
-    var currentConversationId: UUID? { conversationStore.currentConversationId }
-    var messages: [MessageSnapshot] { conversationStore.messages }
-    var conversationState: ConversationState { conversationStore.conversationState }
-
-    private let agent: RealtimeAgent
-    private var hasRequestedPrimarySync = false
+    enum State: Equatable {
+        case idle
+        case loading
+        case error(String)
+    }
 
     private struct PendingHistoryRequest {
         let id: UUID
@@ -40,126 +30,167 @@ final class ChatConversationService: ObservableObject {
         let order: Int
     }
 
+    @Published private(set) var state: State = .idle
+    @Published private(set) var currentConversationId: UUID? {
+        didSet {
+            if settings.activeConversationId != currentConversationId {
+                settings.activeConversationId = currentConversationId
+            }
+        }
+    }
+
+    private let agent: RealtimeAgent
+    private let conversationRepo: ConversationRepo
+    private let messageRepo: MessageRepo
+    private let chatListService: ChatListService
+    private let selection: SelectionContext
+    private let settings: AppSettings
+    private let log: Logger
+
+    private var hasRequestedPrimarySync = false
+    private var persistenceTask: Task<Void, Never>?
     private var pendingHistoryRequest: PendingHistoryRequest?
     private var pendingConversationCreations: Set<UUID> = []
     private var outgoingMessageBuffer: [UUID: BufferedMessage] = [:]
     private var outgoingMessageBufferSequence = 0
     private var shouldFlushBufferAfterHistory = false
+
     init(
         agent: RealtimeAgent,
         conversationRepo: ConversationRepo,
         messageRepo: MessageRepo,
-        conversationStore: ConversationStore,
         chatListService: ChatListService,
-        selection: SelectionContext
+        selection: SelectionContext,
+        settings: AppSettings
     ) {
         self.agent = agent
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
-        self.conversationStore = conversationStore
         self.chatListService = chatListService
         self.selection = selection
-        let logger = Logger(label: "ChatConversationService")
-        self.log = logger
+        self.settings = settings
+        self.log = Logger(label: "ChatConversationService")
+        self.currentConversationId = settings.activeConversationId
+    }
+
+    deinit {
+        persistenceTask?.cancel()
     }
 
     func setConversationId(_ id: UUID?) {
-        guard id != conversationStore.currentConversationId else { return }
-
-        conversationStore.clearMessages()
-        conversationStore.setCurrentConversationId(id)
+        guard id != currentConversationId else { return }
+        currentConversationId = id
+        pendingHistoryRequest = nil
+        shouldFlushBufferAfterHistory = false
 
         if let id {
-            conversationStore.setState(.loading)
-            conversationStore.setConversationState(.idle)
+            state = .loading
             subscribe(to: id, after: nil)
             requestHistory(for: id)
         } else {
-            conversationStore.setState(.idle)
-            conversationStore.setConversationState(.idle)
+            state = .idle
             sendConversationSubscribe(conversationId: nil, after: nil)
         }
     }
 
     func sendText(_ text: String) {
-        let userMessageId = UUID()
+        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalized.isEmpty == false else { return }
+
         let now = Date()
-        var conversationId = conversationStore.currentConversationId
-        if conversationId == nil {
+        let messageId = UUID()
+        var targetConversationId = currentConversationId
+
+        if targetConversationId == nil {
             let newConversationId = UUID()
-            conversationStore.clearMessages()
-            conversationStore.setCurrentConversationId(newConversationId)
-            conversationStore.setState(.idle)
-            conversationStore.setConversationState(.idle)
-            conversationId = newConversationId
+            currentConversationId = newConversationId
+            pendingConversationCreations.insert(newConversationId)
+            enqueuePersistenceWork { [conversationRepo, log] in
+                do {
+                    try await conversationRepo.create(
+                        id: newConversationId,
+                        title: nil,
+                        createdAt: now,
+                        state: .sending
+                    )
+                } catch {
+                    log.error("Failed to create conversation \(newConversationId): \(String(describing: error))")
+                }
+            }
             ensureConversationCreation(for: newConversationId)
+            targetConversationId = newConversationId
         }
 
-        guard let conversationId else { return }
+        guard let conversationId = targetConversationId else { return }
 
-        let snapshotConversationId = conversationId
-        let nextSeq = (conversationStore.messages.map(\.seq).max() ?? 0) + 1
-        let normalizedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard normalizedText.isEmpty == false else { return }
-
-        let messagePayload = ProviderResponseCreateEvent.Message(text: normalizedText, id: userMessageId)
-
-        let userSnapshot = MessageSnapshot(
-            id: userMessageId,
-            conversationId: snapshotConversationId,
-            seq: nextSeq,
+        let payload = ProviderResponseCreateEvent.Message(text: normalized, id: messageId)
+        let model = Message(
+            id: messageId,
+            conversationId: conversationId,
+            seq: 0,
             role: .user,
-            text: messagePayload.text,
+            text: normalized,
             createdAt: now,
             updatedAt: now
         )
 
-        conversationStore.upsert(userSnapshot)
+        enqueuePersistenceWork { [messageRepo, log] in
+            do {
+                try await messageRepo.upsert(model)
+            } catch {
+                log.error("Failed to persist user message \(model.id): \(String(describing: error))")
+            }
+        }
 
-        chatListService.setState(.sending, for: conversationId)
+        markActivity(conversationId: conversationId, at: now)
+        updateConversationState(conversationId: conversationId, state: .sending)
 
-        storeBufferedMessage(messagePayload, conversationId: conversationId)
+        storeBufferedMessage(payload, conversationId: conversationId)
         flushBufferedMessages()
     }
 
     func retryActiveInference() {
         guard agent.connectionState == .connected else { return }
-        guard let conversationId = conversationStore.currentConversationId else { return }
+        guard let conversationId = currentConversationId else { return }
 
-        chatListService.setState(.sending, for: conversationId)
-
+        updateConversationState(conversationId: conversationId, state: .sending)
         flushBufferedMessages(forcingConversations: [conversationId])
     }
 
     func requestHistoryForCurrentConversation(shouldFlush: Bool) {
-        guard agent.connectionState == .connected else { return }
-        guard let conversationId = conversationStore.currentConversationId else {
+        guard agent.connectionState == .connected else {
             if shouldFlush {
                 flushBufferedMessages()
             }
             return
         }
-
+        guard let conversationId = currentConversationId else {
+            if shouldFlush {
+                flushBufferedMessages()
+            }
+            return
+        }
         guard pendingConversationCreations.contains(conversationId) == false else { return }
 
         shouldFlushBufferAfterHistory = shouldFlush
-        let lastAckedSeq = lastAcknowledgedSequence(for: conversationId)
-        subscribe(to: conversationId, after: lastAckedSeq)
-        if let pending = pendingHistoryRequest,
-           pending.conversationId == conversationId,
-           pending.fromSeq == lastAckedSeq {
-            return
+        Task { [weak self] in
+            guard let self else { return }
+            let lastAcked = await self.lastAcknowledgedSequence(for: conversationId)
+            await MainActor.run {
+                self.subscribe(to: conversationId, after: lastAcked)
+                if let pending = self.pendingHistoryRequest,
+                   pending.conversationId == conversationId,
+                   pending.fromSeq == lastAcked {
+                    return
+                }
+                self.requestHistory(for: conversationId, since: lastAcked)
+            }
         }
-        requestHistory(for: conversationId, since: lastAckedSeq)
     }
 
     private func requestHistory(for conversationId: UUID, since seq: Int? = nil) {
         let requestId = UUID()
-        pendingHistoryRequest = PendingHistoryRequest(
-            id: requestId,
-            conversationId: conversationId,
-            fromSeq: seq
-        )
+        pendingHistoryRequest = PendingHistoryRequest(id: requestId, conversationId: conversationId, fromSeq: seq)
         let event = ConversationHistoryRequestEvent(
             request_id: requestId,
             conversation_id: conversationId,
@@ -191,32 +222,20 @@ final class ChatConversationService: ObservableObject {
         agent.send(event: event)
     }
 
-    private func removeBufferedMessage(id: UUID) {
-        guard outgoingMessageBuffer.removeValue(forKey: id) != nil else { return }
-        flushBufferedMessages()
-    }
-
-    private func discardBufferedMessages(withIDs ids: some Sequence<UUID>) {
-        for id in ids {
-            outgoingMessageBuffer.removeValue(forKey: id)
-        }
-    }
-
     private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
         guard agent.connectionState == .connected else { return }
         var grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
-        for conversationId in forcedConversationIds {
-            if grouped[conversationId] == nil {
-                grouped[conversationId] = []
-            }
+        for conversationId in forcedConversationIds where grouped[conversationId] == nil {
+            grouped[conversationId] = []
         }
+
         for (conversationId, bufferedMessages) in grouped {
             guard pendingConversationCreations.contains(conversationId) == false else { continue }
             let messages = bufferedMessages
                 .sorted(by: { $0.order < $1.order })
                 .map(\.payload)
 
-            chatListService.setState(.sending, for: conversationId)
+            updateConversationState(conversationId: conversationId, state: .sending)
 
             let snapshot = selection.llm
             let model = snapshot?.resourceID ?? ""
@@ -231,22 +250,37 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private func lastAcknowledgedSequence(for conversationId: UUID) -> Int? {
+    private func removeBufferedMessage(id: UUID) {
+        guard outgoingMessageBuffer.removeValue(forKey: id) != nil else { return }
+        flushBufferedMessages()
+    }
+
+    private func discardBufferedMessages(withIDs ids: some Sequence<UUID>) {
+        for id in ids {
+            outgoingMessageBuffer.removeValue(forKey: id)
+        }
+    }
+
+    private func lastAcknowledgedSequence(for conversationId: UUID) async -> Int? {
         let pendingIds = Set(
             outgoingMessageBuffer
                 .values
                 .filter { $0.conversationId == conversationId }
                 .map { $0.payload.id }
         )
-        return conversationStore.messages
-            .filter { $0.conversationId == conversationId && pendingIds.contains($0.id) == false }
-            .map(\.seq)
-            .max()
+        do {
+            return try await messageRepo.highestAcknowledgedSequence(
+                conversationId: conversationId,
+                excluding: pendingIds
+            )
+        } catch {
+            log.error("Failed to fetch highest acknowledged sequence for \(conversationId): \(String(describing: error))")
+            return nil
+        }
     }
 
     func handleAgentOpened() {
         guard agent.connectionState == .connected else { return }
-
         startPrimarySyncIfNeeded()
         requestHistoryForCurrentConversation(shouldFlush: true)
         for conversationId in pendingConversationCreations {
@@ -255,7 +289,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     func handleAgentClosed() {
-        conversationStore.setState(.idle)
+        state = .idle
         pendingHistoryRequest = nil
         shouldFlushBufferAfterHistory = false
         chatListService.resetForDisconnect()
@@ -279,96 +313,72 @@ final class ChatConversationService: ObservableObject {
         case .conversationCreated:
             guard let created = event as? ConversationCreatedEvent else { return }
             chatListService.handleConversationCreated(created)
-            let conversationId = created.conversation_id
-            allowPersistence(for: [conversationId])
+            allowPersistence(for: [created.conversation_id])
             if let dto = created.conversation {
                 persistConversations([dto])
             }
-            let wasPendingCreation: Bool
-            if pendingConversationCreations.remove(conversationId) != nil {
-                wasPendingCreation = true
-                objectWillChange.send()
-            } else {
-                wasPendingCreation = false
-            }
-
+            let wasPendingCreation = pendingConversationCreations.remove(created.conversation_id) != nil
             if wasPendingCreation {
-                subscribe(to: conversationId, after: nil)
-                if conversationStore.currentConversationId == conversationId {
-                    conversationStore.setState(.idle)
-                }
-            } else if conversationStore.currentConversationId == nil
-                        || conversationStore.currentConversationId == conversationId {
-                conversationStore.setCurrentConversationId(conversationId)
-                conversationStore.setState(.loading)
-                subscribe(to: conversationId, after: nil)
-                requestHistory(for: conversationId)
+                objectWillChange.send()
             }
-
+            if wasPendingCreation {
+                if currentConversationId == created.conversation_id {
+                    state = .idle
+                } else if currentConversationId == nil {
+                    currentConversationId = created.conversation_id
+                    state = .idle
+                }
+                subscribe(to: created.conversation_id, after: nil)
+            } else if currentConversationId == nil || currentConversationId == created.conversation_id {
+                currentConversationId = created.conversation_id
+                state = .loading
+                subscribe(to: created.conversation_id, after: nil)
+                requestHistory(for: created.conversation_id)
+            }
             flushBufferedMessages()
         case .conversationUpdated:
             guard let updated = event as? ConversationUpdatedEvent else { return }
-            chatListService.handleConversationUpdated(updated)
             allowPersistence(for: [updated.conversation.id])
             persistConversations([updated.conversation])
-            if updated.conversation_id == conversationStore.currentConversationId {
-                conversationStore.setConversationState(updated.conversation.state)
-            }
         case .conversationHistoryResponse:
             guard let result = event as? ConversationHistoryResponseEvent else { return }
             guard let pending = pendingHistoryRequest, result.request_id == pending.id else { return }
             pendingHistoryRequest = nil
-            guard result.conversation_id == conversationStore.currentConversationId else { return }
+            guard result.conversation_id == currentConversationId else { return }
             persistMessages(result.messages)
-            let snapshots = result.messages
-                .map { $0.toSnapshot() }
-                .sorted(by: ConversationStore.compareMessages)
             let deliveredIDs = result.messages
                 .map(\.id)
                 .filter { outgoingMessageBuffer[$0] != nil }
             if deliveredIDs.isEmpty == false {
                 discardBufferedMessages(withIDs: deliveredIDs)
             }
-            if pending.fromSeq == nil {
-                conversationStore.replaceMessages(snapshots)
-            } else {
-                for message in snapshots {
-                    conversationStore.upsert(message)
-                }
-            }
-            if let lastAckedSeq = lastAcknowledgedSequence(for: result.conversation_id) {
-                subscribe(to: result.conversation_id, after: lastAckedSeq)
-            } else {
-                subscribe(to: result.conversation_id, after: nil)
-            }
-            conversationStore.setState(.idle)
-            conversationStore.setConversationState(.idle)
             if shouldFlushBufferAfterHistory {
                 shouldFlushBufferAfterHistory = false
                 flushBufferedMessages()
             }
+            state = .idle
         case .conversationMessageCreated:
             guard let created = event as? ConversationMessageCreatedEvent else { return }
             removeBufferedMessage(id: created.message.id)
-            chatListService.handleConversationMessageCreated(created)
             persistMessages([created.message])
-            guard created.conversation_id == conversationStore.currentConversationId else { return }
-            conversationStore.upsert(created.message.toSnapshot())
+            markActivity(conversationId: created.conversation_id, at: created.message.updated_at)
+        case .conversationMessageUpdated:
+            guard let updated = event as? ConversationMessageUpdatedEvent else { return }
+            persistMessages([updated.message])
+            markActivity(conversationId: updated.conversation_id, at: updated.message.updated_at)
         case .conversationMessageIgnored:
             guard let ignored = event as? ConversationMessageIgnoredEvent else { return }
             removeBufferedMessage(id: ignored.message_id)
-        case .conversationMessageUpdated:
-            guard let updated = event as? ConversationMessageUpdatedEvent else { return }
-            chatListService.handleConversationMessageUpdated(updated)
-            persistMessages([updated.message])
-            guard updated.conversation_id == conversationStore.currentConversationId else { return }
-            let message = updated.message.toSnapshot()
-            conversationStore.upsert(message)
         case .conversationDeleted:
             guard let deleted = event as? ConversationDeletedEvent else { return }
             chatListService.handleConversationDeleted(deleted.conversation_id)
             handleConversationDeleted(deleted.conversation_id)
             deleteConversationData(deleted.conversation_id)
+        case .conversationListResponse:
+            guard let result = event as? ConversationListResponseEvent else { return }
+            chatListService.handleConversationListResponse(result)
+            allowPersistence(for: result.conversations.map(\.id))
+            persistConversations(result.conversations)
         case .error:
             guard let err = event as? ErrorEvent else { return }
             if chatListService.handleConversationListError(err) {
@@ -380,9 +390,8 @@ final class ChatConversationService: ObservableObject {
                requestId == pending.id,
                err.error.details["type"] == RealtimeEventType.conversationHistoryRequest.rawValue {
                 pendingHistoryRequest = nil
-                if pending.conversationId == conversationStore.currentConversationId,
-                   conversationStore.state == .loading {
-                    conversationStore.setState(.error(err.error.humanMessage()))
+                if pending.conversationId == currentConversationId, state == .loading {
+                    state = .error(err.error.humanMessage())
                 }
                 if shouldFlushBufferAfterHistory {
                     shouldFlushBufferAfterHistory = false
@@ -398,39 +407,28 @@ final class ChatConversationService: ObservableObject {
                     objectWillChange.send()
                 }
                 outgoingMessageBuffer = outgoingMessageBuffer.filter { $0.value.conversationId != conversationId }
-                chatListService.setState(.idle, for: conversationId)
-                if conversationStore.currentConversationId == conversationId {
-                    conversationStore.setConversationState(.error(err.error.humanMessage()))
+                updateConversationState(conversationId: conversationId, state: .error(err.error.humanMessage()))
+                if currentConversationId == conversationId {
+                    state = .error(err.error.humanMessage())
                 }
                 return
             }
-            if conversationStore.state == .loading {
-                conversationStore.setState(.error(err.error.humanMessage()))
+            if state == .loading {
+                state = .error(err.error.humanMessage())
             }
-        case .conversationListResponse:
-            guard let result = event as? ConversationListResponseEvent else { return }
-            chatListService.handleConversationListResponse(result)
-            allowPersistence(for: result.conversations.map(\.id))
-            persistConversations(result.conversations)
         default:
             break
         }
     }
 
     private func handleConversationDeleted(_ id: UUID) {
-        outgoingMessageBuffer = outgoingMessageBuffer.filter { _, buffered in
-            buffered.conversationId != id
-        }
-
+        outgoingMessageBuffer = outgoingMessageBuffer.filter { $0.value.conversationId != id }
         if pendingConversationCreations.remove(id) != nil {
             objectWillChange.send()
         }
-
-        if conversationStore.currentConversationId == id {
-            conversationStore.setCurrentConversationId(nil)
-            conversationStore.clearMessages()
-            conversationStore.setState(.idle)
-            conversationStore.setConversationState(.idle)
+        if currentConversationId == id {
+            currentConversationId = nil
+            state = .idle
         }
     }
 
@@ -442,7 +440,7 @@ final class ChatConversationService: ObservableObject {
 
     private func persistConversations(_ dtos: [ConversationDTO]) {
         guard dtos.isEmpty == false else { return }
-        enqueuePersistenceWork { [conversationRepo, log = self.log] in
+        enqueuePersistenceWork { [conversationRepo, log] in
             do {
                 try await conversationRepo.importConversations(dtos)
             } catch {
@@ -453,7 +451,7 @@ final class ChatConversationService: ObservableObject {
 
     private func persistMessages(_ dtos: [MessageDTO]) {
         guard dtos.isEmpty == false else { return }
-        enqueuePersistenceWork { [messageRepo, log = self.log, dtos] in
+        enqueuePersistenceWork { [messageRepo, log, dtos] in
             do {
                 try await messageRepo.importMessages(dtos)
             } catch {
@@ -463,7 +461,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func deleteConversationData(_ id: UUID) {
-        enqueuePersistenceWork { [conversationRepo, log = self.log] in
+        enqueuePersistenceWork { [conversationRepo, log] in
             do {
                 _ = try await conversationRepo.delete(id)
             } catch {
@@ -474,11 +472,31 @@ final class ChatConversationService: ObservableObject {
 
     private func allowPersistence(for ids: [UUID]) {
         guard ids.isEmpty == false else { return }
-        enqueuePersistenceWork { [conversationRepo, log = self.log] in
+        enqueuePersistenceWork { [conversationRepo, log] in
             do {
                 try await conversationRepo.setDeletionState(false, for: ids)
             } catch {
                 log.error("Failed to clear deletion state for conversations \(ids): \(String(describing: error))")
+            }
+        }
+    }
+
+    private func markActivity(conversationId: UUID, at date: Date) {
+        enqueuePersistenceWork { [conversationRepo, log] in
+            do {
+                try await conversationRepo.markActivity(conversationId: conversationId, at: date)
+            } catch {
+                log.error("Failed to mark activity for conversation \(conversationId): \(String(describing: error))")
+            }
+        }
+    }
+
+    private func updateConversationState(conversationId: UUID, state: ConversationState) {
+        enqueuePersistenceWork { [conversationRepo, log] in
+            do {
+                try await conversationRepo.updateState(conversationId: conversationId, state: state)
+            } catch {
+                log.error("Failed to update state for conversation \(conversationId): \(String(describing: error))")
             }
         }
     }
