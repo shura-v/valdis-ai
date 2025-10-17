@@ -33,7 +33,7 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private let agent: RealtimeAgent
+    private let llmProvider: any ServerBackedLLMProviderType
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
     private let chatListService: ChatListService
@@ -50,14 +50,14 @@ final class ChatConversationService: ObservableObject {
     private var shouldFlushBufferAfterHistory = false
 
     init(
-        agent: RealtimeAgent,
+        llmProvider: any ServerBackedLLMProviderType,
         conversationRepo: ConversationRepo,
         messageRepo: MessageRepo,
         chatListService: ChatListService,
         selection: SelectionContext,
         settings: AppSettings
     ) {
-        self.agent = agent
+        self.llmProvider = llmProvider
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
         self.chatListService = chatListService
@@ -146,7 +146,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     func retryActiveInference() {
-        guard agent.connectionState == .connected else { return }
+        guard llmProvider.connectionState == .connected else { return }
         guard let conversationId = currentConversationId else { return }
 
         updateConversationState(conversationId: conversationId, state: .sending)
@@ -154,7 +154,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     func requestHistoryForCurrentConversation(shouldFlush: Bool) {
-        guard agent.connectionState == .connected else {
+        guard llmProvider.connectionState == .connected else {
             if shouldFlush {
                 flushBufferedMessages()
             }
@@ -187,12 +187,11 @@ final class ChatConversationService: ObservableObject {
     private func requestHistory(for conversationId: UUID, since seq: Int? = nil) {
         let requestId = UUID()
         pendingHistoryRequest = PendingHistoryRequest(id: requestId, conversationId: conversationId, fromSeq: seq)
-        let event = ConversationHistoryRequestEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            since_seq: seq
+        llmProvider.sendConversationHistoryRequest(
+            requestId: requestId,
+            conversationId: conversationId,
+            since: seq
         )
-        agent.send(event: event)
     }
 
     private func storeBufferedMessage(_ message: ProviderResponseCreateEvent.Message, conversationId: UUID) {
@@ -209,17 +208,16 @@ final class ChatConversationService: ObservableObject {
         if inserted {
             objectWillChange.send()
         }
-        guard agent.connectionState == .connected else { return }
+        guard llmProvider.connectionState == .connected else { return }
         sendConversationCreate(conversationId: conversationId)
     }
 
     private func sendConversationCreate(conversationId: UUID) {
-        let event = ConversationCreateEvent(conversation_id: conversationId)
-        agent.send(event: event)
+        llmProvider.sendConversationCreate(conversationId: conversationId)
     }
 
     private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
-        guard agent.connectionState == .connected else { return }
+        guard llmProvider.connectionState == .connected else { return }
         var grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
         for conversationId in forcedConversationIds where grouped[conversationId] == nil {
             grouped[conversationId] = []
@@ -236,13 +234,12 @@ final class ChatConversationService: ObservableObject {
             let snapshot = selection.llm
             let model = snapshot?.resourceID ?? ""
             let params = snapshot?.params
-            let event = ProviderResponseCreateEvent(
-                conversation_id: conversationId,
+            llmProvider.sendProviderResponse(
+                conversationId: conversationId,
                 messages: messages,
                 model: model,
                 params: params
             )
-            agent.send(event: event)
         }
     }
 
@@ -276,7 +273,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     func handleAgentOpened() {
-        guard agent.connectionState == .connected else { return }
+        guard llmProvider.connectionState == .connected else { return }
         startPrimarySyncIfNeeded()
         requestHistoryForCurrentConversation(shouldFlush: true)
         for conversationId in pendingConversationCreations {
@@ -297,11 +294,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func sendConversationSubscribe(conversationId: UUID?, after: Int?) {
-        let event = ConversationSubscribeEvent(
-            conversation_id: conversationId,
-            after_seq: after
-        )
-        agent.send(event: event)
+        llmProvider.sendConversationSubscribe(conversationId: conversationId, after: after)
     }
 
     func handleAgentEvent(_ event: RealtimeEvent) {

@@ -87,8 +87,15 @@ struct ValdisApp: App {
             )
             _chatListService = StateObject(wrappedValue: chatListService)
 
-            let chatConversationService = ChatConversationService(
+            let serverBackedProvider = ServerBackedLLMProvider(
                 agent: realtimeAgent,
+                conversationRepo: appDeps.conversations,
+                messageRepo: appDeps.messages,
+                eventEncoder: DefaultEventEncoder()
+            )
+
+            let chatConversationService = ChatConversationService(
+                llmProvider: serverBackedProvider,
                 conversationRepo: appDeps.conversations,
                 messageRepo: appDeps.messages,
                 chatListService: chatListService,
