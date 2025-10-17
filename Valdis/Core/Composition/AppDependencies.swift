@@ -11,10 +11,17 @@ import SwiftData
 /// Unified application dependency container.
 /// Holds services/repositories and facade factories.
 
+struct RealtimeDependencies {
+    let clientHub: ClientHub
+    let socketStore: SocketStore
+    let context: LLMProviderRealtimeContext
+}
+
 final class AppDependencies: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
     let settings: AppSettings
+    var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
@@ -31,7 +38,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
 
-    @MainActor
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
         if selection.llmProvider == nil {
             let connection: ConnectionType
@@ -83,23 +89,36 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         }
     }
 
-    func makeLLMFacade(for instance: ProviderInstance) -> LLMFacadeType {
-        LLMFacade(
+    func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
+        if let override = llmProviderFactoryOverride {
+            return try override(instance)
+        }
+        return try ProviderFactory.makeLLM(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
     }
 
-    func makeLLMFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "")
-        -> LLMFacadeType
-    {
-        LLMFacade(
-            kind: kind,
-            baseURL: baseURL,
-            keychainRef: keychainRef,
-            credentials: credentials
-        )
+    func makeLLMProvider(
+        kind: ProviderKind,
+        baseURL: String = "",
+        keychainRef: String = "",
+        credentials: String = ""
+    ) throws -> any LLMProvider {
+        if credentials.isEmpty {
+            return try ProviderFactory.makeLLM(
+                kind: kind,
+                baseURL: baseURL,
+                keychainRef: keychainRef
+            )
+        } else {
+            return try ProviderFactory.makeLLM(
+                kind: kind,
+                baseURL: baseURL,
+                credentials: credentials
+            )
+        }
     }
 
     // MARK: - STT Facade
@@ -125,9 +144,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         )
     }
 
-    // MARK: - TTS Facade
-    @MainActor
-    func makeTTSFacade(for instance: ProviderInstance) async -> TTSFacadeType {
+    func makeTTSFacade(for instance: ProviderInstance) -> TTSFacadeType {
         TTSFacade(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
@@ -136,13 +153,12 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         )
     }
 
-    @MainActor
     func makeTTSFacade(
         kind: ProviderKind,
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String = ""
-    ) async -> TTSFacadeType {
+    )  -> TTSFacadeType {
         TTSFacade(
             kind: kind,
             baseURL: baseURL,
@@ -151,16 +167,15 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         )
     }
 
-    @MainActor
     func acquireCurrentLLM(from selection: SelectionContext) -> (
-        facade: any LLMFacadeType, RoleSelectionSnapshot<LLMParams>
+        provider: any LLMProvider, RoleSelectionSnapshot<LLMParams>
     )? {
         guard let llmProviderSel = selection.llm, let inst = selection.llmProvider
         else { return nil }
-        return (makeLLMFacade(for: inst), llmProviderSel)
+        guard let provider = try? makeLLMProvider(for: inst) else { return nil }
+        return (provider, llmProviderSel)
     }
 
-    @MainActor
     func acquireCurrentSTT(from selection: SelectionContext) -> (
         facade: any STTFacadeType, RoleSelectionSnapshot<STTParams>
     )? {
@@ -169,13 +184,12 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         return (makeSTTFacade(for: inst), sttSel)
     }
 
-    @MainActor
-    func acquireCurrentTTS(from selection: SelectionContext) async -> (
+    func acquireCurrentTTS(from selection: SelectionContext) -> (
         facade: any TTSFacadeType, RoleSelectionSnapshot<TTSParams>
     )? {
         guard let ttsSel = selection.tts, let inst = selection.ttsProvider
         else { return nil }
-        return (await makeTTSFacade(for: inst), ttsSel)
+        return (makeTTSFacade(for: inst), ttsSel)
     }
 
     // MARK: - Apply & remember (single entry point for UI)
@@ -188,7 +202,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     ///   - params: If `nil` — do not change parameters; otherwise repositories will JSON-encode them.
     ///   - clearParams: If `true` — clear parameters (empty JSON), regardless of `params`.
 
-    @MainActor
     func applySelection(
         capability: Capability,
         providerKind: ProviderKind,

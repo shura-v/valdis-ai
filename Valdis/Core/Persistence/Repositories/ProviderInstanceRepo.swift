@@ -14,7 +14,7 @@ actor ProviderInstanceRepo {
         let fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         return (try? modelContext.fetch(fd))?.first
     }
-    
+
     func getKind(id: UUID) -> ProviderKind? {
         return get(id: id)?.providerKind
     }
