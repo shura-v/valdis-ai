@@ -7,26 +7,12 @@
 
 import Foundation
 
-protocol ConversationRepository: Sendable {
-    func snapshot(_ id: UUID) async throws -> ConversationSnapshot?
-    func markActivity(conversationId: UUID, at date: Date) async throws
-    func updateState(conversationId: UUID, state: ConversationState) async throws
-}
-
-protocol MessageRepository: Sendable {
-    func getSnapshot(_ id: UUID) async throws -> MessageSnapshot?
-    func insert(_ value: MessageSnapshot) async throws
-}
-
-protocol GraphRunning: Sendable {
-    func run(runId: String, conversationId: UUID, model: String, params: LLMParams?) async throws -> String
-}
 
 struct LLMProviderRealtimeContext {
-    let conversationRepo: any ConversationRepository
-    let messageRepo: any MessageRepository
+    let conversationRepo: ConversationRepo
+    let messageRepo: MessageRepo
     let inferenceStore: InferenceContextStore
-    let graphRunner: any GraphRunning
+    let graphRunner: GraphRunner
     let uuidGenerator: UUIDGenerator
     let dateProvider: DateProvider
     let eventEmitter: any RealtimeEventEmitting

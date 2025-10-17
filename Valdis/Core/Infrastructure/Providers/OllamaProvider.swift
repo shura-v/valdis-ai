@@ -396,7 +396,7 @@ final class OllamaProvider: LLMProvider {
         inferenceId: UUID,
         model: String,
         params: LLMParams?,
-        graphRunner: any GraphRunning
+        graphRunner: GraphRunner
     ) async throws -> String {
         try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask {
@@ -494,7 +494,3 @@ final class OllamaProvider: LLMProvider {
 }
 
 private struct InferenceTimeoutError: Error {}
-
-extension ConversationRepo: ConversationRepository {}
-extension MessageRepo: MessageRepository {}
-extension GraphRunner: GraphRunning {}
