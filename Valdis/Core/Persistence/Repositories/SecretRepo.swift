@@ -9,7 +9,7 @@ import Foundation
 
 enum KeychainError: Error { case unexpectedStatus(OSStatus) }
 
-final class SecretRepo {
+final class SecretRepo: @unchecked Sendable {
     /// Сервис (scoping) для записей Keychain — используем bundle id приложения.
     static let shared = SecretRepo()
 

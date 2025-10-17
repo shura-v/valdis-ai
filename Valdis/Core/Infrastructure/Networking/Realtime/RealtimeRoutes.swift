@@ -111,7 +111,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         let now = Date()
         logger.debug("[ConversationCreate] Handling creation request for \(event.conversation_id.uuidString)")
         do {
-            if try await deps.conversations.find(event.conversation_id) == nil {
+            if try await deps.conversations.snapshot(event.conversation_id) == nil {
                 logger.debug("[ConversationCreate] Creating new conversation record")
                 try await deps.conversations.create(
                     id: event.conversation_id,
@@ -157,7 +157,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         do {
             let conversationId = event.conversation_id
-            guard let conversation = try await deps.conversations.find(conversationId) else {
+            guard let conversation = try await deps.conversations.snapshot(conversationId) else {
                 logger.error("[ProviderResponse] Conversation \(conversationId.uuidString) not found")
                 await sendError(
                     msg: "Conversation not found",
@@ -190,7 +190,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             try await deps.conversations.markActivity(conversationId: conversationId, at: now)
 
             var ignoredMessageIds: [UUID] = []
-            var createdMessages: [Message] = []
+            var createdMessages: [MessageSnapshot] = []
             var offset: TimeInterval = 0
 
             logger.debug("[ProviderResponse] Processing \(event.messages.count) message payloads for conversation \(conversationId.uuidString)")
@@ -213,9 +213,10 @@ final class RealtimeRoutes: @unchecked Sendable {
                 }
 
                 let createdAt = now.addingTimeInterval(offset)
-                let message = Message(
+                let message = MessageSnapshot(
                     id: payload.id,
                     conversationId: conversationId,
+                    seq: 0,
                     role: .user,
                     text: trimmed,
                     createdAt: createdAt,
@@ -247,7 +248,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 }
             } else {
                 logger.debug("[ProviderResponse] Broadcasting \(createdMessages.count) ConversationMessageCreated events")
-                let userDTOs = createdMessages.map { MessageDTO(snapshot: $0.toSnapshot()) }
+                let userDTOs = createdMessages.map { MessageDTO(snapshot: $0) }
                 for dto in userDTOs {
                     logger.debug("[ProviderResponse] Broadcasting ConversationMessageCreated for message \(dto.id.uuidString)")
                     try await sendConversationMessageCreated(dto, conversationId: conversationId, initiating: connectionId)
@@ -484,16 +485,17 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleInferenceSuccess(conversationId: UUID, inferenceId: UUID, text: String) async throws {
         let now = Date()
-        let assistantMessage = Message(
+        let assistantMessage = MessageSnapshot(
             id: UUID(),
             conversationId: conversationId,
+            seq: 0,
             role: .assistant,
             text: text,
             createdAt: now,
             updatedAt: now
         )
         try await deps.messages.insert(assistantMessage)
-        let dto = MessageDTO(snapshot: assistantMessage.toSnapshot())
+        let dto = MessageDTO(snapshot: assistantMessage)
         try await broadcast(event: ConversationMessageCreatedEvent(conversation_id: conversationId, message: dto), conversationId: conversationId)
         try await deps.conversations.markActivity(conversationId: conversationId, at: now)
         await applyConversationState(conversationId, state: .idle)

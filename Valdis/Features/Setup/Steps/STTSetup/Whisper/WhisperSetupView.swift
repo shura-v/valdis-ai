@@ -254,12 +254,15 @@ struct WhisperSetupView: View {
 
         hasAutoAppliedDefaultModel = true
 
-        await deps.applySelection(
-            capability: .stt,
-            providerKind: .whisper,
-            instanceId: snapshot.instanceId,
-            resourceID: model
-        )
+        Task { @MainActor in
+            await deps.applySelection(
+                capability: .stt,
+                providerKind: .whisper,
+                instanceId: snapshot.instanceId,
+                resourceID: model
+            )
+
+        }
     }
 
     @MainActor
@@ -275,7 +278,6 @@ struct WhisperSetupView: View {
         recomputeValidity(for: selectedModel)
     }
 
-    @MainActor
     private func recomputeValidity(for model: String?) {
         // Cancel any in-flight size computation to avoid piling up work during transitions
         validityTask?.cancel()
@@ -291,18 +293,19 @@ struct WhisperSetupView: View {
             return
         }
 
-        let deps = self.deps
-        
-        validityTask = Task.detached(priority: .utility) {
-            let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: modelID)
-            try? Task.checkCancellation()
-            let size = url?.size() ?? 0
-            try? Task.checkCancellation()
-            
-            await MainActor.run {
-                installedSize = size
-                let newValid = size > 0
-                isValid = newValid
+        // Resolve URL on the main actor via an explicit Task (avoid 'await' in a non-async func)
+        Task { @MainActor in
+            let localURL = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: modelID)
+
+            validityTask = Task.detached(priority: .utility) {
+                try? Task.checkCancellation()
+                let size = localURL?.size() ?? 0
+                try? Task.checkCancellation()
+
+                await MainActor.run {
+                    installedSize = size
+                    isValid = size > 0
+                }
             }
         }
     }
@@ -319,7 +322,6 @@ final class WhisperSetupViewModel: ObservableObject {
     @Published var statusText = "Idle"
     @Published var errorMessage: String? = nil
 
-    private var currentProgress: Progress?
     
     func start(deps: AppDependencies, variant: String) async -> Bool {
         guard !isDownloading else { return false }
@@ -327,7 +329,6 @@ final class WhisperSetupViewModel: ObservableObject {
 
         defer {
             isDownloading = false
-            currentProgress = nil
             fraction = nil
         }
 
@@ -338,19 +339,11 @@ final class WhisperSetupViewModel: ObservableObject {
             let localPath = try await whisper.download(
                 variant: variant,
                 useBackgroundSession: false,
-                onProgress: { [weak self] progress in
+                onProgress: { [weak self] fraction in
                     guard let self else { return }
-
-                    self.currentProgress = progress
-                    if progress.totalUnitCount > 0 {
-                        let frac = progress.fractionCompleted
-                        self.fraction = frac
-                        self.percentText = "\(Int(frac * 100))%"
-                        self.statusText = "Downloading… \(self.percentText)"
-                    } else {
-                        self.fraction = nil
-                        self.statusText = "Downloading…"
-                    }
+                    self.fraction = fraction
+                    self.percentText = "\(Int((fraction * 100).rounded()))%"
+                    self.statusText = "Downloading… \(self.percentText)"
                 }
             )
             await deps.installables.edit(capability: .stt, kind: .whisper, resourceID: variant, localPath: localPath)

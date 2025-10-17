@@ -54,7 +54,6 @@ private actor AppleTTSVoiceCatalog {
     }
 }
 
-private var synth = AVSpeechSynthesizer()
 
 final class AppleTTSProvider: TTSProvider {
     func listVoices() async throws -> [TTSVoice] {
@@ -82,6 +81,7 @@ final class AppleTTSProvider: TTSProvider {
             if let vol = p.volume { utt.volume = max(0.0, min(vol, 1.0)) }
         }
 
+        let synth = AVSpeechSynthesizer()
         let handle = AppleSynthPlayback(synthesizer: synth)
         synth.speak(utt)
         return handle

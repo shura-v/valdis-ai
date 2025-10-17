@@ -40,15 +40,13 @@ private struct _OverlayScrollbars: NSViewRepresentable {
     }
 }
 
+@MainActor
 private final class _OverlayStyleView: NSView {
     var autohide: Bool = true
     var style: NSScroller.Style = .overlay
     private var flashTimer: Timer?
+    private weak var targetScrollView: NSScrollView?
 
-    deinit {
-        flashTimer?.invalidate()
-    }
-    
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         applyOverlaySoon()
@@ -56,6 +54,16 @@ private final class _OverlayStyleView: NSView {
     override func viewDidMoveToSuperview() {
         super.viewDidMoveToSuperview()
         applyOverlaySoon()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        // When the view is detaching from any window, stop the timer on the main actor.
+        if newWindow == nil {
+            flashTimer?.invalidate()
+            flashTimer = nil
+            targetScrollView = nil
+        }
     }
 
     func applyOverlaySoon() {
@@ -67,16 +75,17 @@ private final class _OverlayStyleView: NSView {
         guard let sv = findScrollView() else { return }
         sv.scrollerStyle = style
         sv.autohidesScrollers = autohide
-        
+        targetScrollView = sv
         // Убиваем старый таймер если есть
         flashTimer?.invalidate()
-        
         if style == .overlay {
             sv.flashScrollers()
-            flashTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak sv] _ in
-                sv?.flashScrollers()
-            }
+            flashTimer = Timer.scheduledTimer(timeInterval: 0.25, target: self, selector: #selector(flashTick(_:)), userInfo: nil, repeats: true)
         }
+    }
+
+    @objc private func flashTick(_ timer: Timer) {
+        targetScrollView?.flashScrollers()
     }
 
     private func findScrollView() -> NSScrollView? {

@@ -8,6 +8,7 @@ import Vapor
 import Logging
 
 // Wraps Vapor server lifecycle. App calls only these methods.
+@MainActor
 final class RealtimeServerManager {
     private var app: Application?
     private let deps: AppDependencies
