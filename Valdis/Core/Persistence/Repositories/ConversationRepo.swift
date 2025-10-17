@@ -13,22 +13,22 @@ import SwiftData
 @ModelActor
 actor ConversationRepo {
     public func importConversation(_ dto: ConversationDTO) async throws {
-        try modelContext.transaction { context in
-            _ = try Self.apply(dto: dto, in: context)
-            if context.hasChanges {
-                try context.save()
+        try modelContext.transaction {
+            _ = try Self.apply(dto: dto, in: modelContext)
+            if modelContext.hasChanges {
+                try modelContext.save()
             }
         }
     }
 
     public func importConversations(_ dtos: [ConversationDTO]) async throws {
         guard dtos.isEmpty == false else { return }
-        try modelContext.transaction { context in
+        try modelContext.transaction {
             for dto in dtos {
-                _ = try Self.apply(dto: dto, in: context)
+                _ = try Self.apply(dto: dto, in: modelContext)
             }
-            if context.hasChanges {
-                try context.save()
+            if modelContext.hasChanges {
+                try modelContext.save()
             }
         }
     }
