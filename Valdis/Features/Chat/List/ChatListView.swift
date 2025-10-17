@@ -4,12 +4,15 @@ import SwiftUI
 struct ChatListView: View {
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
+    private static let sortDescriptors: [SortDescriptor<Conversation>] = [
+        SortDescriptor(\Conversation.lastActivityAt, order: .reverse),
+        SortDescriptor(\Conversation.createdAt, order: .reverse)
+    ]
+
+    private static let predicate = #Predicate<Conversation> { !$0.isDeleted }
     @Query(
-        filter: #Predicate { $0.isDeleted == false },
-        sort: [
-            SortDescriptor(\.lastActivityAt, order: .reverse),
-            SortDescriptor(\.createdAt, order: .reverse)
-        ]
+        filter: ChatListView.predicate,
+        sort: ChatListView.sortDescriptors
     ) private var conversations: [Conversation]
     @State private var renamingConversation: ConversationPresentation?
     @State private var deletingConversation: ConversationPresentation?

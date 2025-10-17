@@ -128,7 +128,7 @@ actor MessageRepo {
         conversationId: UUID,
         excluding pendingMessageIds: Set<UUID>
     ) async throws -> Int? {
-        var fetch = FetchDescriptor<Message>(
+        let fetch = FetchDescriptor<Message>(
             predicate: #Predicate { $0.conversationId == conversationId },
             sortBy: [
                 SortDescriptor(\.seq, order: .reverse),
