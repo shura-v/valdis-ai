@@ -15,6 +15,18 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
     let settings: AppSettings
+    var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
+
+    struct RealtimeDependencies {
+        let clientHub: ClientHub
+        let socketStore: SocketStore
+        let context: LLMProviderRealtimeContext
+    }
+
+    private var realtimeDependenciesStorage: RealtimeDependencies?
+    var realtimeDependencies: RealtimeDependencies? { realtimeDependenciesStorage }
+    private var realtimeRoutesStorage: RealtimeRoutes?
+    var realtimeRoutes: RealtimeRoutes? { realtimeRoutesStorage }
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
@@ -83,23 +95,36 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         }
     }
 
-    func makeLLMFacade(for instance: ProviderInstance) -> LLMFacadeType {
-        LLMFacade(
+    func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
+        if let override = llmProviderFactoryOverride {
+            return try override(instance)
+        }
+        return try ProviderFactory.makeLLM(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
     }
 
-    func makeLLMFacade(kind: ProviderKind, baseURL: String = "", keychainRef: String = "", credentials: String = "")
-        -> LLMFacadeType
-    {
-        LLMFacade(
-            kind: kind,
-            baseURL: baseURL,
-            keychainRef: keychainRef,
-            credentials: credentials
-        )
+    func makeLLMProvider(
+        kind: ProviderKind,
+        baseURL: String = "",
+        keychainRef: String = "",
+        credentials: String = ""
+    ) throws -> any LLMProvider {
+        if credentials.isEmpty {
+            return try ProviderFactory.makeLLM(
+                kind: kind,
+                baseURL: baseURL,
+                keychainRef: keychainRef
+            )
+        } else {
+            return try ProviderFactory.makeLLM(
+                kind: kind,
+                baseURL: baseURL,
+                credentials: credentials
+            )
+        }
     }
 
     // MARK: - STT Facade
@@ -153,11 +178,12 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
 
     @MainActor
     func acquireCurrentLLM(from selection: SelectionContext) -> (
-        facade: any LLMFacadeType, RoleSelectionSnapshot<LLMParams>
+        provider: any LLMProvider, RoleSelectionSnapshot<LLMParams>
     )? {
         guard let llmProviderSel = selection.llm, let inst = selection.llmProvider
         else { return nil }
-        return (makeLLMFacade(for: inst), llmProviderSel)
+        guard let provider = try? makeLLMProvider(for: inst) else { return nil }
+        return (provider, llmProviderSel)
     }
 
     @MainActor
@@ -221,5 +247,17 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 clearParams: clearParams
             )
         }
+    }
+
+    func configureRealtimeDependencies(_ configuration: RealtimeDependencies) {
+        realtimeDependenciesStorage = configuration
+    }
+
+    func makeRealtimeContext() -> LLMProviderRealtimeContext? {
+        realtimeDependenciesStorage?.context
+    }
+
+    func setRealtimeRoutes(_ routes: RealtimeRoutes) {
+        realtimeRoutesStorage = routes
     }
 }

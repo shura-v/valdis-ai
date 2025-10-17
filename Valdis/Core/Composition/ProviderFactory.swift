@@ -17,23 +17,29 @@ struct ProviderFactory {
         kind: ProviderKind,
         baseURL: String = "",
         keychainRef: String = ""
-    ) throws -> LLMProvider {
+    ) throws -> any LLMProvider {
         switch kind {
         case .ollama:
-            return try OllamaProvider(baseURL: baseURL, keychainRef: keychainRef)
+            return try OllamaProvider(
+                baseURL: baseURL,
+                keychainRef: keychainRef
+            )
         default:
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
         }
     }
-    
+
     static func makeLLM(
         kind: ProviderKind,
         baseURL: String = "",
         credentials: String
-    ) throws -> LLMProvider {
+    ) throws -> any LLMProvider {
         switch kind {
         case .ollama:
-            return try OllamaProvider(baseURL: baseURL, credentials: credentials)
+            return try OllamaProvider(
+                baseURL: baseURL,
+                credentials: credentials
+            )
         default:
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
         }

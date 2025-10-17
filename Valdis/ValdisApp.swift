@@ -97,7 +97,31 @@ struct ValdisApp: App {
             )
             _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
-            let realtimeServer = RealtimeServerManager(deps: appDeps, selection: selection)
+            let socketStore = SocketStore()
+            let clientHub = ClientHub()
+            let inferenceStore = InferenceContextStore()
+            let graphRunner = GraphRunner(deps: appDeps, selection: selection)
+            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settings: appDeps.settings)
+            let realtimeContext = LLMProviderRealtimeContext(
+                conversationRepo: appDeps.conversations,
+                messageRepo: appDeps.messages,
+                inferenceStore: inferenceStore,
+                graphRunner: graphRunner,
+                uuidGenerator: .live,
+                dateProvider: .live,
+                eventEmitter: eventEmitter
+            )
+            let realtimeDependencies = AppDependencies.RealtimeDependencies(
+                clientHub: clientHub,
+                socketStore: socketStore,
+                context: realtimeContext
+            )
+            appDeps.configureRealtimeDependencies(realtimeDependencies)
+
+            let realtimeRoutes = RealtimeRoutes(deps: appDeps, selection: selection)
+            appDeps.setRealtimeRoutes(realtimeRoutes)
+
+            let realtimeServer = RealtimeServerManager(routes: realtimeRoutes)
             self.realtimeServer = realtimeServer
 
             let environmentCoordinator = AppEnvironmentCoordinator(

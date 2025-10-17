@@ -11,16 +11,13 @@ import Logging
 @MainActor
 final class RealtimeServerManager {
     private var app: Application?
-    private let deps: AppDependencies
-    private let selection: SelectionContext
-    private lazy var graphRunner = GraphRunner(deps: deps, selection: selection)
+    private let routes: RealtimeRoutes
     private let log = Logger(label: "RealtimeServerManager")
 
     var isRunning: Bool { app != nil }
-   
-    init(deps: AppDependencies, selection: SelectionContext) {
-        self.deps = deps
-        self.selection = selection
+
+    init(routes: RealtimeRoutes) {
+        self.routes = routes
     }
 
     /// Start the embedded Vapor server on the given port.
@@ -50,11 +47,6 @@ final class RealtimeServerManager {
             app.http.server.configuration.hostname = "127.0.0.1" // loopback
             app.http.server.configuration.port = port
 
-            let routes = RealtimeRoutes(
-                deps: deps,
-                selection: selection,
-                graphRunner: graphRunner
-            )
             let server = RealtimeServer(app: app, routes: routes)
             try server.boot()
             try await app.startup()
