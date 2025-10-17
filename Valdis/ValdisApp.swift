@@ -111,16 +111,13 @@ struct ValdisApp: App {
                 dateProvider: .live,
                 eventEmitter: eventEmitter
             )
-            let realtimeDependencies = AppDependencies.RealtimeDependencies(
+            let realtimeDependencies = RealtimeDependencies(
                 clientHub: clientHub,
                 socketStore: socketStore,
                 context: realtimeContext
             )
-            appDeps.configureRealtimeDependencies(realtimeDependencies)
 
-            let realtimeRoutes = RealtimeRoutes(deps: appDeps, selection: selection)
-            appDeps.setRealtimeRoutes(realtimeRoutes)
-
+            let realtimeRoutes = RealtimeRoutes(deps: appDeps, realtimeDeps: realtimeDependencies, selection: selection)
             let realtimeServer = RealtimeServerManager(routes: realtimeRoutes)
             self.realtimeServer = realtimeServer
 

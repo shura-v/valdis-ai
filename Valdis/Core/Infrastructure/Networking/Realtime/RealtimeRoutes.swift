@@ -5,7 +5,7 @@ import Logging
 final class RealtimeRoutes: @unchecked Sendable {
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let realtime: AppDependencies.RealtimeDependencies
+    private let realtime: RealtimeDependencies
     private var realtimeContext: LLMProviderRealtimeContext { realtime.context }
     private var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
     private var inferenceStore: InferenceContextStore { realtime.context.inferenceStore }
@@ -16,14 +16,12 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     init(
         deps: AppDependencies,
+        realtimeDeps: RealtimeDependencies,
         selection: SelectionContext
     ) {
         self.deps = deps
         self.selection = selection
-        guard let realtime = deps.realtimeDependencies else {
-            preconditionFailure("Realtime dependencies must be configured before creating routes")
-        }
-        self.realtime = realtime
+        self.realtime = realtimeDeps
 
         Task {
             do {
