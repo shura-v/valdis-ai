@@ -9,7 +9,7 @@ import Foundation
 import SwiftData
 
 /// Unified application dependency container.
-/// Holds services/repositories and facade factories.
+/// Holds services/repositories and provider factories.
 
 struct RealtimeDependencies {
     let clientHub: ClientHub
@@ -121,31 +121,38 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         }
     }
 
-    // MARK: - STT Facade
-    func makeSTTFacade(for instance: ProviderInstance) -> STTFacadeType {
-        STTFacade(
+    // MARK: - STT Provider
+    func makeSTTProvider(for instance: ProviderInstance) -> any STTProvider {
+        makeSTTProvider(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
     }
 
-    func makeSTTFacade(
+    func makeSTTProvider(
         kind: ProviderKind,
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String = ""
-    ) -> STTFacadeType {
-        STTFacade(
-            kind: kind,
-            baseURL: baseURL,
-            keychainRef: keychainRef,
-            credentials: credentials
-        )
+    ) -> any STTProvider {
+        if credentials.isEmpty {
+            return try! ProviderFactory.makeSTT(
+                kind: kind,
+                baseURL: baseURL,
+                keychainRef: keychainRef
+            )
+        } else {
+            return try! ProviderFactory.makeSTT(
+                kind: kind,
+                baseURL: baseURL,
+                credentials: credentials
+            )
+        }
     }
 
-    func makeTTSFacade(for instance: ProviderInstance) -> TTSFacadeType {
-        TTSFacade(
+    func makeTTSProvider(for instance: ProviderInstance) -> any TTSProvider {
+        makeTTSProvider(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,
@@ -153,18 +160,25 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         )
     }
 
-    func makeTTSFacade(
+    func makeTTSProvider(
         kind: ProviderKind,
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String = ""
-    )  -> TTSFacadeType {
-        TTSFacade(
-            kind: kind,
-            baseURL: baseURL,
-            keychainRef: keychainRef,
-            credentials: credentials
-        )
+    )  -> any TTSProvider {
+        if credentials.isEmpty {
+            return try! ProviderFactory.makeTTS(
+                kind: kind,
+                baseURL: baseURL,
+                keychainRef: keychainRef
+            )
+        } else {
+            return try! ProviderFactory.makeTTS(
+                kind: kind,
+                baseURL: baseURL,
+                credentials: credentials
+            )
+        }
     }
 
     func acquireCurrentLLM(from selection: SelectionContext) -> (
@@ -177,19 +191,19 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     }
 
     func acquireCurrentSTT(from selection: SelectionContext) -> (
-        facade: any STTFacadeType, RoleSelectionSnapshot<STTParams>
+        provider: any STTProvider, RoleSelectionSnapshot<STTParams>
     )? {
         guard let sttSel = selection.stt, let inst = selection.sttProvider
         else { return nil }
-        return (makeSTTFacade(for: inst), sttSel)
+        return (makeSTTProvider(for: inst), sttSel)
     }
 
     func acquireCurrentTTS(from selection: SelectionContext) -> (
-        facade: any TTSFacadeType, RoleSelectionSnapshot<TTSParams>
+        provider: any TTSProvider, RoleSelectionSnapshot<TTSParams>
     )? {
         guard let ttsSel = selection.tts, let inst = selection.ttsProvider
         else { return nil }
-        return (makeTTSFacade(for: inst), ttsSel)
+        return (makeTTSProvider(for: inst), ttsSel)
     }
 
     // MARK: - Apply & remember (single entry point for UI)
