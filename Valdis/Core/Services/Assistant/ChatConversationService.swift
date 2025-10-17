@@ -140,7 +140,9 @@ final class ChatConversationService: ObservableObject {
         updateConversationState(conversationId: conversationId, state: .sending)
 
         storeBufferedMessage(payload, conversationId: conversationId)
-        flushBufferedMessages()
+        if pendingConversationCreations.contains(conversationId) == false {
+            flushBufferedMessages()
+        }
     }
 
     func retryActiveInference() {
