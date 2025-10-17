@@ -67,6 +67,9 @@ final class ChatConversationService: ObservableObject {
             messageRepo: messageRepo,
             log: logger
         )
+        conversationStore.setMessagePersistenceFilter { [persistenceCoordinator] conversationId in
+            await persistenceCoordinator.canPersistMessages(conversationId: conversationId)
+        }
     }
 
     func setConversationId(_ id: UUID?) {
@@ -513,6 +516,10 @@ private actor ConversationPersistenceCoordinator {
         for id in ids {
             deletedConversationIds.remove(id)
         }
+    }
+
+    func canPersistMessages(conversationId: UUID) -> Bool {
+        deletedConversationIds.contains(conversationId) == false
     }
 
     func importConversations(_ dtos: [ConversationDTO]) async {
