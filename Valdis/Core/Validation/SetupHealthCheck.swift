@@ -192,12 +192,12 @@ public final class SetupHealthCheck: ObservableObject {
 
     func checkTTS() async -> Result<Void, Error> {
         let ctx = deps.acquireCurrentTTS(from: selection)
-        guard let (tts, roleSelection) = ctx else {
+        guard let (provider, roleSelection) = ctx else {
             return .failure(HCError(message: "No TTS configured"))
         }
         let voice = roleSelection.params?.voiceId ?? ""
         do {
-            let voices = try await tts.listVoices()
+            let voices = try await provider.listVoices()
             let base = baseLang(roleSelection.resourceID)
             let matching = voices.filter { baseLang($0.language) == base }
             guard !matching.isEmpty else {
