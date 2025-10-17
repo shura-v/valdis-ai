@@ -226,7 +226,7 @@ struct WhisperSetupView: View {
 
     // MARK: - Actions
     private func updateModelSupport() async {
-        let whisper = deps.makeSTTFacade(kind: .whisper)
+        let whisper = deps.makeSTTProvider(kind: .whisper)
         let support = await whisper.loadModelSupport()
         await MainActor.run {
             modelSupport = support
@@ -335,7 +335,7 @@ final class WhisperSetupViewModel: ObservableObject {
         statusText = "Starting…"
 
         do {
-            let whisper = deps.makeSTTFacade(kind: .whisper)
+            let whisper = deps.makeSTTProvider(kind: .whisper)
             let localPath = try await whisper.download(
                 variant: variant,
                 useBackgroundSession: false,

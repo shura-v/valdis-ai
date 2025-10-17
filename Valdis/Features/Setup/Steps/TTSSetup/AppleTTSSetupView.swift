@@ -173,9 +173,9 @@ final class AppleTTSSetupVM {
                 await AppleTTSProvider.invalidateVoiceCache()
             }
 
-            let facade = deps.makeTTSFacade(kind: .apple)
+            let provider = deps.makeTTSProvider(kind: .apple)
             do {
-                let voices = try await facade.listVoices()
+                let voices = try await provider.listVoices()
                 allVoices = voices
             } catch {
                 allVoices = []
