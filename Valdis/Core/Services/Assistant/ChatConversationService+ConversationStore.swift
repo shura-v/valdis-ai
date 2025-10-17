@@ -20,7 +20,6 @@ extension ChatConversationService {
         private let conversationRepo: ConversationRepo
         private let messageRepo: MessageRepo
         private let log: Logger
-        private var shouldPersistMessages: (@Sendable (UUID) async -> Bool)?
 
         private var messagePersistenceTask: Task<Void, Never>?
         private var conversationPersistenceTask: Task<Void, Never>?
@@ -47,10 +46,6 @@ extension ChatConversationService {
         func setState(_ newValue: State) {
             guard state != newValue else { return }
             state = newValue
-        }
-
-        func setMessagePersistenceFilter(_ predicate: @escaping @Sendable (UUID) async -> Bool) {
-            shouldPersistMessages = predicate
         }
 
         func setCurrentConversationId(_ id: UUID?) {
@@ -138,13 +133,8 @@ extension ChatConversationService {
 
         private func persistMessages(_ snapshots: [MessageSnapshot]) {
             guard snapshots.isEmpty == false else { return }
-            let predicate = shouldPersistMessages
-            enqueueMessagePersistence { [messageRepo, log, snapshots, predicate] in
+            enqueueMessagePersistence { [messageRepo, log, snapshots] in
                 for snapshot in snapshots {
-                    if let predicate, await predicate(snapshot.conversationId) == false {
-                        log.debug("Skipping persistence for message \(snapshot.id) while conversation \(snapshot.conversationId) is marked for deletion")
-                        continue
-                    }
                     do {
                         try await messageRepo.upsert(snapshot.toModel())
                     } catch {

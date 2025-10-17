@@ -195,11 +195,6 @@ actor ConversationRepo {
         }
     }
 
-    public func isMarkedDeleted(_ id: UUID) async throws -> Bool {
-        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
-        return try modelContext.fetch(fetch).first?.isDeleted ?? false
-    }
-
     private static func apply(dto: ConversationDTO, in context: ModelContext) throws -> Bool {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == dto.id })
         if let existing = try context.fetch(fetch).first {

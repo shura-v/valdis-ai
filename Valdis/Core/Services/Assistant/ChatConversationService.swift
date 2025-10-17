@@ -19,7 +19,6 @@ final class ChatConversationService: ObservableObject {
     private let messageRepo: MessageRepo
     private let log: Logger
     private var persistenceTask: Task<Void, Never>?
-    private var deletedConversationIds: Set<UUID> = []
 
     var state: State { conversationStore.state }
     var currentConversationId: UUID? { conversationStore.currentConversationId }
@@ -62,9 +61,6 @@ final class ChatConversationService: ObservableObject {
         self.selection = selection
         let logger = Logger(label: "ChatConversationService")
         self.log = logger
-        conversationStore.setMessagePersistenceFilter { [weak self] conversationId in
-            await self?.shouldPersistMessages(conversationId: conversationId) ?? false
-        }
     }
 
     func setConversationId(_ id: UUID?) {
@@ -467,23 +463,9 @@ final class ChatConversationService: ObservableObject {
 
     private func persistMessages(_ dtos: [MessageDTO]) {
         guard dtos.isEmpty == false else { return }
-        enqueuePersistenceWork { [weak self, messageRepo, log = self.log] in
-            guard let self else { return }
-            var filtered: [MessageDTO] = []
-            var cache: [UUID: Bool] = [:]
-            for dto in dtos {
-                let conversationId = dto.conversation_id
-                if let cached = cache[conversationId] {
-                    if cached { filtered.append(dto) }
-                    continue
-                }
-                let allow = await self.shouldPersistMessages(conversationId: conversationId)
-                cache[conversationId] = allow
-                if allow { filtered.append(dto) }
-            }
-            guard filtered.isEmpty == false else { return }
+        enqueuePersistenceWork { [messageRepo, log = self.log, dtos] in
             do {
-                try await messageRepo.importMessages(filtered)
+                try await messageRepo.importMessages(dtos)
             } catch {
                 log.error("Failed to import messages: \(String(describing: error))")
             }
@@ -491,12 +473,9 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func deleteConversationData(_ id: UUID) {
-        enqueuePersistenceWork { [weak self, conversationRepo, log = self.log] in
+        enqueuePersistenceWork { [conversationRepo, log = self.log] in
             do {
                 _ = try await conversationRepo.delete(id)
-                await MainActor.run {
-                    self?.deletedConversationIds.insert(id)
-                }
             } catch {
                 log.error("Failed to soft-delete conversation \(id): \(String(describing: error))")
             }
@@ -505,12 +484,9 @@ final class ChatConversationService: ObservableObject {
 
     private func allowPersistence(for ids: [UUID]) {
         guard ids.isEmpty == false else { return }
-        enqueuePersistenceWork { [weak self, conversationRepo, log = self.log] in
+        enqueuePersistenceWork { [conversationRepo, log = self.log] in
             do {
                 try await conversationRepo.setDeletionState(false, for: ids)
-                await MainActor.run {
-                    self?.deletedConversationIds.subtract(ids)
-                }
             } catch {
                 log.error("Failed to clear deletion state for conversations \(ids): \(String(describing: error))")
             }
@@ -523,22 +499,6 @@ final class ChatConversationService: ObservableObject {
             await previous?.value
             await operation()
         }
-    }
-
-    @MainActor
-    private func shouldPersistMessages(conversationId: UUID) async -> Bool {
-        if deletedConversationIds.contains(conversationId) {
-            return false
-        }
-        do {
-            if try await conversationRepo.isMarkedDeleted(conversationId) {
-                deletedConversationIds.insert(conversationId)
-                return false
-            }
-        } catch {
-            log.error("Failed to fetch deletion state for conversation \(conversationId): \(String(describing: error))")
-        }
-        return true
     }
 
     private func refreshComposerState() {
