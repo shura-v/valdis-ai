@@ -10,9 +10,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let inferenceStore: InferenceContextStore
     private let socketStore: SocketStore
     private let eventEmitter: any RealtimeEventEmitting
-    private let uuidGenerator: UUIDGenerator
-    private let dateProvider: DateProvider
-    private let makeActiveLLMProvider: () async throws -> LLMProvider?
+    private let realtimeContext: LLMProviderRealtimeContext
     private let logger = Logger(label: "RealtimeRoutes")
 
 
@@ -25,8 +23,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         inferenceStore: InferenceContextStore,
         eventEmitter: any RealtimeEventEmitting,
         uuidGenerator: UUIDGenerator,
-        dateProvider: DateProvider,
-        providerResolver: (() async throws -> LLMProvider?)? = nil
+        dateProvider: DateProvider
     ) {
         self.deps = deps
         self.selection = selection
@@ -35,42 +32,15 @@ final class RealtimeRoutes: @unchecked Sendable {
         self.socketStore = socketStore
         self.inferenceStore = inferenceStore
         self.eventEmitter = eventEmitter
-        self.uuidGenerator = uuidGenerator
-        self.dateProvider = dateProvider
-
-        if let providerResolver {
-            self.makeActiveLLMProvider = providerResolver
-        } else {
-            self.makeActiveLLMProvider = { [
-                deps,
-                selection,
-                inferenceStore,
-                graphRunner,
-                eventEmitter,
-                uuidGenerator,
-                dateProvider
-            ] in
-                guard let (resolvedProvider, _) = await MainActor.run({
-                    deps.acquireCurrentLLM(from: selection)
-                }) else {
-                    return nil
-                }
-
-                if let ollama = resolvedProvider as? OllamaProvider {
-                    ollama.configureRealtimeContext(
-                        conversationRepo: deps.conversations,
-                        messageRepo: deps.messages,
-                        inferenceStore: inferenceStore,
-                        graphRunner: graphRunner,
-                        uuidGenerator: uuidGenerator,
-                        dateProvider: dateProvider,
-                        eventEmitter: eventEmitter
-                    )
-                }
-
-                return resolvedProvider
-            }
-        }
+        self.realtimeContext = LLMProviderRealtimeContext(
+            conversationRepo: deps.conversations,
+            messageRepo: deps.messages,
+            inferenceStore: inferenceStore,
+            graphRunner: graphRunner,
+            uuidGenerator: uuidGenerator,
+            dateProvider: dateProvider,
+            eventEmitter: eventEmitter
+        )
 
         Task {
             do {
@@ -252,7 +222,9 @@ final class RealtimeRoutes: @unchecked Sendable {
             metadata: ["connectionId": .string(connectionId.uuidString)]
         )
         do {
-            guard let provider = try await makeActiveLLMProvider() else {
+            guard let (provider, _) = await MainActor.run({
+                deps.acquireCurrentLLM(from: selection)
+            }) else {
                 await eventEmitter.sendError(
                     msg: "LLM provider not configured",
                     ws: nil,
@@ -264,6 +236,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 return
             }
+            provider.configureRealtimeContext(realtimeContext)
             await provider.handleProviderResponseCreate(event, connectionId: connectionId)
         } catch {
             let details: [String: String] = [

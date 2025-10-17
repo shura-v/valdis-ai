@@ -15,6 +15,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
     let settings: AppSettings
+    var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
@@ -84,7 +85,10 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     }
 
     func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
-        try ProviderFactory.makeLLM(
+        if let override = llmProviderFactoryOverride {
+            return try override(instance)
+        }
+        return try ProviderFactory.makeLLM(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef

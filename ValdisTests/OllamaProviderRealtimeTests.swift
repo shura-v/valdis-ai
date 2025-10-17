@@ -30,15 +30,17 @@ final class OllamaProviderRealtimeTests: XCTestCase {
         let uuidGenerator = UUIDGenerator { uuidSequence.removeFirst() }
         let dateProvider = DateProvider(now: { baseDate })
 
-        let provider = try OllamaProvider(
-            baseURL: "http://localhost",
-            conversationRepo: conversationRepo,
-            messageRepo: messageRepo,
-            inferenceStore: inferenceStore,
-            graphRunner: graphRunner,
-            uuidGenerator: uuidGenerator,
-            dateProvider: dateProvider,
-            eventEmitter: emitter
+        let provider = try OllamaProvider(baseURL: "http://localhost")
+        provider.configureRealtimeContext(
+            LLMProviderRealtimeContext(
+                conversationRepo: conversationRepo,
+                messageRepo: messageRepo,
+                inferenceStore: inferenceStore,
+                graphRunner: graphRunner,
+                uuidGenerator: uuidGenerator,
+                dateProvider: dateProvider,
+                eventEmitter: emitter
+            )
         )
 
         let event = ProviderResponseCreateEvent(
@@ -103,15 +105,17 @@ final class OllamaProviderRealtimeTests: XCTestCase {
         ])
         let inferenceStore = InferenceContextStore()
         let emitter = TestEventEmitter()
-        let provider = try OllamaProvider(
-            baseURL: "http://localhost",
-            conversationRepo: conversationRepo,
-            messageRepo: messageRepo,
-            inferenceStore: inferenceStore,
-            graphRunner: TestGraphRunner(result: "unused"),
-            uuidGenerator: .live,
-            dateProvider: DateProvider(now: { baseDate }),
-            eventEmitter: emitter
+        let provider = try OllamaProvider(baseURL: "http://localhost")
+        provider.configureRealtimeContext(
+            LLMProviderRealtimeContext(
+                conversationRepo: conversationRepo,
+                messageRepo: messageRepo,
+                inferenceStore: inferenceStore,
+                graphRunner: TestGraphRunner(result: "unused"),
+                uuidGenerator: .live,
+                dateProvider: DateProvider(now: { baseDate }),
+                eventEmitter: emitter
+            )
         )
 
         let event = ProviderResponseCreateEvent(
@@ -145,6 +149,19 @@ final class OllamaProviderRealtimeTests: XCTestCase {
         let socketStore = SocketStore()
         let inferenceStore = InferenceContextStore()
         let stubProvider = StubLLMProvider()
+        deps.llmProviderFactoryOverride = { _ in stubProvider }
+        let providerInstance = ProviderInstance.make(
+            capability: .llm,
+            providerKind: .ollama,
+            connectionType: .remote
+        )
+        selection.llmProvider = providerInstance
+        selection.llm = RoleSelectionSnapshot(
+            instanceId: providerInstance.id,
+            resourceID: "",
+            params: nil,
+            updatedAt: Date()
+        )
         let routes = RealtimeRoutes(
             deps: deps,
             selection: selection,
@@ -154,8 +171,7 @@ final class OllamaProviderRealtimeTests: XCTestCase {
             inferenceStore: inferenceStore,
             eventEmitter: emitter,
             uuidGenerator: .live,
-            dateProvider: .live,
-            providerResolver: { stubProvider }
+            dateProvider: .live
         )
 
         let event = ProviderResponseCreateEvent(

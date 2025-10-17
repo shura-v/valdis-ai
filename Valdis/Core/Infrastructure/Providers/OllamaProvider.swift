@@ -13,44 +13,16 @@ struct TagsResponse: Decodable {
     let models: [Tag]
 }
 
-protocol ConversationRepository: Sendable {
-    func snapshot(_ id: UUID) async throws -> ConversationSnapshot?
-    func markActivity(conversationId: UUID, at date: Date) async throws
-    func updateState(conversationId: UUID, state: ConversationState) async throws
-}
-
-protocol MessageRepository: Sendable {
-    func getSnapshot(_ id: UUID) async throws -> MessageSnapshot?
-    func insert(_ value: MessageSnapshot) async throws
-}
-
-protocol GraphRunning: Sendable {
-    func run(runId: String, conversationId: UUID, model: String, params: LLMParams?) async throws -> String
-}
-
 final class OllamaProvider: LLMProvider {
     let baseURL: String
     private let bearer: String?
-    private var conversationRepo: (any ConversationRepository)?
-    private var messageRepo: (any MessageRepository)?
-    private var inferenceStore: InferenceContextStore?
-    private var graphRunner: (any GraphRunning)?
-    private var uuidGenerator: UUIDGenerator
-    private var dateProvider: DateProvider
-    private var eventEmitter: (any RealtimeEventEmitting)?
+    private var realtimeContext: LLMProviderRealtimeContext?
     private let logger = Logger(label: "OllamaProvider")
 
     init(
         baseURL: String,
         keychainRef: String = "",
-        credentials: String = "",
-        conversationRepo: (any ConversationRepository)? = nil,
-        messageRepo: (any MessageRepository)? = nil,
-        inferenceStore: InferenceContextStore? = nil,
-        graphRunner: (any GraphRunning)? = nil,
-        uuidGenerator: UUIDGenerator = .live,
-        dateProvider: DateProvider = .live,
-        eventEmitter: (any RealtimeEventEmitting)? = nil
+        credentials: String = ""
     ) throws {
         self.baseURL = baseURL
         if keychainRef.isEmpty {
@@ -59,31 +31,10 @@ final class OllamaProvider: LLMProvider {
             let token = try SecretRepo.shared.get(for: keychainRef)
             self.bearer = HTTPAuth.normalizeBearer(token ?? "")
         }
-        self.conversationRepo = conversationRepo
-        self.messageRepo = messageRepo
-        self.inferenceStore = inferenceStore
-        self.graphRunner = graphRunner
-        self.uuidGenerator = uuidGenerator
-        self.dateProvider = dateProvider
-        self.eventEmitter = eventEmitter
     }
 
-    func configureRealtimeContext(
-        conversationRepo: any ConversationRepository,
-        messageRepo: any MessageRepository,
-        inferenceStore: InferenceContextStore,
-        graphRunner: any GraphRunning,
-        uuidGenerator: UUIDGenerator,
-        dateProvider: DateProvider,
-        eventEmitter: any RealtimeEventEmitting
-    ) {
-        self.conversationRepo = conversationRepo
-        self.messageRepo = messageRepo
-        self.inferenceStore = inferenceStore
-        self.graphRunner = graphRunner
-        self.uuidGenerator = uuidGenerator
-        self.dateProvider = dateProvider
-        self.eventEmitter = eventEmitter
+    func configureRealtimeContext(_ context: LLMProviderRealtimeContext) {
+        realtimeContext = context
     }
 
     private func makeRequest(path: String) -> URLRequest? {
@@ -171,18 +122,17 @@ final class OllamaProvider: LLMProvider {
         _ event: ProviderResponseCreateEvent,
         connectionId: UUID
     ) async {
-        guard
-            let conversationRepo,
-            let messageRepo,
-            let inferenceStore,
-            let graphRunner,
-            let eventEmitter
-        else {
+        guard let context = realtimeContext else {
             logger.error("Missing realtime dependencies for provider response")
             return
         }
 
-        let now = dateProvider.now()
+        let conversationRepo = context.conversationRepo
+        let messageRepo = context.messageRepo
+        let inferenceStore = context.inferenceStore
+        let eventEmitter = context.eventEmitter
+        let now = context.dateProvider.now()
+
         logger.debug(
             "Starting provider response handling",
             metadata: [
@@ -212,7 +162,6 @@ final class OllamaProvider: LLMProvider {
             }
 
             let hadActiveInference = await inferenceStore.hasActiveInference(for: conversationId)
-
             let isErrorState: Bool
             if case .error = conversation.state {
                 isErrorState = true
@@ -374,7 +323,7 @@ final class OllamaProvider: LLMProvider {
                 await inferenceStore.cancel(conversationId: conversationId)
             }
 
-            let inferenceId = uuidGenerator.next()
+            let inferenceId = context.uuidGenerator.next()
             logger.debug(
                 "Starting new inference",
                 metadata: [
@@ -383,17 +332,13 @@ final class OllamaProvider: LLMProvider {
                 ]
             )
             await inferenceStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
-            await applyConversationState(conversationId, state: .streaming)
+            await applyConversationState(conversationId, state: .streaming, context: context)
             await startInference(
+                context: context,
                 conversationId: conversationId,
                 inferenceId: inferenceId,
                 model: event.model,
-                params: event.params,
-                graphRunner: graphRunner,
-                inferenceStore: inferenceStore,
-                messageRepo: messageRepo,
-                conversationRepo: conversationRepo,
-                eventEmitter: eventEmitter
+                params: event.params
             )
 
             logger.debug(
@@ -406,7 +351,7 @@ final class OllamaProvider: LLMProvider {
                 "conversation_id": event.conversation_id.uuidString,
                 "type": RealtimeEventType.providerResponseCreate.rawValue
             ]
-            await eventEmitter?.sendError(
+            await context.eventEmitter.sendError(
                 msg: "Failed to handle provider.response.create",
                 ws: nil,
                 connectionId: connectionId,
@@ -418,15 +363,11 @@ final class OllamaProvider: LLMProvider {
     // MARK: - Private helpers
 
     private func startInference(
+        context: LLMProviderRealtimeContext,
         conversationId: UUID,
         inferenceId: UUID,
         model: String,
-        params: LLMParams?,
-        graphRunner: any GraphRunning,
-        inferenceStore: InferenceContextStore,
-        messageRepo: any MessageRepository,
-        conversationRepo: any ConversationRepository,
-        eventEmitter: any RealtimeEventEmitting
+        params: LLMParams?
     ) async {
         let task = Task { [weak self] in
             guard let self else { return }
@@ -436,33 +377,28 @@ final class OllamaProvider: LLMProvider {
                     inferenceId: inferenceId,
                     model: model,
                     params: params,
-                    graphRunner: graphRunner
+                    graphRunner: context.graphRunner
                 )
-                let stillActive = await inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
+                let stillActive = await context.inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
                 guard stillActive else { return }
                 try await self.handleInferenceSuccess(
                     conversationId: conversationId,
                     inferenceId: inferenceId,
                     text: text,
-                    messageRepo: messageRepo,
-                    conversationRepo: conversationRepo,
-                    inferenceStore: inferenceStore,
-                    eventEmitter: eventEmitter
+                    context: context
                 )
             } catch {
-                let stillActive = await inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
+                let stillActive = await context.inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
                 guard stillActive else { return }
                 await self.handleInferenceFailure(
                     conversationId: conversationId,
                     inferenceId: inferenceId,
                     error: error,
-                    inferenceStore: inferenceStore,
-                    conversationRepo: conversationRepo,
-                    eventEmitter: eventEmitter
+                    context: context
                 )
             }
         }
-        await inferenceStore.attachTask(conversationId: conversationId, inferenceId: inferenceId, task: task)
+        await context.inferenceStore.attachTask(conversationId: conversationId, inferenceId: inferenceId, task: task)
     }
 
     private func runInference(
@@ -499,14 +435,11 @@ final class OllamaProvider: LLMProvider {
         conversationId: UUID,
         inferenceId: UUID,
         text: String,
-        messageRepo: any MessageRepository,
-        conversationRepo: any ConversationRepository,
-        inferenceStore: InferenceContextStore,
-        eventEmitter: any RealtimeEventEmitting
+        context: LLMProviderRealtimeContext
     ) async throws {
-        let now = dateProvider.now()
+        let now = context.dateProvider.now()
         let assistantMessage = MessageSnapshot(
-            id: uuidGenerator.next(),
+            id: context.uuidGenerator.next(),
             conversationId: conversationId,
             seq: 0,
             role: .assistant,
@@ -514,29 +447,27 @@ final class OllamaProvider: LLMProvider {
             createdAt: now,
             updatedAt: now
         )
-        try await messageRepo.insert(assistantMessage)
+        try await context.messageRepo.insert(assistantMessage)
         let dto = MessageDTO(snapshot: assistantMessage)
-        try await eventEmitter.sendConversationMessageCreated(
+        try await context.eventEmitter.sendConversationMessageCreated(
             dto,
             conversationId: conversationId,
             initiating: nil
         )
-        try await conversationRepo.markActivity(conversationId: conversationId, at: now)
-        await applyConversationState(conversationId, state: .idle)
-        _ = await inferenceStore.clear(conversationId: conversationId, inferenceId: inferenceId)
+        try await context.conversationRepo.markActivity(conversationId: conversationId, at: now)
+        await applyConversationState(conversationId, state: .idle, context: context)
+        _ = await context.inferenceStore.clear(conversationId: conversationId, inferenceId: inferenceId)
     }
 
     private func handleInferenceFailure(
         conversationId: UUID,
         inferenceId: UUID,
         error: Error,
-        inferenceStore: InferenceContextStore,
-        conversationRepo: any ConversationRepository,
-        eventEmitter: any RealtimeEventEmitting
+        context: LLMProviderRealtimeContext
     ) async {
         let message = errorMessage(for: error)
-        await applyConversationState(conversationId, state: .error(message))
-        _ = await inferenceStore.clear(conversationId: conversationId, inferenceId: inferenceId)
+        await applyConversationState(conversationId, state: .error(message), context: context)
+        _ = await context.inferenceStore.clear(conversationId: conversationId, inferenceId: inferenceId)
     }
 
     private func errorMessage(for error: Error) -> String {
@@ -549,13 +480,16 @@ final class OllamaProvider: LLMProvider {
         return "Assistant run failed"
     }
 
-    private func applyConversationState(_ conversationId: UUID, state: ConversationState) async {
-        guard let conversationRepo, let eventEmitter else { return }
+    private func applyConversationState(
+        _ conversationId: UUID,
+        state: ConversationState,
+        context: LLMProviderRealtimeContext
+    ) async {
         do {
-            try await conversationRepo.updateState(conversationId: conversationId, state: state)
-            if let snapshot = try await conversationRepo.snapshot(conversationId) {
+            try await context.conversationRepo.updateState(conversationId: conversationId, state: state)
+            if let snapshot = try await context.conversationRepo.snapshot(conversationId) {
                 let dto = ConversationDTO(snapshot: snapshot)
-                await eventEmitter.sendConversationStateChanged(dto, excluding: nil)
+                await context.eventEmitter.sendConversationStateChanged(dto, excluding: nil)
             }
         } catch {
             logger.error(
