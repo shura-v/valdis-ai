@@ -123,7 +123,7 @@ private struct ChatConversationDataView: View {
         self.availableWidth = availableWidth
         self.availableHeight = availableHeight
         self.onRetry = onRetry
-        _conversation = Query(filter: #Predicate { $0.id == conversationId })
+        _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
             sort: [

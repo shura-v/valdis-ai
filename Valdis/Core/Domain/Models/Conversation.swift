@@ -61,6 +61,9 @@ public final class Conversation {
     /// Last activity timestamp (UTC). Updated whenever a message arrives.
     public var lastActivityAt: Date = Date()
 
+    /// Indicates whether the conversation has been soft-deleted locally.
+    public var isDeleted: Bool = false
+
     public var stateRaw: String = ConversationStateCase.idle.rawValue
     public var stateErrorMessage: String? = nil
 
@@ -96,13 +99,15 @@ public final class Conversation {
         title: String? = nil,
         createdAt: Date = Date(),
         lastActivityAt: Date = Date(),
-        state: ConversationState = .idle
+        state: ConversationState = .idle,
+        isDeleted: Bool = false
     ) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
         self.state = state
+        self.isDeleted = isDeleted
     }
 
     public func markActivity(at date: Date = Date()) {
