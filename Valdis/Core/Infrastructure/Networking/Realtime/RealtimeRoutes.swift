@@ -5,42 +5,25 @@ import Logging
 final class RealtimeRoutes: @unchecked Sendable {
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let graphRunner: GraphRunner
-    private let clientHub: ClientHub
-    private let inferenceStore: InferenceContextStore
-    private let socketStore: SocketStore
-    private let eventEmitter: any RealtimeEventEmitting
-    private let realtimeContext: LLMProviderRealtimeContext
+    private let realtime: AppDependencies.RealtimeDependencies
+    private var realtimeContext: LLMProviderRealtimeContext { realtime.context }
+    private var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
+    private var inferenceStore: InferenceContextStore { realtime.context.inferenceStore }
+    private var clientHub: ClientHub { realtime.clientHub }
+    private var socketStore: SocketStore { realtime.socketStore }
     private let logger = Logger(label: "RealtimeRoutes")
 
 
     init(
         deps: AppDependencies,
-        selection: SelectionContext,
-        graphRunner: GraphRunner,
-        clientHub: ClientHub,
-        socketStore: SocketStore,
-        inferenceStore: InferenceContextStore,
-        eventEmitter: any RealtimeEventEmitting,
-        uuidGenerator: UUIDGenerator,
-        dateProvider: DateProvider
+        selection: SelectionContext
     ) {
         self.deps = deps
         self.selection = selection
-        self.graphRunner = graphRunner
-        self.clientHub = clientHub
-        self.socketStore = socketStore
-        self.inferenceStore = inferenceStore
-        self.eventEmitter = eventEmitter
-        self.realtimeContext = LLMProviderRealtimeContext(
-            conversationRepo: deps.conversations,
-            messageRepo: deps.messages,
-            inferenceStore: inferenceStore,
-            graphRunner: graphRunner,
-            uuidGenerator: uuidGenerator,
-            dateProvider: dateProvider,
-            eventEmitter: eventEmitter
-        )
+        guard let realtime = deps.realtimeDependencies else {
+            preconditionFailure("Realtime dependencies must be configured before creating routes")
+        }
+        self.realtime = realtime
 
         Task {
             do {
@@ -236,8 +219,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 return
             }
-            provider.configureRealtimeContext(realtimeContext)
-            await provider.handleProviderResponseCreate(event, connectionId: connectionId)
+            await provider.handleProviderResponseCreate(
+                event,
+                connectionId: connectionId,
+                context: realtimeContext
+            )
         } catch {
             let details: [String: String] = [
                 "error": String(describing: error),

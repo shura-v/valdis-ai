@@ -16,7 +16,6 @@ struct TagsResponse: Decodable {
 final class OllamaProvider: LLMProvider {
     let baseURL: String
     private let bearer: String?
-    private var realtimeContext: LLMProviderRealtimeContext?
     private let logger = Logger(label: "OllamaProvider")
 
     init(
@@ -31,10 +30,6 @@ final class OllamaProvider: LLMProvider {
             let token = try SecretRepo.shared.get(for: keychainRef)
             self.bearer = HTTPAuth.normalizeBearer(token ?? "")
         }
-    }
-
-    func configureRealtimeContext(_ context: LLMProviderRealtimeContext) {
-        realtimeContext = context
     }
 
     private func makeRequest(path: String) -> URLRequest? {
@@ -120,13 +115,9 @@ final class OllamaProvider: LLMProvider {
 
     func handleProviderResponseCreate(
         _ event: ProviderResponseCreateEvent,
-        connectionId: UUID
+        connectionId: UUID,
+        context: LLMProviderRealtimeContext
     ) async {
-        guard let context = realtimeContext else {
-            logger.error("Missing realtime dependencies for provider response")
-            return
-        }
-
         let conversationRepo = context.conversationRepo
         let messageRepo = context.messageRepo
         let inferenceStore = context.inferenceStore

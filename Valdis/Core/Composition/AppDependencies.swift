@@ -17,6 +17,17 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     let settings: AppSettings
     var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
 
+    struct RealtimeDependencies {
+        let clientHub: ClientHub
+        let socketStore: SocketStore
+        let context: LLMProviderRealtimeContext
+    }
+
+    private var realtimeDependenciesStorage: RealtimeDependencies?
+    var realtimeDependencies: RealtimeDependencies? { realtimeDependenciesStorage }
+    private var realtimeRoutesStorage: RealtimeRoutes?
+    var realtimeRoutes: RealtimeRoutes? { realtimeRoutesStorage }
+
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
         settings = appSettings
@@ -236,5 +247,17 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 clearParams: clearParams
             )
         }
+    }
+
+    func configureRealtimeDependencies(_ configuration: RealtimeDependencies) {
+        realtimeDependenciesStorage = configuration
+    }
+
+    func makeRealtimeContext() -> LLMProviderRealtimeContext? {
+        realtimeDependenciesStorage?.context
+    }
+
+    func setRealtimeRoutes(_ routes: RealtimeRoutes) {
+        realtimeRoutesStorage = routes
     }
 }

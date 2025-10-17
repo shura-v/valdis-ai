@@ -45,8 +45,11 @@ protocol LLMProvider: Sendable {
     /// > для подготовки бесед и публикации `conversation.message.create`) будут
     /// > добавляться по мере выноса логики из `ChatConversationService`.
     func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error>
-    func configureRealtimeContext(_ context: LLMProviderRealtimeContext)
-    func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async
+    func handleProviderResponseCreate(
+        _ event: ProviderResponseCreateEvent,
+        connectionId: UUID,
+        context: LLMProviderRealtimeContext
+    ) async
 }
 
 extension LLMProvider {
@@ -78,11 +81,11 @@ extension LLMProvider {
         }
     }
 
-    func configureRealtimeContext(_ context: LLMProviderRealtimeContext) {
-        // Default implementation does nothing.
-    }
-
-    func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async {
+    func handleProviderResponseCreate(
+        _ event: ProviderResponseCreateEvent,
+        connectionId: UUID,
+        context: LLMProviderRealtimeContext
+    ) async {
         // Default implementations can ignore realtime events.
     }
 }
