@@ -360,8 +360,7 @@ final class OllamaProvider: LLMProvider {
         model: String,
         params: LLMParams?
     ) async {
-        let task = Task { [weak self] in
-            guard let self else { return }
+        let task = Task {
             do {
                 let text = try await self.runInference(
                     conversationId: conversationId,
