@@ -127,12 +127,13 @@ final class ChatConversationService: ObservableObject {
             createdAt: now,
             updatedAt: now
         )
+        let snapshot = model.toSnapshot()
 
-        enqueuePersistenceWork { [messageRepo, log] in
+        enqueuePersistenceWork { [messageRepo, log, snapshot] in
             do {
-                try await messageRepo.upsert(model)
+                try await messageRepo.upsert(snapshot.toModel())
             } catch {
-                log.error("Failed to persist user message \(model.id): \(String(describing: error))")
+                log.error("Failed to persist user message \(snapshot.id): \(String(describing: error))")
             }
         }
 
