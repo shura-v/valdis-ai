@@ -10,7 +10,8 @@ import SwiftData
 
 /// Unified application dependency container.
 /// Holds services/repositories and facade factories.
-final class AppDependencies: ObservableObject {
+
+final class AppDependencies: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
     let settings: AppSettings
@@ -30,6 +31,7 @@ final class AppDependencies: ObservableObject {
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
 
+    @MainActor
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
         if selection.llmProvider == nil {
             let connection: ConnectionType
@@ -124,8 +126,9 @@ final class AppDependencies: ObservableObject {
     }
 
     // MARK: - TTS Facade
+    @MainActor
     func makeTTSFacade(for instance: ProviderInstance) async -> TTSFacadeType {
-        await TTSFacade(
+        TTSFacade(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,
@@ -133,13 +136,14 @@ final class AppDependencies: ObservableObject {
         )
     }
 
+    @MainActor
     func makeTTSFacade(
         kind: ProviderKind,
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String = ""
     ) async -> TTSFacadeType {
-        await TTSFacade(
+        TTSFacade(
             kind: kind,
             baseURL: baseURL,
             keychainRef: keychainRef,
@@ -183,13 +187,14 @@ final class AppDependencies: ObservableObject {
     ///   - resourceID: If `nil` — do not change the resource; if an empty string `""` — clear the resource.
     ///   - params: If `nil` — do not change parameters; otherwise repositories will JSON-encode them.
     ///   - clearParams: If `true` — clear parameters (empty JSON), regardless of `params`.
+
     @MainActor
     func applySelection(
         capability: Capability,
         providerKind: ProviderKind,
         instanceId: UUID,
         resourceID: String? = nil,
-        params: (any Encodable)? = nil,
+        params: (any Encodable & Sendable)? = nil,
         clearParams: Bool = false
     ) async {
         await roleSelection.apply(

@@ -645,23 +645,9 @@ struct ServerSetupView: View {
         task.resume()
         defer { task.cancel(with: .goingAway, reason: nil) }
 
-        try await withTimeout(seconds: 4) {
-            try await sendPingAsync(task: task)
-        }
+        try await sendPingAsync(task: task)
     }
 
-    private func withTimeout<T>(seconds: Double, _ op: @escaping () async throws -> T) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await op() }
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
-                throw URLError(.timedOut)
-            }
-            let result = try await group.next()!
-            group.cancelAll()
-            return result
-        }
-    }
 
     private func sendPingAsync(task: URLSessionWebSocketTask) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in

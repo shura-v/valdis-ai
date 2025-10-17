@@ -8,12 +8,18 @@
 import Foundation
 
 
-protocol LLMProvider {
+protocol LLMProvider: Sendable {
     func probeConnection() async throws
     func listModels() async throws -> [String]
     /// Start a streaming completion for a specific model and prompt parts.
     /// The returned stream MUST finish when the consuming Task is cancelled.
     /// (Implementers should check Task.isCancelled and cancel underlying network work.)
+    ///
+    /// > Note: архитектура постепенно двигается к тому, что `LLMProvider`
+    /// > владеет не только сетевым клиентом, но и локальными репозиториями/
+    /// > транспортом. Пока интерфейс остаётся минимальным; новые методы (напр.,
+    /// > для подготовки бесед и публикации `conversation.message.create`) будут
+    /// > добавляться по мере выноса логики из `ChatConversationService`.
     func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error>
 }
 
