@@ -8,12 +8,16 @@
 import SwiftUI
 import Combine
 import Foundation
+import Logging
 
 @MainActor
 final class ChatConversationService: ObservableObject {
     private let conversationStore: ConversationStore
     private let chatListService: ChatListService
     private let selection: SelectionContext
+    private let conversationRepo: ConversationRepo
+    private let messageRepo: MessageRepo
+    private let log = Logger(label: "ChatConversationService")
 
     var state: State { conversationStore.state }
     var currentConversationId: UUID? { conversationStore.currentConversationId }
@@ -21,6 +25,7 @@ final class ChatConversationService: ObservableObject {
     var conversationState: ConversationState { conversationStore.conversationState }
 
     private let agent: RealtimeAgent
+    private var hasRequestedPrimarySync = false
 
     private struct PendingHistoryRequest {
         let id: UUID
@@ -41,11 +46,15 @@ final class ChatConversationService: ObservableObject {
     private var shouldFlushBufferAfterHistory = false
     init(
         agent: RealtimeAgent,
+        conversationRepo: ConversationRepo,
+        messageRepo: MessageRepo,
         conversationStore: ConversationStore,
         chatListService: ChatListService,
         selection: SelectionContext
     ) {
         self.agent = agent
+        self.conversationRepo = conversationRepo
+        self.messageRepo = messageRepo
         self.conversationStore = conversationStore
         self.chatListService = chatListService
         self.selection = selection
@@ -236,6 +245,7 @@ final class ChatConversationService: ObservableObject {
     func handleAgentOpened() {
         guard agent.connectionState == .connected else { return }
 
+        startPrimarySyncIfNeeded()
         requestHistoryForCurrentConversation(shouldFlush: true)
         for conversationId in pendingConversationCreations {
             sendConversationCreate(conversationId: conversationId)
@@ -247,6 +257,7 @@ final class ChatConversationService: ObservableObject {
         pendingHistoryRequest = nil
         shouldFlushBufferAfterHistory = false
         chatListService.resetForDisconnect()
+        hasRequestedPrimarySync = false
     }
 
     private func subscribe(to conversationId: UUID, after seq: Int?) {
@@ -266,6 +277,9 @@ final class ChatConversationService: ObservableObject {
         case .conversationCreated:
             guard let created = event as? ConversationCreatedEvent else { return }
             chatListService.handleConversationCreated(created)
+            if let dto = created.conversation {
+                persistConversations([dto])
+            }
             let conversationId = created.conversation_id
             let wasPendingCreation: Bool
             if pendingConversationCreations.remove(conversationId) != nil {
@@ -294,6 +308,7 @@ final class ChatConversationService: ObservableObject {
         case .conversationUpdated:
             guard let updated = event as? ConversationUpdatedEvent else { return }
             chatListService.handleConversationUpdated(updated)
+            persistConversations([updated.conversation])
             if updated.conversation_id == conversationStore.currentConversationId {
                 conversationStore.setConversationState(updated.conversation.state)
             }
@@ -302,6 +317,7 @@ final class ChatConversationService: ObservableObject {
             guard let pending = pendingHistoryRequest, result.request_id == pending.id else { return }
             pendingHistoryRequest = nil
             guard result.conversation_id == conversationStore.currentConversationId else { return }
+            persistMessages(result.messages)
             let snapshots = result.messages
                 .map { $0.toSnapshot() }
                 .sorted(by: ConversationStore.compareMessages)
@@ -334,6 +350,7 @@ final class ChatConversationService: ObservableObject {
             guard let created = event as? ConversationMessageCreatedEvent else { return }
             removeBufferedMessage(id: created.message.id)
             chatListService.handleConversationMessageCreated(created)
+            persistMessages([created.message])
             guard created.conversation_id == conversationStore.currentConversationId else { return }
             conversationStore.upsert(created.message.toSnapshot())
             refreshComposerState()
@@ -343,6 +360,7 @@ final class ChatConversationService: ObservableObject {
         case .conversationMessageUpdated:
             guard let updated = event as? ConversationMessageUpdatedEvent else { return }
             chatListService.handleConversationMessageUpdated(updated)
+            persistMessages([updated.message])
             guard updated.conversation_id == conversationStore.currentConversationId else { return }
             let message = updated.message.toSnapshot()
             conversationStore.upsert(message)
@@ -351,6 +369,7 @@ final class ChatConversationService: ObservableObject {
             guard let deleted = event as? ConversationDeletedEvent else { return }
             chatListService.handleConversationDeleted(deleted.conversation_id)
             handleConversationDeleted(deleted.conversation_id)
+            deleteConversationData(deleted.conversation_id)
         case .error:
             guard let err = event as? ErrorEvent else { return }
             if chatListService.handleConversationListError(err) {
@@ -395,6 +414,7 @@ final class ChatConversationService: ObservableObject {
         case .conversationListResponse:
             guard let result = event as? ConversationListResponseEvent else { return }
             chatListService.handleConversationListResponse(result)
+            persistConversations(result.conversations)
         default:
             break
         }
@@ -417,6 +437,41 @@ final class ChatConversationService: ObservableObject {
         }
 
         refreshComposerState()
+    }
+
+    private func startPrimarySyncIfNeeded() {
+        guard hasRequestedPrimarySync == false else { return }
+        hasRequestedPrimarySync = true
+        chatListService.loadConversationListIfNeeded()
+    }
+
+    private func persistConversations(_ dtos: [ConversationDTO]) {
+        guard dtos.isEmpty == false else { return }
+        Task.detached(priority: .utility) { [conversationRepo, log] in
+            do {
+                try await conversationRepo.importConversations(dtos)
+            } catch {
+                log.error("Failed to import conversations: \(String(describing: error))")
+            }
+        }
+    }
+
+    private func persistMessages(_ dtos: [MessageDTO]) {
+        guard dtos.isEmpty == false else { return }
+        Task.detached(priority: .utility) { [messageRepo, log] in
+            do {
+                try await messageRepo.importMessages(dtos)
+            } catch {
+                log.error("Failed to import messages: \(String(describing: error))")
+            }
+        }
+    }
+
+    private func deleteConversationData(_ id: UUID) {
+        Task.detached(priority: .utility) { [conversationRepo, messageRepo] in
+            _ = try? await conversationRepo.delete(id)
+            try? await messageRepo.deleteConversation(id)
+        }
     }
 
     private func refreshComposerState() {
