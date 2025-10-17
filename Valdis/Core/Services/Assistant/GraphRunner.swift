@@ -52,9 +52,10 @@ final class GraphRunner {
         self.selection = selection
     }
 
+    @MainActor
     func run(runId: String, conversationId: UUID, model: String, params: LLMParams?) async throws -> String {
-        let selectionSnapshot = await MainActor.run { [deps = self.deps, selection = self.selection] in
-            deps.acquireCurrentLLM(from: selection)
+        let selectionSnapshot = await MainActor.run {
+            self.deps.acquireCurrentLLM(from: selection)
         }
 
         guard let (llm, _) = selectionSnapshot else {
