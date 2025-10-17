@@ -4,7 +4,7 @@
 1. The client ensures a conversation exists before sending any inference requests.
    - When starting a brand-new thread, the client generates a `conversation_id`, immediately persists a local `Conversation` row with `state = .sending`, and marks it as the current conversation. This keeps the chat list in sync while the network request is pending.
    - The first user message is persisted locally with a provisional sequence (`seq = 0`) and buffered for future inference. Subsequent user inputs are appended to the same buffer while the conversation is pending.
-   - After the local write succeeds, the client emits a `ConversationCreateEvent` with the generated `conversation_id`.
+   - After the local write succeeds, the client emits a `ConversationCreateEvent` with the generated `conversation_id` and, если используется разделение ролей, указывает целевую `inference_policy` (например, `client` для локального запуска или `remote` для делегирования серверу).
    - While waiting for `conversation.created`, any buffered user input stays client-side. The client **does not** emit `ProviderResponseCreateEvent` for the pending conversation yet.
 2. When the server acknowledges the creation via `conversation.created`:
    - The client removes the `conversation_id` from the pending set and persists the authoritative conversation payload from the event (timestamps, title updates, etc.).
@@ -15,7 +15,7 @@
 1. For an already acknowledged conversation, the client:
    - Persists the outgoing user message locally (with `role = user`).
    - Sets the conversation's `state = .sending` in the local store.
-   - Buffers the message for transport and immediately emits `ProviderResponseCreateEvent` (including the required `conversation_id`, `model`, and any optional `params`).
+   - Buffers the message for transport and immediately emits `ProviderResponseCreateEvent` (including the required `conversation_id`, `model`, optional `params`, **and** the inference policy flag if the transport differentiates between `remote` and `client` execution).
 2. The server deduplicates message payloads against storage:
    - For previously seen message IDs, it emits `conversation.message.ignored`.
    - For new user messages, it persists them with `role = user` and emits `conversation.message.created` (this happens regardless of the later inference outcome).
