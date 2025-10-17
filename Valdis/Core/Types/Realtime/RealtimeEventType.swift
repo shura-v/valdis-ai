@@ -257,7 +257,7 @@ struct ModelInfo: Codable {
     let id: String
 }
 
-struct MessageDTO: Codable, Equatable {
+struct MessageDTO: Codable, Equatable, Sendable {
     let id: UUID
     let conversation_id: UUID
     let seq: Int
@@ -309,7 +309,7 @@ struct MessageDTO: Codable, Equatable {
     }
 }
 
-struct ConversationDTO: Codable, Equatable {
+struct ConversationDTO: Codable, Equatable, Sendable {
     let id: UUID
     let title: String?
     let created_at: Date

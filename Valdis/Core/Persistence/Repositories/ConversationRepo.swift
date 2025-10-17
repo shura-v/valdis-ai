@@ -12,6 +12,27 @@ import SwiftData
 
 @ModelActor
 actor ConversationRepo {
+    public func importConversation(_ dto: ConversationDTO) async throws {
+        try modelContext.transaction {
+            _ = try Self.apply(dto: dto, in: modelContext)
+            if modelContext.hasChanges {
+                try modelContext.save()
+            }
+        }
+    }
+
+    public func importConversations(_ dtos: [ConversationDTO]) async throws {
+        guard dtos.isEmpty == false else { return }
+        try modelContext.transaction {
+            for dto in dtos {
+                _ = try Self.apply(dto: dto, in: modelContext)
+            }
+            if modelContext.hasChanges {
+                try modelContext.save()
+            }
+        }
+    }
+
     public func upsert(_ value: Conversation) async throws {
         let targetId = value.id
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == targetId })
@@ -137,5 +158,39 @@ actor ConversationRepo {
             conversation.state = .idle
         }
         try modelContext.save()
+    }
+
+    private static func apply(dto: ConversationDTO, in context: ModelContext) throws -> Bool {
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == dto.id })
+        if let existing = try context.fetch(fetch).first {
+            var didChange = false
+            if existing.title != dto.title {
+                existing.title = dto.title
+                didChange = true
+            }
+            if existing.createdAt != dto.created_at {
+                existing.createdAt = dto.created_at
+                didChange = true
+            }
+            if existing.lastActivityAt != dto.last_activity_at {
+                existing.lastActivityAt = dto.last_activity_at
+                didChange = true
+            }
+            if existing.state != dto.state {
+                existing.state = dto.state
+                didChange = true
+            }
+            return didChange
+        }
+
+        let conversation = Conversation(
+            id: dto.id,
+            title: dto.title,
+            createdAt: dto.created_at,
+            lastActivityAt: dto.last_activity_at,
+            state: dto.state
+        )
+        context.insert(conversation)
+        return true
     }
 }
