@@ -12,12 +12,6 @@ import SwiftUI
 
 @MainActor
 final class ChatConversationService: ObservableObject {
-    enum State: Equatable {
-        case idle
-        case loading
-        case error(String)
-    }
-
     private struct PendingHistoryRequest {
         let id: UUID
         let conversationId: UUID
