@@ -33,7 +33,7 @@ protocol RealtimeEventEmitting: Sendable {
 final class RealtimeEventEmitter: RealtimeEventEmitting {
     private let socketStore: SocketStore
     private let settings: AppSettings
-    private let logger = Logger(label: "RealtimeEventEmitter")
+    private let logger = Logger(label: "Valdis.RealtimeEventEmitter")
 
     init(socketStore: SocketStore, settings: AppSettings) {
         self.socketStore = socketStore
@@ -47,20 +47,31 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
         ) else { return }
         if let ws = await socketStore.socket(for: connectionId) {
             logger.debug(
-                "Sending \(RealtimeEventType.conversationMessageIgnored.rawValue) " +
-                    "to connection \(connectionId.uuidString)"
+                "Sending realtime event",
+                metadata: [
+                    "event": .string(RealtimeEventType.conversationMessageIgnored.rawValue),
+                    "connectionId": .string(connectionId.uuidString)
+                ]
             )
             do {
                 try await ws.send(payload)
             } catch {
                 logger.error(
-                    "Failed to send \(RealtimeEventType.conversationMessageIgnored.rawValue) " +
-                        "to connection \(connectionId.uuidString): \(String(describing: error))"
+                    "Failed to send realtime event",
+                    metadata: [
+                        "event": .string(RealtimeEventType.conversationMessageIgnored.rawValue),
+                        "connectionId": .string(connectionId.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
                 )
             }
         } else {
             logger.debug(
-                "No active socket for connection \(connectionId.uuidString) when sending ignored event"
+                "No active socket for realtime event",
+                metadata: [
+                    "event": .string(RealtimeEventType.conversationMessageIgnored.rawValue),
+                    "connectionId": .string(connectionId.uuidString)
+                ]
             )
         }
     }
@@ -113,39 +124,62 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
         let event = ErrorEvent(error: errorPayload)
         let encoded = (try? RealtimeEventCodec.encodeString(event)) ?? ""
         logger.debug(
-            "Sending \(RealtimeEventType.error.rawValue) with message \(msg) " +
-                "details \(String(describing: details))"
+            "Sending realtime error",
+            metadata: [
+                "message": .string(msg),
+                "details": .string(String(describing: details))
+            ]
         )
         if let ws {
             do {
                 try await ws.send(encoded)
             } catch {
-                logger.error("Failed to send error event to connection: \(String(describing: error))")
+                logger.error(
+                    "Failed to send error event",
+                    metadata: ["error": .string(String(describing: error))]
+                )
             }
             return
         }
 
         if let connectionId = connectionId, let socket = await socketStore.socket(for: connectionId) {
             do {
-                logger.debug("Sending error event to connection \(connectionId.uuidString)")
+                logger.debug(
+                    "Sending error event",
+                    metadata: ["connectionId": .string(connectionId.uuidString)]
+                )
                 try await socket.send(encoded)
                 return
             } catch {
                 logger.error(
-                    "Failed to send error event to connection \(connectionId.uuidString): \(String(describing: error))"
+                    "Failed to send error event",
+                    metadata: [
+                        "connectionId": .string(connectionId.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
                 )
             }
         }
 
         let sockets = await socketStore.allSockets()
-        logger.debug("Broadcasting error event to \(sockets.count) connections")
+        logger.debug(
+            "Broadcasting error event",
+            metadata: ["connectionCount": .stringConvertible(sockets.count)]
+        )
         for (id, socket) in sockets {
             do {
-                logger.debug("Sending error event to connection \(id.uuidString)")
+                logger.debug(
+                    "Sending error event",
+                    metadata: ["connectionId": .string(id.uuidString)]
+                )
                 try await socket.send(encoded)
             } catch {
                 logger.error(
-                    "Failed to send error event to connection \(id.uuidString): \(String(describing: error))"
+                    "Failed to send error event",
+                    metadata: [
+                        "connectionId": .string(id.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
                 )
                 await socketStore.remove(id: id)
             }
@@ -162,19 +196,33 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
         let payload = try RealtimeEventCodec.encodeString(event)
         if let initiating, let ws = await socketStore.socket(for: initiating) {
             logger.debug(
-                "Sending \(type(of: event).eventType.rawValue) to connection \(initiating.uuidString)"
+                "Sending realtime event",
+                metadata: [
+                    "event": .string(type(of: event).eventType.rawValue),
+                    "connectionId": .string(initiating.uuidString)
+                ]
             )
             do {
                 try await ws.send(payload)
             } catch {
                 logger.error(
-                    "Failed to send \(type(of: event).eventType.rawValue) to connection \(initiating.uuidString): " +
-                        "\(String(describing: error))"
+                    "Failed to send realtime event",
+                    metadata: [
+                        "event": .string(type(of: event).eventType.rawValue),
+                        "connectionId": .string(initiating.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
                 )
                 throw error
             }
         } else if initiating != nil {
-            logger.debug("No active socket for initiating connection \(initiating!.uuidString)")
+            logger.debug(
+                "No active socket for realtime event",
+                metadata: [
+                    "event": .string(type(of: event).eventType.rawValue),
+                    "connectionId": .string(initiating!.uuidString)
+                ]
+            )
         }
         await broadcastPayload(payload, excluding: initiating)
     }
@@ -187,16 +235,27 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
     private func broadcastPayload(_ payload: String, excluding: UUID?) async {
         let sockets = await socketStore.allSockets()
         logger.debug(
-            "Broadcast payload to \(sockets.count) connections excluding \(excluding?.uuidString ?? "none")"
+            "Broadcasting realtime payload",
+            metadata: [
+                "connectionCount": .stringConvertible(sockets.count),
+                "excluding": .string(excluding?.uuidString ?? "none")
+            ]
         )
         for (connectionId, socket) in sockets {
             if let excluding, excluding == connectionId { continue }
             do {
-                logger.debug("Sending broadcast payload to connection \(connectionId.uuidString)")
+                logger.debug(
+                    "Sending realtime broadcast",
+                    metadata: ["connectionId": .string(connectionId.uuidString)]
+                )
                 try await socket.send(payload)
             } catch {
                 logger.error(
-                    "Failed to send broadcast payload to connection \(connectionId.uuidString): \(String(describing: error))"
+                    "Failed to send realtime broadcast",
+                    metadata: [
+                        "connectionId": .string(connectionId.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
                 )
                 await socketStore.remove(id: connectionId)
             }

@@ -8,6 +8,12 @@
 import Foundation
 import SwiftData
 
+struct ProviderInstanceConfiguration: Sendable {
+    let providerKind: ProviderKind
+    let baseURL: String
+    let keychainRef: String
+}
+
 @ModelActor
 actor ProviderInstanceRepo {
     private func get(id: UUID) -> ProviderInstance? {
@@ -17,6 +23,15 @@ actor ProviderInstanceRepo {
     
     func getKind(id: UUID) -> ProviderKind? {
         return get(id: id)?.providerKind
+    }
+
+    func configuration(id: UUID) -> ProviderInstanceConfiguration? {
+        guard let instance = get(id: id) else { return nil }
+        return ProviderInstanceConfiguration(
+            providerKind: instance.providerKind,
+            baseURL: instance.baseURL,
+            keychainRef: instance.keychainRef
+        )
     }
     
     func list(capability: Capability? = nil, providerKind: ProviderKind? = nil, connectionType: ConnectionType? = nil) -> [ProviderInstance] {

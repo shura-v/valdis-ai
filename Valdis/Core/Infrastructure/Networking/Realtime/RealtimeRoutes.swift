@@ -13,7 +13,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let uuidGenerator: UUIDGenerator
     private let dateProvider: DateProvider
     private let makeActiveLLMProvider: () async throws -> LLMProvider?
-    private let logger = Logger(label: "RealtimeRoutes")
+    private let logger = Logger(label: "Valdis.RealtimeRoutes")
 
 
     init(
@@ -42,12 +42,13 @@ final class RealtimeRoutes: @unchecked Sendable {
             self.makeActiveLLMProvider = providerResolver
         } else {
             self.makeActiveLLMProvider = { [deps, selection, inferenceStore, graphRunner, eventEmitter, uuidGenerator, dateProvider] in
-                let instance = await MainActor.run { selection.llmProvider }
-                guard let providerInstance = instance else { return nil }
+                let providerId = await MainActor.run { selection.llm?.instanceId }
+                guard let providerId else { return nil }
+                guard let configuration = await deps.providerInstances.configuration(id: providerId) else { return nil }
                 return try ProviderFactory.makeLLM(
-                    kind: providerInstance.providerKind,
-                    baseURL: providerInstance.baseURL,
-                    keychainRef: providerInstance.keychainRef,
+                    kind: configuration.providerKind,
+                    baseURL: configuration.baseURL,
+                    keychainRef: configuration.keychainRef,
                     conversationRepo: deps.conversations,
                     messageRepo: deps.messages,
                     inferenceStore: inferenceStore,
@@ -63,7 +64,10 @@ final class RealtimeRoutes: @unchecked Sendable {
             do {
                 try await deps.conversations.resetStreamingStates()
             } catch {
-                logger.error("Failed to reset streaming states: \(String(describing: error))")
+                logger.error(
+                    "Failed to reset streaming states",
+                    metadata: ["error": .string(String(describing: error))]
+                )
             }
         }
     }
@@ -71,24 +75,45 @@ final class RealtimeRoutes: @unchecked Sendable {
     func registerConnection(ws: WebSocket) async -> (connectionId: UUID, clientId: UUID) {
         let ids = await clientHub.register()
         await socketStore.set(ws, for: ids.connectionId)
-        logger.debug("Registered connection \(ids.connectionId.uuidString) for client \(ids.clientId.uuidString)")
+        logger.debug(
+            "Registered realtime connection",
+            metadata: [
+                "connectionId": .string(ids.connectionId.uuidString),
+                "clientId": .string(ids.clientId.uuidString)
+            ]
+        )
         return ids
     }
 
     func unregisterConnection(connectionId: UUID) async {
         await socketStore.remove(id: connectionId)
         _ = await clientHub.unregister(connectionId: connectionId)
-        logger.debug("Unregistered connection \(connectionId.uuidString)")
+        logger.debug(
+            "Unregistered realtime connection",
+            metadata: ["connectionId": .string(connectionId.uuidString)]
+        )
     }
 
     func handleInbound(text: String, ws: WebSocket, connectionId: UUID) async {
         do {
             let data = Data(text.utf8)
             let event = try RealtimeEventCodec.decode(data)
-            logger.debug("Received event \(type(of: event).eventType.rawValue) from connection \(connectionId.uuidString)")
+            logger.debug(
+                "Received realtime event",
+                metadata: [
+                    "event": .string(type(of: event).eventType.rawValue),
+                    "connectionId": .string(connectionId.uuidString)
+                ]
+            )
             try await handleInbound(event: event, ws: ws, connectionId: connectionId)
         } catch {
-            logger.error("Failed to decode inbound event from connection \(connectionId.uuidString): \(String(describing: error))")
+            logger.error(
+                "Failed to decode inbound event",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
             await eventEmitter.sendError(
                 msg: "Failed to decode event",
                 ws: ws,
@@ -124,7 +149,10 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .providerProbeRequest, .providerModelListRequest:
             try await legacyHandle(event: event, ws: ws)
         default:
-            logger.debug("No handler for event type \(type(of: event).eventType.rawValue)")
+            logger.debug(
+                "No handler for realtime event",
+                metadata: ["event": .string(type(of: event).eventType.rawValue)]
+            )
             break
         }
     }
@@ -138,7 +166,10 @@ final class RealtimeRoutes: @unchecked Sendable {
             guard let req = event as? ProviderModelListRequestEvent else { return }
             try await handleModelsList(req, ws: ws)
         default:
-            logger.debug("No legacy handler for event type \(type(of: event).eventType.rawValue)")
+            logger.debug(
+                "No legacy handler for realtime event",
+                metadata: ["event": .string(type(of: event).eventType.rawValue)]
+            )
             break
         }
     }
@@ -149,17 +180,26 @@ final class RealtimeRoutes: @unchecked Sendable {
         connectionId: UUID
     ) async throws {
         let now = Date()
-        logger.debug("[ConversationCreate] Handling creation request for \(event.conversation_id.uuidString)")
+        logger.debug(
+            "Handling conversation create",
+            metadata: ["conversationId": .string(event.conversation_id.uuidString)]
+        )
         do {
             if try await deps.conversations.snapshot(event.conversation_id) == nil {
-                logger.debug("[ConversationCreate] Creating new conversation record")
+                logger.debug(
+                    "Creating conversation record",
+                    metadata: ["conversationId": .string(event.conversation_id.uuidString)]
+                )
                 try await deps.conversations.create(
                     id: event.conversation_id,
                     createdAt: now,
                     state: .idle
                 )
             } else {
-                logger.debug("[ConversationCreate] Conversation already exists, skipping creation")
+                logger.debug(
+                    "Conversation already exists",
+                    metadata: ["conversationId": .string(event.conversation_id.uuidString)]
+                )
             }
 
             let snapshot = try await deps.conversations.snapshot(event.conversation_id)
@@ -174,7 +214,10 @@ final class RealtimeRoutes: @unchecked Sendable {
                 conversation_id: event.conversation_id,
                 conversation: ConversationDTO(snapshot: snapshot)
             )
-            logger.debug("[ConversationCreate] Broadcasting conversation.created for \(event.conversation_id.uuidString)")
+            logger.debug(
+                "Broadcasting conversation.created",
+                metadata: ["conversationId": .string(event.conversation_id.uuidString)]
+            )
             try await ws.send(RealtimeEventCodec.encodeString(created))
             await eventEmitter.broadcastToAllConnections(created, excluding: connectionId)
         } catch {
@@ -192,7 +235,10 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async {
-        logger.debug("[ProviderResponse] Delegating provider response for connection \\(connectionId.uuidString)")
+        logger.debug(
+            "Delegating provider response",
+            metadata: ["connectionId": .string(connectionId.uuidString)]
+        )
         do {
             guard let provider = try await makeActiveLLMProvider() else {
                 await eventEmitter.sendError(
@@ -235,7 +281,13 @@ final class RealtimeRoutes: @unchecked Sendable {
                 conversation_id: event.conversation_id,
                 messages: dto
             )
-            logger.debug("Sending \(RealtimeEventType.conversationHistoryResponse.rawValue) for request \(event.request_id.uuidString) on conversation \(event.conversation_id.uuidString)")
+            logger.debug(
+                "Sending conversation history response",
+                metadata: [
+                    "requestId": .string(event.request_id.uuidString),
+                    "conversationId": .string(event.conversation_id.uuidString)
+                ]
+            )
             try await ws.send(RealtimeEventCodec.encodeString(result))
         } catch {
             await eventEmitter.sendError(
@@ -260,7 +312,10 @@ final class RealtimeRoutes: @unchecked Sendable {
                 request_id: event.request_id,
                 conversations: dto
             )
-            logger.debug("Sending \(RealtimeEventType.conversationListResponse.rawValue) for request \(event.request_id.uuidString)")
+            logger.debug(
+                "Sending conversation list response",
+                metadata: ["requestId": .string(event.request_id.uuidString)]
+            )
             try await ws.send(RealtimeEventCodec.encodeString(result))
         } catch {
             await eventEmitter.sendError(
@@ -295,7 +350,13 @@ final class RealtimeRoutes: @unchecked Sendable {
             }
             let dto = ConversationDTO(snapshot: snapshot)
             let updated = ConversationUpdatedEvent(conversation_id: snapshot.id, conversation: dto)
-            logger.debug("Sending \(RealtimeEventType.conversationUpdated.rawValue) to connection \(connectionId.uuidString) for conversation \(snapshot.id.uuidString)")
+            logger.debug(
+                "Sending conversation updated",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "conversationId": .string(snapshot.id.uuidString)
+                ]
+            )
             try await ws.send(RealtimeEventCodec.encodeString(updated))
             await eventEmitter.broadcastToAllConnections(updated, excluding: connectionId)
         } catch {
@@ -338,7 +399,13 @@ final class RealtimeRoutes: @unchecked Sendable {
                 }
             }
             let deleted = ConversationDeletedEvent(conversation_id: snapshot.id)
-            logger.debug("Sending \(RealtimeEventType.conversationDeleted.rawValue) to connection \(connectionId.uuidString) for conversation \(snapshot.id.uuidString)")
+            logger.debug(
+                "Sending conversation deleted",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "conversationId": .string(snapshot.id.uuidString)
+                ]
+            )
             try await ws.send(RealtimeEventCodec.encodeString(deleted))
             await eventEmitter.broadcastToAllConnections(deleted, excluding: connectionId)
         } catch {
@@ -390,7 +457,10 @@ final class RealtimeRoutes: @unchecked Sendable {
                 provider_kind: req.provider_kind,
                 ok: true
             )
-            logger.debug("Sending \(RealtimeEventType.providerProbeResponse.rawValue) for request \(req.request_id)")
+            logger.debug(
+                "Sending provider probe response",
+                metadata: ["requestId": .string(req.request_id.uuidString)]
+            )
             try await ws.send(RealtimeEventCodec.encodeString(out))
         } catch {
             await eventEmitter.sendError(
@@ -418,7 +488,13 @@ final class RealtimeRoutes: @unchecked Sendable {
                 request_id: req.request_id,
                 data: modelNames.map { ModelInfo(id: $0) }
             )
-            logger.debug("Sending \(RealtimeEventType.providerModelListResponse.rawValue) for request \(req.request_id) with \(modelNames.count) models")
+            logger.debug(
+                "Sending provider model list response",
+                metadata: [
+                    "requestId": .string(req.request_id.uuidString),
+                    "modelCount": .stringConvertible(modelNames.count)
+                ]
+            )
             try await ws.send(RealtimeEventCodec.encodeString(out))
         } catch {
             await eventEmitter.sendError(

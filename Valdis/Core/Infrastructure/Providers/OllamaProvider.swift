@@ -38,7 +38,7 @@ final class OllamaProvider: LLMProvider {
     private let uuidGenerator: UUIDGenerator
     private let dateProvider: DateProvider
     private let eventEmitter: (any RealtimeEventEmitting)?
-    private let logger = Logger(label: "OllamaProvider")
+    private let logger = Logger(label: "Valdis.OllamaProvider")
 
     init(
         baseURL: String,
@@ -160,20 +160,27 @@ final class OllamaProvider: LLMProvider {
             let graphRunner,
             let eventEmitter
         else {
-            logger.error("[ProviderResponse] Missing realtime dependencies")
+            logger.error("Missing realtime dependencies for provider response")
             return
         }
 
         let now = dateProvider.now()
-        logger.debug("[ProviderResponse] Starting handleProviderResponseCreate for connection \(connectionId.uuidString)")
         logger.debug(
-            "[ProviderResponse] Received \(event.messages.count) messages for conversation \(event.conversation_id.uuidString)"
+            "Starting provider response handling",
+            metadata: [
+                "connectionId": .string(connectionId.uuidString),
+                "conversationId": .string(event.conversation_id.uuidString),
+                "messageCount": .stringConvertible(event.messages.count)
+            ]
         )
 
         do {
             let conversationId = event.conversation_id
             guard let conversation = try await conversationRepo.snapshot(conversationId) else {
-                logger.error("[ProviderResponse] Conversation \(conversationId.uuidString) not found")
+                logger.error(
+                    "Conversation not found during provider response",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
+                )
                 await eventEmitter.sendError(
                     msg: "Conversation not found",
                     ws: nil,
@@ -198,11 +205,17 @@ final class OllamaProvider: LLMProvider {
             if event.messages.isEmpty,
                hadActiveInference,
                isErrorState == false {
-                logger.debug("[ProviderResponse] Empty payload with active inference and non-error state, returning early")
+                logger.debug(
+                    "Empty payload received with active inference",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
+                )
                 return
             }
 
-            logger.debug("[ProviderResponse] Marking activity for conversation \(conversationId.uuidString)")
+            logger.debug(
+                "Marking conversation activity",
+                metadata: ["conversationId": .string(conversationId.uuidString)]
+            )
             try await conversationRepo.markActivity(conversationId: conversationId, at: now)
 
             var ignoredMessageIds: [UUID] = []
@@ -210,24 +223,40 @@ final class OllamaProvider: LLMProvider {
             var offset: TimeInterval = 0
 
             logger.debug(
-                "[ProviderResponse] Processing \(event.messages.count) message payloads for conversation \(conversationId.uuidString)"
+                "Processing provider message payloads",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "messageCount": .stringConvertible(event.messages.count)
+                ]
             )
 
             let isRetryRequest = event.messages.isEmpty
 
             for (index, payload) in event.messages.enumerated() {
                 logger.debug(
-                    "[ProviderResponse] Processing message \(index + 1)/\(event.messages.count): \(payload.id.uuidString)"
+                    "Processing provider payload",
+                    metadata: [
+                        "conversationId": .string(conversationId.uuidString),
+                        "payloadIndex": .stringConvertible(index + 1),
+                        "total": .stringConvertible(event.messages.count),
+                        "messageId": .string(payload.id.uuidString)
+                    ]
                 )
 
                 let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard trimmed.isEmpty == false else {
-                    logger.debug("[ProviderResponse] Message \(payload.id.uuidString) is empty after trimming, skipping")
+                    logger.debug(
+                        "Skipping empty provider payload",
+                        metadata: ["messageId": .string(payload.id.uuidString)]
+                    )
                     continue
                 }
 
                 if try await messageRepo.getSnapshot(payload.id) != nil {
-                    logger.debug("[ProviderResponse] Message \(payload.id.uuidString) already exists, adding to ignored list")
+                    logger.debug(
+                        "Provider payload already exists",
+                        metadata: ["messageId": .string(payload.id.uuidString)]
+                    )
                     ignoredMessageIds.append(payload.id)
                     continue
                 }
@@ -244,7 +273,11 @@ final class OllamaProvider: LLMProvider {
                 )
 
                 logger.debug(
-                    "[ProviderResponse] Inserting new message \(payload.id.uuidString) with text length: \(trimmed.count)"
+                    "Inserting provider payload",
+                    metadata: [
+                        "messageId": .string(payload.id.uuidString),
+                        "textLength": .stringConvertible(trimmed.count)
+                    ]
                 )
                 try await messageRepo.insert(message)
                 createdMessages.append(message)
@@ -252,34 +285,60 @@ final class OllamaProvider: LLMProvider {
             }
 
             logger.debug(
-                "[ProviderResponse] Processed messages - Created: \(createdMessages.count), Ignored: \(ignoredMessageIds.count)"
+                "Completed provider payload processing",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "created": .stringConvertible(createdMessages.count),
+                    "ignored": .stringConvertible(ignoredMessageIds.count)
+                ]
             )
 
             for ignoredId in ignoredMessageIds {
                 logger.debug(
-                    "[ProviderResponse] Sending ignored notification for message \(ignoredId.uuidString)"
+                    "Sending ignored notification",
+                    metadata: [
+                        "conversationId": .string(conversationId.uuidString),
+                        "messageId": .string(ignoredId.uuidString)
+                    ]
                 )
                 await eventEmitter.sendConversationMessageIgnored(id: ignoredId, connectionId: connectionId)
             }
 
             if createdMessages.isEmpty {
-                logger.debug("[ProviderResponse] No messages were created")
+                logger.debug(
+                    "No provider messages created",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
+                )
                 if isRetryRequest == false {
                     if hadActiveInference {
                         logger.debug(
-                            "[ProviderResponse] Active inference exists for conversation \(conversationId.uuidString), returning early"
+                            "Active inference already running",
+                            metadata: ["conversationId": .string(conversationId.uuidString)]
                         )
                         return
                     }
-                    logger.debug("[ProviderResponse] No active inference, returning early")
+                    logger.debug(
+                        "No active inference to resume",
+                        metadata: ["conversationId": .string(conversationId.uuidString)]
+                    )
                     return
                 }
             } else {
-                logger.debug("[ProviderResponse] Broadcasting \(createdMessages.count) ConversationMessageCreated events")
+                logger.debug(
+                    "Broadcasting created provider messages",
+                    metadata: [
+                        "conversationId": .string(conversationId.uuidString),
+                        "count": .stringConvertible(createdMessages.count)
+                    ]
+                )
                 let userDTOs = createdMessages.map { MessageDTO(snapshot: $0) }
                 for dto in userDTOs {
                     logger.debug(
-                        "[ProviderResponse] Broadcasting ConversationMessageCreated for message \(dto.id.uuidString)"
+                        "Sending message created event",
+                        metadata: [
+                            "conversationId": .string(conversationId.uuidString),
+                            "messageId": .string(dto.id.uuidString)
+                        ]
                     )
                     try await eventEmitter.sendConversationMessageCreated(
                         dto,
@@ -290,13 +349,20 @@ final class OllamaProvider: LLMProvider {
             }
 
             if await inferenceStore.hasActiveInference(for: conversationId) {
-                logger.debug("[ProviderResponse] Cancelling existing inference for conversation \(conversationId.uuidString)")
+                logger.debug(
+                    "Cancelling existing inference",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
+                )
                 await inferenceStore.cancel(conversationId: conversationId)
             }
 
             let inferenceId = uuidGenerator.next()
             logger.debug(
-                "[ProviderResponse] Starting new inference \(inferenceId.uuidString) for conversation \(conversationId.uuidString)"
+                "Starting new inference",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "inferenceId": .string(inferenceId.uuidString)
+                ]
             )
             await inferenceStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
             await applyConversationState(conversationId, state: .streaming)
@@ -313,7 +379,8 @@ final class OllamaProvider: LLMProvider {
             )
 
             logger.debug(
-                "[ProviderResponse] Successfully completed handleProviderResponseCreate for conversation \(conversationId.uuidString)"
+                "Completed provider response handling",
+                metadata: ["conversationId": .string(conversationId.uuidString)]
             )
         } catch {
             let details: [String: String] = [
@@ -474,7 +541,11 @@ final class OllamaProvider: LLMProvider {
             }
         } catch {
             logger.error(
-                "Failed to update conversation state for \(conversationId.uuidString): \(String(describing: error))"
+                "Failed to update conversation state",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
             )
         }
     }
