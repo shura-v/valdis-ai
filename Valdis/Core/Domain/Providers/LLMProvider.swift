@@ -21,10 +21,15 @@ protocol LLMProvider: Sendable {
     /// > для подготовки бесед и публикации `conversation.message.create`) будут
     /// > добавляться по мере выноса логики из `ChatConversationService`.
     func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error>
+    func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async
 }
 
 extension LLMProvider {
     func startStreamingCompletion(model: String, prompt: String) -> AsyncThrowingStream<LLMStreamEvent, Error> {
         startStreamingCompletion(model: model, promptParts: [prompt])
+    }
+
+    func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async {
+        // Default implementations can ignore realtime events.
     }
 }

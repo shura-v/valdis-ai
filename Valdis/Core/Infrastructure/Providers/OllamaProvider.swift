@@ -6,18 +6,52 @@
 //
 
 import Foundation
-
+import Logging
 
 struct TagsResponse: Decodable {
     struct Tag: Decodable { let name: String }
     let models: [Tag]
 }
 
+protocol ConversationRepository: Sendable {
+    func snapshot(_ id: UUID) async throws -> ConversationSnapshot?
+    func markActivity(conversationId: UUID, at date: Date) async throws
+    func updateState(conversationId: UUID, state: ConversationState) async throws
+}
+
+protocol MessageRepository: Sendable {
+    func getSnapshot(_ id: UUID) async throws -> MessageSnapshot?
+    func insert(_ value: MessageSnapshot) async throws
+}
+
+protocol GraphRunning: Sendable {
+    func run(runId: String, conversationId: UUID, model: String, params: LLMParams?) async throws -> String
+}
+
 final class OllamaProvider: LLMProvider {
     let baseURL: String
     private let bearer: String?
+    private let conversationRepo: (any ConversationRepository)?
+    private let messageRepo: (any MessageRepository)?
+    private let inferenceStore: InferenceContextStore?
+    private let graphRunner: (any GraphRunning)?
+    private let uuidGenerator: UUIDGenerator
+    private let dateProvider: DateProvider
+    private let eventEmitter: (any RealtimeEventEmitting)?
+    private let logger = Logger(label: "OllamaProvider")
 
-    init(baseURL: String, keychainRef: String = "", credentials: String = "") throws {
+    init(
+        baseURL: String,
+        keychainRef: String = "",
+        credentials: String = "",
+        conversationRepo: (any ConversationRepository)? = nil,
+        messageRepo: (any MessageRepository)? = nil,
+        inferenceStore: InferenceContextStore? = nil,
+        graphRunner: (any GraphRunning)? = nil,
+        uuidGenerator: UUIDGenerator = .live,
+        dateProvider: DateProvider = .live,
+        eventEmitter: (any RealtimeEventEmitting)? = nil
+    ) throws {
         self.baseURL = baseURL
         if keychainRef.isEmpty {
             self.bearer = HTTPAuth.normalizeBearer(credentials)
@@ -25,8 +59,15 @@ final class OllamaProvider: LLMProvider {
             let token = try SecretRepo.shared.get(for: keychainRef)
             self.bearer = HTTPAuth.normalizeBearer(token ?? "")
         }
+        self.conversationRepo = conversationRepo
+        self.messageRepo = messageRepo
+        self.inferenceStore = inferenceStore
+        self.graphRunner = graphRunner
+        self.uuidGenerator = uuidGenerator
+        self.dateProvider = dateProvider
+        self.eventEmitter = eventEmitter
     }
-    
+
     private func makeRequest(path: String) -> URLRequest? {
         guard let url = URL(string: path, relativeTo: URL(string: baseURL)) else { return nil }
         var req = URLRequest(url: url)
@@ -37,7 +78,7 @@ final class OllamaProvider: LLMProvider {
         }
         return req
     }
-    
+
     func listModels() async throws -> [String] {
         guard let req = makeRequest(path: "/api/tags") else { throw URLError(.badURL) }
         let (data, resp) = try await URLSession.shared.data(for: req)
@@ -47,12 +88,11 @@ final class OllamaProvider: LLMProvider {
         let decoded = try JSONDecoder().decode(TagsResponse.self, from: data)
         return decoded.models.map { $0.name }.sorted()
     }
-    
-   
+
     func probeConnection() async throws {
         _ = try await listModels()
     }
-    
+
     func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error> {
         // Capture local copies of state and a local request builder to avoid capturing self in Task
         let _baseURL = self.baseURL
@@ -108,4 +148,340 @@ final class OllamaProvider: LLMProvider {
             }
         }
     }
+
+    func handleProviderResponseCreate(
+        _ event: ProviderResponseCreateEvent,
+        connectionId: UUID
+    ) async {
+        guard
+            let conversationRepo,
+            let messageRepo,
+            let inferenceStore,
+            let graphRunner,
+            let eventEmitter
+        else {
+            logger.error("[ProviderResponse] Missing realtime dependencies")
+            return
+        }
+
+        let now = dateProvider.now()
+        logger.debug("[ProviderResponse] Starting handleProviderResponseCreate for connection \(connectionId.uuidString)")
+        logger.debug(
+            "[ProviderResponse] Received \(event.messages.count) messages for conversation \(event.conversation_id.uuidString)"
+        )
+
+        do {
+            let conversationId = event.conversation_id
+            guard let conversation = try await conversationRepo.snapshot(conversationId) else {
+                logger.error("[ProviderResponse] Conversation \(conversationId.uuidString) not found")
+                await eventEmitter.sendError(
+                    msg: "Conversation not found",
+                    ws: nil,
+                    connectionId: connectionId,
+                    details: [
+                        "conversation_id": conversationId.uuidString,
+                        "type": RealtimeEventType.providerResponseCreate.rawValue
+                    ]
+                )
+                return
+            }
+
+            let hadActiveInference = await inferenceStore.hasActiveInference(for: conversationId)
+
+            let isErrorState: Bool
+            if case .error = conversation.state {
+                isErrorState = true
+            } else {
+                isErrorState = false
+            }
+
+            if event.messages.isEmpty,
+               hadActiveInference,
+               isErrorState == false {
+                logger.debug("[ProviderResponse] Empty payload with active inference and non-error state, returning early")
+                return
+            }
+
+            logger.debug("[ProviderResponse] Marking activity for conversation \(conversationId.uuidString)")
+            try await conversationRepo.markActivity(conversationId: conversationId, at: now)
+
+            var ignoredMessageIds: [UUID] = []
+            var createdMessages: [MessageSnapshot] = []
+            var offset: TimeInterval = 0
+
+            logger.debug(
+                "[ProviderResponse] Processing \(event.messages.count) message payloads for conversation \(conversationId.uuidString)"
+            )
+
+            let isRetryRequest = event.messages.isEmpty
+
+            for (index, payload) in event.messages.enumerated() {
+                logger.debug(
+                    "[ProviderResponse] Processing message \(index + 1)/\(event.messages.count): \(payload.id.uuidString)"
+                )
+
+                let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.isEmpty == false else {
+                    logger.debug("[ProviderResponse] Message \(payload.id.uuidString) is empty after trimming, skipping")
+                    continue
+                }
+
+                if try await messageRepo.getSnapshot(payload.id) != nil {
+                    logger.debug("[ProviderResponse] Message \(payload.id.uuidString) already exists, adding to ignored list")
+                    ignoredMessageIds.append(payload.id)
+                    continue
+                }
+
+                let createdAt = now.addingTimeInterval(offset)
+                let message = MessageSnapshot(
+                    id: payload.id,
+                    conversationId: conversationId,
+                    seq: 0,
+                    role: .user,
+                    text: trimmed,
+                    createdAt: createdAt,
+                    updatedAt: createdAt
+                )
+
+                logger.debug(
+                    "[ProviderResponse] Inserting new message \(payload.id.uuidString) with text length: \(trimmed.count)"
+                )
+                try await messageRepo.insert(message)
+                createdMessages.append(message)
+                offset += 0.001
+            }
+
+            logger.debug(
+                "[ProviderResponse] Processed messages - Created: \(createdMessages.count), Ignored: \(ignoredMessageIds.count)"
+            )
+
+            for ignoredId in ignoredMessageIds {
+                logger.debug(
+                    "[ProviderResponse] Sending ignored notification for message \(ignoredId.uuidString)"
+                )
+                await eventEmitter.sendConversationMessageIgnored(id: ignoredId, connectionId: connectionId)
+            }
+
+            if createdMessages.isEmpty {
+                logger.debug("[ProviderResponse] No messages were created")
+                if isRetryRequest == false {
+                    if hadActiveInference {
+                        logger.debug(
+                            "[ProviderResponse] Active inference exists for conversation \(conversationId.uuidString), returning early"
+                        )
+                        return
+                    }
+                    logger.debug("[ProviderResponse] No active inference, returning early")
+                    return
+                }
+            } else {
+                logger.debug("[ProviderResponse] Broadcasting \(createdMessages.count) ConversationMessageCreated events")
+                let userDTOs = createdMessages.map { MessageDTO(snapshot: $0) }
+                for dto in userDTOs {
+                    logger.debug(
+                        "[ProviderResponse] Broadcasting ConversationMessageCreated for message \(dto.id.uuidString)"
+                    )
+                    try await eventEmitter.sendConversationMessageCreated(
+                        dto,
+                        conversationId: conversationId,
+                        initiating: connectionId
+                    )
+                }
+            }
+
+            if await inferenceStore.hasActiveInference(for: conversationId) {
+                logger.debug("[ProviderResponse] Cancelling existing inference for conversation \(conversationId.uuidString)")
+                await inferenceStore.cancel(conversationId: conversationId)
+            }
+
+            let inferenceId = uuidGenerator.next()
+            logger.debug(
+                "[ProviderResponse] Starting new inference \(inferenceId.uuidString) for conversation \(conversationId.uuidString)"
+            )
+            await inferenceStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
+            await applyConversationState(conversationId, state: .streaming)
+            await startInference(
+                conversationId: conversationId,
+                inferenceId: inferenceId,
+                model: event.model,
+                params: event.params,
+                graphRunner: graphRunner,
+                inferenceStore: inferenceStore,
+                messageRepo: messageRepo,
+                conversationRepo: conversationRepo,
+                eventEmitter: eventEmitter
+            )
+
+            logger.debug(
+                "[ProviderResponse] Successfully completed handleProviderResponseCreate for conversation \(conversationId.uuidString)"
+            )
+        } catch {
+            let details: [String: String] = [
+                "error": String(describing: error),
+                "conversation_id": event.conversation_id.uuidString,
+                "type": RealtimeEventType.providerResponseCreate.rawValue
+            ]
+            await eventEmitter?.sendError(
+                msg: "Failed to handle provider.response.create",
+                ws: nil,
+                connectionId: connectionId,
+                details: details
+            )
+        }
+    }
+
+    // MARK: - Private helpers
+
+    private func startInference(
+        conversationId: UUID,
+        inferenceId: UUID,
+        model: String,
+        params: LLMParams?,
+        graphRunner: any GraphRunning,
+        inferenceStore: InferenceContextStore,
+        messageRepo: any MessageRepository,
+        conversationRepo: any ConversationRepository,
+        eventEmitter: any RealtimeEventEmitting
+    ) async {
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let text = try await self.runInference(
+                    conversationId: conversationId,
+                    inferenceId: inferenceId,
+                    model: model,
+                    params: params,
+                    graphRunner: graphRunner
+                )
+                let stillActive = await inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
+                guard stillActive else { return }
+                try await self.handleInferenceSuccess(
+                    conversationId: conversationId,
+                    inferenceId: inferenceId,
+                    text: text,
+                    messageRepo: messageRepo,
+                    conversationRepo: conversationRepo,
+                    inferenceStore: inferenceStore,
+                    eventEmitter: eventEmitter
+                )
+            } catch {
+                let stillActive = await inferenceStore.matches(conversationId: conversationId, inferenceId: inferenceId)
+                guard stillActive else { return }
+                await self.handleInferenceFailure(
+                    conversationId: conversationId,
+                    inferenceId: inferenceId,
+                    error: error,
+                    inferenceStore: inferenceStore,
+                    conversationRepo: conversationRepo,
+                    eventEmitter: eventEmitter
+                )
+            }
+        }
+        await inferenceStore.attachTask(conversationId: conversationId, inferenceId: inferenceId, task: task)
+    }
+
+    private func runInference(
+        conversationId: UUID,
+        inferenceId: UUID,
+        model: String,
+        params: LLMParams?,
+        graphRunner: any GraphRunning
+    ) async throws -> String {
+        try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask {
+                try await graphRunner.run(
+                    runId: inferenceId.uuidString,
+                    conversationId: conversationId,
+                    model: model,
+                    params: params
+                )
+            }
+
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(120) * 1_000_000_000)
+                throw InferenceTimeoutError()
+            }
+
+            guard let result = try await group.next() else {
+                throw GraphRunnerError.cancelled
+            }
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private func handleInferenceSuccess(
+        conversationId: UUID,
+        inferenceId: UUID,
+        text: String,
+        messageRepo: any MessageRepository,
+        conversationRepo: any ConversationRepository,
+        inferenceStore: InferenceContextStore,
+        eventEmitter: any RealtimeEventEmitting
+    ) async throws {
+        let now = dateProvider.now()
+        let assistantMessage = MessageSnapshot(
+            id: uuidGenerator.next(),
+            conversationId: conversationId,
+            seq: 0,
+            role: .assistant,
+            text: text,
+            createdAt: now,
+            updatedAt: now
+        )
+        try await messageRepo.insert(assistantMessage)
+        let dto = MessageDTO(snapshot: assistantMessage)
+        try await eventEmitter.sendConversationMessageCreated(
+            dto,
+            conversationId: conversationId,
+            initiating: nil
+        )
+        try await conversationRepo.markActivity(conversationId: conversationId, at: now)
+        await applyConversationState(conversationId, state: .idle)
+        _ = await inferenceStore.clear(conversationId: conversationId, inferenceId: inferenceId)
+    }
+
+    private func handleInferenceFailure(
+        conversationId: UUID,
+        inferenceId: UUID,
+        error: Error,
+        inferenceStore: InferenceContextStore,
+        conversationRepo: any ConversationRepository,
+        eventEmitter: any RealtimeEventEmitting
+    ) async {
+        let message = errorMessage(for: error)
+        await applyConversationState(conversationId, state: .error(message))
+        _ = await inferenceStore.clear(conversationId: conversationId, inferenceId: inferenceId)
+    }
+
+    private func errorMessage(for error: Error) -> String {
+        if error is InferenceTimeoutError {
+            return "\(AppEnvironment.shared.appName) response timed out."
+        }
+        if let graphError = error as? GraphRunnerError {
+            return graphError.message
+        }
+        return "Assistant run failed"
+    }
+
+    private func applyConversationState(_ conversationId: UUID, state: ConversationState) async {
+        guard let conversationRepo, let eventEmitter else { return }
+        do {
+            try await conversationRepo.updateState(conversationId: conversationId, state: state)
+            if let snapshot = try await conversationRepo.snapshot(conversationId) {
+                let dto = ConversationDTO(snapshot: snapshot)
+                await eventEmitter.sendConversationStateChanged(dto, excluding: nil)
+            }
+        } catch {
+            logger.error(
+                "Failed to update conversation state for \(conversationId.uuidString): \(String(describing: error))"
+            )
+        }
+    }
 }
+
+private struct InferenceTimeoutError: Error {}
+
+extension ConversationRepo: ConversationRepository {}
+extension MessageRepo: MessageRepository {}
+extension GraphRunner: GraphRunning {}

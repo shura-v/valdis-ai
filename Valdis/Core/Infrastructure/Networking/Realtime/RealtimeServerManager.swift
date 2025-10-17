@@ -50,10 +50,20 @@ final class RealtimeServerManager {
             app.http.server.configuration.hostname = "127.0.0.1" // loopback
             app.http.server.configuration.port = port
 
+            let clientHub = ClientHub()
+            let socketStore = SocketStore()
+            let inferenceStore = InferenceContextStore()
+            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settings: deps.settings)
             let routes = RealtimeRoutes(
                 deps: deps,
                 selection: selection,
-                graphRunner: graphRunner
+                graphRunner: graphRunner,
+                clientHub: clientHub,
+                socketStore: socketStore,
+                inferenceStore: inferenceStore,
+                eventEmitter: eventEmitter,
+                uuidGenerator: .live,
+                dateProvider: .live
             )
             let server = RealtimeServer(app: app, routes: routes)
             try server.boot()

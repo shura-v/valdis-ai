@@ -16,24 +16,58 @@ struct ProviderFactory {
     static func makeLLM(
         kind: ProviderKind,
         baseURL: String = "",
-        keychainRef: String = ""
+        keychainRef: String = "",
+        conversationRepo: (any ConversationRepository)? = nil,
+        messageRepo: (any MessageRepository)? = nil,
+        inferenceStore: InferenceContextStore? = nil,
+        graphRunner: (any GraphRunning)? = nil,
+        uuidGenerator: UUIDGenerator = .live,
+        dateProvider: DateProvider = .live,
+        eventEmitter: (any RealtimeEventEmitting)? = nil
     ) throws -> LLMProvider {
         switch kind {
         case .ollama:
-            return try OllamaProvider(baseURL: baseURL, keychainRef: keychainRef)
+            return try OllamaProvider(
+                baseURL: baseURL,
+                keychainRef: keychainRef,
+                conversationRepo: conversationRepo,
+                messageRepo: messageRepo,
+                inferenceStore: inferenceStore,
+                graphRunner: graphRunner,
+                uuidGenerator: uuidGenerator,
+                dateProvider: dateProvider,
+                eventEmitter: eventEmitter
+            )
         default:
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
         }
     }
-    
+
     static func makeLLM(
         kind: ProviderKind,
         baseURL: String = "",
-        credentials: String
+        credentials: String,
+        conversationRepo: (any ConversationRepository)? = nil,
+        messageRepo: (any MessageRepository)? = nil,
+        inferenceStore: InferenceContextStore? = nil,
+        graphRunner: (any GraphRunning)? = nil,
+        uuidGenerator: UUIDGenerator = .live,
+        dateProvider: DateProvider = .live,
+        eventEmitter: (any RealtimeEventEmitting)? = nil
     ) throws -> LLMProvider {
         switch kind {
         case .ollama:
-            return try OllamaProvider(baseURL: baseURL, credentials: credentials)
+            return try OllamaProvider(
+                baseURL: baseURL,
+                credentials: credentials,
+                conversationRepo: conversationRepo,
+                messageRepo: messageRepo,
+                inferenceStore: inferenceStore,
+                graphRunner: graphRunner,
+                uuidGenerator: uuidGenerator,
+                dateProvider: dateProvider,
+                eventEmitter: eventEmitter
+            )
         default:
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
         }
