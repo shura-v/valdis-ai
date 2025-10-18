@@ -16,6 +16,8 @@ enum AppIntent: Equatable, Sendable {
 enum LLMAppIntent: Equatable, Sendable {
     case listModels(LLMListModelsIntent)
     case selectModel(LLMSelectModelIntent)
+    case probeProvider(LLMProbeProviderIntent)
+    case configureProvider(LLMConfigureProviderIntent)
 }
 
 enum TTSAppIntent: Equatable, Sendable {
@@ -75,6 +77,22 @@ struct LLMSelectModelIntent: Equatable, Sendable {
     var instanceId: UUID
     var providerKind: ProviderKind
     var modelId: String
+}
+
+struct LLMProbeProviderIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var providerKind: ProviderKind
+    var baseURL: String
+    var keychainRef: String
+}
+
+struct LLMConfigureProviderIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var providerKind: ProviderKind
+    var baseURL: String
+    var keychainRef: String
+    /// `nil` → keep existing secret, `""` → clear, other values → replace with provided token.
+    var secret: String?
 }
 
 struct STTLoadModelSupportIntent: Equatable, Sendable {
