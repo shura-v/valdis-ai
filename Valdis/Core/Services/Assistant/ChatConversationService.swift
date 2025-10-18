@@ -46,6 +46,7 @@ final class ChatConversationService: ObservableObject {
     private var outgoingMessageBuffer: [UUID: BufferedMessage] = [:]
     private var outgoingMessageBufferSequence = 0
     private var shouldFlushBufferAfterHistory = false
+    private var awaitingConversationCreation: Set<UUID> = []
 
     init(
         agent: RealtimeAgent,
@@ -111,6 +112,7 @@ final class ChatConversationService: ObservableObject {
                 log.error("Failed to create conversation \(newConversationId): \(String(describing: error))")
                 return
             }
+            awaitingConversationCreation.insert(newConversationId)
             sendConversationCreate(conversationId: newConversationId)
         }
 
@@ -211,6 +213,9 @@ final class ChatConversationService: ObservableObject {
         }
 
         for (conversationId, bufferedMessages) in grouped {
+            if awaitingConversationCreation.contains(conversationId) {
+                continue
+            }
             let messages = bufferedMessages
                 .sorted(by: { $0.order < $1.order })
                 .map(\.payload)
@@ -295,6 +300,7 @@ final class ChatConversationService: ObservableObject {
             if let dto = created.conversation {
                 persistConversations([dto])
             }
+            awaitingConversationCreation.remove(created.conversation_id)
             if currentConversationId == created.conversation_id {
                 let hasBufferedMessages = outgoingMessageBuffer
                     .values
@@ -380,6 +386,7 @@ final class ChatConversationService: ObservableObject {
                type == RealtimeEventType.conversationCreate.rawValue,
                let conversationIdString = err.error.details["conversation_id"],
                let conversationId = UUID(uuidString: conversationIdString) {
+                awaitingConversationCreation.remove(conversationId)
                 outgoingMessageBuffer = outgoingMessageBuffer.filter { $0.value.conversationId != conversationId }
                 updateConversationState(conversationId: conversationId, state: .error(err.error.humanMessage()))
                 if currentConversationId == conversationId {
