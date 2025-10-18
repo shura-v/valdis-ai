@@ -32,7 +32,7 @@ struct AppleTTSSetupView: View {
                 }
 
                 await MainActor.run {
-                    viewStore.send(.loadInitial(payload))
+                    _ = viewStore.send(.loadInitial(payload))
                 }
             }
         }
@@ -132,6 +132,7 @@ struct AppleTTSSetupView: View {
     }
 }
 
+@MainActor
 private struct SelectionIdentity: Equatable {
     var instanceId: UUID?
     var updatedAt: Date?
