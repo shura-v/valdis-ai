@@ -36,7 +36,7 @@
   - Capture manual verification steps ensuring both flows satisfy the checklist from Milestone 1 (conversation loading, message persistence, cancellation, inference state changes).
 
 ## Clarifications
-- Credentials and connection metadata remain owned by the server. The client-side `ServerBackedProvider` simply uses whichever provider is configured remotely, avoiding any duplication of credential storage or Ollama-specific knowledge on device.
+- Credentials and connection metadata remain owned by the server. The client-side `ServerBackedProvider` requests the server-managed model list and uses whichever provider is configured remotely, avoiding any duplication of credential storage or Ollama-specific knowledge on device.
 - Feature flag toggles are unnecessary for rollout. Selection derives from the existing provider defaults (server-backed on iOS, local on macOS once implemented) with future overrides handled through the normal selection flow.
 
 ## Definition of Done
