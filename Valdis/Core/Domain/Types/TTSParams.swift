@@ -8,7 +8,7 @@
 import Foundation
 
 
-struct TTSParams: Codable, Equatable {
+struct TTSParams: Codable, Equatable, Sendable {
     var voiceId: String? = nil
     var rate: Float? = nil
     var pitch: Float? = nil

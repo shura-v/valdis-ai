@@ -199,31 +199,42 @@ struct TTSSelectionFeature: Reducer {
             let didMutate = state.coerceSelections()
             state.isSelectionValid = state.hasValidSelection
 
-            guard let instanceId = state.instanceId else { return .none }
-            return .merge(
+            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
+
+            let selectionEffects: Effect<Action> = .merge(
                 .run { send in
                     let events = await workflowRuntime.run(
                         .tts(.selectLanguage(
-                            .init(instanceId: instanceId, languageCode: state.selectedLanguage)
+                            .init(
+                                instanceId: instanceId,
+                                providerKind: provider.kind,
+                                languageCode: state.selectedLanguage
+                            )
                         ))
                     )
                     for await event in events {
                         await send(.runtimeEvent(event))
                     }
                 },
-                .send(.validateSelection),
-                didMutate ? .send(.applySelection) : .none
+                .send(.validateSelection)
             )
+
+            guard didMutate else { return selectionEffects }
+            return .concatenate(selectionEffects, .send(.applySelection))
 
         case let .selectVoice(voiceId):
             state.selectedVoiceID = voiceId?.nonEmpty
             state.isSelectionValid = state.hasValidSelection
-            guard let instanceId = state.instanceId else { return .none }
+            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
             return .merge(
                 .run { send in
                     let events = await workflowRuntime.run(
                         .tts(.selectVoice(
-                            .init(instanceId: instanceId, voiceId: state.selectedVoiceID)
+                            .init(
+                                instanceId: instanceId,
+                                providerKind: provider.kind,
+                                voiceId: state.selectedVoiceID
+                            )
                         ))
                     )
                     for await event in events {
@@ -252,12 +263,13 @@ struct TTSSelectionFeature: Reducer {
             }
 
         case .applySelection:
-            guard let instanceId = state.instanceId else { return .none }
+            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
             return .run { send in
                 let events = await workflowRuntime.run(
                     .tts(.applySelection(
                         .init(
                             instanceId: instanceId,
+                            providerKind: provider.kind,
                             languageCode: state.selectedLanguage,
                             voiceId: state.selectedVoiceID
                         )

@@ -27,16 +27,19 @@ struct TTSListVoicesIntent: Equatable, Sendable {
 
 struct TTSSelectLanguageIntent: Equatable, Sendable {
     var instanceId: UUID
+    var providerKind: ProviderKind
     var languageCode: String?
 }
 
 struct TTSSelectVoiceIntent: Equatable, Sendable {
     var instanceId: UUID
+    var providerKind: ProviderKind
     var voiceId: String?
 }
 
 struct TTSApplySelectionIntent: Equatable, Sendable {
     var instanceId: UUID
+    var providerKind: ProviderKind
     var languageCode: String?
     var voiceId: String?
 }
