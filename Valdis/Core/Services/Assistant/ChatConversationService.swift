@@ -64,6 +64,10 @@ final class ChatConversationService: ObservableObject {
         self.settings = settings
         self.log = Logger(label: "ChatConversationService")
         self.currentConversationId = settings.activeConversationId
+
+        Task { [weak self] in
+            await self?.validatePersistedActiveConversation()
+        }
     }
 
     func setConversationId(_ id: UUID?) {
@@ -266,6 +270,9 @@ final class ChatConversationService: ObservableObject {
 
     func handleAgentOpened() {
         guard agent.connectionState == .connected else { return }
+        for conversationId in awaitingConversationCreation {
+            sendConversationCreate(conversationId: conversationId)
+        }
         startPrimarySyncIfNeeded()
         requestHistoryForCurrentConversation(shouldFlush: true)
         flushBufferedMessages()
@@ -403,10 +410,65 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func handleConversationDeleted(_ id: UUID) {
+        awaitingConversationCreation.remove(id)
         outgoingMessageBuffer = outgoingMessageBuffer.filter { $0.value.conversationId != id }
         if currentConversationId == id {
             currentConversationId = nil
             state = .idle
+        }
+    }
+
+    @MainActor
+    private func validatePersistedActiveConversation() async {
+        guard let conversationId = currentConversationId else { return }
+
+        do {
+            if let isDeleted = try await conversationRepo.deletionState(for: conversationId) {
+                if isDeleted {
+                    log.warning(
+                        "Active conversation was deleted; clearing selection",
+                        metadata: ["conversationId": .string(conversationId.uuidString)]
+                    )
+                    awaitingConversationCreation.remove(conversationId)
+                    outgoingMessageBuffer = outgoingMessageBuffer.filter { $0.value.conversationId != conversationId }
+                    if currentConversationId == conversationId {
+                        currentConversationId = nil
+                        state = .idle
+                    }
+                }
+            } else {
+                log.warning(
+                    "Active conversation missing from persistence; recreating",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
+                )
+                let now = Date()
+                do {
+                    try await conversationRepo.create(
+                        id: conversationId,
+                        createdAt: now,
+                        state: .idle
+                    )
+                } catch {
+                    log.error(
+                        "Failed to recreate missing conversation",
+                        metadata: [
+                            "conversationId": .string(conversationId.uuidString),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                    return
+                }
+                awaitingConversationCreation.insert(conversationId)
+                sendConversationCreate(conversationId: conversationId)
+            }
+        } catch {
+            log.error(
+                "Failed to validate active conversation",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
         }
     }
 
