@@ -1,0 +1,68 @@
+# Code Style
+
+This Markdown file is the canonical source of our style guidance. Keep `docs/CodeStyle.yaml` aligned only if automation requires it, but prefer editing this document first.
+
+## Language standards
+
+### Swift 6 as the baseline
+We target **Swift 6** across the entire codebase. This unlocks strict `Sendable` checking, actor isolation, and the rest of the modern concurrency safety model. Stick with Swift 6 language features and concurrency semantics when implementing new code so that we do not regress on compiler-enforced safety.
+
+## Logging
+
+We standardize on [`swift-log`](https://github.com/apple/swift-log) for all structured logging. This keeps observability consistent and fully testable.
+
+### Rules
+- Do not use `print` or `NSLog`. Always rely on `Logger` from the `Logging` framework.
+- Initialize loggers with a descriptive label only, e.g. `let logger = Logger(label: "Module.Class")`.
+- Maintain a single logger per type (store it as an instance property or a static value when appropriate).
+- Prefer structured metadata: `logger.info("msg", metadata: ["id": "\(id)"])`.
+- Avoid hot-loop spam by throttling or sampling.
+
+### Example
+```swift
+import Logging
+
+final class GraphRunner {
+    private let logger = Logger(label: "Valdis.GraphRunner")
+
+    func run() async {
+        logger.info("Run started", metadata: ["conversationId": "\(conversationId)"])
+    }
+}
+```
+
+## Data layer conventions
+
+### Model policy
+- **No optionals:** All stored properties must have concrete values.
+- **Defaults required:** Provide a default for every stored property to satisfy SwiftData and CloudKit requirements.
+- **Uniqueness attributes disallowed:** Avoid `@Attribute(.unique)` because of CloudKit conflicts.
+- **Domain-qualified defaults:** Enum defaults must use fully-qualified syntax such as `Type.case`.
+- **Approved defaults:**
+  - `MessageRole.user`
+  - `ConversationState.idle`
+  - `Date()` (constructor functions are acceptable)
+- **Sentinel values:**
+  - `uuid_null`: `00000000-0000-0000-0000-000000000000`
+
+SwiftData together with CloudKit requires fully-specified defaults for every stored field, the `Model` macro enforces domain-qualified enum defaults, and CloudKit cannot interoperate with uniqueness attributes. Follow these guardrails to keep migrations predictable.
+
+### Rules
+- Represent enum storage via raw values (`String` or `Int`).
+- Never use enum types directly inside `#Predicate` definitions.
+- Example pattern:
+  - Model stores `stateRaw: String`.
+  - Computed property `state: ConversationState` bridges to the raw storage.
+- Within `#Predicate` and `FetchDescriptor`, reference only raw fields, e.g. `$0.stateRaw == ConversationStateCase.streaming.rawValue`.
+
+## TCA conventions
+
+We are standardizing on [The Composable Architecture (TCA)](https://github.com/pointfreeco/swift-composable-architecture) **version 1.23**. Please make sure any new reducers, stores, or views follow the conventions introduced in this release and its immediate predecessors:
+
+- **Use key-path scoping helpers.** Prefer `scope(state: \.child, action: \.child)` over deprecated case-path operators. This requires marking the action enum with `@CasePathable`.
+- **Send actions from the main actor.** When performing async work that feeds actions back into the store, hop onto the main actor before calling `send(_:)` to avoid runtime warnings.
+- **Prepare view payloads on the main actor.** If you need to create initial state snapshots for `.task(id:)`, collect them on the main actor before sending them into the store.
+- **Adopt modern SwiftUI change handlers.** Use the two-argument `.onChange(of:_:)` closure to access the new value directly instead of re-reading state.
+- **Avoid unnecessary main-actor hops for read-only state.** You can safely read observable object properties such as IDs on the current actor when no mutation occurs.
+
+Document any additional migration findings here so we can prevent regressions in future TCA work.

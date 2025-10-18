@@ -159,7 +159,7 @@ final class ChatConversationService: ObservableObject {
                 return
             }
 
-            guard let conversationId = await MainActor.run({ self.currentConversationId }) else { return }
+            guard let conversationId = self.currentConversationId else { return }
 
             await MainActor.run {
                 self.updateConversationState(conversationId: conversationId, state: .sending)
