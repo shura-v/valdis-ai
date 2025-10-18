@@ -133,6 +133,11 @@ actor ConversationRepo: Sendable {
         return try modelContext.fetch(fetch).first?.toSnapshot()
     }
 
+    public func deletionState(for id: UUID) async throws -> Bool? {
+        let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == id })
+        return try modelContext.fetch(fetch).first?.isDeleted
+    }
+
     public func listOrderedByActivity() async throws -> [ConversationSnapshot] {
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.isDeleted == false },

@@ -148,38 +148,55 @@ final class RealtimeRoutes: @unchecked Sendable {
             metadata: ["conversationId": .string(event.conversation_id.uuidString)]
         )
         do {
-            if try await deps.conversations.snapshot(event.conversation_id) == nil {
+            let conversationId = event.conversation_id
+            if let isDeleted = try await deps.conversations.deletionState(for: conversationId) {
+                if isDeleted {
+                    logger.warning(
+                        "Rejecting conversation create for deleted conversation",
+                        metadata: ["conversationId": .string(conversationId.uuidString)]
+                    )
+                    await eventEmitter.sendError(
+                        msg: "Conversation has been deleted",
+                        ws: ws,
+                        connectionId: connectionId,
+                        details: [
+                            "conversation_id": conversationId.uuidString,
+                            "type": RealtimeEventType.conversationCreate.rawValue
+                        ]
+                    )
+                    return
+                }
                 logger.debug(
-                    "Creating conversation record",
-                    metadata: ["conversationId": .string(event.conversation_id.uuidString)]
-                )
-                try await deps.conversations.create(
-                    id: event.conversation_id,
-                    createdAt: now,
-                    state: .idle
+                    "Conversation already exists",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
             } else {
                 logger.debug(
-                    "Conversation already exists",
-                    metadata: ["conversationId": .string(event.conversation_id.uuidString)]
+                    "Creating conversation record",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
+                )
+                try await deps.conversations.create(
+                    id: conversationId,
+                    createdAt: now,
+                    state: .idle
                 )
             }
 
-            let snapshot = try await deps.conversations.snapshot(event.conversation_id)
+            let snapshot = try await deps.conversations.snapshot(conversationId)
                 ?? ConversationSnapshot(
-                    id: event.conversation_id,
+                    id: conversationId,
                     title: nil,
                     createdAt: now,
                     lastActivityAt: now,
                     state: .idle
                 )
             let created = ConversationCreatedEvent(
-                conversation_id: event.conversation_id,
+                conversation_id: conversationId,
                 conversation: ConversationDTO(snapshot: snapshot)
             )
             logger.debug(
                 "Broadcasting conversation.created",
-                metadata: ["conversationId": .string(event.conversation_id.uuidString)]
+                metadata: ["conversationId": .string(conversationId.uuidString)]
             )
             try await ws.send(RealtimeEventCodec.encodeString(created))
             await eventEmitter.broadcastToAllConnections(created, excluding: connectionId)
