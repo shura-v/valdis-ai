@@ -8,8 +8,14 @@
 import Foundation
 
 enum AppIntent: Equatable, Sendable {
+    case llm(LLMAppIntent)
     case stt(STTAppIntent)
     case tts(TTSAppIntent)
+}
+
+enum LLMAppIntent: Equatable, Sendable {
+    case listModels(LLMListModelsIntent)
+    case selectModel(LLMSelectModelIntent)
 }
 
 enum TTSAppIntent: Equatable, Sendable {
@@ -57,6 +63,18 @@ struct TTSValidateSelectionIntent: Equatable, Sendable {
     var instanceId: UUID
     var languageCode: String?
     var voiceId: String?
+}
+
+struct LLMListModelsIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var provider: LLMProviderDescriptor
+    var forceRefresh: Bool
+}
+
+struct LLMSelectModelIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var providerKind: ProviderKind
+    var modelId: String
 }
 
 struct STTLoadModelSupportIntent: Equatable, Sendable {

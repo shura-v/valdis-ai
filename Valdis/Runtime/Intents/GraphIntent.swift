@@ -8,8 +8,14 @@
 import Foundation
 
 enum GraphIntent: Equatable, Sendable {
+    case llm(LLMGraphIntent)
     case stt(STTGraphIntent)
     case tts(TTSGraphIntent)
+}
+
+enum LLMGraphIntent: Equatable, Sendable {
+    case listModels(LLMListModelsIntent)
+    case selectModel(LLMSelectModelIntent)
 }
 
 enum TTSGraphIntent: Equatable, Sendable {
