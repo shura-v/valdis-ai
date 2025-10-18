@@ -64,18 +64,16 @@ final class ChatConversationService: ObservableObject {
         self.settings = settings
         self.log = Logger(label: "ChatConversationService")
         self.currentConversationId = settings.activeConversationId
-
-        Task { [weak self] in
-            await self?.validatePersistedActiveConversation()
-        }
     }
 
     func setConversationId(_ id: UUID?) {
+        log.info("Switching from \(currentConversationId?.uuidString ?? "none") to conversation: \(id?.uuidString ?? "new")")
+
         guard id != currentConversationId else { return }
         currentConversationId = id
         pendingHistoryRequest = nil
         shouldFlushBufferAfterHistory = false
-
+        
         if let id {
             state = .loading
             subscribe(to: id, after: nil)
@@ -94,6 +92,8 @@ final class ChatConversationService: ObservableObject {
 
     @MainActor
     private func sendTextSequentially(_ text: String) async {
+        await validatePersistedActiveConversation()
+
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard normalized.isEmpty == false else { return }
 
@@ -438,28 +438,10 @@ final class ChatConversationService: ObservableObject {
                 }
             } else {
                 log.warning(
-                    "Active conversation missing from persistence; recreating",
+                    "Active conversation missing from persistence.",
                     metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
-                let now = Date()
-                do {
-                    try await conversationRepo.create(
-                        id: conversationId,
-                        createdAt: now,
-                        state: .idle
-                    )
-                } catch {
-                    log.error(
-                        "Failed to recreate missing conversation",
-                        metadata: [
-                            "conversationId": .string(conversationId.uuidString),
-                            "error": .string(String(describing: error))
-                        ]
-                    )
-                    return
-                }
-                awaitingConversationCreation.insert(conversationId)
-                sendConversationCreate(conversationId: conversationId)
+                setConversationId(nil)
             }
         } catch {
             log.error(
