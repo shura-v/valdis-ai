@@ -29,7 +29,7 @@ struct ServerBackedProviderSetupView: View {
     }
 
     var body: some View {
-        SetupContainerView(title: "Server-backed provider") {
+        SetupContainerView(title: "Connect to your Mac") {
             remoteForm
             footer
         }
