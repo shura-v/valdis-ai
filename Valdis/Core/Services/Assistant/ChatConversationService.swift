@@ -82,6 +82,13 @@ final class ChatConversationService: ObservableObject {
     }
 
     func sendText(_ text: String) {
+        Task { [weak self] in
+            await self?.sendTextSequentially(text)
+        }
+    }
+
+    @MainActor
+    private func sendTextSequentially(_ text: String) async {
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard normalized.isEmpty == false else { return }
 
@@ -91,21 +98,20 @@ final class ChatConversationService: ObservableObject {
 
         if targetConversationId == nil {
             let newConversationId = UUID()
-            currentConversationId = newConversationId
-            Task(priority: .utility) { [conversationRepo, log] in
-                do {
-                    try await conversationRepo.create(
-                        id: newConversationId,
-                        title: nil,
-                        createdAt: now,
-                        state: .sending
-                    )
-                } catch {
-                    log.error("Failed to create conversation \(newConversationId): \(String(describing: error))")
-                }
+            do {
+                try await conversationRepo.create(
+                    id: newConversationId,
+                    title: nil,
+                    createdAt: now,
+                    state: .sending
+                )
+                currentConversationId = newConversationId
+                targetConversationId = newConversationId
+            } catch {
+                log.error("Failed to create conversation \(newConversationId): \(String(describing: error))")
+                return
             }
             sendConversationCreate(conversationId: newConversationId)
-            targetConversationId = newConversationId
         }
 
         guard let conversationId = targetConversationId else { return }
@@ -121,12 +127,10 @@ final class ChatConversationService: ObservableObject {
             updatedAt: now
         )
 
-        Task(priority: .utility) { [messageRepo, log, snapshot] in
-            do {
-                try await messageRepo.upsert(snapshot)
-            } catch {
-                log.error("Failed to persist user message \(snapshot.id): \(String(describing: error))")
-            }
+        do {
+            try await messageRepo.upsert(snapshot)
+        } catch {
+            log.error("Failed to persist user message \(snapshot.id): \(String(describing: error))")
         }
 
         markActivity(conversationId: conversationId, at: now)
