@@ -39,7 +39,7 @@ final class ChatConversationService: ObservableObject {
     private let selection: SelectionContext
     private let settings: AppSettings
     private let log: Logger
-    private let providerResponseDispatcher: ProviderResponseDispatching
+    private let workflowManager: InferenceWorkflowManaging
 
     private var conversationRepo: ConversationRepo { deps.conversations }
     private var messageRepo: MessageRepo { deps.messages }
@@ -56,7 +56,7 @@ final class ChatConversationService: ObservableObject {
         deps: AppDependencies,
         chatListService: ChatListService,
         selection: SelectionContext,
-        providerResponseDispatcher: ProviderResponseDispatching
+        workflowManager: InferenceWorkflowManaging
     ) {
         self.agent = agent
         self.deps = deps
@@ -65,7 +65,7 @@ final class ChatConversationService: ObservableObject {
         self.settings = deps.settings
         self.log = Logger(label: "ChatConversationService")
         self.currentConversationId = settings.activeConversationId
-        self.providerResponseDispatcher = providerResponseDispatcher
+        self.workflowManager = workflowManager
     }
 
     func setConversationId(_ id: UUID?) {
@@ -149,13 +149,23 @@ final class ChatConversationService: ObservableObject {
     }
 
     func retryActiveInference() {
-        if providerResponseDispatcher.requiresConnection {
-            guard agent.connectionState == .connected else { return }
-        }
-        guard let conversationId = currentConversationId else { return }
+        Task { [weak self] in
+            guard let self else { return }
 
-        updateConversationState(conversationId: conversationId, state: .sending)
-        flushBufferedMessages(forcingConversations: [conversationId])
+            let requiresConnection = await self.workflowManager.requiresConnection()
+            let isConnected = await MainActor.run { self.agent.connectionState == .connected }
+
+            if requiresConnection && isConnected == false {
+                return
+            }
+
+            guard let conversationId = await MainActor.run({ self.currentConversationId }) else { return }
+
+            await MainActor.run {
+                self.updateConversationState(conversationId: conversationId, state: .sending)
+                self.flushBufferedMessages(forcingConversations: [conversationId])
+            }
+        }
     }
 
     func requestHistoryForCurrentConversation(shouldFlush: Bool) {
@@ -214,35 +224,52 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
-        if providerResponseDispatcher.requiresConnection {
-            guard agent.connectionState == .connected else { return }
-        }
-        var grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
-        for conversationId in forcedConversationIds where grouped[conversationId] == nil {
-            grouped[conversationId] = []
-        }
+        Task { [weak self] in
+            guard let self else { return }
 
-        for (conversationId, bufferedMessages) in grouped {
-            if awaitingConversationCreation.contains(conversationId) {
-                continue
+            let requiresConnection = await self.workflowManager.requiresConnection()
+            let isConnected = await MainActor.run { self.agent.connectionState == .connected }
+
+            if requiresConnection && isConnected == false {
+                return
             }
-            let messages = bufferedMessages
-                .sorted(by: { $0.order < $1.order })
-                .map(\.payload)
 
-            updateConversationState(conversationId: conversationId, state: .sending)
+            let events: [ProviderResponseCreateEvent] = await MainActor.run { [self] in
+                var grouped = Dictionary(grouping: self.outgoingMessageBuffer.values, by: { $0.conversationId })
+                for conversationId in forcedConversationIds where grouped[conversationId] == nil {
+                    grouped[conversationId] = []
+                }
 
-            let snapshot = selection.llm
-            let model = snapshot?.resourceID ?? ""
-            let params = snapshot?.params
-            let event = ProviderResponseCreateEvent(
-                conversation_id: conversationId,
-                messages: messages,
-                model: model,
-                params: params
-            )
-            Task { [providerResponseDispatcher] in
-                await providerResponseDispatcher.submit(event: event)
+                var pendingEvents: [ProviderResponseCreateEvent] = []
+                let snapshot = self.selection.llm
+                let model = snapshot?.resourceID ?? ""
+                let params = snapshot?.params
+
+                for (conversationId, bufferedMessages) in grouped {
+                    if self.awaitingConversationCreation.contains(conversationId) {
+                        continue
+                    }
+
+                    let messages = bufferedMessages
+                        .sorted(by: { $0.order < $1.order })
+                        .map(\.payload)
+
+                    self.updateConversationState(conversationId: conversationId, state: .sending)
+
+                    let event = ProviderResponseCreateEvent(
+                        conversation_id: conversationId,
+                        messages: messages,
+                        model: model,
+                        params: params
+                    )
+                    pendingEvents.append(event)
+                }
+
+                return pendingEvents
+            }
+
+            for event in events {
+                await self.workflowManager.submit(event: event)
             }
         }
     }
