@@ -5,65 +5,48 @@
 //  Created by Alexander Vlasov on 12. 8. 2025..
 //
 
+import ComposableArchitecture
 import Foundation
-import Observation
-import SwiftData
 import SwiftUI
 
 struct OllamaSetupView: View {
-    @EnvironmentObject var selection: SelectionContext
-    @EnvironmentObject var setupService: SetupService
-    @State var vm = OllamaSetupViewModel()
-    @Binding var isValid: Bool
-
-    init(isValid: Binding<Bool>) {
-        self._isValid = isValid
-    }
+    let store: StoreOf<LLMProviderSelectionFeature>
 
     var body: some View {
-        SetupContainerView(title: "Poke your llama") {
-            form
-            footer
-        }
-        .task(id: vm.isChecking) {
-            if vm.isChecking {
-                self.isValid = false
-            }
-        }
-        .task(id: selection.llmProvider?.id) {
-            if let provider = selection.llmProvider {
-                vm.baseURL = provider.baseURL
-                vm.keychainRef = provider.keychainRef
-                do {
-                    let bearer = try SecretRepo.shared.get(for: provider.keychainRef) ?? ""
-                    vm.hasBearerInKeychain = !bearer.isEmpty
-                } catch {}
-                await poke()
+        WithViewStore(store, observe: { $0 }) { viewStore in
+            SetupContainerView(title: "Poke your llama") {
+                form(viewStore: viewStore)
+                footer
             }
         }
     }
 
-    var form: some View {
+    @ViewBuilder
+    private func form(viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>) -> some View {
         Form {
             Section {
                 HStack {
-                    TextField("Ollama base URL", text: $vm.baseURL)
-                        .submitLabel(.go)
-                        #if !os(macOS)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled(true)
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                        #endif
-                        .onSubmit {
-                            Task { await poke() }
-                        }
-                    #if os(macOS)
-                        if vm.baseURL != vm.defaultURL {
-                            Button("Set default") {
-                                vm.baseURL = vm.defaultURL
-                            }
+                    TextField(
+                        "Ollama base URL",
+                        text: viewStore.binding(
+                            get: \.baseURL,
+                            send: LLMProviderSelectionFeature.Action.setBaseURL
+                        )
+                    )
+                    .submitLabel(.go)
+                    #if !os(macOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                    #endif
+                    .onSubmit { viewStore.send(.submit) }
 
+                    #if os(macOS)
+                        if viewStore.baseURL != viewStore.defaultBaseURL {
+                            Button("Set default") {
+                                viewStore.send(.useDefaultURL)
+                            }
                             .font(.caption)
                             .controlSize(.small)
                             .foregroundStyle(.secondary)
@@ -71,63 +54,93 @@ struct OllamaSetupView: View {
                     #endif
                 }
 
-                SecureField("Bearer (optional)", text: bearer)
+                SecureField("Bearer (optional)", text: bearerBinding(viewStore: viewStore))
                     .privacySensitive()
                     #if !os(macOS)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled(true)
                     #endif
-                    .onSubmit {
-                        Task { await poke() }
-                    }
+                    .onSubmit { viewStore.send(.submit) }
 
                 HStack(spacing: 8) {
-                    Group {
-                        if vm.isChecking {
-                            ProgressView()
-                                .progressViewStyle(.circular)
-                                .controlSize(.small)
-                            Text("Let’s see if the beast is awake…")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            switch vm.status {
-                            case .ok:
-                                Label(
-                                    "Llama is awake and ready 🦙✨",
-                                    systemImage: "checkmark.circle.fill"
-                                )
-                                .foregroundStyle(.green)
-                            case .fail:
-                                Label(
-                                    "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(vm.errorMessage ?? "")",
-                                    systemImage: "xmark.octagon.fill"
-                                )
-                                .foregroundStyle(.red)
-                                .contentTransition(.opacity)
-                            case .none:
-                                EmptyView()
-                            }
-                        }
-                    }
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.2), value: vm.status)
+                    statusMessage(viewStore: viewStore)
+                        .contentTransition(.opacity)
+                        .animation(.easeInOut(duration: 0.2), value: viewStore.status)
 
                     Spacer()
 
                     Button("Poke") {
-                        Task { await poke() }
+                        viewStore.send(.submit)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(vm.isChecking || vm.baseURL.isEmpty)
+                    .disabled(
+                        viewStore.isChecking ||
+                            viewStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
                 }
             }
         }
         .styledForm()
     }
 
-    var footer: some View {
+    @ViewBuilder
+    private func statusMessage(
+        viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>
+    ) -> some View {
+        if viewStore.isChecking {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                Text("Let’s see if the beast is awake…")
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            switch viewStore.status {
+            case .idle:
+                EmptyView()
+            case .success:
+                Label(
+                    "Llama is awake and ready 🦙✨",
+                    systemImage: "checkmark.circle.fill"
+                )
+                .foregroundStyle(.green)
+            case let .failure(message):
+                Label(
+                    "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(message.nonEmpty ?? "")",
+                    systemImage: "xmark.octagon.fill"
+                )
+                .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func bearerBinding(
+        viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>
+    ) -> Binding<String> {
+        Binding(
+            get: {
+                if viewStore.bearer.isEmpty == false {
+                    return viewStore.bearer
+                }
+                if viewStore.hasStoredSecret {
+                    return bearerMask
+                }
+                return ""
+            },
+            set: { newValue in
+                let token = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if token == bearerMask, (viewStore.hasStoredSecret || viewStore.bearer.isEmpty == false) {
+                    return
+                }
+                viewStore.send(.setBearer(token))
+            }
+        )
+    }
+
+    private var footer: some View {
         let appName = AppEnvironment.shared.appName
-        
+
         return SetupFooterView {
             SetupFooterText("\(appName) needs an OpenAI-compatible API server.")
             SetupFooterText("Today, \(appName) supports Ollama.")
@@ -149,72 +162,5 @@ struct OllamaSetupView: View {
         }
     }
 
-    // MARK: - Helpers
     private let bearerMask = "********"
-
-    private var bearer: Binding<String> {
-        Binding(
-            get: {
-                // show a placeholder instead of the real token if it is already stored
-                if !vm.bearer.isEmpty || vm.hasBearerInKeychain {
-                    return bearerMask
-                }
-                return ""
-            },
-            set: { newValue in
-                // If the user kept the placeholder and we already have a stored secret, do nothing
-                let token = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if token == bearerMask, !vm.bearer.isEmpty || vm.hasBearerInKeychain {
-                    return
-                }
-                // Write the new value:
-                //  - non-empty token → use raw bearer and drop keychainRef
-                //  - empty token     → clear both (remove secret)
-                vm.bearer = token
-                vm.keychainRef = ""
-                vm.hasBearerInKeychain = false
-            }
-        )
-    }
-
-    // MARK: - Actions
-    @MainActor
-    private func poke() async {
-        if vm.isChecking { return }
-
-        vm.isChecking = true
-        do {
-            _ = try await setupService.llm.poke(
-                kind: .ollama,
-                baseURL: vm.baseURL.normalizedURL(),
-                keychainRef: vm.keychainRef,
-                bearer: vm.bearer,
-                connectionType: .remote
-            )
-            vm.status = .ok
-            vm.errorMessage = nil
-        } catch {
-            vm.status = .fail
-            vm.errorMessage = error.localizedDescription
-        }
-        vm.isChecking = false
-        
-        isValid = vm.status == .ok
-    }
-}
-
-@MainActor
-@Observable
-final class OllamaSetupViewModel {
-    enum Status { case none, ok, fail }
-
-    var defaultURL = ProviderDefaults.LLM.Ollama.localBaseURL
-    var baseURL = ""
-    var bearer = ""
-    var keychainRef = ""
-    var hasBearerInKeychain = false
-
-    var isChecking: Bool = false
-    var status: Status = .none
-    var errorMessage: String?
 }
