@@ -231,6 +231,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             )
             return
         }
+        // Step delegation: the provider will load the conversation, persist payloads,
+        // and manage inference cancellation/launch within its own context.
         await provider.handleProviderResponseCreate(
             event,
             connectionId: connectionId,
@@ -350,6 +352,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     ) async throws {
         do {
             let conversationId = event.conversation_id
+            // Step: Cancel any active inference before removing conversation data.
             await inferenceStore.cancel(conversationId: conversationId)
 
             guard let snapshot = try await deps.conversations.delete(conversationId) else {
