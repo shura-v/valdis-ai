@@ -7,14 +7,27 @@
 
 import ComposableArchitecture
 import Foundation
+import SwiftData
 import SwiftUI
 
 struct AppleTTSSetupView: View {
-    @EnvironmentObject private var selection: SelectionContext
-
     @Binding var isValid: Bool
 
     @StateObject private var storeHolder: SetupTTSStoreHolder
+
+    @Query(
+        filter: #Predicate<RoleSelection> { $0.capabilityRaw == __ttsCapabilityRaw },
+        sort: [SortDescriptor(\.updatedAt, order: .reverse)]
+    )
+    private var ttsSelections: [RoleSelection]
+
+    @Query(
+        filter: #Predicate<ProviderInstance> {
+            $0.capabilityRaw == __ttsCapabilityRaw && $0.providerKindRaw == __appleProviderRaw
+        },
+        sort: [SortDescriptor(\.updatedAt, order: .reverse)]
+    )
+    private var appleProviders: [ProviderInstance]
 
     init(deps: AppDependencies, isValid: Binding<Bool>) {
         self._isValid = isValid
@@ -27,26 +40,21 @@ struct AppleTTSSetupView: View {
                 form(viewStore: viewStore)
                 footer
             }
-            .task(id: selection.tts?.updatedAt) {
-                await MainActor.run {
-                    sendSelectionUpdate(viewStore: viewStore)
-                }
-            }
-            .task(id: selection.ttsProvider?.id) {
-                await MainActor.run {
-                    sendSelectionUpdate(viewStore: viewStore)
-                }
-            }
             .onAppear {
                 sendSelectionUpdate(viewStore: viewStore)
                 viewStore.send(.onAppear)
+            }
+            .onChange(of: currentProviderId) { _ in
+                sendSelectionUpdate(viewStore: viewStore)
+            }
+            .onChange(of: currentSelectionUpdatedAt) { _ in
+                sendSelectionUpdate(viewStore: viewStore)
             }
         }
     }
 
     private func form(viewStore: ViewStore<SetupTTSFeature.State, SetupTTSFeature.Action>) -> some View {
-        let selectedLanguage = selection.tts?.resourceID.nonEmpty
-        let selectedVoiceID = selection.tts?.params?.voiceId?.nonEmpty
+        let selectedLanguage = self.selectedLanguage
         let languages = viewStore.availableLanguages
         let voices = viewStore.voices(for: selectedLanguage)
 
@@ -60,9 +68,10 @@ struct AppleTTSSetupView: View {
                 Picker(
                     "Language",
                     selection: Binding(
-                        get: { selectedLanguage ?? "" },
+                        get: { self.selectedLanguage ?? "" },
                         set: { newValue in
-                            viewStore.send(.selectLanguage(newValue.nonEmpty))
+                            let normalized = newValue.isEmpty ? nil : newValue
+                            viewStore.send(.selectLanguage(normalized))
                         }
                     )
                 ) {
@@ -91,9 +100,10 @@ struct AppleTTSSetupView: View {
                     Picker(
                         "Voice",
                         selection: Binding(
-                            get: { selectedVoiceID ?? "" },
+                            get: { self.selectedVoiceID ?? "" },
                             set: { newValue in
-                                viewStore.send(.selectVoice(newValue.nonEmpty))
+                                let normalized = newValue.isEmpty ? nil : newValue
+                                viewStore.send(.selectVoice(normalized))
                             }
                         )
                     ) {
@@ -137,21 +147,48 @@ struct AppleTTSSetupView: View {
 
     @MainActor
     private func sendSelectionUpdate(viewStore: ViewStore<SetupTTSFeature.State, SetupTTSFeature.Action>) {
-        let snapshot = selection.tts
-        let providerId = selection.ttsProvider?.id
-        viewStore.send(.selectionUpdated(providerId: providerId))
-        isValid = Self.isSelectionValid(snapshot)
+        viewStore.send(.selectionUpdated(providerId: currentProviderId))
+        isValid = Self.isSelectionValid(currentSelection)
     }
 
-    private static func isSelectionValid(_ snapshot: RoleSelectionSnapshot<TTSParams>?) -> Bool {
-        guard let snapshot else { return false }
-        let hasLanguage = !snapshot.resourceID.isEmpty
-        let hasVoice = !(snapshot.params?.voiceId?.isEmpty ?? true)
+    private static func isSelectionValid(_ selection: RoleSelection?) -> Bool {
+        guard let selection else { return false }
+        let hasLanguage = !selection.resourceID.isEmpty
+        let voiceId = selection.decodeParams(TTSParams.self)?.voiceId ?? ""
+        let hasVoice = !voiceId.isEmpty
         return hasLanguage && hasVoice
     }
 
     private func localizedLanguageName(_ code: String) -> String {
         Locale.current.localizedString(forLanguageCode: code) ?? code
+    }
+
+    private var currentSelection: RoleSelection? {
+        for selection in ttsSelections {
+            if appleProviders.contains(where: { $0.id == selection.instanceId }) {
+                return selection
+            }
+        }
+        return nil
+    }
+
+    private var currentProviderId: UUID? {
+        currentSelection?.instanceId
+    }
+
+    private var currentSelectionUpdatedAt: Date? {
+        currentSelection?.updatedAt
+    }
+
+    private var selectedLanguage: String? {
+        guard let selection = currentSelection else { return nil }
+        return selection.resourceID.isEmpty ? nil : selection.resourceID
+    }
+
+    private var selectedVoiceID: String? {
+        guard let params = currentSelection?.decodeParams(TTSParams.self) else { return nil }
+        guard let voiceId = params.voiceId, !voiceId.isEmpty else { return nil }
+        return voiceId
     }
 }
 
@@ -167,9 +204,5 @@ private final class SetupTTSStoreHolder: ObservableObject {
     }
 }
 
-private extension Optional where Wrapped == String {
-    var nonEmpty: String? {
-        guard let self, !self.isEmpty else { return nil }
-        return self
-    }
-}
+private let __ttsCapabilityRaw = Capability.tts.rawValue
+private let __appleProviderRaw = ProviderKind.apple.rawValue
