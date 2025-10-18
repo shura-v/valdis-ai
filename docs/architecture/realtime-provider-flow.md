@@ -48,3 +48,5 @@ The current document captures the baseline behaviour (Milestone 1). The remainin
 2. **Local flow (macOS)**: add a local provider wrapper that bypasses realtime, injecting local repositories and emitters so the runner can execute without websocket dependencies.
 3. **Share the workflow runner** between both entry points, ensuring the same orchestration code paths are reused irrespective of the transport.
 4. **Prepare for LangGraph** by mapping each runner step to a potential graph node, easing a future swap to LangGraph-Swift without altering external APIs.
+
+> **Implementation note:** The app now exposes two concrete entry points. `ServerBackedInferenceEntryPoint` keeps iOS clients streaming through `RealtimeAgent`, while `LocalInferenceEntryPoint` wires the same `InferenceWorkflowRunner` directly to the local repositories on macOS so inference can run without the websocket bridge.

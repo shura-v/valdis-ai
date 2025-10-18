@@ -61,6 +61,9 @@ struct ServerBackedProviderSetupView: View {
 
                 Text("Configure the connection in the Realtime server step above.")
                     .foregroundStyle(.secondary)
+
+                Text("On macOS, Ollama runs locally without the realtime bridge; iOS continues to stream through the server-backed entry point.")
+                    .foregroundStyle(.secondary)
             }
         }
         .styledForm()
