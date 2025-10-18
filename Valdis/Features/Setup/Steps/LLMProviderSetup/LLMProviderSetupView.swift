@@ -77,7 +77,9 @@ struct LLMProviderSetupView: View {
         }
 
         guard let providerData, providerData.kind == .ollama else {
-            await MainActor.run { viewStore.send(.reset) }
+            await MainActor.run {
+                _ = viewStore.send(.reset)
+            }
             return
         }
 
@@ -96,7 +98,7 @@ struct LLMProviderSetupView: View {
         )
 
         await MainActor.run {
-            viewStore.send(.loadInitial(payload))
+            _ = viewStore.send(.loadInitial(payload))
         }
     }
 }

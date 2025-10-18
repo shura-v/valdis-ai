@@ -259,6 +259,8 @@ struct WhisperSelectionFeature: Reducer {
                 state.isSelectionValid = false
                 state.statusText = "Idle"
                 return .none
+            default:
+                return .none
             }
         }
     }
