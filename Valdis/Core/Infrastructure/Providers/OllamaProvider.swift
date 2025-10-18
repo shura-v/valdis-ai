@@ -135,6 +135,7 @@ final class OllamaProvider: LLMProvider {
 
         do {
             let conversationId = event.conversation_id
+            // Step: Load the latest conversation snapshot before mutating state.
             var conversation = try await conversationRepo.snapshot(conversationId)
 
             if conversation == nil {
@@ -263,6 +264,7 @@ final class OllamaProvider: LLMProvider {
                         "textLength": .stringConvertible(trimmed.count)
                     ]
                 )
+                // Step: Persist provider messages that are new to the repository.
                 try await messageRepo.insert(message)
                 createdMessages.append(message)
                 offset += 0.001
@@ -337,6 +339,7 @@ final class OllamaProvider: LLMProvider {
                     "Cancelling existing inference",
                     metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
+                // Step: Cancel any active inference tied to the conversation before starting a new one.
                 await inferenceStore.cancel(conversationId: conversationId)
             }
 
@@ -348,6 +351,7 @@ final class OllamaProvider: LLMProvider {
                     "inferenceId": .string(inferenceId.uuidString)
                 ]
             )
+            // Step: Launch a fresh inference run and mark the conversation as streaming.
             await inferenceStore.setActive(conversationId: conversationId, inferenceId: inferenceId)
             await applyConversationState(conversationId, state: .streaming, context: context)
             await startInference(
