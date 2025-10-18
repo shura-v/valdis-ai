@@ -21,10 +21,21 @@ actor WorkflowRuntime {
 
     private func map(intent: AppIntent) -> GraphIntent {
         switch intent {
+        case let .llm(llm):
+            return .llm(map(llmIntent: llm))
         case let .stt(stt):
             return .stt(map(sttIntent: stt))
         case let .tts(tts):
             return .tts(map(ttsIntent: tts))
+        }
+    }
+
+    private func map(llmIntent: LLMAppIntent) -> LLMGraphIntent {
+        switch llmIntent {
+        case let .listModels(payload):
+            return .listModels(payload)
+        case let .selectModel(payload):
+            return .selectModel(payload)
         }
     }
 
@@ -60,10 +71,26 @@ actor WorkflowRuntime {
 
     private func handle(graphIntent: GraphIntent) async -> AsyncStream<RuntimeEvent> {
         switch graphIntent {
+        case let .llm(llmIntent):
+            return await handle(llmIntent: llmIntent)
         case let .stt(sttIntent):
             return await handle(sttIntent: sttIntent)
         case let .tts(ttsIntent):
             return await handle(ttsIntent: ttsIntent)
+        }
+    }
+
+    private func handle(llmIntent: LLMGraphIntent) async -> AsyncStream<RuntimeEvent> {
+        AsyncStream { continuation in
+            Task {
+                switch llmIntent {
+                case let .listModels(payload):
+                    await handleListModels(payload, continuation: continuation)
+                case let .selectModel(payload):
+                    await handleSelectModel(payload, continuation: continuation)
+                }
+                continuation.finish()
+            }
         }
     }
 
@@ -105,6 +132,51 @@ actor WorkflowRuntime {
                 continuation.finish()
             }
         }
+    }
+
+    private func handleListModels(
+        _ payload: LLMListModelsIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
+        do {
+            let provider = try deps.makeLLMProvider(
+                kind: payload.provider.kind,
+                baseURL: payload.provider.baseURL,
+                keychainRef: payload.provider.keychainRef
+            )
+            let models = try await provider.listModels()
+            continuation.yield(.llmModelsListed(instanceId: payload.instanceId, models: models))
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        } catch {
+            continuation.yield(
+                .error(
+                    instanceId: payload.instanceId,
+                    message: error.localizedDescription
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        }
+    }
+
+    private func handleSelectModel(
+        _ payload: LLMSelectModelIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        await persistSelection(
+            capability: .llm,
+            providerKind: payload.providerKind,
+            instanceId: payload.instanceId,
+            resourceID: payload.modelId,
+            params: nil,
+            clearParams: true
+        )
+        continuation.yield(
+            .llmModelSelected(
+                instanceId: payload.instanceId,
+                modelId: payload.modelId
+            )
+        )
     }
 
     private func handleListVoices(

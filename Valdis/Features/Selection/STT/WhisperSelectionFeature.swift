@@ -188,7 +188,7 @@ struct WhisperSelectionFeature: Reducer {
                 }
                 return .none
 
-            case .ttsLanguagesListed, .ttsVoicesListed, .ttsLanguageSelected, .ttsVoiceSelected, .ttsSelectionValidated:
+            case .llmModelsListed, .llmModelSelected, .ttsLanguagesListed, .ttsVoicesListed, .ttsLanguageSelected, .ttsVoiceSelected, .ttsSelectionValidated:
                 return .none
 
             case let .sttModelSupportLoaded(instanceId, support):

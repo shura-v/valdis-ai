@@ -5,119 +5,137 @@
 //  Created by Alexander Vlasov on 17. 8. 2025..
 //
 
+import ComposableArchitecture
 import SwiftUI
 
 struct OllamaModelSetupView: View {
-    @EnvironmentObject var selection: SelectionContext
-    @EnvironmentObject var setupService: SetupService
-    @State var vm = LLMSetupViewModel()
-    @State var selectedInstanceId: UUID? = nil
-    @Binding var isValid: Bool
-
-    init(isValid: Binding<Bool>) {
-        self._isValid = isValid
-    }
+    @EnvironmentObject private var selection: SelectionContext
+    let store: StoreOf<LLMSelectionFeature>
 
     var body: some View {
-        SetupContainerView(title: "Pick your model") {
-            form
-            footer
+        WithViewStore(store, observe: { $0 }) { viewStore in
+            SetupContainerView(title: "Pick your model") {
+                form(viewStore: viewStore)
+                footer
+            }
+            .task(id: SelectionIdentity(selection: selection)) {
+                let payload = await MainActor.run {
+                    LLMSelectionFeature.InitialPayload(
+                        instanceId: selection.llm?.instanceId,
+                        provider: LLMProviderDescriptor(provider: selection.llmProvider),
+                        snapshot: selection.llm
+                    )
+                }
+
+                await MainActor.run {
+                    _ = viewStore.send(.loadInitial(payload))
+                }
+            }
         }
     }
 
-    var form: some View {
+    @ViewBuilder
+    private func form(viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>) -> some View {
         Form {
             Section {
-                if vm.isLoading {
-                    VStack(spacing: 8) {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .controlSize(.large)
-                        Text("Loading models…")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-                    .listRowBackground(Color.clear)
-                } else if let errorMessage = vm.errorMessage {
-                    Label(
-                        "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(errorMessage)",
-                        systemImage: "xmark.octagon.fill"
-                    ).foregroundColor(.red)
-                    Button("Retry") {
-                        Task { await refetch() }
-                    }
-                } else if vm.models.isEmpty {
-                    Label(
-                        "Try `ollama pull` and press Refresh.",
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
-                    self.refreshButton
+                if viewStore.isLoading {
+                    loadingState
+                } else if let errorMessage = viewStore.errorMessage {
+                    errorState(viewStore: viewStore, message: errorMessage)
+                } else if viewStore.models.isEmpty {
+                    emptyState(viewStore: viewStore)
                 } else {
-                    Picker("Model", selection: $vm.selectedModel) {
-                        if let missing = vm.missingPreviouslySelectedModel {
-                            Text(missing).tag(missing)
-                        }
-                        ForEach(vm.models, id: \.self) { model in
-                            Text(model).tag(model)
-                        }
-                    }
-                    .disabled(vm.isLoading || selection.llmProvider == nil)
-                    if vm.missingPreviouslySelectedModel == vm.selectedModel {
-                        Label(
-                            "“\(vm.selectedModel)” isn’t available on this Ollama host. Install it or pick another model, then Refresh.",
-                            systemImage: "exclamationmark.triangle.fill"
-                        )
-                    }
-                    self.refreshButton
+                    modelPicker(viewStore: viewStore)
+                    refreshButton(viewStore: viewStore)
                 }
             }
-
         }
         .styledForm()
-        .task(id: vm.isLoading) {
-            if vm.isLoading {
-                isValid = false
-            } else {
-                isValid = !vm.selectedModel.isEmpty
+    }
+
+    private var loadingState: some View {
+        VStack(spacing: 8) {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .controlSize(.large)
+            Text("Loading models…")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .listRowBackground(Color.clear)
+    }
+
+    private func errorState(
+        viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>,
+        message: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(
+                "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(message)",
+                systemImage: "xmark.octagon.fill"
+            )
+            .foregroundColor(.red)
+
+            Button("Retry") {
+                viewStore.send(.refreshModels(forceRefresh: true))
             }
+            .disabled(viewStore.isLoading)
         }
-        .task(id: selection.llm?.resourceID) {
-            vm.selectedModel = selection.llm?.resourceID ?? ""
-            isValid = !vm.selectedModel.isEmpty
+    }
+
+    private func emptyState(
+        viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(
+                "Try `ollama pull` and press Refresh.",
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            refreshButton(viewStore: viewStore)
         }
-        .task(id: selection.llmProvider?.id) {
-            selectedInstanceId = selection.llmProvider?.id
-            await refetch()
-        }
-        .onChange(of: vm.selectedModel) { oldModelID, newModelID in
-            isValid = !newModelID.isEmpty
-            guard !newModelID.isEmpty else { return }
-            Task {
-                do {
-                    try await setupService.llm.selectModel(model: newModelID)
-                    await MainActor.run { vm.errorMessage = nil }
-                } catch {
-                    let msg = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    await MainActor.run {
-                        vm.errorMessage = "Failed to set model: \(msg)"
-                        vm.selectedModel = oldModelID
-                        isValid = !vm.selectedModel.isEmpty
-                    }
+    }
+
+    private func modelPicker(
+        viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker(
+                "Model",
+                selection: viewStore.binding(
+                    get: { $0.currentSelection },
+                    send: { .selectModel($0.nonEmpty) }
+                )
+            ) {
+                if let missing = viewStore.missingPreviouslySelectedModel {
+                    Text(missing).tag(missing)
+                }
+                ForEach(viewStore.models, id: \.self) { model in
+                    Text(model).tag(model)
                 }
             }
+            .disabled(viewStore.isLoading || selection.llmProvider == nil)
+
+            if viewStore.missingPreviouslySelectedModel == viewStore.selectedModel {
+                Label(
+                    "“\(viewStore.currentSelection)” isn’t available on this Ollama host. Install it or pick another model, then Refresh.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+            }
         }
     }
 
-    var refreshButton: some View {
+    private func refreshButton(
+        viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>
+    ) -> some View {
         Button("Refresh list") {
-            Task { await refetch() }
+            viewStore.send(.refreshModels(forceRefresh: true))
         }
-        .disabled(vm.isLoading)
+        .disabled(viewStore.isLoading)
     }
 
-    var footer: some View {
+    private var footer: some View {
         SetupFooterView {
             SetupFooterText("Install models with Ollama:")
                 .foregroundStyle(.secondary)
@@ -132,10 +150,24 @@ struct OllamaModelSetupView: View {
             )
         }
     }
+}
 
-    // MARK: - Actions
-    @MainActor
-    func refetch() async {
-        await vm.fetchModels(setupService: setupService)
+@MainActor
+private struct SelectionIdentity: Equatable {
+    var instanceId: UUID?
+    var providerId: UUID?
+    var updatedAt: Date?
+
+    init(selection: SelectionContext) {
+        instanceId = selection.llm?.instanceId
+        providerId = selection.llmProvider?.id
+        updatedAt = selection.llm?.updatedAt
+    }
+}
+
+private extension LLMProviderDescriptor {
+    init?(provider: ProviderInstance?) {
+        guard let provider else { return nil }
+        self.init(kind: provider.providerKind, baseURL: provider.baseURL, keychainRef: provider.keychainRef)
     }
 }

@@ -10,6 +10,8 @@ import Foundation
 enum RuntimeEvent: Equatable, Sendable {
     case progress(instanceId: UUID, isActive: Bool)
     case error(instanceId: UUID, message: String)
+    case llmModelsListed(instanceId: UUID, models: [String])
+    case llmModelSelected(instanceId: UUID, modelId: String?)
     case ttsLanguagesListed(instanceId: UUID, languages: [String])
     case ttsVoicesListed(instanceId: UUID, voices: [TTSVoice])
     case ttsLanguageSelected(instanceId: UUID, languageCode: String?)
