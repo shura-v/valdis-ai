@@ -40,6 +40,8 @@ actor WorkflowRuntime {
             return .probeProvider(payload)
         case let .configureProvider(payload):
             return .configureProvider(payload)
+        case let .configureServerBacked(payload):
+            return .configureServerBacked(payload)
         }
     }
 
@@ -96,6 +98,8 @@ actor WorkflowRuntime {
                     await handleProbeProvider(payload, continuation: continuation)
                 case let .configureProvider(payload):
                     await handleConfigureProvider(payload, continuation: continuation)
+                case let .configureServerBacked(payload):
+                    await handleConfigureServerBacked(payload, continuation: continuation)
                 }
                 continuation.finish()
             }
@@ -270,6 +274,44 @@ actor WorkflowRuntime {
                     baseURL: snapshot?.baseURL ?? normalized,
                     keychainRef: keychainRef,
                     hasStoredSecret: hasSecret
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        } catch {
+            continuation.yield(
+                .error(
+                    instanceId: payload.instanceId,
+                    message: error.localizedDescription
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        }
+    }
+
+    private func handleConfigureServerBacked(
+        _ payload: LLMConfigureServerBackedIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        let trimmedHost = payload.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
+        do {
+            guard let url = RealtimeServerProbe.makeRealtimeURL(host: trimmedHost, port: payload.port) else {
+                throw RealtimeServerProbe.ProbeError.invalidEndpoint
+            }
+
+            try await RealtimeServerProbe.ping(url: url)
+
+            await MainActor.run {
+                deps.settings.isUsingLocalRealtimeServer = false
+                deps.settings.realtimeRemoteServerHost = trimmedHost
+                deps.settings.realtimeRemoteServerPort = payload.port
+            }
+
+            continuation.yield(
+                .llmServerBackedConfigured(
+                    instanceId: payload.instanceId,
+                    host: trimmedHost,
+                    port: payload.port
                 )
             )
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))

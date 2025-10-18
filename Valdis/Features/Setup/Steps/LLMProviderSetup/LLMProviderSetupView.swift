@@ -11,6 +11,8 @@ import SwiftUI
 struct LLMProviderSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
     @EnvironmentObject private var providerStore: StoreOf<LLMProviderSelectionFeature>
+    @EnvironmentObject private var serverBackedStore: StoreOf<ServerBackedProviderSetupFeature>
+    @EnvironmentObject private var deps: AppDependencies
     @Binding private var isValid: Bool
 
     init(isValid: Binding<Bool> = .constant(true)) {
@@ -19,45 +21,54 @@ struct LLMProviderSetupView: View {
 
     var body: some View {
         WithViewStore(providerStore, observe: { $0 }) { viewStore in
-            let providerKind = selection.llmProvider?.providerKind
-            Group {
-                if let kind = providerKind {
-                    switch kind {
-                    case .ollama:
-                        OllamaSetupView(store: providerStore)
-                    case .serverBacked:
-                        ServerBackedProviderSetupView(isValid: $isValid)
-                    default:
-                        Text("Unsupported LLM provider: \(kind.rawValue)")
-                            .foregroundColor(.red)
+            WithViewStore(serverBackedStore, observe: { $0 }) { serverViewStore in
+                let providerKind = selection.llmProvider?.providerKind
+                Group {
+                    if let kind = providerKind {
+                        switch kind {
+                        case .ollama:
+                            OllamaSetupView(store: providerStore)
+                        case .serverBacked:
+                            ServerBackedProviderSetupView(store: serverBackedStore, isValid: $isValid)
+                        default:
+                            Text("Unsupported LLM provider: \(kind.rawValue)")
+                                .foregroundColor(.red)
+                        }
+                    } else {
+                        Text("No LLM provider selected").foregroundColor(.gray)
                     }
-                } else {
-                    Text("No LLM provider selected").foregroundColor(.gray)
                 }
-            }
-            .onAppear { updateValidity(for: providerKind, viewStore: viewStore) }
-            .onChange(of: viewStore.isValid) { _, newValue in
-                guard selection.llmProvider?.providerKind == .ollama else { return }
-                isValid = newValue
-            }
-            .onChange(of: selection.llmProvider?.providerKind) { _, newKind in
-                updateValidity(for: newKind, viewStore: viewStore)
-            }
-            .task(id: LLMProviderSelectionIdentity(selection: selection)) {
-                await loadSelection(into: viewStore)
+                .onAppear {
+                    updateValidity(for: providerKind, providerViewStore: viewStore, serverViewStore: serverViewStore)
+                }
+                .onChange(of: viewStore.isValid) { _, newValue in
+                    guard selection.llmProvider?.providerKind == .ollama else { return }
+                    isValid = newValue
+                }
+                .onChange(of: serverViewStore.isValid) { _, newValue in
+                    guard selection.llmProvider?.providerKind == .serverBacked else { return }
+                    isValid = newValue
+                }
+                .onChange(of: selection.llmProvider?.providerKind) { _, newKind in
+                    updateValidity(for: newKind, providerViewStore: viewStore, serverViewStore: serverViewStore)
+                }
+                .task(id: LLMProviderSelectionIdentity(selection: selection)) {
+                    await loadSelection(providerViewStore: viewStore, serverViewStore: serverViewStore)
+                }
             }
         }
     }
 
     private func updateValidity(
         for kind: ProviderKind?,
-        viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>
+        providerViewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>,
+        serverViewStore: ViewStore<ServerBackedProviderSetupFeature.State, ServerBackedProviderSetupFeature.Action>
     ) {
         switch kind {
         case .ollama:
-            isValid = viewStore.isValid
+            isValid = providerViewStore.isValid
         case .serverBacked:
-            isValid = false
+            isValid = serverViewStore.isValid
         case .none:
             isValid = false
         default:
@@ -65,7 +76,10 @@ struct LLMProviderSetupView: View {
         }
     }
 
-    private func loadSelection(into viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>) async {
+    private func loadSelection(
+        providerViewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>,
+        serverViewStore: ViewStore<ServerBackedProviderSetupFeature.State, ServerBackedProviderSetupFeature.Action>
+    ) async {
         let providerData = await MainActor.run { () -> ProviderSnapshot? in
             guard let provider = selection.llmProvider else { return nil }
             return ProviderSnapshot(
@@ -76,13 +90,36 @@ struct LLMProviderSetupView: View {
             )
         }
 
-        guard let providerData, providerData.kind == .ollama else {
-            await MainActor.run {
-                _ = viewStore.send(.reset)
+        if let providerData {
+            switch providerData.kind {
+            case .ollama:
+                await loadOllama(providerData: providerData, viewStore: providerViewStore)
+                await MainActor.run {
+                    _ = serverViewStore.send(.reset)
+                }
+            case .serverBacked:
+                await MainActor.run {
+                    _ = providerViewStore.send(.reset)
+                }
+                await loadServerBacked(providerData: providerData, viewStore: serverViewStore)
+            default:
+                await MainActor.run {
+                    _ = providerViewStore.send(.reset)
+                    _ = serverViewStore.send(.reset)
+                }
             }
-            return
+        } else {
+            await MainActor.run {
+                _ = providerViewStore.send(.reset)
+                _ = serverViewStore.send(.reset)
+            }
         }
+    }
 
+    private func loadOllama(
+        providerData: ProviderSnapshot,
+        viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>
+    ) async {
         let hasSecret: Bool = {
             guard providerData.keychainRef.isEmpty == false else { return false }
             let stored = try? SecretRepo.shared.get(for: providerData.keychainRef)
@@ -96,6 +133,27 @@ struct LLMProviderSetupView: View {
             keychainRef: providerData.keychainRef,
             hasStoredSecret: hasSecret
         )
+
+        await MainActor.run {
+            _ = viewStore.send(.loadInitial(payload))
+        }
+    }
+
+    private func loadServerBacked(
+        providerData: ProviderSnapshot,
+        viewStore: ViewStore<ServerBackedProviderSetupFeature.State, ServerBackedProviderSetupFeature.Action>
+    ) async {
+        let payload = await MainActor.run { () -> ServerBackedProviderSetupFeature.InitialPayload in
+            let host = deps.settings.realtimeRemoteServerHost
+            let port = deps.settings.realtimeRemoteServerPort
+            let isUsingLocal = deps.settings.isUsingLocalRealtimeServer
+            return ServerBackedProviderSetupFeature.InitialPayload(
+                instanceId: providerData.id,
+                host: host,
+                port: port,
+                isUsingLocalServer: isUsingLocal
+            )
+        }
 
         await MainActor.run {
             _ = viewStore.send(.loadInitial(payload))

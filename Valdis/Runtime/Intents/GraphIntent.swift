@@ -18,6 +18,7 @@ enum LLMGraphIntent: Equatable, Sendable {
     case selectModel(LLMSelectModelIntent)
     case probeProvider(LLMProbeProviderIntent)
     case configureProvider(LLMConfigureProviderIntent)
+    case configureServerBacked(LLMConfigureServerBackedIntent)
 }
 
 enum TTSGraphIntent: Equatable, Sendable {
