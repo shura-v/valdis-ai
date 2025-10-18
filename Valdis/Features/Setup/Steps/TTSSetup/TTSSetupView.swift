@@ -4,11 +4,12 @@
 //
 //  Created by Alexander Vlasov on 14. 8. 2025..
 //
+import ComposableArchitecture
 import SwiftUI
 
 struct TTSSetupView: View {
-    @EnvironmentObject var deps: AppDependencies
     @EnvironmentObject var selection: SelectionContext
+    @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @Binding var isValid: Bool
 
     init(isValid: Binding<Bool> = .constant(true)) {
@@ -16,17 +17,23 @@ struct TTSSetupView: View {
     }
 
     var body: some View {
-        Group {
-            if let kind = selection.ttsProvider?.providerKind {
-                switch kind {
-                case .apple:
-                    AppleTTSSetupView(isValid: $isValid)
-                default:
-                    Text("Unsupported TTS provider: \(kind.rawValue)").foregroundColor(.red)
+        WithViewStore(
+            capabilitySelectionStore.scope(state: \.tts, action: CapabilitySelectionFeature.Action.tts)
+        ) { viewStore in
+            Group {
+                if let kind = selection.ttsProvider?.providerKind {
+                    switch kind {
+                    case .apple:
+                        AppleTTSSetupView()
+                    default:
+                        Text("Unsupported TTS provider: \(kind.rawValue)").foregroundColor(.red)
+                    }
+                } else {
+                    Text("No TTS provider selected").foregroundColor(.gray)
                 }
-            } else {
-                Text("No TTS provider selected").foregroundColor(.gray)
             }
+            .onAppear { isValid = viewStore.isSelectionValid }
+            .onChange(of: viewStore.isSelectionValid) { isValid = $0 }
         }
     }
 }
