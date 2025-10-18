@@ -102,7 +102,7 @@ actor WorkflowRuntime {
         _ payload: TTSSelectLanguageIntent,
         continuation: AsyncStream<RuntimeEvent>.Continuation
     ) async {
-        await deps.roleSelection.apply(
+        await persistSelection(
             capability: .tts,
             instanceId: payload.instanceId,
             resourceID: payload.languageCode,
@@ -122,7 +122,7 @@ actor WorkflowRuntime {
         continuation: AsyncStream<RuntimeEvent>.Continuation
     ) async {
         if payload.voiceId == nil {
-            await deps.roleSelection.apply(
+            await persistSelection(
                 capability: .tts,
                 instanceId: payload.instanceId,
                 resourceID: nil,
@@ -130,7 +130,7 @@ actor WorkflowRuntime {
                 clearParams: true
             )
         } else {
-            await deps.roleSelection.apply(
+            await persistSelection(
                 capability: .tts,
                 instanceId: payload.instanceId,
                 resourceID: nil,
@@ -150,7 +150,7 @@ actor WorkflowRuntime {
         _ payload: TTSApplySelectionIntent,
         continuation: AsyncStream<RuntimeEvent>.Continuation
     ) async {
-        await deps.roleSelection.apply(
+        await persistSelection(
             capability: .tts,
             instanceId: payload.instanceId,
             resourceID: payload.languageCode,
@@ -169,6 +169,39 @@ actor WorkflowRuntime {
                 voiceId: payload.voiceId
             )
         )
+    }
+
+    private func persistSelection(
+        capability: Capability,
+        instanceId: UUID,
+        resourceID: String?,
+        params: (any Encodable)?,
+        clearParams: Bool
+    ) async {
+        await deps.roleSelection.apply(
+            capability: capability,
+            instanceId: instanceId,
+            resourceID: resourceID,
+            params: params,
+            clearParams: clearParams
+        )
+
+        if let providerKind = await deps.providerInstances.getKind(id: instanceId) {
+            await deps.lastInstance.upsert(
+                capability: capability,
+                providerKind: providerKind,
+                lastInstanceId: instanceId
+            )
+        }
+
+        if let resourceID {
+            await deps.lastResource.upsert(
+                instanceId: instanceId,
+                resourceID: resourceID,
+                params: params,
+                clearParams: clearParams
+            )
+        }
     }
 
     private func handleValidateSelection(
