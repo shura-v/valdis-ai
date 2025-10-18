@@ -14,6 +14,7 @@ struct RoleSelectionSnapshot<P: Codable & Sendable & Equatable>: Sendable, Equat
     let updatedAt: Date
 }
 
+@MainActor
 final class SelectionContext: ObservableObject {
     @Published var llm: RoleSelectionSnapshot<LLMParams>?
     @Published var stt: RoleSelectionSnapshot<STTParams>?
@@ -22,3 +23,5 @@ final class SelectionContext: ObservableObject {
     @Published var sttProvider: ProviderInstance?
     @Published var ttsProvider: ProviderInstance?
 }
+
+extension SelectionContext: @unchecked Sendable {}

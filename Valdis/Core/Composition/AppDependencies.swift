@@ -38,6 +38,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
 
+    @MainActor
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
         if selection.llmProvider == nil {
             let connection: ConnectionType
@@ -184,6 +185,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         }
     }
 
+    @MainActor
     func acquireCurrentLLM(from selection: SelectionContext) -> (
         provider: any LLMProvider, RoleSelectionSnapshot<LLMParams>
     )? {
@@ -193,6 +195,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         return (provider, llmProviderSel)
     }
 
+    @MainActor
     func acquireCurrentSTT(from selection: SelectionContext) -> (
         provider: any STTProvider, RoleSelectionSnapshot<STTParams>
     )? {
@@ -201,6 +204,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         return (makeSTTProvider(for: inst), sttSel)
     }
 
+    @MainActor
     func acquireCurrentTTS(from selection: SelectionContext) -> (
         provider: any TTSProvider, RoleSelectionSnapshot<TTSParams>
     )? {

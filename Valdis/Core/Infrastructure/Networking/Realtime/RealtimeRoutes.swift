@@ -214,6 +214,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
+    @MainActor
     func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async {
         logger.debug(
             "Delegating provider response",
@@ -407,6 +408,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
+    @MainActor
     private func handleProbe(_ req: ProviderProbeRequestEvent, ws: WebSocket) async throws {
         guard let capability = Capability(rawValue: req.capability) else {
             await eventEmitter.sendError(
@@ -474,6 +476,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
+    @MainActor
     private func handleModelsList(_ req: ProviderModelListRequestEvent, ws: WebSocket) async throws {
         do {
             let active = deps.acquireCurrentLLM(from: selection)

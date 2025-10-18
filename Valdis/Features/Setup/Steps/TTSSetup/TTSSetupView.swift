@@ -18,7 +18,8 @@ struct TTSSetupView: View {
 
     var body: some View {
         WithViewStore(
-            capabilitySelectionStore.scope(state: \.tts, action: CapabilitySelectionFeature.Action.tts)
+            capabilitySelectionStore.scope(state: \.tts, action: CapabilitySelectionFeature.Action.tts),
+            observe: { $0 }
         ) { viewStore in
             Group {
                 if let kind = selection.ttsProvider?.providerKind {
@@ -33,7 +34,9 @@ struct TTSSetupView: View {
                 }
             }
             .onAppear { isValid = viewStore.isSelectionValid }
-            .onChange(of: viewStore.isSelectionValid) { isValid = $0 }
+            .onChange(of: viewStore.isSelectionValid) {
+                isValid = viewStore.isSelectionValid
+            }
         }
     }
 }
