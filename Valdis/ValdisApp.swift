@@ -126,6 +126,7 @@ struct ValdisApp: App {
             self.realtimeServer = realtimeServer
 
             let inferenceWorkflowRunner = InferenceWorkflowRunner()
+            
             let workflowManager = InferenceWorkflowManager(
                 settings: appDeps.settings,
                 realtimeFactory: { ServerBackedInferenceEntryPoint(sender: realtimeAgent) },

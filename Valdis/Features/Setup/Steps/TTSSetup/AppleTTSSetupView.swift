@@ -15,7 +15,8 @@ struct AppleTTSSetupView: View {
 
     var body: some View {
         WithViewStore(
-            capabilitySelectionStore.scope(state: \.tts, action: CapabilitySelectionFeature.Action.tts)
+            capabilitySelectionStore.scope(state: \.tts, action: CapabilitySelectionFeature.Action.tts),
+            observe: { $0 }
         ) { viewStore in
             SetupContainerView(title: "Assistant voice") {
                 form(viewStore: viewStore)
@@ -141,8 +142,8 @@ private struct SelectionIdentity: Equatable {
     }
 }
 
-private extension TTSProviderDescriptor {
-    init?(provider: ProviderInstance?) {
+extension TTSProviderDescriptor {
+    fileprivate init?(provider: ProviderInstance?) {
         guard let provider else { return nil }
         self.init(kind: provider.providerKind, baseURL: provider.baseURL, keychainRef: provider.keychainRef)
     }

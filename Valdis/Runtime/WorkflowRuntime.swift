@@ -50,7 +50,7 @@ actor WorkflowRuntime {
 
     private func handle(ttsIntent: TTSGraphIntent) async -> AsyncStream<RuntimeEvent> {
         AsyncStream { continuation in
-            Task { [deps] in
+            Task {
                 switch ttsIntent {
                 case let .listVoices(payload):
                     await handleListVoices(payload, continuation: continuation)
