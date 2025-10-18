@@ -31,7 +31,9 @@ final class ServerBackedProvider: LLMProvider {
     }
 
     func probeConnection() async throws {
-        throw unsupported("probe connections directly")
+        let url = await MainActor.run { AppSettings.shared.realtimeWebSocketURL }
+        guard let url else { throw RealtimeServerProbe.ProbeError.invalidEndpoint }
+        try await RealtimeServerProbe.ping(url: url)
     }
 
     func listModels() async throws -> [String] {
