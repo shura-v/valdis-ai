@@ -36,7 +36,7 @@ struct ServerSetupView: View {
     }
 
     var body: some View {
-        SetupContainerView(title: "Realtime server") {
+        SetupContainerView(title: "\(AppEnvironment.shared.appName) server") {
             localForm
             footer
         }
@@ -86,7 +86,7 @@ struct ServerSetupView: View {
                         .help(remoteHelpCommand)
                         .popover(isPresented: $isShowingLocalTailscaleHelp) {
                             VStack(alignment: .leading, spacing: 12) {
-                                Text("Expose your local Realtime server via HTTPS with Tailscale Serve.")
+                                Text("Expose your local \(AppEnvironment.shared.appName) server via HTTPS with Tailscale Serve.")
                                     .font(.headline)
 
                                 Text(remoteHelpCommand)
@@ -120,7 +120,7 @@ struct ServerSetupView: View {
                 .animation(.easeInOut(duration: 0.2), value: realtimeConnection.status)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("We recommend Tailscale to access your Realtime server from iPhone, iPad or another Mac.")
+                    Text("We recommend Tailscale to access your \(AppEnvironment.shared.appName) server from iPhone, iPad or another Mac.")
                         .foregroundStyle(.secondary)
                     Text("Protect it with a zero-config VPN that’s secure, encrypted, and easy to use.")
                         .foregroundStyle(.secondary)
@@ -182,7 +182,7 @@ struct ServerSetupView: View {
 
     private var footer: some View {
         SetupFooterView {
-            SetupFooterText("\(AppEnvironment.shared.appName) will run the Realtime server locally.")
+            SetupFooterText("\(AppEnvironment.shared.appName) will run the server locally.")
             SetupFooterText("Choose a free port if \(defaultLocalPort) is taken.")
         }
     }

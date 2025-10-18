@@ -89,7 +89,7 @@ public final class SetupHealthCheck: ObservableObject {
         var items: [SetupHealthItem] = []
 
         if deps.settings.isUsingLocalRealtimeServer {
-            let serverItem = SetupHealthItem(title: "Realtime server", symbolSystemName: "macmini.fill") {
+            let serverItem = SetupHealthItem(title: "Server", symbolSystemName: "macmini.fill") {
                 [weak self] in
                 guard let self else { return .failure(HCError(message: "HealthCheck deallocated")) }
                 return await self.checkServer()

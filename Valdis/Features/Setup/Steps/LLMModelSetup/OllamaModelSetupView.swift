@@ -73,7 +73,7 @@ struct OllamaModelSetupView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(
-                "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(message)",
+                "No response from your llama. Maybe it’s chewing grass… 🦙🌱 \(message)",
                 systemImage: "xmark.octagon.fill"
             )
             .foregroundColor(.red)

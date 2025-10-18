@@ -14,7 +14,7 @@ enum RealtimeServerProbe {
         var errorDescription: String? {
             switch self {
             case .invalidEndpoint:
-                return "Realtime server endpoint is not configured."
+                return "Endpoint is not configured."
             }
         }
     }
