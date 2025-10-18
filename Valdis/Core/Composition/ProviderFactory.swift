@@ -24,6 +24,8 @@ struct ProviderFactory {
                 baseURL: baseURL,
                 keychainRef: keychainRef
             )
+        case .serverBacked:
+            return ServerBackedProvider()
         default:
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
         }
@@ -40,6 +42,8 @@ struct ProviderFactory {
                 baseURL: baseURL,
                 credentials: credentials
             )
+        case .serverBacked:
+            return ServerBackedProvider()
         default:
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
         }

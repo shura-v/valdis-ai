@@ -34,12 +34,15 @@ final class ChatConversationService: ObservableObject {
     }
 
     private let agent: RealtimeAgent
-    private let conversationRepo: ConversationRepo
-    private let messageRepo: MessageRepo
+    private let deps: AppDependencies
     private let chatListService: ChatListService
     private let selection: SelectionContext
     private let settings: AppSettings
     private let log: Logger
+    private let providerResponseDispatcher: ProviderResponseDispatching
+
+    private var conversationRepo: ConversationRepo { deps.conversations }
+    private var messageRepo: MessageRepo { deps.messages }
 
     private var hasRequestedPrimarySync = false
     private var pendingHistoryRequest: PendingHistoryRequest?
@@ -50,20 +53,19 @@ final class ChatConversationService: ObservableObject {
 
     init(
         agent: RealtimeAgent,
-        conversationRepo: ConversationRepo,
-        messageRepo: MessageRepo,
+        deps: AppDependencies,
         chatListService: ChatListService,
         selection: SelectionContext,
-        settings: AppSettings
+        providerResponseDispatcher: ProviderResponseDispatching
     ) {
         self.agent = agent
-        self.conversationRepo = conversationRepo
-        self.messageRepo = messageRepo
+        self.deps = deps
         self.chatListService = chatListService
         self.selection = selection
-        self.settings = settings
+        self.settings = deps.settings
         self.log = Logger(label: "ChatConversationService")
         self.currentConversationId = settings.activeConversationId
+        self.providerResponseDispatcher = providerResponseDispatcher
     }
 
     func setConversationId(_ id: UUID?) {
@@ -147,7 +149,9 @@ final class ChatConversationService: ObservableObject {
     }
 
     func retryActiveInference() {
-        guard agent.connectionState == .connected else { return }
+        if providerResponseDispatcher.requiresConnection {
+            guard agent.connectionState == .connected else { return }
+        }
         guard let conversationId = currentConversationId else { return }
 
         updateConversationState(conversationId: conversationId, state: .sending)
@@ -210,7 +214,9 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
-        guard agent.connectionState == .connected else { return }
+        if providerResponseDispatcher.requiresConnection {
+            guard agent.connectionState == .connected else { return }
+        }
         var grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
         for conversationId in forcedConversationIds where grouped[conversationId] == nil {
             grouped[conversationId] = []
@@ -235,7 +241,9 @@ final class ChatConversationService: ObservableObject {
                 model: model,
                 params: params
             )
-            agent.send(event: event)
+            Task { [providerResponseDispatcher] in
+                await providerResponseDispatcher.submit(event: event)
+            }
         }
     }
 
@@ -462,7 +470,8 @@ final class ChatConversationService: ObservableObject {
 
     private func persistConversations(_ dtos: [ConversationDTO]) {
         guard dtos.isEmpty == false else { return }
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, dtos] in
+            let conversationRepo = deps.conversations
             do {
                 try await conversationRepo.importConversations(dtos)
             } catch {
@@ -473,7 +482,8 @@ final class ChatConversationService: ObservableObject {
 
     private func persistMessages(_ dtos: [MessageDTO]) {
         guard dtos.isEmpty == false else { return }
-        Task(priority: .utility) { [messageRepo, log, dtos] in
+        Task(priority: .utility) { [deps, log, dtos] in
+            let messageRepo = deps.messages
             do {
                 try await messageRepo.importMessages(dtos)
             } catch {
@@ -483,7 +493,8 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func deleteConversationData(_ id: UUID) {
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, id] in
+            let conversationRepo = deps.conversations
             do {
                 _ = try await conversationRepo.delete(id)
             } catch {
@@ -494,7 +505,8 @@ final class ChatConversationService: ObservableObject {
 
     private func allowPersistence(for ids: [UUID]) {
         guard ids.isEmpty == false else { return }
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, ids] in
+            let conversationRepo = deps.conversations
             do {
                 try await conversationRepo.setDeletionState(false, for: ids)
             } catch {
@@ -504,7 +516,8 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func markActivity(conversationId: UUID, at date: Date) {
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, conversationId, date] in
+            let conversationRepo = deps.conversations
             do {
                 try await conversationRepo.markActivity(conversationId: conversationId, at: date)
             } catch {
@@ -514,7 +527,8 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func updateConversationState(conversationId: UUID, state: ConversationState) {
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, conversationId, state] in
+            let conversationRepo = deps.conversations
             do {
                 try await conversationRepo.updateState(conversationId: conversationId, state: state)
             } catch {
