@@ -1,66 +1,39 @@
 # Workflow Runtime Overview
 
-This document captures the architecture that now powers provider setup flows. It
-explains how `WorkflowRuntime` turns strongly typed intents into persistence
-side-effects, and how the TTS selection feature composes those intents to keep UI
-state and cached selections in sync.
+`WorkflowRuntime` is the long-lived TCA-based runtime that orchestrates every capability workflow in the app. It owns the state machines that translate UI intents into concrete side-effects, dispatches transport calls to the active provider, and serialises all writes to the local database. This document captures how the runtime is put together today and where it is headed next.
 
-## Goals
+## Responsibilities
 
-- **Single orchestration surface**: All effectful work for setup screens is
-  executed by `WorkflowRuntime`, which interprets `AppIntent` values and emits
-  typed `RuntimeEvent`s for the UI layer. 【F:Valdis/Runtime/WorkflowRuntime.swift†L16-L60】
-- **Separation of concerns**: TCA features update ephemeral UI state and only
-  talk to the runtime. Persistence details (providers, repositories, caches)
-  stay in the runtime and `AppDependencies`. 【F:Valdis/Features/Selection/TTS/TTSSelectionFeature.swift†L198-L287】【F:Valdis/Runtime/WorkflowRuntime.swift†L101-L194】
-- **Cache coherence**: Persisting a selection always flows through
-  `AppDependencies.applySelection` so `RoleSelectionRepo`, `LastInstanceRepo`,
-  and `LastResourceRepo` remain aligned. 【F:Valdis/Runtime/WorkflowRuntime.swift†L145-L189】
+- **Single writer** – `WorkflowRuntime` is the only actor that mutates persistence. Reducers emit `AppIntent` values, the runtime resolves the appropriate `GraphIntent`, and then performs the necessary writes through the repositories bundled in `AppDependencies`. This guarantees ordering and prevents UI features from racing on the same entities. 【F:Valdis/Runtime/WorkflowRuntime.swift†L9-L189】
+- **Capability hub** – LLM, STT, TTS, and future workflows all enter through the same `run(_:)` surface. Each intent family is mapped to dedicated handlers that coordinate provider transports, update caches, and emit `RuntimeEvent`s back to the reducers. 【F:Valdis/Runtime/WorkflowRuntime.swift†L15-L194】
+- **LangGraph ready** – the runtime is the place where upcoming LangGraph runs will execute. By funnelling every effectful workflow through this actor we can swap specific handlers for LangGraph-powered implementations without touching the surrounding features.
 
-## Intent mapping
+## Intent flow
 
-1. `TTSSelectionFeature` constructs `AppIntent.tts` values when the user refreshes
-   voices, changes languages, or applies a selection. 【F:Valdis/Features/Selection/TTS/TTSSelectionFeature.swift†L206-L287】
-2. The runtime maps those intents into graph-level intents that determine the
-   concrete handler to run. 【F:Valdis/Runtime/WorkflowRuntime.swift†L18-L60】
-3. Handlers execute inside an `AsyncStream`, yielding `RuntimeEvent`s as work
-   completes (listing voices, persisting a selection, reporting errors). 【F:Valdis/Runtime/WorkflowRuntime.swift†L62-L194】
-4. The feature consumes the stream and reduces the events back into UI state so
-   the view remains reactive. 【F:Valdis/Features/Selection/TTS/TTSSelectionFeature.swift†L237-L320】
+1. Features build strongly typed `AppIntent` payloads that represent user actions or background work (e.g. listing models, downloading voices, probing a provider). 【F:Valdis/Features/Selection/TTS/TTSSelectionFeature.swift†L206-L320】
+2. `WorkflowRuntime` maps the payload into a graph intent for the relevant capability family and starts executing it inside an `AsyncStream`. 【F:Valdis/Runtime/WorkflowRuntime.swift†L18-L114】
+3. Handlers orchestrate the active provider transport, persist mutations, and yield `RuntimeEvent`s describing progress and results. 【F:Valdis/Runtime/WorkflowRuntime.swift†L115-L194】
+4. Reducers consume the events to keep ephemeral UI state in sync with the canonical data written by the runtime.
 
-## Ordering guarantees
+## Providers as transports
 
-Language coercion can trigger an automatic voice pick. To avoid racing the
-persistence of the coerced voice with the language update, the feature
-concatenates the language intent with a follow-up `.applySelection` effect. This
-ensures the language write finishes before the voice is re-applied. 【F:Valdis/Features/Selection/TTS/TTSSelectionFeature.swift†L230-L262】
+Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) encapsulate all transport details. The runtime constructs them on demand through `AppDependencies` so that each handler can focus on sequencing work instead of managing networking or storage. As we fold server-backed providers into the same abstraction, all capabilities will follow an identical flow: runtime intent → provider transport → runtime persistence. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L189】
 
-## Provider descriptors vs. provider kind
+## History synchronisation
 
-Listing voices requires the full provider descriptor (base URL, keychain
-reference), while persisting selections only needs the provider kind. The TTS
-intents now carry the minimal data each handler needs, keeping payloads small
-while still enabling the runtime to resolve providers and update caches. 【F:Valdis/Runtime/Intents/AppIntent.swift†L13-L40】【F:Valdis/Runtime/WorkflowRuntime.swift†L101-L194】
+Realtime history (new chats, incoming messages, status updates) requires a separate long-lived runtime that keeps listening to the server and hydrates the same repositories that `WorkflowRuntime` writes to. Existing services such as `ChatConversationService` already maintain those subscriptions via `RealtimeAgent`; formalising them as a dedicated history runtime lets us keep workflow execution and history synchronisation isolated while sharing the data store. 【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L15-L214】
 
-## Next steps
+The two runtimes therefore collaborate through shared repositories:
 
-Other capability setup flows (e.g. STT, vision) can adopt the same axis by:
+- The history runtime keeps the cache fresh by ingesting server events.
+- `WorkflowRuntime` produces deterministic writes when the user initiates work (creating conversations, streaming responses, updating selections).
 
-1. Defining intent payloads alongside their TCA features.
-2. Routing feature effects exclusively through `WorkflowRuntime`.
-3. Reusing `AppDependencies.applySelection` (or similar façade helpers) so
-   selection caches stay coherent across screens.
+Both layers only ever talk to persistence through `AppDependencies`, so they can coexist without leaking implementation details into TCA features.
 
-Start migrations by moving individual screens/features to TCA while keeping
-`SelectionContext` as a temporary adapter. This lets new reducers hydrate and
-subscribe through the runtime without forcing a big-bang replacement of every
-`SelectionContext` dependency. Once a capability’s flows are fully on intents
-and the runtime exposes the necessary selection accessors, replace the remaining
-`SelectionContext` consumers with runtime-backed dependencies and finally retire
-the context.
+## Roadmap
 
-As additional screens migrate, extend the runtime with new capability-specific
-intents and handlers while keeping shared persistence helpers centralized.
+- **LangGraph integration** – replace selected handlers with LangGraph runs while preserving the same intent/event contract.
+- **Unified provider transports** – migrate server-backed providers so that every capability uses transport-first providers invoked by the runtime.
+- **Dedicated history runtime** – package existing realtime services into a single actor that mirrors the storage that `WorkflowRuntime` updates, making the subscription story explicit in the architecture docs.
 
 Always refer to docs/CodeStyle.md when refactoring.
-
