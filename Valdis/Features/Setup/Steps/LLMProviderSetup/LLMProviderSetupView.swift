@@ -10,7 +10,7 @@ import SwiftUI
 
 struct LLMProviderSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    @EnvironmentObject private var providerStore: StoreOf<LLMProviderSetupFeature>
+    @EnvironmentObject private var providerStore: StoreOf<LLMProviderSelectionFeature>
     @Binding private var isValid: Bool
 
     init(isValid: Binding<Bool> = .constant(true)) {
@@ -51,7 +51,7 @@ struct LLMProviderSetupView: View {
 
     private func updateValidity(
         for kind: ProviderKind?,
-        viewStore: ViewStore<LLMProviderSetupFeature.State, LLMProviderSetupFeature.Action>
+        viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>
     ) {
         switch kind {
         case .ollama:
@@ -65,7 +65,7 @@ struct LLMProviderSetupView: View {
         }
     }
 
-    private func loadSelection(into viewStore: ViewStore<LLMProviderSetupFeature.State, LLMProviderSetupFeature.Action>) async {
+    private func loadSelection(into viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>) async {
         let providerData = await MainActor.run { () -> ProviderSnapshot? in
             guard let provider = selection.llmProvider else { return nil }
             return ProviderSnapshot(
@@ -89,10 +89,10 @@ struct LLMProviderSetupView: View {
             return stored?.isEmpty == false
         }()
 
-        let payload = LLMProviderSetupFeature.InitialPayload(
+        let payload = LLMProviderSelectionFeature.InitialPayload(
             instanceId: providerData.id,
             providerKind: providerData.kind,
-            baseURL: providerData.baseURL.nonEmpty ?? LLMProviderSetupFeature.State.defaultBaseURL,
+            baseURL: providerData.baseURL.nonEmpty ?? LLMProviderSelectionFeature.State.defaultBaseURL,
             keychainRef: providerData.keychainRef,
             hasStoredSecret: hasSecret
         )

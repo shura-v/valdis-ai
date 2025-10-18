@@ -10,7 +10,7 @@ import Foundation
 import SwiftUI
 
 struct OllamaSetupView: View {
-    let store: StoreOf<LLMProviderSetupFeature>
+    let store: StoreOf<LLMProviderSelectionFeature>
 
     var body: some View {
         WithViewStore(store, observe: { $0 }) { viewStore in
@@ -22,7 +22,7 @@ struct OllamaSetupView: View {
     }
 
     @ViewBuilder
-    private func form(viewStore: ViewStore<LLMProviderSetupFeature.State, LLMProviderSetupFeature.Action>) -> some View {
+    private func form(viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>) -> some View {
         Form {
             Section {
                 HStack {
@@ -30,7 +30,7 @@ struct OllamaSetupView: View {
                         "Ollama base URL",
                         text: viewStore.binding(
                             get: \.baseURL,
-                            send: LLMProviderSetupFeature.Action.setBaseURL
+                            send: LLMProviderSelectionFeature.Action.setBaseURL
                         )
                     )
                     .submitLabel(.go)
@@ -85,7 +85,7 @@ struct OllamaSetupView: View {
 
     @ViewBuilder
     private func statusMessage(
-        viewStore: ViewStore<LLMProviderSetupFeature.State, LLMProviderSetupFeature.Action>
+        viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>
     ) -> some View {
         if viewStore.isChecking {
             HStack(spacing: 8) {
@@ -116,7 +116,7 @@ struct OllamaSetupView: View {
     }
 
     private func bearerBinding(
-        viewStore: ViewStore<LLMProviderSetupFeature.State, LLMProviderSetupFeature.Action>
+        viewStore: ViewStore<LLMProviderSelectionFeature.State, LLMProviderSelectionFeature.Action>
     ) -> Binding<String> {
         Binding(
             get: {

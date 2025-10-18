@@ -1,5 +1,5 @@
 //
-//  LLMProviderSetupFeature.swift
+//  LLMProviderSelectionFeature.swift
 //  Valdis
 //
 //  Created by OpenAI on 2025-09-16.
@@ -8,7 +8,7 @@
 import ComposableArchitecture
 import Foundation
 
-struct LLMProviderSetupFeature: Reducer {
+struct LLMProviderSelectionFeature: Reducer {
     private enum CancelID: Hashable {
         case probe
         case configure

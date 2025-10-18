@@ -29,7 +29,7 @@ struct ValdisApp: App {
     @StateObject private var selection: SelectionContext
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
-    @StateObject private var llmProviderSetupStore: StoreOf<LLMProviderSetupFeature>
+    @StateObject private var llmProviderSelectionStore: StoreOf<LLMProviderSelectionFeature>
 
     private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
@@ -169,12 +169,12 @@ struct ValdisApp: App {
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
-            let llmProviderSetupStore = Store(initialState: LLMProviderSetupFeature.State()) {
-                LLMProviderSetupFeature()
+            let llmProviderSelectionStore = Store(initialState: LLMProviderSelectionFeature.State()) {
+                LLMProviderSelectionFeature()
             } withDependencies: {
                 $0.workflowRuntime = .live(runtime: workflowRuntime)
             }
-            _llmProviderSetupStore = StateObject(wrappedValue: llmProviderSetupStore)
+            _llmProviderSelectionStore = StateObject(wrappedValue: llmProviderSelectionStore)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
@@ -259,7 +259,7 @@ struct ValdisApp: App {
         .environmentObject(composerStore)
         .environmentObject(setupService)
         .environmentObject(selection)
-        .environmentObject(llmProviderSetupStore)
+        .environmentObject(llmProviderSelectionStore)
         .environmentObject(capabilitySelectionStore)
         .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)
