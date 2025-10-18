@@ -7,29 +7,41 @@
 
 import Foundation
 
-/// Thin adaptor that exposes the server-backed inference flow through the `LLMProvider`
-/// interface. The underlying provider is responsible for the actual inference work
-/// (e.g. Ollama via the workflow runner); this wrapper simply forwards calls so the
-/// rest of the system can treat the server-backed selection as a regular provider.
-final class ServerBackedProvider<Wrapped: LLMProvider & InferenceWorkflowProvider>: LLMProvider, InferenceWorkflowProvider {
-    private let wrapped: Wrapped
+/// Lightweight placeholder provider representing the server-backed inference flow on iOS.
+///
+/// The realtime server owns credential management, model enumeration, and inference execution.
+/// Client code should route requests through `ServerBackedInferenceEntryPoint`, which
+/// forwards `provider.response.create` payloads over the websocket bridge. This provider
+/// simply satisfies the `LLMProvider` protocol so selection lookups succeed without
+/// attempting any local inference work.
+final class ServerBackedProvider: LLMProvider {
+    enum Error: Swift.Error, LocalizedError {
+        case unsupportedOperation(String)
 
-    init(wrapping wrapped: Wrapped) {
-        self.wrapped = wrapped
+        var errorDescription: String? {
+            switch self {
+            case .unsupportedOperation(let message):
+                return message
+            }
+        }
     }
 
-    // MARK: - LLMProvider
+    private func unsupported(_ operation: String) -> Error {
+        .unsupportedOperation("Server-backed provider cannot \(operation); realtime server handles this flow.")
+    }
 
     func probeConnection() async throws {
-        try await wrapped.probeConnection()
+        throw unsupported("probe connections directly")
     }
 
     func listModels() async throws -> [String] {
-        try await wrapped.listModels()
+        throw unsupported("enumerate models locally")
     }
 
-    func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error> {
-        wrapped.startStreamingCompletion(model: model, promptParts: promptParts)
+    func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Swift.Error> {
+        AsyncThrowingStream { continuation in
+            continuation.finish(throwing: unsupported("stream completions locally"))
+        }
     }
 
     func handleProviderResponseCreate(
@@ -37,28 +49,8 @@ final class ServerBackedProvider<Wrapped: LLMProvider & InferenceWorkflowProvide
         connectionId: UUID,
         context: LLMProviderRealtimeContext
     ) async {
-        await wrapped.handleProviderResponseCreate(event, connectionId: connectionId, context: context)
-    }
-
-    // MARK: - InferenceWorkflowProvider
-
-    func runInference(
-        conversationId: UUID,
-        inferenceId: UUID,
-        model: String,
-        params: LLMParams?,
-        context: LLMProviderRealtimeContext
-    ) async throws -> String {
-        try await wrapped.runInference(
-            conversationId: conversationId,
-            inferenceId: inferenceId,
-            model: model,
-            params: params,
-            context: context
-        )
-    }
-
-    func failureMessage(for error: Error) -> String {
-        wrapped.failureMessage(for: error)
+        // No-op. Server-backed inference is fully orchestrated by the realtime server and
+        // `ServerBackedInferenceEntryPoint` on the client. This provider intentionally
+        // avoids duplicating that logic locally.
     }
 }
