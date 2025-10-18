@@ -51,6 +51,14 @@ Other capability setup flows (e.g. STT, vision) can adopt the same axis by:
 3. Reusing `AppDependencies.applySelection` (or similar façade helpers) so
    selection caches stay coherent across screens.
 
+Start migrations by moving individual screens/features to TCA while keeping
+`SelectionContext` as a temporary adapter. This lets new reducers hydrate and
+subscribe through the runtime without forcing a big-bang replacement of every
+`SelectionContext` dependency. Once a capability’s flows are fully on intents
+and the runtime exposes the necessary selection accessors, replace the remaining
+`SelectionContext` consumers with runtime-backed dependencies and finally retire
+the context.
+
 As additional screens migrate, extend the runtime with new capability-specific
 intents and handlers while keeping shared persistence helpers centralized.
 
