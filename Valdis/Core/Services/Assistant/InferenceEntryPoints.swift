@@ -13,6 +13,7 @@ protocol ProviderResponseDispatching: Sendable {
 }
 
 protocol RealtimeEventSending: AnyObject, Sendable {
+    @MainActor
     func send(event: RealtimeEvent)
 }
 
@@ -35,7 +36,7 @@ final class ServerBackedInferenceEntryPoint: ProviderResponseDispatching {
 }
 
 final class LocalInferenceEntryPoint: ProviderResponseDispatching {
-    typealias ProviderFactory = @Sendable () async -> (any InferenceWorkflowProvider)?
+    typealias ProviderFactory = @MainActor @Sendable () async -> (any InferenceWorkflowProvider)?
 
     private let runner: any InferenceWorkflowRunning
     private let context: LLMProviderRealtimeContext

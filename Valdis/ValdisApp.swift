@@ -126,11 +126,9 @@ struct ValdisApp: App {
             let inferenceEntryPoint = LocalInferenceEntryPoint(
                 runner: InferenceWorkflowRunner(),
                 context: realtimeContext,
-                providerFactory: { [deps = appDeps, selection] in
-                    await MainActor.run {
-                        guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return nil }
-                        return provider as? (any InferenceWorkflowProvider)
-                    }
+                providerFactory: { @MainActor [deps = appDeps, selection] in
+                    guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return nil }
+                    return provider as? (any InferenceWorkflowProvider)
                 }
             )
 #else
