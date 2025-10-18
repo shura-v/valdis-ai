@@ -15,7 +15,7 @@ struct AppleTTSSetupView: View {
 
     var body: some View {
         WithViewStore(
-            capabilitySelectionStore.scope(state: \.tts, action: CapabilitySelectionFeature.Action.tts),
+            capabilitySelectionStore.scope(state: \.tts, action: \.tts),
             observe: { $0 }
         ) { viewStore in
             SetupContainerView(title: "Assistant voice") {
@@ -23,15 +23,17 @@ struct AppleTTSSetupView: View {
                 footer
             }
             .task(id: SelectionIdentity(selection: selection)) {
-                viewStore.send(
-                    .loadInitial(
-                        .init(
-                            instanceId: selection.tts?.instanceId,
-                            provider: TTSProviderDescriptor(provider: selection.ttsProvider),
-                            snapshot: selection.tts
-                        )
+                let payload = await MainActor.run {
+                    TTSSelectionFeature.InitialPayload(
+                        instanceId: selection.tts?.instanceId,
+                        provider: TTSProviderDescriptor(provider: selection.ttsProvider),
+                        snapshot: selection.tts
                     )
-                )
+                }
+
+                await MainActor.run {
+                    viewStore.send(.loadInitial(payload))
+                }
             }
         }
     }

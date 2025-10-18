@@ -18,7 +18,7 @@ struct TTSSetupView: View {
 
     var body: some View {
         WithViewStore(
-            capabilitySelectionStore.scope(state: \.tts, action: CapabilitySelectionFeature.Action.tts),
+            capabilitySelectionStore.scope(state: \.tts, action: \.tts),
             observe: { $0 }
         ) { viewStore in
             Group {
@@ -34,8 +34,8 @@ struct TTSSetupView: View {
                 }
             }
             .onAppear { isValid = viewStore.isSelectionValid }
-            .onChange(of: viewStore.isSelectionValid) {
-                isValid = viewStore.isSelectionValid
+            .onChange(of: viewStore.isSelectionValid) { newValue in
+                isValid = newValue
             }
         }
     }
