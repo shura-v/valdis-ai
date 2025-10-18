@@ -110,7 +110,7 @@ struct ServerBackedProviderSetupView: View {
 
     private var footer: some View {
         SetupFooterView {
-            SetupFooterText("Keep \(AppEnvironment.shared.appName) running on a Mac and expose its Realtime server.\n" +
+            SetupFooterText("Keep \(AppEnvironment.shared.appName) running on a Mac and expose its server.\n" +
                 "Enter its IP or hostname and port, then tap “Poke”.")
         }
     }
