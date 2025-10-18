@@ -18,7 +18,7 @@ struct LLMModelSetupView: View {
         Group {
             if let kind = selection.llmProvider?.providerKind {
                 switch kind {
-                case .ollama:
+                case .ollama, .serverBacked:
                     OllamaModelSetupView(isValid: $isValid)
                 default:
                     Text("Unsupported LLM provider: \(kind.rawValue)").foregroundColor(.red)
