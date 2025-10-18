@@ -40,6 +40,7 @@ final class ChatConversationService: ObservableObject {
     private let selection: SelectionContext
     private let settings: AppSettings
     private let log: Logger
+    private let providerResponseDispatcher: ProviderResponseDispatching
 
     private var hasRequestedPrimarySync = false
     private var pendingHistoryRequest: PendingHistoryRequest?
@@ -54,7 +55,8 @@ final class ChatConversationService: ObservableObject {
         messageRepo: MessageRepo,
         chatListService: ChatListService,
         selection: SelectionContext,
-        settings: AppSettings
+        settings: AppSettings,
+        providerResponseDispatcher: ProviderResponseDispatching
     ) {
         self.agent = agent
         self.conversationRepo = conversationRepo
@@ -64,6 +66,7 @@ final class ChatConversationService: ObservableObject {
         self.settings = settings
         self.log = Logger(label: "ChatConversationService")
         self.currentConversationId = settings.activeConversationId
+        self.providerResponseDispatcher = providerResponseDispatcher
     }
 
     func setConversationId(_ id: UUID?) {
@@ -147,7 +150,9 @@ final class ChatConversationService: ObservableObject {
     }
 
     func retryActiveInference() {
-        guard agent.connectionState == .connected else { return }
+        if providerResponseDispatcher.requiresConnection {
+            guard agent.connectionState == .connected else { return }
+        }
         guard let conversationId = currentConversationId else { return }
 
         updateConversationState(conversationId: conversationId, state: .sending)
@@ -210,7 +215,9 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
-        guard agent.connectionState == .connected else { return }
+        if providerResponseDispatcher.requiresConnection {
+            guard agent.connectionState == .connected else { return }
+        }
         var grouped = Dictionary(grouping: outgoingMessageBuffer.values, by: { $0.conversationId })
         for conversationId in forcedConversationIds where grouped[conversationId] == nil {
             grouped[conversationId] = []
@@ -235,7 +242,9 @@ final class ChatConversationService: ObservableObject {
                 model: model,
                 params: params
             )
-            agent.send(event: event)
+            Task { [providerResponseDispatcher] in
+                await providerResponseDispatcher.submit(event: event)
+            }
         }
     }
 

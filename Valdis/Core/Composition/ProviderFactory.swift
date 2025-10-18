@@ -24,6 +24,12 @@ struct ProviderFactory {
                 baseURL: baseURL,
                 keychainRef: keychainRef
             )
+        case .serverBacked:
+            let provider = try OllamaProvider(
+                baseURL: baseURL,
+                keychainRef: keychainRef
+            )
+            return ServerBackedProvider(wrapping: provider)
         default:
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
         }
@@ -40,6 +46,12 @@ struct ProviderFactory {
                 baseURL: baseURL,
                 credentials: credentials
             )
+        case .serverBacked:
+            let provider = try OllamaProvider(
+                baseURL: baseURL,
+                credentials: credentials
+            )
+            return ServerBackedProvider(wrapping: provider)
         default:
             throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
         }

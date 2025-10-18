@@ -98,16 +98,6 @@ struct ValdisApp: App {
             )
             _chatListService = StateObject(wrappedValue: chatListService)
 
-            let chatConversationService = ChatConversationService(
-                agent: realtimeAgent,
-                conversationRepo: appDeps.conversations,
-                messageRepo: appDeps.messages,
-                chatListService: chatListService,
-                selection: selection,
-                settings: appDeps.settings
-            )
-            _chatConversationService = StateObject(wrappedValue: chatConversationService)
-
             let socketStore = SocketStore()
             let clientHub = ClientHub()
             let inferenceStore = InferenceContextStore()
@@ -131,6 +121,32 @@ struct ValdisApp: App {
             let realtimeRoutes = RealtimeRoutes(deps: appDeps, realtimeDeps: realtimeDependencies, selection: selection)
             let realtimeServer = RealtimeServerManager(routes: realtimeRoutes)
             self.realtimeServer = realtimeServer
+
+#if os(macOS)
+            let inferenceEntryPoint = LocalInferenceEntryPoint(
+                runner: InferenceWorkflowRunner(),
+                context: realtimeContext,
+                providerFactory: { [deps = appDeps, selection] in
+                    await MainActor.run {
+                        guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return nil }
+                        return provider as? (any InferenceWorkflowProvider)
+                    }
+                }
+            )
+#else
+            let inferenceEntryPoint = ServerBackedInferenceEntryPoint(sender: realtimeAgent)
+#endif
+
+            let chatConversationService = ChatConversationService(
+                agent: realtimeAgent,
+                conversationRepo: appDeps.conversations,
+                messageRepo: appDeps.messages,
+                chatListService: chatListService,
+                selection: selection,
+                settings: appDeps.settings,
+                providerResponseDispatcher: inferenceEntryPoint
+            )
+            _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
             let environmentCoordinator = AppEnvironmentCoordinator(
                 realtimeServerManager: realtimeServer,
