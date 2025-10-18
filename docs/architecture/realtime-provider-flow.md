@@ -30,3 +30,21 @@ Each side effect should have explicit verification once the flow is refactored:
 ### Start new inference
 - **Unit**: Provider sets a new inference ID in `inferenceStore`, flips the conversation state to `.streaming`, and invokes `startInference` with the selected model.
 - **Integration**: After launching a provider response, downstream streaming delivers assistant tokens and eventually transitions the conversation back to `.idle` or `.error`.
+
+## Follow-up refactor milestones
+
+The current document captures the baseline behaviour (Milestone 1). The remaining work can be delivered through two incremental milestones so the diff stays manageable and regressions can be detected early.
+
+### Milestone 2 — Introduce a workflow runner
+
+1. **Create a dedicated module** (e.g. `Valdis/Sources/Features/InferenceWorkflow/`) that defines a protocol `InferenceWorkflowRunning` and a concrete `InferenceWorkflowRunner` responsible for orchestration.
+2. **Move orchestration logic** out of `OllamaProvider.handleProviderResponseCreate` into the runner: snapshot lookup, message persistence, inference cancellation, state updates, and event emission.
+3. **Retain provider responsibilities**: `OllamaProvider` and future providers should only translate requests into model-specific API calls (`streamInference`, `complete`, etc.) and surface streaming events back to the runner.
+4. **Add focused tests** for the runner to verify the checklist above without depending on websocket plumbing.
+
+### Milestone 3 — Split server and local entry points
+
+1. **Server-backed flow (iOS)**: keep `ServerBackedProvider` as the integration point with `RealtimeAgent`. It should create `provider.response.create` events and rely on `RealtimeRoutes` delegating into the workflow runner.
+2. **Local flow (macOS)**: add a local provider wrapper that bypasses realtime, injecting local repositories and emitters so the runner can execute without websocket dependencies.
+3. **Share the workflow runner** between both entry points, ensuring the same orchestration code paths are reused irrespective of the transport.
+4. **Prepare for LangGraph** by mapping each runner step to a potential graph node, easing a future swap to LangGraph-Swift without altering external APIs.
