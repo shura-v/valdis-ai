@@ -37,8 +37,9 @@ with realtime transport or local execution. It keeps references to:
   mutation events.
 - The shared `AppDependencies` container for accessing `ConversationRepo` and
   `MessageRepo` actors.
-- The resolved `ProviderResponseDispatching` implementation for the current
-  platform (server-backed on iOS, local on macOS).
+- The shared `InferenceWorkflowManager`, which evaluates the current
+  transport configuration and forwards work to the appropriate entry point on
+  demand.
 
 When a user sends text, the service ensures a conversation exists, writes the
 message via `MessageRepo`, marks the conversation active, and then forwards a
@@ -51,7 +52,8 @@ re-downloading already persisted items. 【F:Valdis/Core/Services/Assistant/Chat
 ## ProviderResponseDispatching
 
 `ProviderResponseDispatching` defines the transport boundary between the chat
-service and the inference workflow. Two concrete implementations exist:
+service and the inference workflow. Two concrete implementations exist and are
+owned by `InferenceWorkflowManager`:
 
 - **ServerBackedInferenceEntryPoint** wraps a `RealtimeEventSending` object and
   forwards `ProviderResponseCreateEvent`s across the websocket bridge on the
@@ -63,7 +65,20 @@ service and the inference workflow. Two concrete implementations exist:
   `requiresConnection` as `false` so retries can proceed offline. 【F:Valdis/Core/Services/Assistant/InferenceEntryPoints.swift†L33-L61】
 
 These entry points allow the UI service to stay agnostic about whether inference
-runs remotely or locally while still reusing the shared workflow runner.
+runs remotely or locally while still reusing the shared workflow runner. The
+manager caches each entry point and resolves which dispatcher to use every time
+work is submitted, so toggling `AppSettings.isUsingLocalRealtimeServer` takes
+effect on the next request without recreating the chat service.
+
+## InferenceWorkflowManager
+
+`InferenceWorkflowManager` sits between the UI-facing services and the concrete
+dispatchers. It lazily constructs the realtime and local entry points, reads
+`AppSettings.isUsingLocalRealtimeServer` for each workflow start, and then
+forwards the call to the chosen dispatcher. Consumers ask the manager whether
+the active transport requires a network connection before attempting retries,
+ensuring the latest configuration is respected without additional wiring in the
+UI layer.
 
 ## InferenceWorkflowRunner
 
