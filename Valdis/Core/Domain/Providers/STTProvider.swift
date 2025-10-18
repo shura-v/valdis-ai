@@ -7,9 +7,11 @@
 
 import Foundation
 
-struct STTModelSupport {
+struct STTModelSupport: Equatable, Sendable {
     var defaultModel: String
     var supportedModels: [String]
+
+    static let empty = STTModelSupport(defaultModel: "", supportedModels: [])
 }
 
 protocol STTProvider: Sendable {

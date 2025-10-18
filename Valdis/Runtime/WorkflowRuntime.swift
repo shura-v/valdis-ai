@@ -21,8 +21,25 @@ actor WorkflowRuntime {
 
     private func map(intent: AppIntent) -> GraphIntent {
         switch intent {
+        case let .stt(stt):
+            return .stt(map(sttIntent: stt))
         case let .tts(tts):
             return .tts(map(ttsIntent: tts))
+        }
+    }
+
+    private func map(sttIntent: STTAppIntent) -> STTGraphIntent {
+        switch sttIntent {
+        case let .loadModelSupport(payload):
+            return .loadModelSupport(payload)
+        case let .applySelection(payload):
+            return .applySelection(payload)
+        case let .validateSelection(payload):
+            return .validateSelection(payload)
+        case let .downloadModel(payload):
+            return .downloadModel(payload)
+        case let .deleteModel(payload):
+            return .deleteModel(payload)
         }
     }
 
@@ -43,8 +60,30 @@ actor WorkflowRuntime {
 
     private func handle(graphIntent: GraphIntent) async -> AsyncStream<RuntimeEvent> {
         switch graphIntent {
+        case let .stt(sttIntent):
+            return await handle(sttIntent: sttIntent)
         case let .tts(ttsIntent):
             return await handle(ttsIntent: ttsIntent)
+        }
+    }
+
+    private func handle(sttIntent: STTGraphIntent) async -> AsyncStream<RuntimeEvent> {
+        AsyncStream { continuation in
+            Task {
+                switch sttIntent {
+                case let .loadModelSupport(payload):
+                    await handleLoadModelSupport(payload, continuation: continuation)
+                case let .applySelection(payload):
+                    await handleApplySTTSelection(payload, continuation: continuation)
+                case let .validateSelection(payload):
+                    await handleValidateSTTSelection(payload, continuation: continuation)
+                case let .downloadModel(payload):
+                    await handleDownloadModel(payload, continuation: continuation)
+                case let .deleteModel(payload):
+                    await handleDeleteModel(payload, continuation: continuation)
+                }
+                continuation.finish()
+            }
         }
     }
 
@@ -199,6 +238,147 @@ actor WorkflowRuntime {
     ) {
         let isValid = Self.validate(language: payload.languageCode, voiceId: payload.voiceId)
         continuation.yield(.ttsSelectionValidated(instanceId: payload.instanceId, isValid: isValid))
+    }
+
+    private func handleLoadModelSupport(
+        _ payload: STTLoadModelSupportIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
+        let provider = deps.makeSTTProvider(
+            kind: payload.provider.kind,
+            baseURL: payload.provider.baseURL,
+            keychainRef: payload.provider.keychainRef
+        )
+        let support = await provider.loadModelSupport()
+        continuation.yield(.sttModelSupportLoaded(instanceId: payload.instanceId, support: support))
+        continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+    }
+
+    private func handleApplySTTSelection(
+        _ payload: STTApplySelectionIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        await persistSelection(
+            capability: .stt,
+            providerKind: payload.providerKind,
+            instanceId: payload.instanceId,
+            resourceID: payload.modelId,
+            params: nil,
+            clearParams: true
+        )
+    }
+
+    private func handleValidateSTTSelection(
+        _ payload: STTValidateSelectionIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        guard let modelId = payload.modelId, modelId.isEmpty == false else {
+            continuation.yield(
+                .sttSelectionValidated(
+                    instanceId: payload.instanceId,
+                    installedSize: 0,
+                    isValid: false
+                )
+            )
+            return
+        }
+
+        let localURL = await deps.installables.getLocalUrl(
+            cap: .stt,
+            kind: payload.providerKind,
+            resourceID: modelId
+        )
+        let size = localURL?.size() ?? 0
+        continuation.yield(
+            .sttSelectionValidated(
+                instanceId: payload.instanceId,
+                installedSize: size,
+                isValid: size > 0
+            )
+        )
+    }
+
+    private func handleDownloadModel(
+        _ payload: STTDownloadModelIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        continuation.yield(.sttDownloadStarted(instanceId: payload.instanceId))
+
+        do {
+            let provider = deps.makeSTTProvider(
+                kind: payload.provider.kind,
+                baseURL: payload.provider.baseURL,
+                keychainRef: payload.provider.keychainRef
+            )
+            let localPath = try await provider.download(
+                variant: payload.modelId,
+                useBackgroundSession: false,
+                onProgress: { fraction in
+                    continuation.yield(
+                        .sttDownloadProgress(
+                            instanceId: payload.instanceId,
+                            fraction: fraction
+                        )
+                    )
+                }
+            )
+
+            await deps.installables.edit(
+                capability: .stt,
+                kind: payload.provider.kind,
+                resourceID: payload.modelId,
+                localPath: localPath
+            )
+
+            let size = localPath.size()
+            continuation.yield(
+                .sttDownloadFinished(
+                    instanceId: payload.instanceId,
+                    installedSize: size
+                )
+            )
+            continuation.yield(
+                .sttSelectionValidated(
+                    instanceId: payload.instanceId,
+                    installedSize: size,
+                    isValid: size > 0
+                )
+            )
+        } catch is CancellationError {
+            continuation.yield(.sttDownloadCancelled(instanceId: payload.instanceId))
+        } catch {
+            continuation.yield(
+                .error(
+                    instanceId: payload.instanceId,
+                    message: error.localizedDescription
+                )
+            )
+            continuation.yield(.sttDownloadCancelled(instanceId: payload.instanceId))
+        }
+    }
+
+    private func handleDeleteModel(
+        _ payload: STTDeleteModelIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        let removed = await deps.installables.delete(
+            capability: .stt,
+            kind: payload.providerKind,
+            resourceID: payload.modelId
+        )
+
+        if removed {
+            continuation.yield(.sttModelDeleted(instanceId: payload.instanceId))
+        }
+
+        continuation.yield(
+            .sttSelectionValidated(
+                instanceId: payload.instanceId,
+                installedSize: 0,
+                isValid: false
+            )
+        )
     }
 
     private static func extractLanguages(from voices: [TTSVoice]) -> [String] {
