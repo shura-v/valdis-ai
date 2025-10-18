@@ -12,12 +12,12 @@ struct CapabilitySelectionFeature: Reducer {
         var tts = TTSSelectionFeature.State()
     }
 
-    enum Action: Equatable {
+    enum Action: Equatable, CasePathable {
         case tts(TTSSelectionFeature.Action)
     }
 
     var body: some ReducerOf<Self> {
-        Scope(state: \State.tts, action: /Action.tts) {
+        Scope(state: \.tts, action: \.tts) {
             TTSSelectionFeature()
         }
     }

@@ -34,7 +34,7 @@ struct TTSSetupView: View {
                 }
             }
             .onAppear { isValid = viewStore.isSelectionValid }
-            .onChange(of: viewStore.isSelectionValid) { newValue in
+            .onChange(of: viewStore.isSelectionValid) { _, newValue in
                 isValid = newValue
             }
         }
