@@ -12,6 +12,7 @@ enum RuntimeEvent: Equatable, Sendable {
     case error(instanceId: UUID, message: String)
     case llmModelsListed(instanceId: UUID, models: [String])
     case llmModelSelected(instanceId: UUID, modelId: String?)
+    case llmProviderReady(instanceId: UUID, baseURL: String, keychainRef: String, hasStoredSecret: Bool)
     case ttsLanguagesListed(instanceId: UUID, languages: [String])
     case ttsVoicesListed(instanceId: UUID, voices: [TTSVoice])
     case ttsLanguageSelected(instanceId: UUID, languageCode: String?)

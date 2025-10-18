@@ -73,6 +73,18 @@ actor ProviderInstanceRepo {
         }
     }
 
+    func snapshot(id: UUID) -> ProviderInstanceSnapshot? {
+        guard let instance = get(id: id) else { return nil }
+        return ProviderInstanceSnapshot(
+            id: instance.id,
+            capability: instance.capability,
+            providerKind: instance.providerKind,
+            connectionType: instance.connectionType,
+            baseURL: instance.baseURL,
+            keychainRef: instance.keychainRef
+        )
+    }
+
     /// Edit provider instance by id.
     /// - Parameters:
     ///   - id: ProviderInstance.id
@@ -113,4 +125,13 @@ actor ProviderInstanceRepo {
         try? modelContext.save()
         return inst.id
     }
+}
+
+struct ProviderInstanceSnapshot: Equatable, Sendable {
+    var id: UUID
+    var capability: Capability
+    var providerKind: ProviderKind
+    var connectionType: ConnectionType
+    var baseURL: String
+    var keychainRef: String
 }

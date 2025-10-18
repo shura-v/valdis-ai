@@ -36,6 +36,10 @@ actor WorkflowRuntime {
             return .listModels(payload)
         case let .selectModel(payload):
             return .selectModel(payload)
+        case let .probeProvider(payload):
+            return .probeProvider(payload)
+        case let .configureProvider(payload):
+            return .configureProvider(payload)
         }
     }
 
@@ -88,6 +92,10 @@ actor WorkflowRuntime {
                     await handleListModels(payload, continuation: continuation)
                 case let .selectModel(payload):
                     await handleSelectModel(payload, continuation: continuation)
+                case let .probeProvider(payload):
+                    await handleProbeProvider(payload, continuation: continuation)
+                case let .configureProvider(payload):
+                    await handleConfigureProvider(payload, continuation: continuation)
                 }
                 continuation.finish()
             }
@@ -177,6 +185,103 @@ actor WorkflowRuntime {
                 modelId: payload.modelId
             )
         )
+    }
+
+    private func handleProbeProvider(
+        _ payload: LLMProbeProviderIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        let normalized = payload.baseURL.normalizedURL()
+        continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
+        do {
+            let provider = try deps.makeLLMProvider(
+                kind: payload.providerKind,
+                baseURL: normalized,
+                keychainRef: payload.keychainRef
+            )
+            try await provider.probeConnection()
+            let hasSecret = hasStoredSecret(keychainRef: payload.keychainRef)
+            continuation.yield(
+                .llmProviderReady(
+                    instanceId: payload.instanceId,
+                    baseURL: normalized,
+                    keychainRef: payload.keychainRef,
+                    hasStoredSecret: hasSecret
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        } catch {
+            continuation.yield(
+                .error(
+                    instanceId: payload.instanceId,
+                    message: error.localizedDescription
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        }
+    }
+
+    private func handleConfigureProvider(
+        _ payload: LLMConfigureProviderIntent,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        let normalized = payload.baseURL.normalizedURL()
+        continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
+        do {
+            let provider = try makeLLMProvider(
+                kind: payload.providerKind,
+                baseURL: normalized,
+                keychainRef: payload.keychainRef,
+                secret: payload.secret
+            )
+            try await provider.probeConnection()
+
+            let secretArgument: String?
+            if let secret = payload.secret {
+                secretArgument = secret
+            } else {
+                secretArgument = nil
+            }
+
+            _ = await deps.providerInstances.edit(
+                id: payload.instanceId,
+                baseURL: normalized,
+                secret: secretArgument
+            )
+
+            await deps.applySelection(
+                capability: .llm,
+                providerKind: payload.providerKind,
+                instanceId: payload.instanceId
+            )
+
+            let snapshot = await deps.providerInstances.snapshot(id: payload.instanceId)
+            let keychainRef = snapshot?.keychainRef ?? payload.keychainRef
+            let hasSecret: Bool
+            if let override = payload.secret {
+                hasSecret = !override.isEmpty
+            } else {
+                hasSecret = hasStoredSecret(keychainRef: keychainRef)
+            }
+
+            continuation.yield(
+                .llmProviderReady(
+                    instanceId: payload.instanceId,
+                    baseURL: snapshot?.baseURL ?? normalized,
+                    keychainRef: keychainRef,
+                    hasStoredSecret: hasSecret
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        } catch {
+            continuation.yield(
+                .error(
+                    instanceId: payload.instanceId,
+                    message: error.localizedDescription
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        }
     }
 
     private func handleListVoices(
@@ -451,6 +556,45 @@ actor WorkflowRuntime {
                 isValid: false
             )
         )
+    }
+
+    private func makeLLMProvider(
+        kind: ProviderKind,
+        baseURL: String,
+        keychainRef: String,
+        secret: String?
+    ) throws -> any LLMProvider {
+        if let secret {
+            if secret.isEmpty {
+                return try deps.makeLLMProvider(
+                    kind: kind,
+                    baseURL: baseURL,
+                    keychainRef: ""
+                )
+            } else {
+                return try deps.makeLLMProvider(
+                    kind: kind,
+                    baseURL: baseURL,
+                    credentials: secret
+                )
+            }
+        } else {
+            return try deps.makeLLMProvider(
+                kind: kind,
+                baseURL: baseURL,
+                keychainRef: keychainRef
+            )
+        }
+    }
+
+    private func hasStoredSecret(keychainRef: String) -> Bool {
+        guard keychainRef.isEmpty == false else { return false }
+        do {
+            let stored = try SecretRepo.shared.get(for: keychainRef)
+            return stored?.isEmpty == false
+        } catch {
+            return false
+        }
     }
 
     private static func extractLanguages(from voices: [TTSVoice]) -> [String] {

@@ -16,6 +16,8 @@ enum GraphIntent: Equatable, Sendable {
 enum LLMGraphIntent: Equatable, Sendable {
     case listModels(LLMListModelsIntent)
     case selectModel(LLMSelectModelIntent)
+    case probeProvider(LLMProbeProviderIntent)
+    case configureProvider(LLMConfigureProviderIntent)
 }
 
 enum TTSGraphIntent: Equatable, Sendable {
