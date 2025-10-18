@@ -8,11 +8,30 @@
 import Foundation
 import SwiftData
 
+struct ProviderInstanceSnapshot: Equatable, Sendable {
+    var id: UUID
+    var capability: Capability
+    var providerKind: ProviderKind
+    var baseURL: String
+    var keychainRef: String
+}
+
 @ModelActor
 actor ProviderInstanceRepo {
     private func get(id: UUID) -> ProviderInstance? {
         let fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         return (try? modelContext.fetch(fd))?.first
+    }
+
+    func snapshot(id: UUID) -> ProviderInstanceSnapshot? {
+        guard let inst = get(id: id) else { return nil }
+        return ProviderInstanceSnapshot(
+            id: inst.id,
+            capability: inst.capability,
+            providerKind: inst.providerKind,
+            baseURL: inst.baseURL,
+            keychainRef: inst.keychainRef
+        )
     }
 
     func getKind(id: UUID) -> ProviderKind? {

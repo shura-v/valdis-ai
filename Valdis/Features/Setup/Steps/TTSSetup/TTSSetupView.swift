@@ -20,7 +20,7 @@ struct TTSSetupView: View {
             if let kind = selection.ttsProvider?.providerKind {
                 switch kind {
                 case .apple:
-                    AppleTTSSetupView(isValid: $isValid)
+                    AppleTTSSetupView(deps: deps, isValid: $isValid)
                 default:
                     Text("Unsupported TTS provider: \(kind.rawValue)").foregroundColor(.red)
                 }

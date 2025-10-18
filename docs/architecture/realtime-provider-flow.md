@@ -50,3 +50,13 @@ The current document captures the baseline behaviour (Milestone 1). The remainin
 4. **Prepare for LangGraph** by mapping each runner step to a potential graph node, easing a future swap to LangGraph-Swift without altering external APIs.
 
 > **Implementation note:** The app now exposes two concrete entry points. `ServerBackedInferenceEntryPoint` keeps iOS clients streaming through `RealtimeAgent`, while `LocalInferenceEntryPoint` wires the same `InferenceWorkflowRunner` directly to the local repositories on macOS so inference can run without the websocket bridge.
+
+## UI runtime layering (TTS setup)
+
+The assistant voice setup screen now follows a three-layer pipeline:
+
+1. **TCA feature (`SetupTTSFeature`)** owns ephemeral UI state (busy spinner, transient errors, cached voice list) and emits domain `AppIntent` commands.
+2. **`WorkflowRuntime`** interprets each `AppIntent`, executes provider- and repository-side effects (fetching Apple voices, persisting the current selection), and emits `RuntimeEvent` updates.
+3. **SwiftData (`RoleSelection` models)** remains the single source of truth for the persisted selection; changes flow back into the feature via the `SelectionContext` observer.
+
+This axis keeps UI concerns isolated while centralising side effects for reuse by future voice providers.

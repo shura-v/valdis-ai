@@ -48,4 +48,22 @@ actor RoleSelectionRepo {
             try? modelContext.save()
         }
     }
+
+    func snapshotTTS() -> RoleSelectionTTSSnapshot? {
+        guard let rs = get(capability: .tts) else { return nil }
+        let params = rs.decodeParams(TTSParams.self)
+        return RoleSelectionTTSSnapshot(
+            instanceId: rs.instanceId,
+            resourceID: rs.resourceID,
+            voiceId: params?.voiceId,
+            updatedAt: rs.updatedAt
+        )
+    }
+}
+
+struct RoleSelectionTTSSnapshot: Equatable, Sendable {
+    var instanceId: UUID
+    var resourceID: String
+    var voiceId: String?
+    var updatedAt: Date
 }

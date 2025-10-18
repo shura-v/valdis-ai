@@ -28,6 +28,8 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         settings = appSettings
     }
 
+    lazy var workflowRuntime = WorkflowRuntime(deps: self)
+
     // MARK: - Repositories (lazy — created on first access)
     lazy var providerInstances = ProviderInstanceRepo(modelContainer: modelContainer)
     lazy var roleSelection = RoleSelectionRepo(modelContainer: modelContainer)
