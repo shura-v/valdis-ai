@@ -12,7 +12,8 @@ struct CapabilitySelectionFeature: Reducer {
         var tts = TTSSelectionFeature.State()
     }
 
-    enum Action: Equatable, CasePathable {
+    @CasePathable
+    enum Action: Equatable {
         case tts(TTSSelectionFeature.Action)
     }
 
