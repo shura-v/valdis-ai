@@ -53,3 +53,6 @@ Other capability setup flows (e.g. STT, vision) can adopt the same axis by:
 
 As additional screens migrate, extend the runtime with new capability-specific
 intents and handlers while keeping shared persistence helpers centralized.
+
+Always refer to docs/CodeStyle.md when refactoring.
+
