@@ -11,6 +11,7 @@
 		BF0BA9372E7F0B7700DCC37D /* LangGraph in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9362E7F0B7700DCC37D /* LangGraph */; };
 		BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */ = {isa = PBXBuildFile; productRef = BF0BA9392E7F0BF500DCC37D /* Vapor */; };
 		BF3780B72E9399940048A84D /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = BF3780B62E9399940048A84D /* MarkdownUI */; };
+		BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */ = {isa = PBXBuildFile; productRef = BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -76,6 +77,7 @@
 		BF2078E92E2BC46200801105 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				BFDF16D42EA3B18100E5B2EB /* ComposableArchitecture in Frameworks */,
 				BF0BA93A2E7F0BF500DCC37D /* Vapor in Frameworks */,
 				BF0BA9342E7F0B6500DCC37D /* WhisperKit in Frameworks */,
 				BF0BA9372E7F0B7700DCC37D /* LangGraph in Frameworks */,
@@ -138,6 +140,7 @@
 				BF0BA9362E7F0B7700DCC37D /* LangGraph */,
 				BF0BA9392E7F0BF500DCC37D /* Vapor */,
 				BF3780B62E9399940048A84D /* MarkdownUI */,
+				BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */,
 			);
 			productName = Valdis;
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
@@ -222,6 +225,7 @@
 				BF0BA9352E7F0B7700DCC37D /* XCRemoteSwiftPackageReference "LangGraph-Swift" */,
 				BF0BA9382E7F0BF500DCC37D /* XCRemoteSwiftPackageReference "vapor" */,
 				BF3780B52E9399940048A84D /* XCRemoteSwiftPackageReference "MarkdownUI" */,
+				BFDF16D22EA3B18100E5B2EB /* XCRemoteSwiftPackageReference "swift-composable-architecture" */,
 			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = BF2078ED2E2BC46200801105 /* Products */;
@@ -683,6 +687,14 @@
 				minimumVersion = 2.4.1;
 			};
 		};
+		BFDF16D22EA3B18100E5B2EB /* XCRemoteSwiftPackageReference "swift-composable-architecture" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-composable-architecture";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.23.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -705,6 +717,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = BF3780B52E9399940048A84D /* XCRemoteSwiftPackageReference "MarkdownUI" */;
 			productName = MarkdownUI;
+		};
+		BFDF16D32EA3B18100E5B2EB /* ComposableArchitecture */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BFDF16D22EA3B18100E5B2EB /* XCRemoteSwiftPackageReference "swift-composable-architecture" */;
+			productName = ComposableArchitecture;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
