@@ -5,6 +5,7 @@
 //  Created by Alexander Vlasov on 19. 7. 2025..
 //
 
+import ComposableArchitecture
 import SwiftData
 import SwiftUI
 import Logging
@@ -27,8 +28,10 @@ struct ValdisApp: App {
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
+    @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
 
     private let realtimeServer: RealtimeServerManager
+    private let workflowRuntime: WorkflowRuntime
     init() {
         let logLevel: Logger.Level = CommandLine.arguments.contains("--debug") ? .debug : .info
         LoggingSystem.bootstrap { label in
@@ -153,6 +156,16 @@ struct ValdisApp: App {
                 realtimeAgent: realtimeAgent
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
+
+            let workflowRuntime = WorkflowRuntime(deps: appDeps)
+            self.workflowRuntime = workflowRuntime
+
+            let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {
+                CapabilitySelectionFeature()
+            } withDependencies: {
+                $0.workflowRuntime = .live(runtime: workflowRuntime)
+            }
+            _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
@@ -237,6 +250,7 @@ struct ValdisApp: App {
         .environmentObject(composerStore)
         .environmentObject(setupService)
         .environmentObject(selection)
+        .environmentObject(capabilitySelectionStore)
         .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)
         .environmentObject(setupPresentation)

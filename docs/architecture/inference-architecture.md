@@ -27,6 +27,23 @@ while a conversation is in progress.
 The following sections describe each component in more detail and outline how
 history replay is assembled.
 
+## UI selection pipeline
+
+Provider setup screens now follow a strict layering contract:
+
+- **TCA features** hold ephemeral UI state (loading flags, transient errors, the
+  currently listed voices) and expose typed actions for every user intent.
+- **`WorkflowRuntime`** executes those intents, translating them into domain
+  operations (`AppIntent → GraphIntent`) and emitting `RuntimeEvent`s with the
+  results. This is the single entry point for effectful work in the selection
+  flow.
+- **SwiftData** remains the source of truth for persisted selections via
+  `RoleSelectionRepo`, which the runtime calls once an intent succeeds.
+
+This axis keeps transient UI state and orchestration logic separate from the
+persisted model layer while preserving a single channel (`RuntimeEvent`) for
+emitting updates back to TCA features.
+
 ## ChatConversationService
 
 `ChatConversationService` is a `@MainActor` observable object that owns the
