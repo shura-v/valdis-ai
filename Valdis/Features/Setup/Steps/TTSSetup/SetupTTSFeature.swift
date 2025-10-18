@@ -16,6 +16,7 @@ struct SetupTTSFeature: Reducer {
         var providerId: UUID? = nil
         var hasLoadedVoices: Bool = false
         var hasAppeared: Bool = false
+        var isSelectionValid: Bool = false
     }
 
     enum Action: Equatable {
@@ -24,6 +25,7 @@ struct SetupTTSFeature: Reducer {
         case selectLanguage(String?)
         case selectVoice(String?)
         case selectionUpdated(providerId: UUID?)
+        case validateSelection
         case runtimeEvent(RuntimeEvent)
     }
 
@@ -43,6 +45,10 @@ struct SetupTTSFeature: Reducer {
             state.providerId = providerId
             if providerChanged {
                 state.hasLoadedVoices = false
+                state.isSelectionValid = false
+            }
+            if providerId == nil {
+                state.isSelectionValid = false
             }
             if state.hasAppeared,
                state.providerId != nil,
@@ -51,6 +57,14 @@ struct SetupTTSFeature: Reducer {
                 return loadVoices(state: &state, forceRefresh: false)
             }
             return .none
+
+        case .validateSelection:
+            let providerId = state.providerId
+            return .run { send in
+                for await event in workflowRuntime.run(.ttsValidateSelection(providerId: providerId)) {
+                    await send(.runtimeEvent(event))
+                }
+            }
 
         case .refreshTapped:
             return loadVoices(state: &state, forceRefresh: true)
@@ -87,6 +101,8 @@ struct SetupTTSFeature: Reducer {
                 state.isBusy = false
             case .completed:
                 state.isBusy = false
+            case let .ttsSelectionValidated(isValid):
+                state.isSelectionValid = isValid
             default:
                 break
             }

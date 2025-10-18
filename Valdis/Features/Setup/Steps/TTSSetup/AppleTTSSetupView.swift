@@ -15,22 +15,27 @@ struct AppleTTSSetupView: View {
 
     @StateObject private var storeHolder: SetupTTSStoreHolder
 
-    @Query(
-        filter: #Predicate<RoleSelection> { $0.capabilityRaw == __ttsCapabilityRaw },
-        sort: [SortDescriptor(\.updatedAt, order: .reverse)]
-    )
-    private var ttsSelections: [RoleSelection]
+    @Query private var roleSelections: [RoleSelection]
 
     @Query(
         filter: #Predicate<ProviderInstance> {
-            $0.capabilityRaw == __ttsCapabilityRaw && $0.providerKindRaw == __appleProviderRaw
+            $0.capabilityRaw == Capability.tts.rawValue &&
+                $0.providerKindRaw == ProviderKind.apple.rawValue
         },
         sort: [SortDescriptor(\.updatedAt, order: .reverse)]
     )
     private var appleProviders: [ProviderInstance]
 
-    init(deps: AppDependencies, isValid: Binding<Bool>) {
+    init(deps: AppDependencies, roleSelectionId: UUID?, isValid: Binding<Bool>) {
         self._isValid = isValid
+        if let roleSelectionId {
+            _roleSelections = Query(filter: #Predicate<RoleSelection> { $0.id == roleSelectionId })
+        } else {
+            _roleSelections = Query(
+                filter: #Predicate<RoleSelection> { $0.capabilityRaw == Capability.tts.rawValue },
+                sort: [SortDescriptor(\.updatedAt, order: .reverse)]
+            )
+        }
         _storeHolder = StateObject(wrappedValue: SetupTTSStoreHolder(deps: deps))
     }
 
@@ -43,12 +48,19 @@ struct AppleTTSSetupView: View {
             .onAppear {
                 sendSelectionUpdate(viewStore: viewStore)
                 viewStore.send(.onAppear)
+                viewStore.send(.validateSelection)
+                applyValidity(viewStore.isSelectionValid)
             }
             .onChange(of: currentProviderId) { _ in
                 sendSelectionUpdate(viewStore: viewStore)
+                viewStore.send(.validateSelection)
             }
             .onChange(of: currentSelectionUpdatedAt) { _ in
                 sendSelectionUpdate(viewStore: viewStore)
+                viewStore.send(.validateSelection)
+            }
+            .onChange(of: viewStore.isSelectionValid) { _, newValue in
+                applyValidity(newValue)
             }
         }
     }
@@ -148,15 +160,12 @@ struct AppleTTSSetupView: View {
     @MainActor
     private func sendSelectionUpdate(viewStore: ViewStore<SetupTTSFeature.State, SetupTTSFeature.Action>) {
         viewStore.send(.selectionUpdated(providerId: currentProviderId))
-        isValid = Self.isSelectionValid(currentSelection)
     }
 
-    private static func isSelectionValid(_ selection: RoleSelection?) -> Bool {
-        guard let selection else { return false }
-        let hasLanguage = !selection.resourceID.isEmpty
-        let voiceId = selection.decodeParams(TTSParams.self)?.voiceId ?? ""
-        let hasVoice = !voiceId.isEmpty
-        return hasLanguage && hasVoice
+    private func applyValidity(_ newValue: Bool) {
+        if isValid != newValue {
+            isValid = newValue
+        }
     }
 
     private func localizedLanguageName(_ code: String) -> String {
@@ -164,12 +173,9 @@ struct AppleTTSSetupView: View {
     }
 
     private var currentSelection: RoleSelection? {
-        for selection in ttsSelections {
-            if appleProviders.contains(where: { $0.id == selection.instanceId }) {
-                return selection
-            }
-        }
-        return nil
+        guard let selection = roleSelections.first else { return nil }
+        guard appleProviders.contains(where: { $0.id == selection.instanceId }) else { return nil }
+        return selection
     }
 
     private var currentProviderId: UUID? {
@@ -190,6 +196,7 @@ struct AppleTTSSetupView: View {
         guard let voiceId = params.voiceId, !voiceId.isEmpty else { return nil }
         return voiceId
     }
+
 }
 
 private final class SetupTTSStoreHolder: ObservableObject {
@@ -203,6 +210,3 @@ private final class SetupTTSStoreHolder: ObservableObject {
         }
     }
 }
-
-private let __ttsCapabilityRaw = Capability.tts.rawValue
-private let __appleProviderRaw = ProviderKind.apple.rawValue

@@ -40,6 +40,11 @@ actor WorkflowRuntime {
                             voiceId: voiceId,
                             continuation: continuation
                         )
+                    case let .ttsValidateSelection(providerId):
+                        try await handleValidateSelection(
+                            providerId: providerId,
+                            continuation: continuation
+                        )
                     }
                 } catch {
                     logger.error("WorkflowRuntime error: \(error.localizedDescription)")
@@ -124,6 +129,11 @@ actor WorkflowRuntime {
         if voiceChanged {
             continuation.yield(.ttsVoiceSelected(selectedVoice))
         }
+
+        await yieldSelectionValidity(
+            expectedProviderId: providerSnapshot.id,
+            continuation: continuation
+        )
     }
 
     private func handleSelectLanguage(
@@ -151,6 +161,11 @@ actor WorkflowRuntime {
 
         continuation.yield(.ttsLanguageSelected(normalized))
         continuation.yield(.ttsVoiceSelected(nil))
+
+        await yieldSelectionValidity(
+            expectedProviderId: providerSnapshot.id,
+            continuation: continuation
+        )
     }
 
     private func handleSelectVoice(
@@ -188,6 +203,21 @@ actor WorkflowRuntime {
         }
 
         continuation.yield(.ttsVoiceSelected(normalized))
+
+        await yieldSelectionValidity(
+            expectedProviderId: providerSnapshot.id,
+            continuation: continuation
+        )
+    }
+
+    private func handleValidateSelection(
+        providerId: UUID?,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async throws {
+        _ = try await validateSelection(
+            expectedProviderId: providerId,
+            continuation: continuation
+        )
     }
 }
 
@@ -203,6 +233,49 @@ private enum WorkflowRuntimeError: LocalizedError {
 }
 
 private extension WorkflowRuntime {
+    @discardableResult
+    func validateSelection(
+        expectedProviderId: UUID?,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async throws -> Bool {
+        guard let selection = await deps.roleSelection.snapshotTTS() else {
+            continuation.yield(.ttsSelectionValidated(false))
+            return false
+        }
+
+        guard let providerSnapshot = await deps.providerInstances.snapshot(id: selection.instanceId),
+              providerSnapshot.capability == .tts else {
+            continuation.yield(.ttsSelectionValidated(false))
+            return false
+        }
+
+        if let expectedProviderId, expectedProviderId != providerSnapshot.id {
+            continuation.yield(.ttsSelectionValidated(false))
+            return false
+        }
+
+        guard providerSnapshot.providerKind == .apple else {
+            continuation.yield(.ttsSelectionValidated(false))
+            return false
+        }
+
+        let hasLanguage = !selection.resourceID.isEmpty
+        let hasVoice = selection.voiceId?.isEmpty == false
+        let isValid = hasLanguage && hasVoice
+        continuation.yield(.ttsSelectionValidated(isValid))
+        return isValid
+    }
+
+    func yieldSelectionValidity(
+        expectedProviderId: UUID?,
+        continuation: AsyncStream<RuntimeEvent>.Continuation
+    ) async {
+        _ = try? await validateSelection(
+            expectedProviderId: expectedProviderId,
+            continuation: continuation
+        )
+    }
+
     static func languages(from voices: [TTSVoice]) -> [String] {
         let bases = Set(voices.map { baseLanguageCode($0.language) })
         return Array(bases).sorted { localizedName(for: $0) < localizedName(for: $1) }

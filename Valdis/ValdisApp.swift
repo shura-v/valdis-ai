@@ -19,6 +19,7 @@ struct ValdisApp: App {
     @StateObject private var router: AppRouter
     @StateObject private var setupHealthCheck: SetupHealthCheck
     @StateObject private var setupPresentation = SetupPresentationController()
+    @StateObject private var setupValidityStore = SetupStepValidityStore()
     @StateObject private var composerStore: ChatConversationService.ComposerStore
     @StateObject private var chatListService: ChatListService
     @StateObject private var chatConversationService: ChatConversationService
@@ -240,5 +241,6 @@ struct ValdisApp: App {
         .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)
         .environmentObject(setupPresentation)
+        .environmentObject(setupValidityStore)
     }
 }

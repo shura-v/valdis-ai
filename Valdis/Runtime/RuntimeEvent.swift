@@ -16,6 +16,7 @@ enum RuntimeEvent: Equatable, Sendable {
     case ttsVoicesListed(selectedLanguage: String?, voices: [TTSVoice])
     case ttsLanguageSelected(String?)
     case ttsVoiceSelected(String?)
+    case ttsSelectionValidated(Bool)
     case completed
     case error(RuntimeError)
 }
