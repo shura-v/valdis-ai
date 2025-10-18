@@ -6,6 +6,7 @@ struct InitialSetupView: View {
     @State private var currentIsValid: Bool = false
     @EnvironmentObject private var deps: AppDependencies
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var setupValidity: SetupStepValidityStore
 
     private enum NavDirection { case forward, backward }
     @State private var navDirection: NavDirection = .forward
@@ -77,9 +78,18 @@ struct InitialSetupView: View {
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
-        .onAppear(perform: syncStepIndex)
+        .onAppear {
+            syncStepIndex()
+            syncCurrentValidity()
+        }
         .onChange(of: deps.settings.isUsingLocalRealtimeServer) { _, _ in
             syncStepIndex()
+        }
+        .onChange(of: currentStep) { _ in
+            syncCurrentValidity()
+        }
+        .onChange(of: currentIsValid) { newValue in
+            setupValidity.setStep(currentStep, isValid: newValue)
         }
     }
 
@@ -126,5 +136,9 @@ struct InitialSetupView: View {
         if stepIndex > lastIndex {
             stepIndex = lastIndex
         }
+    }
+
+    private func syncCurrentValidity() {
+        currentIsValid = setupValidity.isStepValid(currentStep)
     }
 }

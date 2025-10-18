@@ -11,6 +11,7 @@ enum GraphIntent: Equatable, Sendable {
     case ttsListVoices(providerId: UUID, forceRefresh: Bool)
     case ttsSelectLanguage(providerId: UUID, language: String?)
     case ttsSelectVoice(providerId: UUID, voiceId: String?)
+    case ttsValidateSelection(providerId: UUID?)
 }
 
 extension GraphIntent {
@@ -22,6 +23,8 @@ extension GraphIntent {
             self = .ttsSelectLanguage(providerId: providerId, language: language)
         case let .ttsSelectVoice(providerId, voiceId):
             self = .ttsSelectVoice(providerId: providerId, voiceId: voiceId)
+        case let .ttsValidateSelection(providerId):
+            self = .ttsValidateSelection(providerId: providerId)
         }
     }
 }
