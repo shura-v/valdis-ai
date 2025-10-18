@@ -122,25 +122,28 @@ struct ValdisApp: App {
             let realtimeServer = RealtimeServerManager(routes: realtimeRoutes)
             self.realtimeServer = realtimeServer
 
-#if os(macOS)
-            let inferenceEntryPoint = LocalInferenceEntryPoint(
-                runner: InferenceWorkflowRunner(),
-                context: realtimeContext,
-                providerFactory: { @MainActor [deps = appDeps, selection] in
-                    guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return nil }
-                    return provider as? (any InferenceWorkflowProvider)
+            let inferenceWorkflowRunner = InferenceWorkflowRunner()
+            let workflowManager = InferenceWorkflowManager(
+                settings: appDeps.settings,
+                realtimeFactory: { ServerBackedInferenceEntryPoint(sender: realtimeAgent) },
+                localFactory: {
+                    LocalInferenceEntryPoint(
+                        runner: inferenceWorkflowRunner,
+                        context: realtimeContext,
+                        providerFactory: { @MainActor [deps = appDeps, selection] in
+                            guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return nil }
+                            return provider as? (any InferenceWorkflowProvider)
+                        }
+                    )
                 }
             )
-#else
-            let inferenceEntryPoint = ServerBackedInferenceEntryPoint(sender: realtimeAgent)
-#endif
 
             let chatConversationService = ChatConversationService(
                 agent: realtimeAgent,
                 deps: appDeps,
                 chatListService: chatListService,
                 selection: selection,
-                providerResponseDispatcher: inferenceEntryPoint
+                workflowManager: workflowManager
             )
             _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
