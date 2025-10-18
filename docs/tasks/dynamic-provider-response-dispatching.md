@@ -18,10 +18,10 @@
   - Expose an API (`dispatcher(for:)`, `runWorkflow(_:)`, etc.) that chooses the active entry point based on the latest `AppSettings` flag.
   - Keep the manager interface agnostic to concrete transports so that new workflow engines (such as LangGraph) can be slotted in with minimal surface changes.
 
-- **Observe AppSettings changes**
-  - Subscribe to `AppSettings` updates (e.g. via `Observation` or a custom publisher) so the manager tracks `isUsingLocalRealtimeServer` changes.
-  - Ensure toggling the flag updates the manager’s internal state without reinitializing heavyweight services.
-  - Provide a mechanism (async stream, delegate, or direct property) to notify interested consumers when the active transport flips, if needed for UI feedback.
+- **Evaluate AppSettings per workflow start**
+  - When starting or resuming a workflow, read the current value of `AppSettings.isUsingLocalRealtimeServer` and choose the appropriate transport.
+  - Avoid long-lived subscriptions; the manager should fetch the latest setting as part of workflow orchestration so toggling the flag takes effect on the next run.
+  - Provide hooks (e.g. completion callbacks or status updates) if consumers need to react when the active transport changes during a new workflow launch.
 
 - **Update ChatConversationService integration**
   - Replace the stored `ProviderResponseDispatching` instance with a reference to the new manager layer.
