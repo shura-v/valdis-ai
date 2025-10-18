@@ -137,11 +137,9 @@ struct ValdisApp: App {
 
             let chatConversationService = ChatConversationService(
                 agent: realtimeAgent,
-                conversationRepo: appDeps.conversations,
-                messageRepo: appDeps.messages,
+                deps: appDeps,
                 chatListService: chatListService,
                 selection: selection,
-                settings: appDeps.settings,
                 providerResponseDispatcher: inferenceEntryPoint
             )
             _chatConversationService = StateObject(wrappedValue: chatConversationService)
