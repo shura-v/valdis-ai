@@ -470,9 +470,10 @@ final class ChatConversationService: ObservableObject {
 
     private func persistConversations(_ dtos: [ConversationDTO]) {
         guard dtos.isEmpty == false else { return }
-        let conversationRepo = self.conversationRepo
+        let deps = self.deps
         let log = self.log
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, dtos] in
+            let conversationRepo = deps.conversations
             do {
                 try await conversationRepo.importConversations(dtos)
             } catch {
@@ -483,9 +484,10 @@ final class ChatConversationService: ObservableObject {
 
     private func persistMessages(_ dtos: [MessageDTO]) {
         guard dtos.isEmpty == false else { return }
-        let messageRepo = self.messageRepo
+        let deps = self.deps
         let log = self.log
-        Task(priority: .utility) { [messageRepo, log, dtos] in
+        Task(priority: .utility) { [deps, log, dtos] in
+            let messageRepo = deps.messages
             do {
                 try await messageRepo.importMessages(dtos)
             } catch {
@@ -495,9 +497,10 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func deleteConversationData(_ id: UUID) {
-        let conversationRepo = self.conversationRepo
+        let deps = self.deps
         let log = self.log
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, id] in
+            let conversationRepo = deps.conversations
             do {
                 _ = try await conversationRepo.delete(id)
             } catch {
@@ -508,9 +511,10 @@ final class ChatConversationService: ObservableObject {
 
     private func allowPersistence(for ids: [UUID]) {
         guard ids.isEmpty == false else { return }
-        let conversationRepo = self.conversationRepo
+        let deps = self.deps
         let log = self.log
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, ids] in
+            let conversationRepo = deps.conversations
             do {
                 try await conversationRepo.setDeletionState(false, for: ids)
             } catch {
@@ -520,9 +524,10 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func markActivity(conversationId: UUID, at date: Date) {
-        let conversationRepo = self.conversationRepo
+        let deps = self.deps
         let log = self.log
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, conversationId, date] in
+            let conversationRepo = deps.conversations
             do {
                 try await conversationRepo.markActivity(conversationId: conversationId, at: date)
             } catch {
@@ -532,9 +537,10 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func updateConversationState(conversationId: UUID, state: ConversationState) {
-        let conversationRepo = self.conversationRepo
+        let deps = self.deps
         let log = self.log
-        Task(priority: .utility) { [conversationRepo, log] in
+        Task(priority: .utility) { [deps, log, conversationId, state] in
+            let conversationRepo = deps.conversations
             do {
                 try await conversationRepo.updateState(conversationId: conversationId, state: state)
             } catch {
