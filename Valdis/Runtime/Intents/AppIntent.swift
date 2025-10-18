@@ -8,6 +8,7 @@
 import Foundation
 
 enum AppIntent: Equatable, Sendable {
+    case stt(STTAppIntent)
     case tts(TTSAppIntent)
 }
 
@@ -17,6 +18,14 @@ enum TTSAppIntent: Equatable, Sendable {
     case selectVoice(TTSSelectVoiceIntent)
     case applySelection(TTSApplySelectionIntent)
     case validateSelection(TTSValidateSelectionIntent)
+}
+
+enum STTAppIntent: Equatable, Sendable {
+    case loadModelSupport(STTLoadModelSupportIntent)
+    case applySelection(STTApplySelectionIntent)
+    case validateSelection(STTValidateSelectionIntent)
+    case downloadModel(STTDownloadModelIntent)
+    case deleteModel(STTDeleteModelIntent)
 }
 
 struct TTSListVoicesIntent: Equatable, Sendable {
@@ -48,4 +57,33 @@ struct TTSValidateSelectionIntent: Equatable, Sendable {
     var instanceId: UUID
     var languageCode: String?
     var voiceId: String?
+}
+
+struct STTLoadModelSupportIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var provider: STTProviderDescriptor
+}
+
+struct STTApplySelectionIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var providerKind: ProviderKind
+    var modelId: String?
+}
+
+struct STTValidateSelectionIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var providerKind: ProviderKind
+    var modelId: String?
+}
+
+struct STTDownloadModelIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var provider: STTProviderDescriptor
+    var modelId: String
+}
+
+struct STTDeleteModelIntent: Equatable, Sendable {
+    var instanceId: UUID
+    var providerKind: ProviderKind
+    var modelId: String
 }

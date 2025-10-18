@@ -15,4 +15,11 @@ enum RuntimeEvent: Equatable, Sendable {
     case ttsLanguageSelected(instanceId: UUID, languageCode: String?)
     case ttsVoiceSelected(instanceId: UUID, voiceId: String?)
     case ttsSelectionValidated(instanceId: UUID, isValid: Bool)
+    case sttModelSupportLoaded(instanceId: UUID, support: STTModelSupport)
+    case sttSelectionValidated(instanceId: UUID, installedSize: Int64, isValid: Bool)
+    case sttDownloadStarted(instanceId: UUID)
+    case sttDownloadProgress(instanceId: UUID, fraction: Double)
+    case sttDownloadFinished(instanceId: UUID, installedSize: Int64)
+    case sttDownloadCancelled(instanceId: UUID)
+    case sttModelDeleted(instanceId: UUID)
 }

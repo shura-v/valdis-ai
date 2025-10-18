@@ -5,10 +5,12 @@
 //  Created by Alexander Vlasov on 13. 8. 2025..
 //
 
+import ComposableArchitecture
+import Foundation
 import SwiftUI
 
-extension String {
-    fileprivate var whisperDisplayName: String {
+private extension String {
+    var whisperDisplayName: String {
         self
             .replacingOccurrences(of: "openai_whisper", with: "")
             .replacingOccurrences(of: "_", with: " ")
@@ -18,78 +20,68 @@ extension String {
     }
 }
 
-
-
 struct WhisperSetupView: View {
-    @EnvironmentObject var deps: AppDependencies
-    @EnvironmentObject var selection: SelectionContext
-
-    @StateObject var vm = WhisperSetupViewModel()
-
-    @Binding var isValid: Bool
-
-    @State var selectedInstanceId: UUID?
-    @State var selectedModel: String = ""
-    @State var modelSupport: STTModelSupport = STTModelSupport(defaultModel: "", supportedModels: [])
-    @State var showDeleteConfirm: Bool = false
-    @State var installedSize: Int64 = 0
-    @State private var validityTask: Task<Void, Never>? = nil
-    @State private var hasAutoAppliedDefaultModel = false
-
-    init(isValid: Binding<Bool>) {
-        self._isValid = isValid
-    }
+    @EnvironmentObject private var selection: SelectionContext
+    @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
 
     var body: some View {
-        SetupContainerView(title: "Speech recognition") {
-            form
-            footer
-        }
-        .task {
-            await updateModelSupport()
-        }
-        .task(id: selection.stt?.instanceId) {
-            await MainActor.run { selectedInstanceId = selection.stt?.instanceId }
-            await autoApplyDefaultModelIfNeeded()
-        }
-        .onDisappear { validityTask?.cancel() }
-    }
+        WithViewStore(
+            capabilitySelectionStore.scope(state: \.stt, action: \.stt),
+            observe: { $0 }
+        ) { viewStore in
+            SetupContainerView(title: "Speech recognition") {
+                form(viewStore: viewStore)
+                footer
+            }
+            .task(id: SelectionIdentity(selection: selection)) {
+                let payload = await MainActor.run {
+                    WhisperSelectionFeature.InitialPayload(
+                        instanceId: selection.stt?.instanceId,
+                        provider: STTProviderDescriptor(provider: selection.sttProvider),
+                        snapshot: selection.stt
+                    )
+                }
 
-    var form: some View {
-        Form {
-            Group {
-                if modelSupport.supportedModels.isEmpty {
-                    self.modelPreloader
-                } else {
-                    self.modelSelection
+                await MainActor.run {
+                    _ = viewStore.send(.loadInitial(payload))
+                }
+            }
+            .alert(
+                "Delete model files?",
+                isPresented: viewStore.binding(
+                    get: \.showDeleteConfirmation,
+                    send: WhisperSelectionFeature.Action.setDeleteConfirmation
+                )
+            ) {
+                Button("Delete", role: .destructive) {
+                    viewStore.send(.deleteModel)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if let model = viewStore.selectedModel?.whisperDisplayName {
+                    Text("This will remove \(formatBytes(viewStore.installedSize)) used by \"\(model)\" from your device.")
                 }
             }
         }
-        .styledForm()
-        .task(id: selection.stt?.resourceID) {
-            await MainActor.run {
-                selectedModel = selection.stt?.resourceID ?? ""
-                recomputeValidity(for: selectedModel)
-            }
-            await autoApplyDefaultModelIfNeeded()
-        }
-        .task(id: vm.isDownloading) {
-            // When a download completes, reflect the new local size
-            if vm.isDownloading == false {
-                recomputeValidity(for: selectedModel)
-            }
-        }
-        .alert("Delete model files?", isPresented: $showDeleteConfirm) {
-            Button("Delete", role: .destructive) {
-                Task { await performDelete() }
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text("This will remove \(formatBytes(installedSize)) used by \"\(selectedModel)\" from your device.")
-        }
     }
-    
-    var modelPreloader: some View {
+
+    @ViewBuilder
+    private func form(
+        viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
+    ) -> some View {
+        Form {
+            if viewStore.supportedModels.isEmpty {
+                modelPreloader(viewStore: viewStore)
+            } else {
+                modelSelection(viewStore: viewStore)
+            }
+        }
+        .styledForm()
+    }
+
+    private func modelPreloader(
+        viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
+    ) -> some View {
         VStack(spacing: 12) {
             ProgressView()
                 .progressViewStyle(.circular)
@@ -97,114 +89,95 @@ struct WhisperSetupView: View {
             Text("Loading available models…")
                 .foregroundStyle(.secondary)
             Button("Reload") {
-                Task {
-                    await updateModelSupport()
-                }
+                viewStore.send(.refreshModelSupport)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
         .multilineTextAlignment(.center)
     }
-    
-    var modelSelection: some View {
+
+    private func modelSelection(
+        viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
+    ) -> some View {
         Section {
-            let invalidSelection = !selectedModel.isEmpty && !modelSupport.supportedModels.contains(selectedModel)
+            let selectedModel = viewStore.selectedModel ?? ""
             HStack(alignment: .center) {
                 Picker(
                     "Model",
-                    selection: Binding(
-                        get: { selectedModel },
-                        set: { newValue in
-                            selectedModel = newValue
-
-                            if !selectedModel.isEmpty {
-                                guard let instanceId = selectedInstanceId else {
-                                    assertionFailure("WhisperSetupView: selectedInstanceId is nil when applying selection.")
-                                    return
-                                }
-                                Task {
-                                    await deps.applySelection(
-                                        capability: .stt,
-                                        providerKind: .whisper,
-                                        instanceId: instanceId,
-                                        resourceID: selectedModel
-                                    )
-                                }
-                            }
-
-                            // Recompute validity immediately
-                            recomputeValidity(for: selectedModel)
-                        }
+                    selection: viewStore.binding(
+                        get: { $0.selectedModel ?? "" },
+                        send: { .selectModel($0.isEmpty ? nil : $0) }
                     )
                 ) {
-                    if invalidSelection {
-                        let missingName = selectedModel.whisperDisplayName
-                        Text("\(missingName) (Unavailable)").tag(selectedModel)
+                    if viewStore.invalidSelection {
+                        Text("\(selectedModel.whisperDisplayName) (Unavailable)").tag(selectedModel)
                     }
-                    ForEach(modelSupport.supportedModels, id: \.self) { model in
-                        let displayName =
-                            model.whisperDisplayName +
-                            (model == modelSupport.defaultModel ? " (Recommended)" : "")
+                    ForEach(viewStore.supportedModels, id: \.self) { model in
+                        let displayName = model.whisperDisplayName + (model == viewStore.defaultModel ? " (Recommended)" : "")
                         Text(displayName).tag(model)
                     }
                 }
                 .pickerStyle(.menu)
-                .disabled(vm.isDownloading)
+                .disabled(viewStore.isDownloading)
 
                 Spacer(minLength: 8)
 
                 Button {
-                    requestDelete()
+                    viewStore.send(.setDeleteConfirmation(true))
                 } label: {
                     Image(systemName: "trash")
                 }
                 .controlSize(.small)
                 .help("Delete downloaded file for this model")
-                .disabled(selectedModel.isEmpty || installedSize == 0 || vm.isDownloading)
+                .disabled(
+                    (viewStore.selectedModel?.isEmpty ?? true) ||
+                        viewStore.installedSize == 0 ||
+                        viewStore.isDownloading
+                )
             }
-            if invalidSelection {
+            if viewStore.invalidSelection, let model = viewStore.selectedModel?.whisperDisplayName {
                 Label {
-                    Text("“\(selectedModel.whisperDisplayName)” isn’t supported on this device. Please pick another model, then Refresh.")
+                    Text("“\(model)” isn’t supported on this device. Please pick another model, then Refresh.")
                         .foregroundStyle(.secondary)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.yellow)
                 }
             }
-            if installedSize == 0 {
-                self.modelDownloader
+            if viewStore.installedSize == 0 {
+                modelDownloader(viewStore: viewStore)
             }
         }
     }
 
-    var modelDownloader: some View {
+    private func modelDownloader(
+        viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
+    ) -> some View {
         VStack {
-            if vm.isDownloading {
-                ProgressView(value: vm.fraction ?? 0) {
-                    Text(vm.statusText).monospaced()
+            if viewStore.isDownloading {
+                ProgressView(value: viewStore.downloadFraction ?? 0) {
+                    Text(viewStore.statusText).monospaced()
                 }
-                if vm.errorMessage == nil {
+                if viewStore.errorMessage == nil {
                     Text("Downloads continue only while the app is open")
                 }
             } else {
                 Button("Download") {
-                    if !selectedModel.isEmpty {
-                        Task {
-                            await vm.start(deps: deps, variant: selectedModel)
-                        }
-                    }
+                    viewStore.send(.downloadModel)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(viewStore.selectedModel?.isEmpty ?? true)
             }
 
-            if let err = vm.errorMessage {
+            if let err = viewStore.errorMessage {
                 Text(err).foregroundStyle(.red)
             }
-        }.frame(maxWidth: .infinity, alignment: .center)
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    var footer: some View {
+    private var footer: some View {
         SetupFooterView {
             SetupFooterText(
                 "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
@@ -218,146 +191,32 @@ struct WhisperSetupView: View {
             )
         }
     }
-    
-    // MARK: - Helpers
+
     private func formatBytes(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
+}
 
-    // MARK: - Actions
-    private func updateModelSupport() async {
-        let whisper = deps.makeSTTProvider(kind: .whisper)
-        let support = await whisper.loadModelSupport()
-        await MainActor.run {
-            modelSupport = support
-            if selectedModel.isEmpty {
-                selectedModel = support.defaultModel
-            }
-            recomputeValidity(for: self.selectedModel)
-        }
-        await autoApplyDefaultModelIfNeeded()
-    }
+@MainActor
+private struct SelectionIdentity: Equatable {
+    var instanceId: UUID?
+    var updatedAt: Date?
+    var providerId: UUID?
 
-    @MainActor
-    private func autoApplyDefaultModelIfNeeded() async {
-        guard hasAutoAppliedDefaultModel == false else { return }
-
-        guard let snapshot = selection.stt else { return }
-
-        if !snapshot.resourceID.isEmpty {
-            hasAutoAppliedDefaultModel = true
-            return
-        }
-
-        let model = selectedModel.isEmpty ? modelSupport.defaultModel : selectedModel
-        guard !model.isEmpty else { return }
-
-        hasAutoAppliedDefaultModel = true
-
-        Task { @MainActor in
-            await deps.applySelection(
-                capability: .stt,
-                providerKind: .whisper,
-                instanceId: snapshot.instanceId,
-                resourceID: model
-            )
-
-        }
-    }
-
-    @MainActor
-    private func requestDelete() {
-        showDeleteConfirm = true
-    }
-
-    @MainActor
-    private func performDelete() async {
-        guard !selectedModel.isEmpty,
-              await deps.installables.has(cap: .stt, kind: .whisper, resourceID: selectedModel) != nil else { return }
-        await deps.installables.delete(capability: .stt, kind: .whisper, resourceID: selectedModel)
-        recomputeValidity(for: selectedModel)
-    }
-
-    private func recomputeValidity(for model: String?) {
-        // Cancel any in-flight size computation to avoid piling up work during transitions
-        validityTask?.cancel()
-
-        // Normalize input early
-        let modelID = model ?? ""
-        guard !modelID.isEmpty else {
-            // Fast path: nothing selected
-            Task { @MainActor in
-                installedSize = 0
-                isValid = false
-            }
-            return
-        }
-
-        // Resolve URL on the main actor via an explicit Task (avoid 'await' in a non-async func)
-        Task { @MainActor in
-            let localURL = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: modelID)
-
-            validityTask = Task.detached(priority: .utility) {
-                try? Task.checkCancellation()
-                let size = localURL?.size() ?? 0
-                try? Task.checkCancellation()
-
-                await MainActor.run {
-                    installedSize = size
-                    isValid = size > 0
-                }
-            }
-        }
+    init(selection: SelectionContext) {
+        instanceId = selection.stt?.instanceId
+        updatedAt = selection.stt?.updatedAt
+        providerId = selection.sttProvider?.id
     }
 }
 
-
-
-
-@MainActor
-final class WhisperSetupViewModel: ObservableObject {
-    @Published var isDownloading = false
-    @Published var fraction: Double? = nil        // nil → indeterminate ProgressView
-    @Published var percentText = "0%"
-    @Published var statusText = "Idle"
-    @Published var errorMessage: String? = nil
-
-    
-    func start(deps: AppDependencies, variant: String) async -> Bool {
-        guard !isDownloading else { return false }
-        isDownloading = true
-
-        defer {
-            isDownloading = false
-            fraction = nil
-        }
-
-        statusText = "Starting…"
-
-        do {
-            let whisper = deps.makeSTTProvider(kind: .whisper)
-            let localPath = try await whisper.download(
-                variant: variant,
-                useBackgroundSession: false,
-                onProgress: { [weak self] fraction in
-                    guard let self else { return }
-                    self.fraction = fraction
-                    self.percentText = "\(Int((fraction * 100).rounded()))%"
-                    self.statusText = "Downloading… \(self.percentText)"
-                }
-            )
-            await deps.installables.edit(capability: .stt, kind: .whisper, resourceID: variant, localPath: localPath)
-            statusText = "Done"
-            errorMessage = nil
-            return true
-        } catch is CancellationError {
-            statusText = "Cancelled"
-            errorMessage = nil
-            return false
-        } catch {
-            statusText = "Failed"
-            errorMessage = error.localizedDescription
-            return false
-        }
+private extension STTProviderDescriptor {
+    init?(provider: ProviderInstance?) {
+        guard let provider else { return nil }
+        self.init(
+            kind: provider.providerKind,
+            baseURL: provider.baseURL,
+            keychainRef: provider.keychainRef
+        )
     }
 }
