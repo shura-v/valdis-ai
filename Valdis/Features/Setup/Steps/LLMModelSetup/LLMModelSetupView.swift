@@ -19,7 +19,7 @@ struct LLMModelSetupView: View {
     var body: some View {
         let store = capabilitySelectionStore.scope(state: \.llm, action: \.llm)
 
-        WithViewStore(store.scope(state: \.isSelectionValid)) { viewStore in
+        WithViewStore(store, observe: \.isSelectionValid) { viewStore in
             Group {
                 if let kind = selection.llmProvider?.providerKind {
                     switch kind {
@@ -34,8 +34,8 @@ struct LLMModelSetupView: View {
                 }
             }
             .onAppear { isValid = viewStore.state }
-            .onChange(of: viewStore.state) { _, newValue in
-                isValid = newValue
+            .onChange(of: viewStore.state) {
+                isValid = viewStore.state
             }
         }
     }

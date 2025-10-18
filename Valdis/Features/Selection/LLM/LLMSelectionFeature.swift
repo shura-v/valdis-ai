@@ -141,9 +141,8 @@ struct LLMSelectionFeature: Reducer {
                     state.selectedModel = state.lastPersistedModel
                     state.pendingSelection = nil
                     state.missingPreviouslySelectedModel = nil
-                    return .send(.validateSelection)
                 }
-                return .none
+                return .send(.validateSelection)
 
             case let .llmModelsListed(instanceId, models):
                 guard instanceId == state.instanceId else { return .none }
