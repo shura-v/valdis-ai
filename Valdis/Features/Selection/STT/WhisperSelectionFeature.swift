@@ -32,7 +32,7 @@ struct WhisperSelectionFeature: Reducer {
         }
 
         var percentText: String {
-            guard let fraction else { return "0%" }
+            guard let fraction = downloadFraction else { return "0%" }
             return "\(Int((fraction * 100).rounded()))%"
         }
     }
@@ -64,7 +64,7 @@ struct WhisperSelectionFeature: Reducer {
 
             state.instanceId = payload.instanceId
             state.provider = payload.provider
-            state.selectedModel = payload.snapshot?.resourceID?.nonEmpty
+            state.selectedModel = payload.snapshot?.resourceID.nonEmpty
             state.installedSize = 0
             state.isSelectionValid = false
             state.errorMessage = nil
@@ -72,7 +72,7 @@ struct WhisperSelectionFeature: Reducer {
             state.downloadFraction = nil
             state.isDownloading = false
             state.showDeleteConfirmation = false
-            state.pendingAutoApplyDefault = (payload.snapshot?.resourceID?.nonEmpty == nil)
+            state.pendingAutoApplyDefault = (payload.snapshot?.resourceID.nonEmpty == nil)
 
             if previousInstance != payload.instanceId {
                 state.modelSupport = .empty
@@ -355,12 +355,5 @@ struct WhisperSelectionFeature: Reducer {
                 await send(.runtimeEvent(event))
             }
         }
-    }
-}
-
-private extension String {
-    var nonEmpty: String? {
-        guard !isEmpty else { return nil }
-        return self
     }
 }
