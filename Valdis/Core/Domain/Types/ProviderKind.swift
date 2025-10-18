@@ -8,6 +8,7 @@
 
 
 public enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
+    case serverBacked
     case ollama
     case apple
     case whisper

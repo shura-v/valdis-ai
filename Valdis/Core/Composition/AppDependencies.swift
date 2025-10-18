@@ -42,22 +42,25 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         if selection.llmProvider == nil {
             let connection: ConnectionType
             var baseURL: String = ""
+            let providerKind: ProviderKind
             #if os(macOS)
             connection = .remote
             baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
+            providerKind = .ollama
             #else
             connection = .mac
+            providerKind = .serverBacked
             #endif
 
             let llmId = await providerInstances.create(
                 capability: .llm,
-                providerKind: .ollama,
+                providerKind: providerKind,
                 connection: connection,
                 baseURL: baseURL
             )
             await applySelection(
                 capability: .llm,
-                providerKind: .ollama,
+                providerKind: providerKind,
                 instanceId: llmId
             )
         }

@@ -65,8 +65,11 @@ final class LLMSetupService {
                     throw SetupProbeError.generic
                 }
             #endif
-            guard provider.providerKind == .ollama else {
-                Self.log.error("Invalid providerKind: expected .ollama, got \(provider.providerKind.rawValue)")
+            let allowedKinds: Set<ProviderKind> = [.ollama, .serverBacked]
+            guard allowedKinds.contains(provider.providerKind) else {
+                Self.log.error(
+                    "Invalid providerKind: expected .ollama or .serverBacked, got \(provider.providerKind.rawValue)"
+                )
                 throw SetupProbeError.generic
             }
             let requestId = UUID().uuidString
