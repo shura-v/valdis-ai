@@ -9,6 +9,11 @@ import ComposableArchitecture
 import Foundation
 
 struct LLMProviderSetupFeature: Reducer {
+    private enum CancelID: Hashable {
+        case probe
+        case configure
+    }
+
     struct State: Equatable {
         static let defaultBaseURL = ProviderDefaults.LLM.Ollama.localBaseURL
 
@@ -96,6 +101,7 @@ struct LLMProviderSetupFeature: Reducer {
                     await send(.runtimeEvent(event))
                 }
             }
+            .cancellable(id: CancelID.probe, cancelInFlight: true)
 
         case let .setBaseURL(rawValue):
             if state.baseURL != rawValue {
@@ -151,12 +157,18 @@ struct LLMProviderSetupFeature: Reducer {
                 secret: secret
             )
 
-            return .run { send in
+            let configureEffect: Effect<Action> = .run { send in
                 let events = await workflowRuntime.run(.llm(.configureProvider(intent)))
                 for await event in events {
                     await send(.runtimeEvent(event))
                 }
             }
+            .cancellable(id: CancelID.configure, cancelInFlight: true)
+
+            return .merge(
+                .cancel(id: CancelID.probe),
+                configureEffect
+            )
 
         case let .runtimeEvent(event):
             switch event {
