@@ -135,7 +135,33 @@ final class OllamaProvider: LLMProvider {
 
         do {
             let conversationId = event.conversation_id
-            guard let conversation = try await conversationRepo.snapshot(conversationId) else {
+            var conversation = try await conversationRepo.snapshot(conversationId)
+
+            if conversation == nil {
+                logger.warning(
+                    "Conversation missing during provider response; creating a placeholder",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
+                )
+
+                do {
+                    try await conversationRepo.create(
+                        id: conversationId,
+                        createdAt: now,
+                        state: .sending
+                    )
+                    conversation = try await conversationRepo.snapshot(conversationId)
+                } catch {
+                    logger.error(
+                        "Failed to create placeholder conversation",
+                        metadata: [
+                            "conversationId": .string(conversationId.uuidString),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                }
+            }
+
+            guard let conversation else {
                 logger.error(
                     "Conversation not found during provider response",
                     metadata: ["conversationId": .string(conversationId.uuidString)]

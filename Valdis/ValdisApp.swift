@@ -7,6 +7,7 @@
 
 import SwiftData
 import SwiftUI
+import Logging
 
 @main
 struct ValdisApp: App {
@@ -29,6 +30,13 @@ struct ValdisApp: App {
 
     private let realtimeServer: RealtimeServerManager
     init() {
+        let logLevel: Logger.Level = CommandLine.arguments.contains("--debug") ? .debug : .info
+        LoggingSystem.bootstrap { label in
+            var handler = StreamLogHandler.standardError(label: label)
+            handler.logLevel = logLevel
+            return handler
+        }
+
         let appName = AppEnvironment.shared.appName
         self.appName = appName
         self.appIdentifier = appName.lowercased()
@@ -56,6 +64,9 @@ struct ValdisApp: App {
             if CommandLine.arguments.contains("--reset-data") {
                 let ctx = ModelContext(container)
                 ValdisApp.reset(context: ctx)
+            } else if CommandLine.arguments.contains("--reset-history") {
+                let ctx = ModelContext(container)
+                ValdisApp.reset(context: ctx, historyOnly: true)
             }
 
             let appDeps = AppDependencies(container: modelContainer, appSettings: AppSettings.shared)
@@ -132,17 +143,21 @@ struct ValdisApp: App {
         }
     }
 
-    static func reset(context: ModelContext) {
+    static func reset(context: ModelContext, historyOnly: Bool = false) {
         // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
         do {
             // Delete child/leaf entities first, then parents
-            for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<LastResource>()) { context.delete(x) }
-            for x in try context.fetch(FetchDescriptor<LastInstance>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
+
+            if !historyOnly {
+                for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
+                for x in try context.fetch(FetchDescriptor<RoleSelection>()) { context.delete(x) }
+                for x in try context.fetch(FetchDescriptor<InstallableResource>()) { context.delete(x) }
+                for x in try context.fetch(FetchDescriptor<LastResource>()) { context.delete(x) }
+                for x in try context.fetch(FetchDescriptor<LastInstance>()) { context.delete(x) }
+            }
+
             try context.save()
         } catch {
             assertionFailure("--reset-data failed: \(error)")
