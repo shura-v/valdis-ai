@@ -20,13 +20,11 @@ struct RealtimeDependencies {
 final class AppDependencies: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
-    let settings: AppSettings
     /// NOTE: The container is being dissolved; avoid adding new factories or services here.
     /// Provider sessions are resolved via dedicated factories owned by the runtimes.
 
-    init(container: ModelContainer, appSettings: AppSettings) {
+    init(container: ModelContainer) {
         modelContainer = container
-        settings = appSettings
     }
 
     // MARK: - Repositories (lazy — created on first access)

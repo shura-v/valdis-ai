@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct WelcomeView: View {
-    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var router: AppRouter
 
     var body: some View {
@@ -13,7 +13,7 @@ struct WelcomeView: View {
                     .font(.largeTitle)
             }
             Button("Start Setup") {
-                deps.settings.isFirstLaunch = false
+                settings.isFirstLaunch = false
                 router.toSetup()
             }
             .modifier(GlassButton())

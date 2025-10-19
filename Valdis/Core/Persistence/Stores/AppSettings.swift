@@ -5,34 +5,33 @@
 //  Swift 5.9+ / iOS 17+ / macOS 14+
 //
 
+import Combine
 import Foundation
 import Logging
-import Observation
 
 @MainActor
-@Observable
-final class AppSettings {
-    @ObservationIgnored private let defaults: DefaultsService
+final class AppSettings: ObservableObject {
+    private let defaults: DefaultsService
     static let shared = AppSettings(defaults: UserDefaultsService())
     private static let log = Logger(label: "AppSettings")
 
-    var isFirstLaunch: Bool { didSet { defaults.set(isFirstLaunch, forKey: .isFirstLaunch) } }
-    var isInitialSetupComplete: Bool {
+    @Published var isFirstLaunch: Bool { didSet { defaults.set(isFirstLaunch, forKey: .isFirstLaunch) } }
+    @Published var isInitialSetupComplete: Bool {
         didSet { defaults.set(isInitialSetupComplete, forKey: .isInitialSetupComplete) }
     }
-    var isUsingLocalRealtimeServer: Bool {
+    @Published var isUsingLocalRealtimeServer: Bool {
         didSet { defaults.set(isUsingLocalRealtimeServer, forKey: .isUsingLocalRealtimeServer) }
     }
-    var realtimeLocalServerPort: Int {
+    @Published var realtimeLocalServerPort: Int {
         didSet { defaults.set(realtimeLocalServerPort, forKey: .realtimeLocalServerPort) }
     }
-    var realtimeRemoteServerHost: String {
+    @Published var realtimeRemoteServerHost: String {
         didSet { defaults.set(realtimeRemoteServerHost, forKey: .realtimeRemoteServerHost) }
     }
-    var realtimeRemoteServerPort: Int {
+    @Published var realtimeRemoteServerPort: Int {
         didSet { defaults.set(realtimeRemoteServerPort, forKey: .realtimeRemoteServerPort) }
     }
-    var activeConversationId: UUID? {
+    @Published var activeConversationId: UUID? {
         didSet { defaults.set(activeConversationId, forKey: .activeConversationId) }
     }
 

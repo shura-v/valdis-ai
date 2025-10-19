@@ -4,7 +4,7 @@ import SwiftUI
 struct InitialSetupView: View {
     @State private var stepIndex: Int = 0
     @State private var currentIsValid: Bool = false
-    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var router: AppRouter
 
     private enum NavDirection { case forward, backward }
@@ -26,7 +26,7 @@ struct InitialSetupView: View {
     }
 
     private var steps: [SetupStep] {
-        SetupStep.ordered(usingLocalRealtimeServer: deps.settings.isUsingLocalRealtimeServer)
+        SetupStep.ordered(usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer)
     }
 
     private var safeStepIndex: Int {
@@ -78,7 +78,7 @@ struct InitialSetupView: View {
             .frame(minWidth: 600, minHeight: 400)
         #endif
         .onAppear(perform: syncStepIndex)
-        .onChange(of: deps.settings.isUsingLocalRealtimeServer) { _, _ in
+        .onChange(of: settings.isUsingLocalRealtimeServer) { _, _ in
             syncStepIndex()
         }
     }
@@ -105,7 +105,7 @@ struct InitialSetupView: View {
             navDirection = .forward
             withAnimation(.easeInOut(duration: 0.28)) { stepIndex = safeStepIndex + 1 }
         } else {
-            deps.settings.isInitialSetupComplete = true
+            settings.isInitialSetupComplete = true
             router.toMain()
         }
     }

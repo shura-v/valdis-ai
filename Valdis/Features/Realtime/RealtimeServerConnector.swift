@@ -10,7 +10,7 @@ import Logging
 
 
 struct RealtimeServerConnector<Content: View>: View {
-    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var settings: AppSettings
     @ObservedObject private var coordinator: RealtimeServerConnectorCoordinator
     private let content: () -> Content
 
@@ -24,8 +24,8 @@ struct RealtimeServerConnector<Content: View>: View {
 
     var body: some View {
         content()
-            .task(id: coordinator.taskKey(using: deps.settings)) {
-                await coordinator.connectIfNeeded(settings: deps.settings)
+            .task(id: coordinator.taskKey(using: settings)) {
+                await coordinator.connectIfNeeded(settings: settings)
             }
             .onAppear {
                 coordinator.onAppear()
