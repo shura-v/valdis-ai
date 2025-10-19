@@ -93,7 +93,7 @@ struct SetupHealthCheckFeature: Reducer {
             case let .bootstrap(descriptors):
                 state.items = IdentifiedArray(
                     uniqueElements: descriptors.map { descriptor in
-                        Item(
+                        State.Item(
                             id: descriptor.id,
                             kind: descriptor.kind,
                             title: descriptor.title,

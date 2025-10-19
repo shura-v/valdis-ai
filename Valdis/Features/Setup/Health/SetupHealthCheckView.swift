@@ -12,7 +12,7 @@ public struct SetupHealthCheckView: View {
     let store: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var setupPresentation: SetupPresentationController
 
-    public init(store: StoreOf<SetupHealthCheckFeature>) {
+    init(store: StoreOf<SetupHealthCheckFeature>) {
         self.store = store
     }
 

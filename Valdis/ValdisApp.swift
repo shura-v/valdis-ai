@@ -89,11 +89,7 @@ struct ValdisApp: App {
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
 
-            let healthRunner = SetupHealthWorkflowRunner(
-                deps: appDeps,
-                selection: selection,
-                realtimeAgent: realtimeAgent
-            )
+            let healthRunner = SetupHealthWorkflowRunner(deps: appDeps, selection: selection)
             self.setupHealthRunner = healthRunner
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
                 SetupHealthCheckFeature()

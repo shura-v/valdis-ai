@@ -44,8 +44,8 @@ struct SetupHealthCard: View {
             .onDisappear {
                 viewStore.send(.cancel)
             }
-            .onChange(of: viewStore.isSuccessful) { isSuccessful in
-                guard isSuccessful, didFireSuccess == false else { return }
+            .onChange(of: viewStore.isSuccessful) {
+                guard viewStore.isSuccessful, didFireSuccess == false else { return }
                 didFireSuccess = true
                 onClose()
             }
