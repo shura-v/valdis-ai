@@ -60,6 +60,7 @@ SwiftData together with CloudKit requires fully-specified defaults for every sto
 We are standardizing on [The Composable Architecture (TCA)](https://github.com/pointfreeco/swift-composable-architecture) **version 1.23**. Please make sure any new reducers, stores, or views follow the conventions introduced in this release and its immediate predecessors:
 
 - **Use key-path scoping helpers.** Prefer `scope(state: \.child, action: \.child)` over deprecated case-path operators. This requires marking the action enum with `@CasePathable`.
+- **Drop `/Enum.case` syntax.** Always reach enum cases through dynamic member lookup, e.g. `scope(state: \.childCase, action: \.childCase)`, and annotate both state and action enums with `@CasePathable` so the compiler can synthesize writable case key paths.
 - **Send actions from the main actor.** When performing async work that feeds actions back into the store, hop onto the main actor before calling `send(_:)` to avoid runtime warnings.
 - **Prepare view payloads on the main actor.** If you need to create initial state snapshots for `.task(id:)`, collect them on the main actor before sending them into the store.
 - **Adopt modern SwiftUI change handlers.** Use the two-argument `.onChange(of:_:)` closure to access the new value directly instead of re-reading state.

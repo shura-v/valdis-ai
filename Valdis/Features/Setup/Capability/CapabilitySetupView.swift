@@ -120,8 +120,8 @@ private extension CapabilitySetupView {
 
         IfLetStore(
             modeStore.scope(
-                state: /CapabilitySetupFeature.Mode.ollama,
-                action: CapabilitySetupFeature.ModeAction.ollama
+                state: \.ollama,
+                action: \.ollama
             )
         ) { subStore in
             OllamaSetupView(store: subStore)
@@ -129,8 +129,8 @@ private extension CapabilitySetupView {
 
         IfLetStore(
             modeStore.scope(
-                state: /CapabilitySetupFeature.Mode.serverBacked,
-                action: CapabilitySetupFeature.ModeAction.serverBacked
+                state: \.serverBacked,
+                action: \.serverBacked
             )
         ) { subStore in
             ServerBackedSetupView(store: subStore)
@@ -138,8 +138,8 @@ private extension CapabilitySetupView {
 
         IfLetStore(
             modeStore.scope(
-                state: /CapabilitySetupFeature.Mode.apple,
-                action: CapabilitySetupFeature.ModeAction.apple
+                state: \.apple,
+                action: \.apple
             )
         ) { subStore in
             WithViewStore(subStore, observe: \.isValid) { innerViewStore in
@@ -149,8 +149,8 @@ private extension CapabilitySetupView {
 
         IfLetStore(
             modeStore.scope(
-                state: /CapabilitySetupFeature.Mode.whisper,
-                action: CapabilitySetupFeature.ModeAction.whisper
+                state: \.whisper,
+                action: \.whisper
             )
         ) { subStore in
             WithViewStore(subStore, observe: \.isValid) { innerViewStore in
