@@ -19,6 +19,14 @@
 
 Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) encapsulate all transport details. The runtime constructs them on demand through `AppDependencies`—or the slimmer factories that may replace it once responsibilities split—so that each handler can focus on sequencing work instead of managing networking or storage. As we fold server-backed providers into the same abstraction, all capabilities will follow an identical flow: runtime intent → provider transport → runtime persistence. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L189】
 
+### Provider sessions
+
+Sessions become the primary façade the runtime works with. Each session owns the underlying transport state (websocket, HTTP client, local queue) _and_ constructs the provider implementations that expose capability protocols such as `LLMProvider` or the future `HistoryProvider`. The runtime asks a session factory for a concrete lifecycle (history sync, conversation-scoped, local-only) and then talks to the capability interfaces the session vends. Providers remain thin adapters: they translate capability calls into transport operations orchestrated by the session.
+
+For server-backed transports the session manages the websocket lifecycle, retry/backoff policy, buffering, and reconnection awareness. It hides `RealtimeAgent` (or another transport client) behind a higher-level API so capability code can issue domain commands while the session serialises access and applies recovery policies. Local transports (e.g. Ollama) use the same contract with a lighter session implementation that still centralises retries, queuing, throttling, and observability.
+
+Because sessions are independent actors, multiple lifecycles can coexist—long-lived history sync, per-conversation interactions, background maintenance—without violating the single-writer rule. Each session feeds its results back into `WorkflowRuntime` as intents, keeping persistence updates serialised while letting transport behaviour vary per session profile.
+
 ## History synchronisation
 
 Realtime history (new chats, incoming messages, status updates) still relies on a long-lived listener, but that listener no longer writes directly to persistence. Instead, it translates each realtime event into an `AppIntent` and queues it through `WorkflowRuntime`, keeping the runtime the single writer while allowing history updates to trigger follow-up work in the active graph.
@@ -39,7 +47,7 @@ Both runtimes communicate exclusively through intents and `AppDependencies`, so 
 - **Dedicated history runtime** – package existing realtime services into a single actor that mirrors the storage that `WorkflowRuntime` updates, making the subscription story explicit in the architecture docs.
 - **Dependency container shake-out** – dissolve or partition `AppDependencies` once provider construction and repository ownership are clarified, keeping `WorkflowRuntime` the exclusive writer while shrinking the global container.
 
-Always refer to docs/CodeStyle.md when refactoring.
+Always refer to docs/codestyle.md when refactoring.
 
 ## Setup health workflow
 
