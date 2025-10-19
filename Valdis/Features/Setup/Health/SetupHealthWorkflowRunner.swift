@@ -17,21 +17,17 @@ final class SetupHealthWorkflowRunner {
 
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let llmSessionFactory: @Sendable () -> any LLMSetupSessioning
+    private let sessionFactory: SessionFactory
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
     init(
         deps: AppDependencies,
         selection: SelectionContext,
-        llmSessionFactory: (@Sendable () -> any LLMSetupSessioning)? = nil
+        sessionFactory: SessionFactory
     ) {
         self.deps = deps
         self.selection = selection
-        if let llmSessionFactory {
-            self.llmSessionFactory = llmSessionFactory
-        } else {
-            self.llmSessionFactory = { deps.makeLLMSetupSession() }
-        }
+        self.sessionFactory = sessionFactory
     }
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
@@ -232,8 +228,41 @@ final class SetupHealthWorkflowRunner {
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef
         )
-        let llmSession = llmSessionFactory()
-        return try await llmSession.listModels(descriptor: descriptor)
+        let session = try await resolveLLMSession(descriptor: descriptor)
+        return try await session.withProvider { provider in
+            try await provider.listModels()
+        }
+    }
+
+    private func resolveLLMSession(
+        descriptor: LLMProviderDescriptor
+    ) async throws -> ProviderSession<any LLMProvider> {
+        if descriptor.keychainRef.isEmpty == false {
+            guard let session = await sessionFactory.get(
+                LLMProvider.self,
+                kind: descriptor.kind,
+                baseURL: descriptor.baseURL,
+                keychainRef: descriptor.keychainRef
+            ) else {
+                throw SessionFactoryError.providerUnavailable(
+                    "Unable to resolve provider for keychain reference \(descriptor.keychainRef)"
+                )
+            }
+            return session
+        }
+
+        guard let session = await sessionFactory.get(
+            LLMProvider.self,
+            kind: descriptor.kind,
+            baseURL: descriptor.baseURL,
+            keychainRef: "",
+            credentials: ""
+        ) else {
+            throw SessionFactoryError.providerUnavailable(
+                "Unable to resolve provider without credentials"
+            )
+        }
+        return session
     }
 
     private func checkSTT() async -> Result<Void, Error> {

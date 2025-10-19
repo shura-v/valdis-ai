@@ -5,28 +5,33 @@ session factory refactor.
 
 ## Session instantiation
 
-`WorkflowRuntime` creates a fresh `LLMSetupSession` every time it handles an LLM graph
-intent. The runtime stores a factory closure rather than a concrete session instance, so
-handlers call `makeLLMSetupSession()` immediately before invoking capability methods.
-This keeps session lifetimes scoped to the handler execution and avoids sharing
-transport actors across concurrent workflows.
+`WorkflowRuntime` resolves capability providers directly through `SessionFactory`. Each
+LLM intent requests a transient `ProviderSession<LLMProvider>` via
+`sessionFactory.get(...)`, performs the required transport work inside
+`withProvider`, and then releases the session once the handler finishes. This keeps
+transport lifetimes scoped to the intent execution and avoids sharing websocket or HTTP
+clients across concurrent workflows.
 
 ```swift
-let llmSession = makeLLMSetupSession()
-let models = try await llmSession.listModels(descriptor: payload.provider)
+let session = try await resolveLLMSession(descriptor: payload.provider, secretOverride: nil)
+let models = try await session.withProvider { provider in
+    try await provider.listModels()
+}
 ```
 
-`AppDependencies` now exposes `makeLLMSetupSession()` to mirror this behaviour,
-allowing both the runtime and setup workflows to build isolated sessions on demand.
+`AppDependencies` no longer owns a session factory. Callers that need one construct a
+`SessionFactory` explicitly and pass it into the runtimes that require provider access.
 
 ## Consumers
 
-- `WorkflowRuntime` resolves the closure during initialisation and uses it in each LLM
-  handler to probe providers, list models, and validate configuration without retaining a
-  long-lived session instance.
-- `SetupHealthWorkflowRunner` follows the same pattern. It accepts an optional factory
-  but defaults to `AppDependencies.makeLLMSetupSession()`, ensuring health checks always
-  use a dedicated session for each run.
+- `WorkflowRuntime` accepts a `SessionFactory` (or creates its own) and resolves a new
+  LLM provider session for every list/probe/configure handler. There is no shared
+  `LLMSetupSession` actor anymore; the runtime interacts with providers solely through
+  factory-issued sessions.
+- `SetupHealthWorkflowRunner` follows the same contract. It requires a
+  `SessionFactory`, resolves the active provider when running checks, and uses the
+  resulting session to list models. Health diagnostics therefore execute with the same
+  transport semantics as runtime intents.
 
-This arrangement keeps provider construction inside sessions while letting the runtime
-and supporting workflows remain agnostic about transport state.
+This arrangement keeps provider construction inside the session factory while letting the
+runtime and supporting workflows remain agnostic about transport state.

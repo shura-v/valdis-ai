@@ -21,13 +21,13 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
     let settings: AppSettings
+    /// NOTE: The container is being dissolved; avoid adding new factories or services here.
+    /// Provider sessions are resolved via dedicated factories owned by the runtimes.
     var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
-    let sessionFactory: SessionFactory
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
         settings = appSettings
-        sessionFactory = SessionFactory(deps: self)
     }
 
     // MARK: - Repositories (lazy — created on first access)
@@ -93,10 +93,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 instanceId: ttsId
             )
         }
-    }
-
-    func makeLLMSetupSession() -> any LLMSetupSessioning {
-        LLMSetupSession(factory: sessionFactory)
     }
 
     func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
