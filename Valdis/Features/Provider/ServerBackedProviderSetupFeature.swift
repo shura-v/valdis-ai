@@ -78,6 +78,7 @@ struct ServerBackedProviderSetupFeature: Reducer {
         var host: String
         var port: Int
         var isUsingLocalServer: Bool
+        var isPersisted: Bool
     }
 
     @Dependency(\.workflowRuntime) var workflowRuntime
@@ -96,7 +97,7 @@ struct ServerBackedProviderSetupFeature: Reducer {
             state.savedHost = payload.host.trimmingCharacters(in: .whitespacesAndNewlines)
             state.savedPort = payload.port > 0 ? payload.port : nil
             state.isUsingLocalServer = payload.isUsingLocalServer
-            state.status = .idle
+            state.status = payload.isPersisted ? .success : .idle
             state.updateValidity()
 
             guard
@@ -104,6 +105,10 @@ struct ServerBackedProviderSetupFeature: Reducer {
                 let portValue = state.portValue,
                 (1...65535).contains(portValue)
             else {
+                return .cancel(id: CancelID.probe)
+            }
+
+            guard payload.isPersisted == false else {
                 return .cancel(id: CancelID.probe)
             }
 

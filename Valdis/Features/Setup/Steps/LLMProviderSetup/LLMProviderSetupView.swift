@@ -172,7 +172,8 @@ struct LLMProviderSetupView: View {
                 instanceId: providerData.id,
                 host: host,
                 port: port,
-                isUsingLocalServer: isUsingLocal
+                isUsingLocalServer: isUsingLocal,
+                isPersisted: providerData.baseURL.nonEmpty != nil
             )
         }
 
