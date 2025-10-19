@@ -11,6 +11,7 @@ import Logging
 actor WorkflowRuntime {
     private let deps: AppDependencies
     private let sessionFactory: SessionFactory
+    private let bootstrapper: SelectionBootstrapper
     private let log = Logger(label: "WorkflowRuntime")
 
     init(
@@ -23,6 +24,7 @@ actor WorkflowRuntime {
         } else {
             self.sessionFactory = SessionFactory(deps: deps)
         }
+        bootstrapper = SelectionBootstrapper(deps: deps)
     }
 
     func run(_ intent: AppIntent) async -> AsyncStream<RuntimeEvent> {
@@ -169,100 +171,11 @@ actor WorkflowRuntime {
             Task {
                 switch initEnvironmentIntent {
                 case .bootstrapSelections:
-                    await handleBootstrapSelections()
+                    await bootstrapper.bootstrapSelectionsIfNeeded()
                 }
                 continuation.finish()
             }
         }
-    }
-
-    private func handleBootstrapSelections() async {
-        log.debug("Bootstrapping selections if needed")
-        await ensureLLMSelection()
-        await ensureSTTSelection()
-        await ensureTTSSelection()
-    }
-
-    private func ensureLLMSelection() async {
-        let currentSelection = await deps.roleSelection.snapshot(capability: .llm)
-        let hasProvider: Bool
-        if let record = currentSelection {
-            hasProvider = (await deps.providerInstances.snapshot(id: record.instanceId)) != nil
-        } else {
-            hasProvider = false
-        }
-
-        guard hasProvider == false else { return }
-
-        let connection: ConnectionType
-        var baseURL: String = ""
-        let providerKind: ProviderKind
-        #if os(macOS)
-            connection = .remote
-            baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
-            providerKind = .ollama
-        #else
-            connection = .mac
-            providerKind = .serverBacked
-        #endif
-
-        let llmId = await deps.providerInstances.create(
-            capability: .llm,
-            providerKind: providerKind,
-            connection: connection,
-            baseURL: baseURL
-        )
-        await deps.applySelection(
-            capability: .llm,
-            providerKind: providerKind,
-            instanceId: llmId
-        )
-    }
-
-    private func ensureSTTSelection() async {
-        let currentSelection = await deps.roleSelection.snapshot(capability: .stt)
-        let hasProvider: Bool
-        if let record = currentSelection {
-            hasProvider = (await deps.providerInstances.snapshot(id: record.instanceId)) != nil
-        } else {
-            hasProvider = false
-        }
-
-        guard hasProvider == false else { return }
-
-        let sttId = await deps.providerInstances.create(
-            capability: .stt,
-            providerKind: .whisper,
-            connection: .local
-        )
-        await deps.applySelection(
-            capability: .stt,
-            providerKind: .whisper,
-            instanceId: sttId
-        )
-    }
-
-    private func ensureTTSSelection() async {
-        let currentSelection = await deps.roleSelection.snapshot(capability: .tts)
-        let hasProvider: Bool
-        if let record = currentSelection {
-            hasProvider = (await deps.providerInstances.snapshot(id: record.instanceId)) != nil
-        } else {
-            hasProvider = false
-        }
-
-        guard hasProvider == false else { return }
-
-        let ttsId = await deps.providerInstances.create(
-            capability: .tts,
-            providerKind: .apple,
-            connection: .local
-        )
-        await deps.applySelection(
-            capability: .tts,
-            providerKind: .apple,
-            instanceId: ttsId
-        )
     }
 
     private func handle(llmIntent: LLMGraphIntent) async -> AsyncStream<RuntimeEvent> {
