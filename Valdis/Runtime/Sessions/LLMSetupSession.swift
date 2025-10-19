@@ -17,17 +17,6 @@ protocol LLMSetupSessioning: Actor, Sendable {
 }
 
 actor LLMSetupSession: LLMSetupSessioning {
-    private struct CacheKey: Hashable, Sendable {
-        enum Credential: Hashable, Sendable {
-            case keychain(String)
-            case none
-        }
-
-        var kind: ProviderKind
-        var baseURL: String
-        var credential: Credential
-    }
-
     private enum CredentialSource: Sendable {
         case keychain(String)
         case inline(String)
@@ -36,7 +25,6 @@ actor LLMSetupSession: LLMSetupSessioning {
 
     private let deps: AppDependencies
     private let logger = Logger(label: "Valdis.LLMSetupSession")
-    private var providers: [CacheKey: any LLMProvider] = [:]
 
     init(deps: AppDependencies) {
         self.deps = deps
@@ -68,29 +56,19 @@ actor LLMSetupSession: LLMSetupSessioning {
     ) throws -> any LLMProvider {
         switch credentials {
         case .keychain(let ref):
-            let cacheKey = CacheKey(kind: descriptor.kind, baseURL: descriptor.baseURL, credential: .keychain(ref))
-            if let provider = providers[cacheKey] {
-                return provider
-            }
             let provider = try deps.makeLLMProvider(
                 kind: descriptor.kind,
                 baseURL: descriptor.baseURL,
                 keychainRef: ref
             )
-            providers[cacheKey] = provider
             return provider
 
         case .none:
-            let cacheKey = CacheKey(kind: descriptor.kind, baseURL: descriptor.baseURL, credential: .none)
-            if let provider = providers[cacheKey] {
-                return provider
-            }
             let provider = try deps.makeLLMProvider(
                 kind: descriptor.kind,
                 baseURL: descriptor.baseURL,
                 keychainRef: ""
             )
-            providers[cacheKey] = provider
             return provider
 
         case .inline(let secret):
