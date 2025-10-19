@@ -229,9 +229,7 @@ final class SetupHealthWorkflowRunner {
             keychainRef: provider.keychainRef
         )
         let session = try await resolveLLMSession(descriptor: descriptor)
-        return try await session.withProvider { provider in
-            try await provider.listModels()
-        }
+        return try await session.listModels()
     }
 
     private func resolveLLMSession(

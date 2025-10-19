@@ -25,7 +25,7 @@ Sessions are now the primary façade the runtime collaborates with. Each session
 
 ### Session factory
 
-`SessionFactory` is a runtime-scoped actor that converts persisted selections into live provider sessions. It watches the `RoleSelection` and `ProviderInstance` repositories and builds lightweight `ProviderSession` actors that wrap the concrete transport alongside selection metadata. Each call to `get(_:)` resolves against the latest database snapshot (or an explicit override) so workflows always honour the current configuration while keeping provider construction out of feature code. Capability handlers call `withProvider` on the session to perform transport work without leaking the underlying provider across actors. 【F:Valdis/Runtime/SessionFactory.swift†L1-L200】【F:Valdis/Runtime/WorkflowRuntime.swift†L400-L676】
+`SessionFactory` is a runtime-scoped actor that converts persisted selections into live provider sessions. It watches the `RoleSelection` and `ProviderInstance` repositories and builds lightweight `ProviderSession` actors that wrap the concrete transport alongside selection metadata. Each call to `get(_:)` resolves against the latest database snapshot (or an explicit override) so workflows always honour the current configuration while keeping provider construction out of feature code. Capability handlers stay within the façade exposed by the session—calling methods such as `listModels()`, `probeConnection()`, or `download(...)`—so transport policies remain centralised. 【F:Valdis/Runtime/SessionFactory.swift†L1-L220】【F:Valdis/Runtime/WorkflowRuntime.swift†L200-L760】
 
 ### Runtime ↔ Session contract
 

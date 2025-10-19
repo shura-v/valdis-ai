@@ -223,9 +223,7 @@ actor WorkflowRuntime {
                 descriptor: payload.provider,
                 secretOverride: nil
             )
-            let models = try await session.withProvider { provider in
-                try await provider.listModels()
-            }
+            let models = try await session.listModels()
             continuation.yield(.llmModelsListed(instanceId: payload.instanceId, models: models))
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
         } catch {
@@ -275,9 +273,7 @@ actor WorkflowRuntime {
                 descriptor: descriptor,
                 secretOverride: nil
             )
-            try await session.withProvider { provider in
-                try await provider.probeConnection()
-            }
+            try await session.probeConnection()
             let hasSecret = hasStoredSecret(keychainRef: payload.keychainRef)
             continuation.yield(
                 .llmProviderReady(
@@ -315,9 +311,7 @@ actor WorkflowRuntime {
                 descriptor: descriptor,
                 secretOverride: payload.secret
             )
-            try await session.withProvider { provider in
-                try await provider.probeConnection()
-            }
+            try await session.probeConnection()
 
             let secretArgument: String?
             if let secret = payload.secret {
@@ -424,9 +418,7 @@ actor WorkflowRuntime {
                 descriptor: descriptor,
                 secretOverride: nil
             )
-            try await session.withProvider { provider in
-                try await provider.probeConnection()
-            }
+            try await session.probeConnection()
 
             await deps.applySelection(
                 capability: .llm,
@@ -512,9 +504,7 @@ actor WorkflowRuntime {
             ) else {
                 throw SessionFactoryError.providerUnavailable("Unable to resolve TTS provider")
             }
-            let voices = try await session.withProvider { provider in
-                try await provider.listVoices()
-            }
+            let voices = try await session.listVoices()
             let languages = Self.extractLanguages(from: voices)
             continuation.yield(.ttsLanguagesListed(instanceId: payload.instanceId, languages: languages))
             continuation.yield(.ttsVoicesListed(instanceId: payload.instanceId, voices: voices))
@@ -647,9 +637,7 @@ actor WorkflowRuntime {
             ) else {
                 throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
             }
-            let support = await session.withProvider { provider in
-                await provider.loadModelSupport()
-            }
+            let support = await session.loadModelSupport()
             continuation.yield(.sttModelSupportLoaded(instanceId: payload.instanceId, support: support))
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
         } catch {
@@ -722,20 +710,18 @@ actor WorkflowRuntime {
             ) else {
                 throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
             }
-            let localPath = try await session.withProvider { provider in
-                try await provider.download(
-                    variant: payload.modelId,
-                    useBackgroundSession: false,
-                    onProgress: { fraction in
-                        continuation.yield(
-                            .sttDownloadProgress(
-                                instanceId: payload.instanceId,
-                                fraction: fraction
-                            )
+            let localPath = try await session.download(
+                variant: payload.modelId,
+                useBackgroundSession: false,
+                onProgress: { fraction in
+                    continuation.yield(
+                        .sttDownloadProgress(
+                            instanceId: payload.instanceId,
+                            fraction: fraction
                         )
-                    }
-                )
-            }
+                    )
+                }
+            )
 
             await deps.installables.edit(
                 capability: .stt,

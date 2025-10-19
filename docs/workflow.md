@@ -7,16 +7,14 @@ session factory refactor.
 
 `WorkflowRuntime` resolves capability providers directly through `SessionFactory`. Each
 LLM intent requests a transient `ProviderSession<LLMProvider>` via
-`sessionFactory.get(...)`, performs the required transport work inside
-`withProvider`, and then releases the session once the handler finishes. This keeps
-transport lifetimes scoped to the intent execution and avoids sharing websocket or HTTP
-clients across concurrent workflows.
+`sessionFactory.get(...)`, invokes the typed operations that session exposes (e.g.
+`listModels()` or `probeConnection()`), and then releases the session once the handler
+finishes. This keeps transport lifetimes scoped to the intent execution and avoids
+sharing websocket or HTTP clients across concurrent workflows.
 
 ```swift
 let session = try await resolveLLMSession(descriptor: payload.provider, secretOverride: nil)
-let models = try await session.withProvider { provider in
-    try await provider.listModels()
-}
+let models = try await session.listModels()
 ```
 
 `AppDependencies` no longer owns a session factory. Callers that need one construct a

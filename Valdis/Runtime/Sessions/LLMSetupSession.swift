@@ -35,9 +35,7 @@ actor LLMSetupSession: LLMSetupSessioning {
             descriptor: descriptor,
             credentials: .keychain(descriptor.keychainRef)
         )
-        return try await session.withProvider { provider in
-            try await provider.listModels()
-        }
+        return try await session.listModels()
     }
 
     func probeConnection(
@@ -49,9 +47,7 @@ actor LLMSetupSession: LLMSetupSessioning {
             descriptor: descriptor,
             credentials: source
         )
-        try await session.withProvider { provider in
-            try await provider.probeConnection()
-        }
+        try await session.probeConnection()
     }
 
     private func resolveSession(

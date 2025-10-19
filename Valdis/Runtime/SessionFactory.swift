@@ -36,15 +36,49 @@ struct ProviderSessionContext: Sendable {
 
 actor ProviderSession<Provider> {
     let context: ProviderSessionContext
-    private let provider: Provider
+    fileprivate let provider: Provider
 
     init(context: ProviderSessionContext, provider: Provider) {
         self.context = context
         self.provider = provider
     }
+}
 
-    func withProvider<R>(_ operation: (Provider) async throws -> R) async rethrows -> R {
-        try await operation(provider)
+extension ProviderSession where Provider == any LLMProvider {
+    func listModels() async throws -> [String] {
+        try await provider.listModels()
+    }
+
+    func probeConnection() async throws {
+        try await provider.probeConnection()
+    }
+}
+
+extension ProviderSession where Provider == any TTSProvider {
+    func listVoices() async throws -> [TTSVoice] {
+        try await provider.listVoices()
+    }
+
+    func probeConnection() async throws {
+        try await provider.probeConnection()
+    }
+}
+
+extension ProviderSession where Provider == any STTProvider {
+    func loadModelSupport() async -> STTModelSupport {
+        await provider.loadModelSupport()
+    }
+
+    func download(
+        variant: String,
+        useBackgroundSession: Bool,
+        onProgress: @MainActor @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        try await provider.download(
+            variant: variant,
+            useBackgroundSession: useBackgroundSession,
+            onProgress: onProgress
+        )
     }
 }
 
