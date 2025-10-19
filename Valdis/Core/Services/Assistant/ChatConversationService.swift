@@ -54,15 +54,16 @@ final class ChatConversationService: ObservableObject {
     init(
         agent: RealtimeAgent,
         deps: AppDependencies,
+        settings: AppSettings,
         chatListService: ChatListService,
         selection: SelectionContext,
         workflowManager: InferenceWorkflowManaging
     ) {
         self.agent = agent
         self.deps = deps
+        self.settings = settings
         self.chatListService = chatListService
         self.selection = selection
-        self.settings = deps.settings
         self.log = Logger(label: "ChatConversationService")
         self.currentConversationId = settings.activeConversationId
         self.workflowManager = workflowManager

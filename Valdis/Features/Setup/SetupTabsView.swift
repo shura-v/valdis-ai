@@ -10,10 +10,10 @@ import SwiftUI
 struct SetupTabsView: View {
     @State private var selected: SetupStep = .server
     @EnvironmentObject private var setupPresentation: SetupPresentationController
-    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var settings: AppSettings
 
     private var availableSteps: [SetupStep] {
-        SetupStep.ordered(usingLocalRealtimeServer: deps.settings.isUsingLocalRealtimeServer)
+        SetupStep.ordered(usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer)
     }
 
     var body: some View {
@@ -37,7 +37,7 @@ struct SetupTabsView: View {
         .onAppear {
             syncSelection()
         }
-        .onChange(of: deps.settings.isUsingLocalRealtimeServer) { _, _ in
+        .onChange(of: settings.isUsingLocalRealtimeServer) { _, _ in
             syncSelection()
         }
     }

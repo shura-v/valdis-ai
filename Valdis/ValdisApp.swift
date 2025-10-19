@@ -16,6 +16,7 @@ struct ValdisApp: App {
     private let appName: String
     private let appIdentifier: String
 
+    @StateObject private var settings: AppSettings
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
     @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
@@ -74,7 +75,10 @@ struct ValdisApp: App {
                 ValdisApp.reset(context: ctx, historyOnly: true)
             }
 
-            let appDeps = AppDependencies(container: modelContainer, appSettings: AppSettings.shared)
+            let settings = AppSettings.shared
+            _settings = StateObject(wrappedValue: settings)
+
+            let appDeps = AppDependencies(container: modelContainer)
             _deps = StateObject(wrappedValue: appDeps)
 
             let realtimeAgent = RealtimeAgent()
@@ -83,7 +87,7 @@ struct ValdisApp: App {
             let connectionContext = RealtimeServerConnectionContext()
             _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
-            let appRouter = AppRouter(settings: appDeps.settings)
+            let appRouter = AppRouter(settings: settings)
             _router = StateObject(wrappedValue: appRouter)
 
             let selection = SelectionContext()
@@ -92,6 +96,7 @@ struct ValdisApp: App {
             let sessionFactory = SessionFactory(deps: appDeps)
             let healthRunner = SetupHealthWorkflowRunner(
                 deps: appDeps,
+                settings: settings,
                 selection: selection,
                 sessionFactory: sessionFactory
             )
@@ -115,7 +120,7 @@ struct ValdisApp: App {
             let clientHub = ClientHub()
             let inferenceStore = InferenceContextStore()
             let graphRunner = GraphRunner(deps: appDeps, selection: selection)
-            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settings: appDeps.settings)
+            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settings: settings)
             let realtimeContext = LLMProviderRealtimeContext(
                 conversationRepo: appDeps.conversations,
                 messageRepo: appDeps.messages,
@@ -136,9 +141,9 @@ struct ValdisApp: App {
             self.realtimeServer = realtimeServer
 
             let inferenceWorkflowRunner = InferenceWorkflowRunner()
-            
+
             let workflowManager = InferenceWorkflowManager(
-                settings: appDeps.settings,
+                settings: settings,
                 realtimeFactory: { ServerBackedInferenceEntryPoint(sender: realtimeAgent) },
                 localFactory: {
                     LocalInferenceEntryPoint(
@@ -155,6 +160,7 @@ struct ValdisApp: App {
             let chatConversationService = ChatConversationService(
                 agent: realtimeAgent,
                 deps: appDeps,
+                settings: settings,
                 chatListService: chatListService,
                 selection: selection,
                 workflowManager: workflowManager
@@ -168,7 +174,11 @@ struct ValdisApp: App {
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
 
-            let workflowRuntime = WorkflowRuntime(deps: appDeps, sessionFactory: sessionFactory)
+            let workflowRuntime = WorkflowRuntime(
+                deps: appDeps,
+                settings: settings,
+                sessionFactory: sessionFactory
+            )
             self.workflowRuntime = workflowRuntime
 
             let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {
@@ -270,6 +280,7 @@ struct ValdisApp: App {
             }
         }
         .modelContainer(modelContainer)
+        .environmentObject(settings)
         .environmentObject(deps)
         .environmentObject(router)
         .environmentObject(setupHealthCheckStore)

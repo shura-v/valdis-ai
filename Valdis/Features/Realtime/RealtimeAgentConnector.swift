@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct RealtimeAgentConnector<Content: View>: View {
-    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var connection: RealtimeServerConnectionContext
     @ObservedObject private var coordinator: RealtimeAgentConnectionCoordinator
     let content: () -> Content
@@ -23,8 +23,8 @@ struct RealtimeAgentConnector<Content: View>: View {
 
     var body: some View {
         content()
-            .task(id: coordinator.taskKey(settings: deps.settings, status: connection.status)) {
-                await coordinator.ensureConnection(settings: deps.settings, status: connection.status)
+            .task(id: coordinator.taskKey(settings: settings, status: connection.status)) {
+                await coordinator.ensureConnection(settings: settings, status: connection.status)
             }
             .onAppear {
                 coordinator.onAppear()
