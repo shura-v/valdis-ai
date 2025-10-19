@@ -45,12 +45,12 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
             var baseURL: String = ""
             let providerKind: ProviderKind
             #if os(macOS)
-            connection = .remote
-            baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
-            providerKind = .ollama
+                connection = .remote
+                baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
+                providerKind = .ollama
             #else
-            connection = .mac
-            providerKind = .serverBacked
+                connection = .mac
+                providerKind = .serverBacked
             #endif
 
             let llmId = await providerInstances.create(
@@ -78,7 +78,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 instanceId: sttId
             )
         }
-                                                                                     
+
         if selection.ttsProvider == nil {
             let ttsId = await providerInstances.create(
                 capability: .tts,
@@ -91,72 +91,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 instanceId: ttsId
             )
         }
-
-        #if os(iOS)
-            await syncServerBackedBootstrapState(selection)
-        #endif
     }
-
-    #if os(iOS)
-        private func syncServerBackedBootstrapState(_ selection: SelectionContext) async {
-            let providerId = selection.llm?.instanceId ?? selection.llmProvider?.id
-            guard
-                let providerId,
-                let snapshot = await providerInstances.snapshot(id: providerId),
-                snapshot.providerKind == .serverBacked
-            else {
-                return
-            }
-
-            if let provider = selection.llmProvider, provider.id == snapshot.id {
-                if provider.baseURL != snapshot.baseURL {
-                    provider.baseURL = snapshot.baseURL
-                }
-                if provider.connectionType != snapshot.connectionType {
-                    provider.connectionType = snapshot.connectionType
-                }
-            }
-
-            guard let endpoint = ServerBackedEndpoint(rawValue: snapshot.baseURL) else {
-                return
-            }
-
-            applySettings(for: endpoint)
-        }
-
-        private func applySettings(for endpoint: ServerBackedEndpoint) {
-            let defaultPort = ProviderDefaults.Transport.Realtime.defaultPort
-            let localFallback = settings.realtimeLocalServerPort > 0
-                ? settings.realtimeLocalServerPort
-                : defaultPort
-            let remoteFallback = settings.realtimeRemoteServerPort > 0
-                ? settings.realtimeRemoteServerPort
-                : defaultPort
-            let resolvedPort = endpoint.resolvedPort(
-                local: localFallback,
-                remote: remoteFallback
-            )
-
-            if endpoint.isLocal {
-                if settings.isUsingLocalRealtimeServer == false {
-                    settings.isUsingLocalRealtimeServer = true
-                }
-                if settings.realtimeLocalServerPort != resolvedPort {
-                    settings.realtimeLocalServerPort = resolvedPort
-                }
-            } else {
-                if settings.isUsingLocalRealtimeServer == true {
-                    settings.isUsingLocalRealtimeServer = false
-                }
-                if settings.realtimeRemoteServerHost != endpoint.host {
-                    settings.realtimeRemoteServerHost = endpoint.host
-                }
-                if settings.realtimeRemoteServerPort != resolvedPort {
-                    settings.realtimeRemoteServerPort = resolvedPort
-                }
-            }
-        }
-    #endif
 
     func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
         if let override = llmProviderFactoryOverride {
@@ -234,7 +169,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String = ""
-    )  -> any TTSProvider {
+    ) -> any TTSProvider {
         if credentials.isEmpty {
             return try! ProviderFactory.makeTTS(
                 kind: kind,

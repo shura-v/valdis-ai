@@ -9,6 +9,8 @@ import ComposableArchitecture
 import Foundation
 
 struct ServerBackedProviderSetupFeature: Reducer {
+    static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
+    
     private enum CancelID: Hashable {
         case probe
     }
