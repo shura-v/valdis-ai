@@ -6,6 +6,9 @@ struct InitialSetupView: View {
     @State private var currentIsValid: Bool = false
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var llmSetupStore: StoreOf<CapabilitySetupFeature>
+    @EnvironmentObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
+    @EnvironmentObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
 
     private enum NavDirection { case forward, backward }
     @State private var navDirection: NavDirection = .forward
@@ -89,11 +92,11 @@ struct InitialSetupView: View {
         case .server:
             ServerSetupView(isValid: $currentIsValid)
         case .llm:
-            LLMSetupView(isValid: $currentIsValid)
+            CapabilitySetupView(store: llmSetupStore, isValid: $currentIsValid)
         case .stt:
-            STTSetupView(isValid: $currentIsValid)
+            CapabilitySetupView(store: sttSetupStore, isValid: $currentIsValid)
         case .tts:
-            TTSSetupView(isValid: $currentIsValid)
+            CapabilitySetupView(store: ttsSetupStore, isValid: $currentIsValid)
         }
     }
 

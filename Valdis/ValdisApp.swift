@@ -29,8 +29,9 @@ struct ValdisApp: App {
     @StateObject private var selection: SelectionContext
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
-    @StateObject private var llmProviderSelectionStore: StoreOf<LLMProviderSelectionFeature>
-    @StateObject private var serverBackedProviderSetupStore: StoreOf<ServerBackedProviderSetupFeature>
+    @StateObject private var llmSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
 
     private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
@@ -188,19 +189,26 @@ struct ValdisApp: App {
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
-            let llmProviderSelectionStore = Store(initialState: LLMProviderSelectionFeature.State()) {
-                LLMProviderSelectionFeature()
+            let llmSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .llm, providerKind: nil, mode: .none)) {
+                CapabilitySetupFeature()
             } withDependencies: {
                 $0.workflowRuntime = .live(runtime: workflowRuntime)
             }
-            _llmProviderSelectionStore = StateObject(wrappedValue: llmProviderSelectionStore)
+            _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
-            let serverBackedProviderSetupStore = Store(initialState: ServerBackedProviderSetupFeature.State()) {
-                ServerBackedProviderSetupFeature()
+            let sttSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .stt, providerKind: nil, mode: .none)) {
+                CapabilitySetupFeature()
             } withDependencies: {
                 $0.workflowRuntime = .live(runtime: workflowRuntime)
             }
-            _serverBackedProviderSetupStore = StateObject(wrappedValue: serverBackedProviderSetupStore)
+            _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
+
+            let ttsSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .tts, providerKind: nil, mode: .none)) {
+                CapabilitySetupFeature()
+            } withDependencies: {
+                $0.workflowRuntime = .live(runtime: workflowRuntime)
+            }
+            _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
@@ -288,8 +296,9 @@ struct ValdisApp: App {
         .environmentObject(chatListService)
         .environmentObject(composerStore)
         .environmentObject(selection)
-        .environmentObject(llmProviderSelectionStore)
-        .environmentObject(serverBackedProviderSetupStore)
+        .environmentObject(llmSetupStore)
+        .environmentObject(sttSetupStore)
+        .environmentObject(ttsSetupStore)
         .environmentObject(capabilitySelectionStore)
         .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)

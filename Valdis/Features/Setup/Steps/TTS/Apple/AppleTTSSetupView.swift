@@ -18,10 +18,7 @@ struct AppleTTSSetupView: View {
             capabilitySelectionStore.scope(state: \.tts, action: \.tts),
             observe: { $0 }
         ) { viewStore in
-            SetupContainerView(title: "Assistant voice") {
-                form(viewStore: viewStore)
-                footer
-            }
+            content(viewStore: viewStore)
             .task(id: SelectionIdentity(selection: selection)) {
                 let payload = await MainActor.run {
                     TTSSelectionFeature.InitialPayload(
@@ -39,8 +36,8 @@ struct AppleTTSSetupView: View {
     }
 
     @ViewBuilder
-    private func form(viewStore: ViewStore<TTSSelectionFeature.State, TTSSelectionFeature.Action>) -> some View {
-        Form {
+    private func content(viewStore: ViewStore<TTSSelectionFeature.State, TTSSelectionFeature.Action>) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
             if !viewStore.voicesForSelectedLanguage.isEmpty {
                 languageSelection(viewStore: viewStore)
             }
@@ -50,7 +47,6 @@ struct AppleTTSSetupView: View {
                     .foregroundStyle(.red)
             }
         }
-        .styledForm()
     }
 
     private func languageSelection(
@@ -109,7 +105,7 @@ struct AppleTTSSetupView: View {
         }
     }
 
-    private var footer: some View {
+    var footerContent: some View {
         SetupFooterView {
             SetupFooterText(
                 "To install or manage voices, go to Settings → **Spoken Content**."

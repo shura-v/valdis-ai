@@ -14,44 +14,37 @@ struct OllamaModelSetupView: View {
 
     var body: some View {
         WithViewStore(store, observe: { $0 }) { viewStore in
-            SetupContainerView {
-                form(viewStore: viewStore)
-            }
-            .task(id: SelectionIdentity(selection: selection)) {
-                let payload = await MainActor.run {
-                    LLMSelectionFeature.InitialPayload(
-                        instanceId: selection.llm?.instanceId,
-                        provider: ProviderDescriptor(provider: selection.llmProvider),
-                        snapshot: selection.llm
-                    )
-                }
+            content(viewStore: viewStore)
+                .task(id: SelectionIdentity(selection: selection)) {
+                    let payload = await MainActor.run {
+                        LLMSelectionFeature.InitialPayload(
+                            instanceId: selection.llm?.instanceId,
+                            provider: ProviderDescriptor(provider: selection.llmProvider),
+                            snapshot: selection.llm
+                        )
+                    }
 
-                await MainActor.run {
-                    _ = viewStore.send(.loadInitial(payload))
+                    await MainActor.run {
+                        _ = viewStore.send(.loadInitial(payload))
+                    }
                 }
-            }
         }
     }
 
     @ViewBuilder
-    private func form(viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>) -> some View {
-        Form {
-            Section {
-                if viewStore.isLoading {
-                    loadingState
-                } else if let errorMessage = viewStore.errorMessage {
-                    errorState(viewStore: viewStore, message: errorMessage)
-                } else if viewStore.models.isEmpty {
-                    emptyState(viewStore: viewStore)
-                } else {
-                    modelPicker(viewStore: viewStore)
-                    refreshButton(viewStore: viewStore)
-                }
-            } footer: {
-                footer
+    private func content(viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>) -> some View {
+        if viewStore.isLoading {
+            loadingState
+        } else if let errorMessage = viewStore.errorMessage {
+            errorState(viewStore: viewStore, message: errorMessage)
+        } else if viewStore.models.isEmpty {
+            emptyState(viewStore: viewStore)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                modelPicker(viewStore: viewStore)
+                refreshButton(viewStore: viewStore)
             }
         }
-        .styledForm()
     }
 
     private var loadingState: some View {
@@ -136,7 +129,7 @@ struct OllamaModelSetupView: View {
         .disabled(viewStore.isLoading)
     }
 
-    private var footer: some View {
+    var footerContent: some View {
         Group {
             SetupFooterText("Install models with Ollama:")
                 .foregroundStyle(.secondary)

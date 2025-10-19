@@ -29,9 +29,7 @@ struct WhisperSetupView: View {
             capabilitySelectionStore.scope(state: \.stt, action: \.stt),
             observe: { $0 }
         ) { viewStore in
-            SetupContainerView(title: "Speech recognition") {
-                form(viewStore: viewStore)
-            }
+            content(viewStore: viewStore)
             .task(id: SelectionIdentity(selection: selection)) {
                 let payload = await MainActor.run {
                     WhisperSelectionFeature.InitialPayload(
@@ -61,23 +59,19 @@ struct WhisperSetupView: View {
                     Text("This will remove \(formatBytes(viewStore.installedSize)) used by \"\(model)\" from your device.")
                 }
             }
-            Spacer()
         }
         .frame(maxHeight: .infinity)
     }
 
     @ViewBuilder
-    private func form(
+    private func content(
         viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
     ) -> some View {
-        Form {
-            if viewStore.supportedModels.isEmpty {
-                modelPreloader(viewStore: viewStore)
-            } else {
-                modelSelection(viewStore: viewStore)
-            }
+        if viewStore.supportedModels.isEmpty {
+            modelPreloader(viewStore: viewStore)
+        } else {
+            modelSelection(viewStore: viewStore)
         }
-        .styledForm()
     }
 
     private func modelPreloader(
@@ -101,8 +95,8 @@ struct WhisperSetupView: View {
     private func modelSelection(
         viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
     ) -> some View {
-        Section {
-            let selectedModel = viewStore.selectedModel ?? ""
+        let selectedModel = viewStore.selectedModel ?? ""
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 Picker(
                     "Model",
@@ -178,7 +172,7 @@ struct WhisperSetupView: View {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    private var footer: some View {
+    var footerContent: some View {
         SetupFooterView {
             SetupFooterText(
                 "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
