@@ -37,7 +37,7 @@ struct WhisperSetupView: View {
                 let payload = await MainActor.run {
                     WhisperSelectionFeature.InitialPayload(
                         instanceId: selection.stt?.instanceId,
-                        provider: STTProviderDescriptor(provider: selection.sttProvider),
+                        provider: ProviderDescriptor(provider: selection.sttProvider),
                         snapshot: selection.stt
                     )
                 }
@@ -207,16 +207,5 @@ private struct SelectionIdentity: Equatable {
         instanceId = selection.stt?.instanceId
         updatedAt = selection.stt?.updatedAt
         providerId = selection.sttProvider?.id
-    }
-}
-
-private extension STTProviderDescriptor {
-    init?(provider: ProviderInstance?) {
-        guard let provider else { return nil }
-        self.init(
-            kind: provider.providerKind,
-            baseURL: provider.baseURL,
-            keychainRef: provider.keychainRef
-        )
     }
 }

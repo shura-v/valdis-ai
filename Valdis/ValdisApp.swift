@@ -89,7 +89,12 @@ struct ValdisApp: App {
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
 
-            let healthRunner = SetupHealthWorkflowRunner(deps: appDeps, selection: selection)
+            let sessionFactory = SessionFactory(deps: appDeps)
+            let healthRunner = SetupHealthWorkflowRunner(
+                deps: appDeps,
+                selection: selection,
+                sessionFactory: sessionFactory
+            )
             self.setupHealthRunner = healthRunner
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
                 SetupHealthCheckFeature()
@@ -163,7 +168,7 @@ struct ValdisApp: App {
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
 
-            let workflowRuntime = WorkflowRuntime(deps: appDeps)
+            let workflowRuntime = WorkflowRuntime(deps: appDeps, sessionFactory: sessionFactory)
             self.workflowRuntime = workflowRuntime
 
             let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {

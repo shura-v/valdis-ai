@@ -17,11 +17,17 @@ final class SetupHealthWorkflowRunner {
 
     private let deps: AppDependencies
     private let selection: SelectionContext
+    private let sessionFactory: SessionFactory
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
-    init(deps: AppDependencies, selection: SelectionContext) {
+    init(
+        deps: AppDependencies,
+        selection: SelectionContext,
+        sessionFactory: SessionFactory
+    ) {
         self.deps = deps
         self.selection = selection
+        self.sessionFactory = sessionFactory
     }
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
@@ -214,35 +220,91 @@ final class SetupHealthWorkflowRunner {
     }
 
     private func fetchCurrentModels() async throws -> [String] {
-        guard let provider = deps.acquireCurrentLLM(from: selection) else {
+        guard let provider = selection.llmProvider else {
             throw RunnerError(message: "No LLM provider selected")
         }
-        return try await provider.listModels()
+        let descriptor = ProviderDescriptor(
+            kind: provider.providerKind,
+            baseURL: provider.baseURL,
+            keychainRef: provider.keychainRef
+        )
+        let session = try await resolveLLMSession(descriptor: descriptor)
+        return try await session.listModels()
+    }
+
+    private func resolveLLMSession(
+        descriptor: ProviderDescriptor
+    ) async throws -> ProviderSession<any LLMProvider> {
+        if descriptor.keychainRef.isEmpty == false {
+            var keychainDescriptor = descriptor
+            keychainDescriptor.credentials = nil
+            guard let session = await sessionFactory.get(
+                LLMProvider.self,
+                descriptor: keychainDescriptor
+            ) else {
+                throw SessionFactoryError.providerUnavailable(
+                    "Unable to resolve provider for keychain reference \(descriptor.keychainRef)"
+                )
+            }
+            return session
+        }
+
+        var fallbackDescriptor = descriptor
+        fallbackDescriptor.keychainRef = ""
+        fallbackDescriptor.credentials = descriptor.credentials ?? ""
+        guard let session = await sessionFactory.get(
+            LLMProvider.self,
+            descriptor: fallbackDescriptor
+        ) else {
+            throw SessionFactoryError.providerUnavailable(
+                "Unable to resolve provider without credentials"
+            )
+        }
+        return session
     }
 
     private func checkSTT() async -> Result<Void, Error> {
-        let sttModel = selection.stt?.resourceID ?? ""
+        guard let sttSelection = selection.stt, let sttProvider = selection.sttProvider else {
+            return .failure(RunnerError(message: "No STT configuration selected"))
+        }
+
+        let sttModel = sttSelection.resourceID
         guard sttModel.isEmpty == false else {
             return .failure(RunnerError(message: "No STT model selected"))
         }
-        let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
-        let size: Int64 = url?.size() ?? 0
-        guard size > 0 else {
-            return .failure(RunnerError(message: "STT model is missing or empty"))
+
+        do {
+            let session = try await resolveSTTSession(descriptor: ProviderDescriptor(provider: sttProvider))
+            let support = await session.loadModelSupport()
+            if support.supportedModels.isEmpty == false,
+               support.supportedModels.contains(sttModel) == false {
+                return .failure(RunnerError(message: "Selected STT model is not supported"))
+            }
+
+            if sttProvider.connectionType == .local {
+                let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
+                let size: Int64 = url?.size() ?? 0
+                guard size > 0 else {
+                    return .failure(RunnerError(message: "STT model is missing or empty"))
+                }
+            }
+
+            return .success(())
+        } catch {
+            return .failure(error)
         }
-        return .success(())
     }
 
     private func checkTTS() async -> Result<Void, Error> {
-        let ctx = deps.acquireCurrentTTS(from: selection)
-        let ttsSelection = selection.tts
-        guard let provider = ctx, let roleSelection = ttsSelection else {
+        guard let ttsSelection = selection.tts, let ttsProvider = selection.ttsProvider else {
             return .failure(RunnerError(message: "No TTS configured"))
         }
-        let voice = roleSelection.params?.voiceId ?? ""
+
+        let voice = ttsSelection.params?.voiceId ?? ""
         do {
-            let voices = try await provider.listVoices()
-            let base = baseLang(roleSelection.resourceID)
+            let session = try await resolveTTSSession(descriptor: ProviderDescriptor(provider: ttsProvider))
+            let voices = try await session.listVoices()
+            let base = baseLang(ttsSelection.resourceID)
             let matching = voices.filter { baseLang($0.language) == base }
             guard matching.isEmpty == false else {
                 return .failure(RunnerError(message: "No TTS voices for language \(base)"))
@@ -254,6 +316,24 @@ final class SetupHealthWorkflowRunner {
         } catch {
             return .failure(error)
         }
+    }
+
+    private func resolveSTTSession(
+        descriptor: ProviderDescriptor
+    ) async throws -> ProviderSession<any STTProvider> {
+        guard let session = await sessionFactory.get(STTProvider.self, descriptor: descriptor) else {
+            throw RunnerError(message: "STT provider session is unavailable")
+        }
+        return session
+    }
+
+    private func resolveTTSSession(
+        descriptor: ProviderDescriptor
+    ) async throws -> ProviderSession<any TTSProvider> {
+        guard let session = await sessionFactory.get(TTSProvider.self, descriptor: descriptor) else {
+            throw RunnerError(message: "TTS provider session is unavailable")
+        }
+        return session
     }
 
     private func baseLang(_ code: String) -> String {

@@ -11,7 +11,7 @@ import Foundation
 struct WhisperSelectionFeature: Reducer {
     struct State: Equatable {
         var instanceId: UUID?
-        var provider: STTProviderDescriptor?
+        var provider: ProviderDescriptor?
         var modelSupport: STTModelSupport = .empty
         var selectedModel: String?
         var installedSize: Int64 = 0
@@ -51,7 +51,7 @@ struct WhisperSelectionFeature: Reducer {
 
     struct InitialPayload: Equatable {
         var instanceId: UUID?
-        var provider: STTProviderDescriptor?
+        var provider: ProviderDescriptor?
         var snapshot: RoleSelectionSnapshot<STTParams>?
     }
 
@@ -265,7 +265,7 @@ struct WhisperSelectionFeature: Reducer {
         }
     }
 
-    private func runLoadModelSupport(instanceId: UUID, provider: STTProviderDescriptor) -> Effect<Action> {
+    private func runLoadModelSupport(instanceId: UUID, provider: ProviderDescriptor) -> Effect<Action> {
         .run { send in
             let events = await workflowRuntime.run(
                 .stt(
@@ -321,7 +321,7 @@ struct WhisperSelectionFeature: Reducer {
         }
     }
 
-    private func runDownload(instanceId: UUID, provider: STTProviderDescriptor, modelId: String) -> Effect<Action> {
+    private func runDownload(instanceId: UUID, provider: ProviderDescriptor, modelId: String) -> Effect<Action> {
         .run { send in
             let events = await workflowRuntime.run(
                 .stt(

@@ -21,7 +21,8 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
     let settings: AppSettings
-    var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
+    /// NOTE: The container is being dissolved; avoid adding new factories or services here.
+    /// Provider sessions are resolved via dedicated factories owned by the runtimes.
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
@@ -94,95 +95,16 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     }
 
     func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
-        if let override = llmProviderFactoryOverride {
-            return try override(instance)
-        }
-        return try ProviderFactory.makeLLM(
+        let descriptor = ProviderDescriptor(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
+        return try makeLLMProvider(descriptor: descriptor)
     }
 
-    func makeLLMProvider(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = "",
-        credentials: String = ""
-    ) throws -> any LLMProvider {
-        if credentials.isEmpty {
-            return try ProviderFactory.makeLLM(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return try ProviderFactory.makeLLM(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
-    }
-
-    // MARK: - STT Provider
-    func makeSTTProvider(for instance: ProviderInstance) -> any STTProvider {
-        makeSTTProvider(
-            kind: instance.providerKind,
-            baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef
-        )
-    }
-
-    func makeSTTProvider(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = "",
-        credentials: String = ""
-    ) -> any STTProvider {
-        if credentials.isEmpty {
-            return try! ProviderFactory.makeSTT(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return try! ProviderFactory.makeSTT(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
-    }
-
-    func makeTTSProvider(for instance: ProviderInstance) -> any TTSProvider {
-        makeTTSProvider(
-            kind: instance.providerKind,
-            baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef,
-            credentials: ""
-        )
-    }
-
-    func makeTTSProvider(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = "",
-        credentials: String = ""
-    ) -> any TTSProvider {
-        if credentials.isEmpty {
-            return try! ProviderFactory.makeTTS(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return try! ProviderFactory.makeTTS(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
+    func makeLLMProvider(descriptor: ProviderDescriptor) throws -> any LLMProvider {
+        try ProviderFactory.makeLLM(descriptor: descriptor)
     }
 
     @MainActor
@@ -190,18 +112,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         guard let inst = selection.llmProvider else { return nil }
         guard let provider = try? makeLLMProvider(for: inst) else { return nil }
         return provider
-    }
-
-    @MainActor
-    func acquireCurrentSTT(from selection: SelectionContext) -> (any STTProvider)? {
-        guard let inst = selection.sttProvider else { return nil }
-        return makeSTTProvider(for: inst)
-    }
-
-    @MainActor
-    func acquireCurrentTTS(from selection: SelectionContext) -> (any TTSProvider)? {
-        guard let inst = selection.ttsProvider else { return nil }
-        return makeTTSProvider(for: inst)
     }
 
     // MARK: - Apply & remember (single entry point for UI)
@@ -213,7 +123,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     ///   - resourceID: If `nil` — do not change the resource; if an empty string `""` — clear the resource.
     ///   - params: If `nil` — do not change parameters; otherwise repositories will JSON-encode them.
     ///   - clearParams: If `true` — clear parameters (empty JSON), regardless of `params`.
-
     func applySelection(
         capability: Capability,
         providerKind: ProviderKind,
