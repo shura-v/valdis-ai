@@ -15,6 +15,17 @@ actor RoleSelectionRepo {
         let fd = FetchDescriptor<RoleSelection>(predicate: #Predicate { $0.capabilityRaw == capability.rawValue })
         return (try? modelContext.fetch(fd))?.first
     }
+
+    func snapshot(capability: Capability) -> RoleSelectionRecord? {
+        guard let model = get(capability: capability) else { return nil }
+        return RoleSelectionRecord(
+            capability: model.capability,
+            instanceId: model.instanceId,
+            resourceID: model.resourceID,
+            paramsJSON: model.paramsJSON,
+            updatedAt: model.updatedAt
+        )
+    }
     
     func apply(
         capability: Capability,
@@ -48,4 +59,12 @@ actor RoleSelectionRepo {
             try? modelContext.save()
         }
     }
+}
+
+struct RoleSelectionRecord: Equatable, Sendable {
+    let capability: Capability
+    let instanceId: UUID
+    let resourceID: String
+    let paramsJSON: Data
+    let updatedAt: Date
 }

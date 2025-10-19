@@ -22,7 +22,7 @@ struct OllamaModelSetupView: View {
                 let payload = await MainActor.run {
                     LLMSelectionFeature.InitialPayload(
                         instanceId: selection.llm?.instanceId,
-                        provider: LLMProviderDescriptor(provider: selection.llmProvider),
+                        provider: ProviderDescriptor(provider: selection.llmProvider),
                         snapshot: selection.llm
                     )
                 }
@@ -151,7 +151,6 @@ struct OllamaModelSetupView: View {
         }
     }
 }
-
 @MainActor
 private struct SelectionIdentity: Equatable {
     var instanceId: UUID?
@@ -162,12 +161,5 @@ private struct SelectionIdentity: Equatable {
         instanceId = selection.llm?.instanceId
         providerId = selection.llmProvider?.id
         updatedAt = selection.llm?.updatedAt
-    }
-}
-
-private extension LLMProviderDescriptor {
-    init?(provider: ProviderInstance?) {
-        guard let provider else { return nil }
-        self.init(kind: provider.providerKind, baseURL: provider.baseURL, keychainRef: provider.keychainRef)
     }
 }

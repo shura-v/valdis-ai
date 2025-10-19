@@ -14,90 +14,46 @@ enum ProviderFactoryError: Error {
 
 struct ProviderFactory {
     static func makeLLM(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = ""
+        descriptor: ProviderDescriptor
     ) throws -> LLMProvider {
-        switch kind {
+        switch descriptor.kind {
         case .ollama:
+            if let credentials = descriptor.credentials, !credentials.isEmpty {
+                return try OllamaProvider(
+                    baseURL: descriptor.baseURL,
+                    credentials: credentials
+                )
+            }
             return try OllamaProvider(
-                baseURL: baseURL,
-                keychainRef: keychainRef
+                baseURL: descriptor.baseURL,
+                keychainRef: descriptor.keychainRef
             )
         case .serverBacked:
-            return ServerBackedProvider(baseURL: baseURL)
+            return ServerBackedProvider(baseURL: descriptor.baseURL)
         default:
-            throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
-        }
-    }
-
-    static func makeLLM(
-        kind: ProviderKind,
-        baseURL: String = "",
-        credentials: String
-    ) throws -> LLMProvider {
-        switch kind {
-        case .ollama:
-            return try OllamaProvider(
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        case .serverBacked:
-            return ServerBackedProvider(baseURL: baseURL)
-        default:
-            throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .llm)
-        }
-    }
-    
-    static func makeSTT(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = ""
-    ) throws -> STTProvider {
-        switch kind {
-        case .whisper:
-            return WhisperProvider()
-        default:
-            throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .stt)
+            throw ProviderFactoryError.unsupportedKindForCapability(kind: descriptor.kind, capability: .llm)
         }
     }
 
     static func makeSTT(
-        kind: ProviderKind,
-        baseURL: String = "",
-        credentials: String
+        descriptor: ProviderDescriptor
     ) throws -> STTProvider {
-        switch kind {
+        switch descriptor.kind {
         case .whisper:
             return WhisperProvider()
         default:
-            throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .stt)
+            throw ProviderFactoryError.unsupportedKindForCapability(kind: descriptor.kind, capability: .stt)
         }
     }
 
     static func makeTTS(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = ""
+        descriptor: ProviderDescriptor
     ) throws -> TTSProvider {
-        switch kind {
+        switch descriptor.kind {
         case .apple:
             return AppleTTSProvider()
         default:
-            throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .tts)
-        }
-    }
-
-    static func makeTTS(
-        kind: ProviderKind,
-        baseURL: String = "",
-        credentials: String
-    ) throws -> TTSProvider {
-        switch kind {
-        case .apple:
-            return AppleTTSProvider()
-        default:
-            throw ProviderFactoryError.unsupportedKindForCapability(kind: kind, capability: .tts)
+            throw ProviderFactoryError.unsupportedKindForCapability(kind: descriptor.kind, capability: .tts)
         }
     }
 }
