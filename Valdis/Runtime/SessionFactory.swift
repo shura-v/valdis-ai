@@ -91,7 +91,7 @@ actor SessionFactory {
     }
 
     func get<T>(_ capability: T.Type) async -> ProviderSession<T>? {
-        guard let capabilityKind = capability(for: capability) else {
+        guard let capabilityKind = self.capability(for: capability) else {
             logger.error(
                 "Unsupported capability request",
                 metadata: ["type": .string(String(describing: capability))]
@@ -147,7 +147,7 @@ actor SessionFactory {
         _ capability: T.Type,
         descriptor: ProviderDescriptor
     ) async -> ProviderSession<T>? {
-        guard let capabilityKind = capability(for: capability) else {
+        guard let capabilityKind = self.capability(for: capability) else {
             logger.error(
                 "Unsupported override capability request",
                 metadata: ["type": .string(String(describing: capability))]
