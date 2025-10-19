@@ -34,29 +34,53 @@ struct ServerBackedProviderSetupView: View {
     private func form(viewStore: ViewStore<ServerBackedProviderSetupFeature.State, ServerBackedProviderSetupFeature.Action>) -> some View {
         Form {
             Section {
-                TextField(
-                    "Server host",
-                    text: viewStore.binding(get: \.host, send: ServerBackedProviderSetupFeature.Action.setHost)
-                )
-                .submitLabel(.next)
-                .disableAutocorrection(true)
-                #if os(iOS)
-                    .autocapitalization(.none)
-                    .textContentType(.URL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                #endif
-                .onSubmit { viewStore.send(.submit) }
+                HStack(spacing: 8) {
+                    TextField(
+                        "Server host",
+                        text: viewStore.binding(get: \.host, send: ServerBackedProviderSetupFeature.Action.setHost)
+                    )
+                    .frame(maxWidth: .infinity)
+                    .submitLabel(.next)
+                    .disableAutocorrection(true)
+                    #if os(iOS)
+                        .autocapitalization(.none)
+                        .textContentType(.URL)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                    #endif
+                    .onSubmit { viewStore.send(.submit) }
 
-                TextField(
-                    "Port",
-                    text: viewStore.binding(get: \.port, send: ServerBackedProviderSetupFeature.Action.setPort)
-                )
-                .submitLabel(.done)
-                #if os(iOS)
-                    .keyboardType(.numberPad)
-                #endif
-                .onSubmit { viewStore.send(.submit) }
+                    if viewStore.host.isEmpty == false {
+                        Button {
+                            viewStore.send(.setHost(""))
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear host")
+                    }
+                }
+
+                if viewStore.showsPortField {
+                    HStack(spacing: 8) {
+                        TextField(
+                            "Port",
+                            text: viewStore.binding(get: \.port, send: ServerBackedProviderSetupFeature.Action.setPort)
+                        )
+                        .frame(maxWidth: .infinity)
+                        .submitLabel(.done)
+                        #if os(iOS)
+                            .keyboardType(.numberPad)
+                        #endif
+                        .onSubmit { viewStore.send(.submit) }
+
+                        Button("Set default") {
+                            viewStore.send(.setPortToDefault)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
 
                 HStack(spacing: 8) {
                     statusMessage(viewStore: viewStore)

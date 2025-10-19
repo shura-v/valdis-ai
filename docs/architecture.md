@@ -35,6 +35,7 @@ Both runtimes communicate exclusively through intents and `AppDependencies`, so 
 
 - **LangGraph integration** – replace selected handlers with LangGraph runs while preserving the same intent/event contract.
 - **Unified provider transports** – migrate server-backed providers so that every capability uses transport-first providers invoked by the runtime.
+- **Server-backed URL contract** – provider setup screens persist validated `wss://` base URLs without the `/api/v1/realtime` suffix. UI components collect host/port/path fragments without showing the scheme, `WorkflowRuntime` appends the realtime suffix only when probing transports, runtime calls trust the stored base URL without re-validating it, and runtime events echo the canonical base URL back so the UI can derive how to present host and port defaults.
 - **Dedicated history runtime** – package existing realtime services into a single actor that mirrors the storage that `WorkflowRuntime` updates, making the subscription story explicit in the architecture docs.
 - **Dependency container shake-out** – dissolve or partition `AppDependencies` once provider construction and repository ownership are clarified, keeping `WorkflowRuntime` the exclusive writer while shrinking the global container.
 
