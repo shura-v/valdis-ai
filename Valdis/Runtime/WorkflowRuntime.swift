@@ -11,6 +11,7 @@ import Logging
 actor WorkflowRuntime {
     private let deps: AppDependencies
     private let sessionFactory: SessionFactory
+    private let bootstrapper: SelectionBootstrapper
     private let log = Logger(label: "WorkflowRuntime")
 
     init(
@@ -23,6 +24,7 @@ actor WorkflowRuntime {
         } else {
             self.sessionFactory = SessionFactory(deps: deps)
         }
+        bootstrapper = SelectionBootstrapper(deps: deps)
     }
 
     func run(_ intent: AppIntent) async -> AsyncStream<RuntimeEvent> {
@@ -32,12 +34,21 @@ actor WorkflowRuntime {
 
     private func map(intent: AppIntent) -> GraphIntent {
         switch intent {
+        case let .initEnvironment(initIntent):
+            return .initEnvironment(map(initEnvironmentIntent: initIntent))
         case let .llm(llm):
             return .llm(map(llmIntent: llm))
         case let .stt(stt):
             return .stt(map(sttIntent: stt))
         case let .tts(tts):
             return .tts(map(ttsIntent: tts))
+        }
+    }
+
+    private func map(initEnvironmentIntent: InitEnvironmentAppIntent) -> InitEnvironmentGraphIntent {
+        switch initEnvironmentIntent {
+        case .bootstrapSelections:
+            return .bootstrapSelections
         }
     }
 
@@ -144,12 +155,26 @@ actor WorkflowRuntime {
 
     private func handle(graphIntent: GraphIntent) async -> AsyncStream<RuntimeEvent> {
         switch graphIntent {
+        case let .initEnvironment(initEnvironmentIntent):
+            return await handle(initEnvironmentIntent: initEnvironmentIntent)
         case let .llm(llmIntent):
             return await handle(llmIntent: llmIntent)
         case let .stt(sttIntent):
             return await handle(sttIntent: sttIntent)
         case let .tts(ttsIntent):
             return await handle(ttsIntent: ttsIntent)
+        }
+    }
+
+    private func handle(initEnvironmentIntent: InitEnvironmentGraphIntent) async -> AsyncStream<RuntimeEvent> {
+        AsyncStream { continuation in
+            Task {
+                switch initEnvironmentIntent {
+                case .bootstrapSelections:
+                    await bootstrapper.bootstrapSelectionsIfNeeded()
+                }
+                continuation.finish()
+            }
         }
     }
 
