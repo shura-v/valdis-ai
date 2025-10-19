@@ -37,17 +37,13 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
 
-    func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
+    private func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
         let descriptor = ProviderDescriptor(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
-        return try makeLLMProvider(descriptor: descriptor)
-    }
-
-    func makeLLMProvider(descriptor: ProviderDescriptor) throws -> any LLMProvider {
-        try ProviderFactory.makeLLM(descriptor: descriptor)
+        return try ProviderFactory.makeLLM(descriptor: descriptor)
     }
 
     @MainActor
