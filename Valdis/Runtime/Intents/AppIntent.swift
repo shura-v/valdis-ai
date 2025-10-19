@@ -8,9 +8,14 @@
 import Foundation
 
 enum AppIntent: Equatable, Sendable {
+    case initEnvironment(InitEnvironmentAppIntent)
     case llm(LLMAppIntent)
     case stt(STTAppIntent)
     case tts(TTSAppIntent)
+}
+
+enum InitEnvironmentAppIntent: Equatable, Sendable {
+    case bootstrapSelections
 }
 
 enum LLMAppIntent: Equatable, Sendable {

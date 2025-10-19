@@ -258,7 +258,10 @@ struct ValdisApp: App {
     @ViewBuilder
     private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
         RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer) {
-            SelectionContextProvider(bootstrapper: environmentCoordinator.selectionBootstrapper) {
+            SelectionContextProvider(runInitEnvironment: { [workflowRuntime] in
+                let stream = await workflowRuntime.run(.initEnvironment(.bootstrapSelections))
+                for await _ in stream {}
+            }) {
                 RealtimeAgentConnector(coordinator: environmentCoordinator.realtimeAgentConnector) {
                     RealtimeAgentEventBridge(coordinator: environmentCoordinator.realtimeAgentEventBridge) {
                         content
