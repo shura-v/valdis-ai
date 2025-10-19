@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Observation
 import SwiftUI
 import SwiftData
 
@@ -16,11 +15,10 @@ fileprivate let __ttsRaw = Capability.tts.rawValue
 
 struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
-    @EnvironmentObject private var deps: AppDependencies
     @Environment(\.modelContext) private var modelContext
-    @ObservedObject private var bootstrapper: SelectionBootstrapper
     @State private var isReady = false
-    
+    @State private var didRunInitialization = false
+
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var llmSel: [RoleSelection]
@@ -32,11 +30,12 @@ struct SelectionContextProvider<Content: View>: View {
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __ttsRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var ttsSel: [RoleSelection]
-    
-    let content: Content
 
-    init(bootstrapper: SelectionBootstrapper, @ViewBuilder content: () -> Content) {
-        self._bootstrapper = ObservedObject(wrappedValue: bootstrapper)
+    let content: Content
+    private let runInitEnvironment: @Sendable () async -> Void
+
+    init(runInitEnvironment: @escaping @Sendable () async -> Void, @ViewBuilder content: () -> Content) {
+        self.runInitEnvironment = runInitEnvironment
         self.content = content()
     }
     
@@ -56,8 +55,7 @@ struct SelectionContextProvider<Content: View>: View {
                 isReady = true
             }
             // 2) Then perform bootstrap; changes will retrigger sync via onChange
-            await bootstrapper.bootstrapIfNeeded(deps: deps, store: store)
-            await MainActor.run { sync() }
+            await runInitEnvironmentIfNeeded()
         }
         // React both to insertion (count change) and updates (updatedAt change)
         .onChange(of: llmSel.count) { sync() }
@@ -67,7 +65,15 @@ struct SelectionContextProvider<Content: View>: View {
         .onChange(of: sttSel.first?.updatedAt) { sync() }
         .onChange(of: ttsSel.first?.updatedAt) { sync() }
     }
-    
+
+    @MainActor
+    private func runInitEnvironmentIfNeeded() async {
+        guard didRunInitialization == false else { return }
+        didRunInitialization = true
+        await runInitEnvironment()
+        sync()
+    }
+
     @MainActor
     private func sync() {
         store.llm = llmSel.first.flatMap { rs in
@@ -112,23 +118,5 @@ struct SelectionContextProvider<Content: View>: View {
         var fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         fd.fetchLimit = 1
         return try? modelContext.fetch(fd).first
-    }
-}
-
-@MainActor
-final class SelectionBootstrapper: ObservableObject {
-    private var bootstrapTask: Task<Void, Never>?
-
-    func bootstrapIfNeeded(deps: AppDependencies, store: SelectionContext) async {
-        if let bootstrapTask {
-            await bootstrapTask.value
-            return
-        }
-
-        let task = Task {
-            await deps.bootstrapSelectionsIfNeeded(store)
-        }
-        bootstrapTask = task
-        await task.value
     }
 }

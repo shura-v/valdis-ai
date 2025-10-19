@@ -39,59 +39,92 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
 
-    @MainActor
-    func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
-        if selection.llmProvider == nil {
-            let connection: ConnectionType
-            var baseURL: String = ""
-            let providerKind: ProviderKind
-            #if os(macOS)
-                connection = .remote
-                baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
-                providerKind = .ollama
-            #else
-                connection = .mac
-                providerKind = .serverBacked
-            #endif
+    func bootstrapSelectionsIfNeeded() async {
+        await ensureLLMSelection()
+        await ensureSTTSelection()
+        await ensureTTSSelection()
+    }
 
-            let llmId = await providerInstances.create(
-                capability: .llm,
-                providerKind: providerKind,
-                connection: connection,
-                baseURL: baseURL
-            )
-            await applySelection(
-                capability: .llm,
-                providerKind: providerKind,
-                instanceId: llmId
-            )
+    private func ensureLLMSelection() async {
+        let currentSelection = await roleSelection.snapshot(capability: .llm)
+        let hasProvider: Bool
+        if let record = currentSelection {
+            hasProvider = (await providerInstances.snapshot(id: record.instanceId)) != nil
+        } else {
+            hasProvider = false
         }
 
-        if selection.sttProvider == nil {
-            let sttId = await providerInstances.create(
-                capability: .stt,
-                providerKind: .whisper,
-                connection: .local
-            )
-            await applySelection(
-                capability: .stt,
-                providerKind: .whisper,
-                instanceId: sttId
-            )
+        guard hasProvider == false else { return }
+
+        let connection: ConnectionType
+        var baseURL: String = ""
+        let providerKind: ProviderKind
+        #if os(macOS)
+            connection = .remote
+            baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
+            providerKind = .ollama
+        #else
+            connection = .mac
+            providerKind = .serverBacked
+        #endif
+
+        let llmId = await providerInstances.create(
+            capability: .llm,
+            providerKind: providerKind,
+            connection: connection,
+            baseURL: baseURL
+        )
+        await applySelection(
+            capability: .llm,
+            providerKind: providerKind,
+            instanceId: llmId
+        )
+    }
+
+    private func ensureSTTSelection() async {
+        let currentSelection = await roleSelection.snapshot(capability: .stt)
+        let hasProvider: Bool
+        if let record = currentSelection {
+            hasProvider = (await providerInstances.snapshot(id: record.instanceId)) != nil
+        } else {
+            hasProvider = false
         }
 
-        if selection.ttsProvider == nil {
-            let ttsId = await providerInstances.create(
-                capability: .tts,
-                providerKind: .apple,
-                connection: .local
-            )
-            await applySelection(
-                capability: .tts,
-                providerKind: .apple,
-                instanceId: ttsId
-            )
+        guard hasProvider == false else { return }
+
+        let sttId = await providerInstances.create(
+            capability: .stt,
+            providerKind: .whisper,
+            connection: .local
+        )
+        await applySelection(
+            capability: .stt,
+            providerKind: .whisper,
+            instanceId: sttId
+        )
+    }
+
+    private func ensureTTSSelection() async {
+        let currentSelection = await roleSelection.snapshot(capability: .tts)
+        let hasProvider: Bool
+        if let record = currentSelection {
+            hasProvider = (await providerInstances.snapshot(id: record.instanceId)) != nil
+        } else {
+            hasProvider = false
         }
+
+        guard hasProvider == false else { return }
+
+        let ttsId = await providerInstances.create(
+            capability: .tts,
+            providerKind: .apple,
+            connection: .local
+        )
+        await applySelection(
+            capability: .tts,
+            providerKind: .apple,
+            instanceId: ttsId
+        )
     }
 
     func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {

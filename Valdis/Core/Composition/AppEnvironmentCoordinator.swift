@@ -13,7 +13,6 @@ final class AppEnvironmentCoordinator: ObservableObject {
     let realtimeServer: RealtimeServerConnectorCoordinator
     let realtimeAgentConnector: RealtimeAgentConnectionCoordinator
     let realtimeAgentEventBridge: RealtimeAgentEventBridgeCoordinator
-    let selectionBootstrapper: SelectionBootstrapper
 
     init(
         realtimeServerManager: RealtimeServerManager,
@@ -26,6 +25,5 @@ final class AppEnvironmentCoordinator: ObservableObject {
         )
         self.realtimeAgentConnector = RealtimeAgentConnectionCoordinator(agent: realtimeAgent)
         self.realtimeAgentEventBridge = RealtimeAgentEventBridgeCoordinator(agent: realtimeAgent)
-        self.selectionBootstrapper = SelectionBootstrapper()
     }
 }

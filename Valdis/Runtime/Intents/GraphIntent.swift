@@ -8,9 +8,14 @@
 import Foundation
 
 enum GraphIntent: Equatable, Sendable {
+    case initEnvironment(InitEnvironmentGraphIntent)
     case llm(LLMGraphIntent)
     case stt(STTGraphIntent)
     case tts(TTSGraphIntent)
+}
+
+enum InitEnvironmentGraphIntent: Equatable, Sendable {
+    case bootstrapSelections
 }
 
 enum LLMGraphIntent: Equatable, Sendable {

@@ -32,12 +32,21 @@ actor WorkflowRuntime {
 
     private func map(intent: AppIntent) -> GraphIntent {
         switch intent {
+        case let .initEnvironment(initIntent):
+            return .initEnvironment(map(initEnvironmentIntent: initIntent))
         case let .llm(llm):
             return .llm(map(llmIntent: llm))
         case let .stt(stt):
             return .stt(map(sttIntent: stt))
         case let .tts(tts):
             return .tts(map(ttsIntent: tts))
+        }
+    }
+
+    private func map(initEnvironmentIntent: InitEnvironmentAppIntent) -> InitEnvironmentGraphIntent {
+        switch initEnvironmentIntent {
+        case .bootstrapSelections:
+            return .bootstrapSelections
         }
     }
 
@@ -144,6 +153,8 @@ actor WorkflowRuntime {
 
     private func handle(graphIntent: GraphIntent) async -> AsyncStream<RuntimeEvent> {
         switch graphIntent {
+        case let .initEnvironment(initEnvironmentIntent):
+            return await handle(initEnvironmentIntent: initEnvironmentIntent)
         case let .llm(llmIntent):
             return await handle(llmIntent: llmIntent)
         case let .stt(sttIntent):
@@ -151,6 +162,23 @@ actor WorkflowRuntime {
         case let .tts(ttsIntent):
             return await handle(ttsIntent: ttsIntent)
         }
+    }
+
+    private func handle(initEnvironmentIntent: InitEnvironmentGraphIntent) async -> AsyncStream<RuntimeEvent> {
+        AsyncStream { continuation in
+            Task {
+                switch initEnvironmentIntent {
+                case .bootstrapSelections:
+                    await handleBootstrapSelections()
+                }
+                continuation.finish()
+            }
+        }
+    }
+
+    private func handleBootstrapSelections() async {
+        log.debug("Bootstrapping selections if needed")
+        await deps.bootstrapSelectionsIfNeeded()
     }
 
     private func handle(llmIntent: LLMGraphIntent) async -> AsyncStream<RuntimeEvent> {
