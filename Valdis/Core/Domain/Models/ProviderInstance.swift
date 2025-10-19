@@ -13,7 +13,7 @@ import Foundation
 /// - хранит метаданные для UI (label) и ссылку на секрет (`keychainRef`)
 /// - служит якорем для LastResource/RoleSelection
 /// Поля:
-/// - capabilityRaw / providerKindRaw / connectionTypeRaw — доменные типы в raw-строках
+/// - capabilityRaw / providerKindRaw / storageKindRaw — доменные типы в raw-строках
 /// - baseURL — адрес для remote/cloud (пусто для local)
 /// - keychainRef — ключ в Keychain, сам секрет в БД не храним
 /// - isDeviceBound — true для чисто локальных инстансов (не синкаем)
@@ -25,7 +25,7 @@ final class ProviderInstance {
     var id: UUID = UUID.null
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
-    var connectionTypeRaw: String = ConnectionType.remote.rawValue
+    var storageKindRaw: String = StorageKind.remote.rawValue
     var label: String = ""
     var baseURL: String = ""          // "" = нет
     var keychainRef: String = ""      // "" = нет
@@ -35,7 +35,10 @@ final class ProviderInstance {
     // helpers
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .ollama } set { providerKindRaw = newValue.rawValue } }
-    var connectionType: ConnectionType { get { .init(rawValue: connectionTypeRaw) ?? .remote } set { connectionTypeRaw = newValue.rawValue } }
+    var storageKind: StorageKind {
+        get { .init(rawValue: storageKindRaw) ?? .remote }
+        set { storageKindRaw = newValue.rawValue }
+    }
 
     func touch() {
         updatedAt = .init()
@@ -46,7 +49,7 @@ final class ProviderInstance {
     static func make(
         capability: Capability,
         providerKind: ProviderKind,
-        connectionType: ConnectionType,
+        storageKind: StorageKind,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
@@ -56,7 +59,7 @@ final class ProviderInstance {
         x.id = UUID()
         x.capability = capability
         x.providerKind = providerKind
-        x.connectionType = connectionType
+        x.storageKind = storageKind
         x.label = label
         x.baseURL = baseURL
         x.keychainRef = keychainRef.isEmpty ? Self.generateKeychainRef(for: providerKind) : keychainRef

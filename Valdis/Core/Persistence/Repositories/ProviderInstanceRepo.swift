@@ -19,7 +19,11 @@ actor ProviderInstanceRepo {
         return get(id: id)?.providerKind
     }
     
-    func list(capability: Capability? = nil, providerKind: ProviderKind? = nil, connectionType: ConnectionType? = nil) -> [ProviderInstance] {
+    func list(
+        capability: Capability? = nil,
+        providerKind: ProviderKind? = nil,
+        storageKind: StorageKind? = nil
+    ) -> [ProviderInstance] {
         var pred: Predicate<ProviderInstance>? = nil
         if let c = capability, let k = providerKind {
             pred = #Predicate { $0.capabilityRaw == c.rawValue && $0.providerKindRaw == k.rawValue }
@@ -27,8 +31,8 @@ actor ProviderInstanceRepo {
             pred = #Predicate { $0.capabilityRaw == c.rawValue }
         } else if let k = providerKind {
             pred = #Predicate { $0.providerKindRaw == k.rawValue }
-        } else if let k = connectionType {
-            pred = #Predicate { $0.connectionTypeRaw == k.rawValue }
+        } else if let k = storageKind {
+            pred = #Predicate { $0.storageKindRaw == k.rawValue }
         }
         let fd = pred.map { FetchDescriptor<ProviderInstance>(predicate: $0) } ?? FetchDescriptor<ProviderInstance>()
         return (try? modelContext.fetch(fd)) ?? []
@@ -39,7 +43,7 @@ actor ProviderInstanceRepo {
     func create(
         capability: Capability,
         providerKind: ProviderKind,
-        connection: ConnectionType = .remote,
+        storageKind: StorageKind = .remote,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
@@ -50,7 +54,7 @@ actor ProviderInstanceRepo {
         let inst = ProviderInstance.make(
             capability: capability,
             providerKind: providerKind,
-            connectionType: connection,
+            storageKind: storageKind,
             label: label,
             baseURL: baseURL,
             keychainRef: keychainRef,
@@ -79,7 +83,7 @@ actor ProviderInstanceRepo {
             id: instance.id,
             capability: instance.capability,
             providerKind: instance.providerKind,
-            connectionType: instance.connectionType,
+            storageKind: instance.storageKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
@@ -90,7 +94,7 @@ actor ProviderInstanceRepo {
     ///   - id: ProviderInstance.id
     ///   - newLabel: optional new label
     ///   - baseURL: optional new baseURL
-    ///   - connection: optional new connection type
+    ///   - storageKind: optional new storage location kind
     ///   - isDeviceBound: optional new device-bound flag
     ///   - secret: if nil → no change; if empty string → delete secret; otherwise upsert value (see secretSynchronizable)
     ///   - secretSynchronizable: iCloud Keychain flag for secret set
@@ -99,7 +103,7 @@ actor ProviderInstanceRepo {
         id: UUID,
         newLabel: String? = nil,
         baseURL: String? = nil,
-        connection: ConnectionType? = nil,
+        storageKind: StorageKind? = nil,
         secret: String? = nil,
         secretSynchronizable: Bool? = nil
     ) -> UUID? {
@@ -107,7 +111,7 @@ actor ProviderInstanceRepo {
 
         if let v = newLabel { inst.label = v }
         if let v = baseURL { inst.baseURL = v }
-        if let v = connection { inst.connectionType = v }
+        if let v = storageKind { inst.storageKind = v }
 
         if let s = secret {
             if s.isEmpty {
@@ -131,7 +135,7 @@ struct ProviderInstanceSnapshot: Equatable, Sendable {
     var id: UUID
     var capability: Capability
     var providerKind: ProviderKind
-    var connectionType: ConnectionType
+    var storageKind: StorageKind
     var baseURL: String
     var keychainRef: String
 }

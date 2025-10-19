@@ -284,7 +284,7 @@ final class SetupHealthWorkflowRunner {
                 return .failure(RunnerError(message: "Selected STT model is not supported"))
             }
 
-            if sttProvider.connectionType == .local {
+            if sttProvider.storageKind.requiresDownload {
                 let url = await storage.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
                 let size: Int64 = url?.size() ?? 0
                 guard size > 0 else {
