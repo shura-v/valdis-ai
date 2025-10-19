@@ -111,50 +111,11 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         try ProviderFactory.makeLLM(descriptor: descriptor)
     }
 
-    // MARK: - STT Provider
-    func makeSTTProvider(for instance: ProviderInstance) -> any STTProvider {
-        let descriptor = ProviderDescriptor(
-            kind: instance.providerKind,
-            baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef
-        )
-        return makeSTTProvider(descriptor: descriptor)
-    }
-
-    func makeSTTProvider(descriptor: ProviderDescriptor) -> any STTProvider {
-        try! ProviderFactory.makeSTT(descriptor: descriptor)
-    }
-
-    func makeTTSProvider(for instance: ProviderInstance) -> any TTSProvider {
-        let descriptor = ProviderDescriptor(
-            kind: instance.providerKind,
-            baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef
-        )
-        return makeTTSProvider(descriptor: descriptor)
-    }
-
-    func makeTTSProvider(descriptor: ProviderDescriptor) -> any TTSProvider {
-        try! ProviderFactory.makeTTS(descriptor: descriptor)
-    }
-
     @MainActor
     func acquireCurrentLLM(from selection: SelectionContext) -> (any LLMProvider)? {
         guard let inst = selection.llmProvider else { return nil }
         guard let provider = try? makeLLMProvider(for: inst) else { return nil }
         return provider
-    }
-
-    @MainActor
-    func acquireCurrentSTT(from selection: SelectionContext) -> (any STTProvider)? {
-        guard let inst = selection.sttProvider else { return nil }
-        return makeSTTProvider(for: inst)
-    }
-
-    @MainActor
-    func acquireCurrentTTS(from selection: SelectionContext) -> (any TTSProvider)? {
-        guard let inst = selection.ttsProvider else { return nil }
-        return makeTTSProvider(for: inst)
     }
 
     // MARK: - Apply & remember (single entry point for UI)
