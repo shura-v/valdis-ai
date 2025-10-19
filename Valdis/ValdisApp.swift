@@ -140,7 +140,7 @@ struct ValdisApp: App {
                         runner: inferenceWorkflowRunner,
                         context: realtimeContext,
                         providerFactory: { @MainActor [deps = appDeps] in
-                            guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return nil }
+                            guard let provider = deps.acquireCurrentLLM(from: selection) else { return nil }
                             return provider as? (any InferenceWorkflowProvider)
                         }
                     )

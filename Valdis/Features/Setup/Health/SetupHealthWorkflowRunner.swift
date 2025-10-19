@@ -214,7 +214,7 @@ final class SetupHealthWorkflowRunner {
     }
 
     private func fetchCurrentModels() async throws -> [String] {
-        guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else {
+        guard let provider = deps.acquireCurrentLLM(from: selection) else {
             throw RunnerError(message: "No LLM provider selected")
         }
         return try await provider.listModels()
@@ -235,7 +235,8 @@ final class SetupHealthWorkflowRunner {
 
     private func checkTTS() async -> Result<Void, Error> {
         let ctx = deps.acquireCurrentTTS(from: selection)
-        guard let (provider, roleSelection) = ctx else {
+        let ttsSelection = selection.tts
+        guard let provider = ctx, let roleSelection = ttsSelection else {
             return .failure(RunnerError(message: "No TTS configured"))
         }
         let voice = roleSelection.params?.voiceId ?? ""
