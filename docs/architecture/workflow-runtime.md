@@ -4,7 +4,7 @@
 
 ## Responsibilities
 
-- **Single writer** – `WorkflowRuntime` is the only actor that mutates persistence. Reducers emit `AppIntent` values, the runtime resolves the appropriate `GraphIntent`, and then performs the necessary writes through the repositories bundled in `AppDependencies`. This guarantees ordering and prevents UI features from racing on the same entities. 【F:Valdis/Runtime/WorkflowRuntime.swift†L9-L189】
+- **Single writer** – `WorkflowRuntime` is the only actor that mutates persistence. Reducers emit `AppIntent` values, the runtime resolves the appropriate `GraphIntent`, and then performs the necessary writes through the repositories bundled in `AppDependencies`. This guarantees ordering and prevents UI features from racing on the same entities. The dependency hub is incidental—`AppDependencies` currently aggregates repositories and factories, but the runtime remains the singular author even as that container evolves. 【F:Valdis/Runtime/WorkflowRuntime.swift†L9-L189】
 - **Capability hub** – LLM, STT, TTS, and future workflows all enter through the same `run(_:)` surface. Each intent family is mapped to dedicated handlers that coordinate provider transports, update caches, and emit `RuntimeEvent`s back to the reducers. 【F:Valdis/Runtime/WorkflowRuntime.swift†L15-L194】
 - **LangGraph ready** – the runtime is the place where upcoming LangGraph runs will execute. By funnelling every effectful workflow through this actor we can swap specific handlers for LangGraph-powered implementations without touching the surrounding features.
 
@@ -17,7 +17,7 @@
 
 ## Providers as transports
 
-Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) encapsulate all transport details. The runtime constructs them on demand through `AppDependencies` so that each handler can focus on sequencing work instead of managing networking or storage. As we fold server-backed providers into the same abstraction, all capabilities will follow an identical flow: runtime intent → provider transport → runtime persistence. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L189】
+Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) encapsulate all transport details. The runtime constructs them on demand through `AppDependencies`—or the slimmer factories that may replace it once responsibilities split—so that each handler can focus on sequencing work instead of managing networking or storage. As we fold server-backed providers into the same abstraction, all capabilities will follow an identical flow: runtime intent → provider transport → runtime persistence. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L189】
 
 ## History synchronisation
 
@@ -36,5 +36,6 @@ Both runtimes communicate exclusively through intents and `AppDependencies`, so 
 - **LangGraph integration** – replace selected handlers with LangGraph runs while preserving the same intent/event contract.
 - **Unified provider transports** – migrate server-backed providers so that every capability uses transport-first providers invoked by the runtime.
 - **Dedicated history runtime** – package existing realtime services into a single actor that mirrors the storage that `WorkflowRuntime` updates, making the subscription story explicit in the architecture docs.
+- **Dependency container shake-out** – dissolve or partition `AppDependencies` once provider construction and repository ownership are clarified, keeping `WorkflowRuntime` the exclusive writer while shrinking the global container.
 
 Always refer to docs/CodeStyle.md when refactoring.
