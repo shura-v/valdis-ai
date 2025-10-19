@@ -186,31 +186,22 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     }
 
     @MainActor
-    func acquireCurrentLLM(from selection: SelectionContext) -> (
-        provider: any LLMProvider, RoleSelectionSnapshot<LLMParams>
-    )? {
-        guard let llmProviderSel = selection.llm, let inst = selection.llmProvider
-        else { return nil }
+    func acquireCurrentLLM(from selection: SelectionContext) -> (any LLMProvider)? {
+        guard let inst = selection.llmProvider else { return nil }
         guard let provider = try? makeLLMProvider(for: inst) else { return nil }
-        return (provider, llmProviderSel)
+        return provider
     }
 
     @MainActor
-    func acquireCurrentSTT(from selection: SelectionContext) -> (
-        provider: any STTProvider, RoleSelectionSnapshot<STTParams>
-    )? {
-        guard let sttSel = selection.stt, let inst = selection.sttProvider
-        else { return nil }
-        return (makeSTTProvider(for: inst), sttSel)
+    func acquireCurrentSTT(from selection: SelectionContext) -> (any STTProvider)? {
+        guard let inst = selection.sttProvider else { return nil }
+        return makeSTTProvider(for: inst)
     }
 
     @MainActor
-    func acquireCurrentTTS(from selection: SelectionContext) -> (
-        provider: any TTSProvider, RoleSelectionSnapshot<TTSParams>
-    )? {
-        guard let ttsSel = selection.tts, let inst = selection.ttsProvider
-        else { return nil }
-        return (makeTTSProvider(for: inst), ttsSel)
+    func acquireCurrentTTS(from selection: SelectionContext) -> (any TTSProvider)? {
+        guard let inst = selection.ttsProvider else { return nil }
+        return makeTTSProvider(for: inst)
     }
 
     // MARK: - Apply & remember (single entry point for UI)
