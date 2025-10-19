@@ -232,19 +232,19 @@ actor SessionFactory {
     private func buildLLM(
         descriptor: ProviderDescriptor
     ) throws -> any LLMProvider {
-        try deps.makeLLMProvider(descriptor: descriptor)
+        try ProviderFactory.makeLLM(descriptor: descriptor)
     }
 
     private func buildSTT(
         descriptor: ProviderDescriptor
     ) throws -> any STTProvider {
-        deps.makeSTTProvider(descriptor: descriptor)
+        try ProviderFactory.makeSTT(descriptor: descriptor)
     }
 
     private func buildTTS(
         descriptor: ProviderDescriptor
     ) throws -> any TTSProvider {
-        deps.makeTTSProvider(descriptor: descriptor)
+        try ProviderFactory.makeTTS(descriptor: descriptor)
     }
 
     private func capability(for type: Any.Type) -> Capability? {
