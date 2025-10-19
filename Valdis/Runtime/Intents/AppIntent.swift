@@ -98,8 +98,8 @@ struct LLMConfigureProviderIntent: Equatable, Sendable {
 
 struct LLMConfigureServerBackedIntent: Equatable, Sendable {
     var instanceId: UUID
-    var host: String
-    var port: Int
+    var baseURL: String
+    var port: Int?
 }
 
 struct STTLoadModelSupportIntent: Equatable, Sendable {

@@ -18,7 +18,7 @@ struct ServerBackedProviderSetupFeature: Reducer {
     struct State: Equatable {
         var instanceId: UUID?
         var host: String = ""
-        var port: String = ""
+        var port: String = String(ServerBackedProviderSetupFeature.defaultPort)
         var savedHost: String = ""
         var savedPort: Int?
         var status: Status = .idle
@@ -35,8 +35,20 @@ struct ServerBackedProviderSetupFeature: Reducer {
             host.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
+        var sanitizedHost: String {
+            ServerBackedEndpoint.sanitizeHostInput(trimmedHost)
+        }
+
         var portValue: Int? {
             Int(port)
+        }
+
+        var showsPortField: Bool {
+            let candidate = sanitizedHost
+            guard candidate.isEmpty == false else { return true }
+            if candidate.contains("/") { return false }
+            if candidate.contains(":") { return false }
+            return true
         }
 
         var failureMessage: String? {
@@ -49,18 +61,72 @@ struct ServerBackedProviderSetupFeature: Reducer {
         }
 
         var hasPendingChanges: Bool {
-            if host != savedHost { return true }
-            if portValue != savedPort { return true }
+            if sanitizedHost != ServerBackedEndpoint.sanitizeHostInput(savedHost) { return true }
+            if showsPortField, portValue != savedPort { return true }
             return false
         }
 
         var canSubmit: Bool {
-            guard let portValue, (1...65535).contains(portValue) else { return false }
-            return trimmedHost.isEmpty == false && !isChecking
+            let candidate = sanitizedHost
+            guard candidate.isEmpty == false else { return false }
+            if showsPortField {
+                guard let portValue, (1...65535).contains(portValue) else { return false }
+            }
+            return !isChecking
         }
 
         mutating func updateValidity() {
             isValid = status == .success && !hasPendingChanges
+        }
+
+        mutating func hydrate(baseURL: String) {
+            let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            guard trimmed.isEmpty == false else {
+                applyEmptyDefaults()
+                return
+            }
+
+            if let endpoint = ServerBackedEndpoint(rawValue: trimmed) {
+                apply(endpoint: endpoint)
+                return
+            }
+
+            let sanitized = ServerBackedEndpoint.sanitizeHostInput(trimmed)
+            if let endpoint = ServerBackedEndpoint(hostInput: sanitized, port: nil) {
+                apply(endpoint: endpoint)
+                return
+            }
+
+            host = sanitized
+            if sanitized.isEmpty {
+                applyEmptyDefaults()
+            } else {
+                port = ""
+                savedHost = sanitized
+                savedPort = nil
+            }
+        }
+
+        private mutating func apply(endpoint: ServerBackedEndpoint) {
+            let displayHost = ServerBackedEndpoint.sanitizeHostInput(endpoint.displayHost)
+            host = displayHost
+            savedHost = displayHost
+
+            if let portValue = endpoint.port {
+                port = String(portValue)
+                savedPort = portValue
+            } else {
+                port = ""
+                savedPort = nil
+            }
+        }
+
+        private mutating func applyEmptyDefaults() {
+            host = ""
+            port = String(ServerBackedProviderSetupFeature.defaultPort)
+            savedHost = ""
+            savedPort = ServerBackedProviderSetupFeature.defaultPort
         }
     }
 
@@ -69,14 +135,14 @@ struct ServerBackedProviderSetupFeature: Reducer {
         case loadInitial(InitialPayload)
         case setHost(String)
         case setPort(String)
+        case setPortToDefault
         case submit
         case runtimeEvent(RuntimeEvent)
     }
 
     struct InitialPayload: Equatable {
         var instanceId: UUID?
-        var host: String
-        var port: Int?
+        var baseURL: String
         var isPersisted: Bool
     }
 
@@ -86,23 +152,27 @@ struct ServerBackedProviderSetupFeature: Reducer {
         switch action {
         case .reset:
             state = State()
+            state.hydrate(baseURL: "")
+            state.updateValidity()
             return .cancel(id: CancelID.probe)
 
         case let .loadInitial(payload):
             state = State()
             state.instanceId = payload.instanceId
-            state.host = payload.host
-            state.port = payload.port.map(String.init) ?? ""
-            state.savedHost = payload.host
-            state.savedPort = payload.port
-            state.status = payload.isPersisted ? .success : .idle
+            state.hydrate(baseURL: payload.baseURL)
+            if payload.isPersisted, payload.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+                state.status = .success
+            } else {
+                state.status = .idle
+            }
             state.updateValidity()
 
             return .cancel(id: CancelID.probe)
 
         case let .setHost(rawValue):
-            if state.host != rawValue {
-                state.host = rawValue
+            let sanitized = ServerBackedEndpoint.sanitizeHostInput(rawValue)
+            if state.host != sanitized {
+                state.host = sanitized
                 state.status = .idle
                 state.updateValidity()
             }
@@ -117,6 +187,15 @@ struct ServerBackedProviderSetupFeature: Reducer {
             }
             return .cancel(id: CancelID.probe)
 
+        case .setPortToDefault:
+            let defaultValue = String(Self.defaultPort)
+            if state.port != defaultValue {
+                state.port = defaultValue
+                state.status = .idle
+                state.updateValidity()
+            }
+            return .cancel(id: CancelID.probe)
+
         case .submit:
             guard let instanceId = state.instanceId else {
                 state.status = .failure("Missing provider instance")
@@ -124,28 +203,43 @@ struct ServerBackedProviderSetupFeature: Reducer {
                 return .none
             }
 
-            let trimmed = state.trimmedHost
-            state.host = trimmed
+            let sanitizedHost = state.sanitizedHost
+            state.host = sanitizedHost
 
-            guard trimmed.isEmpty == false else {
+            guard sanitizedHost.isEmpty == false else {
                 state.status = .failure("Remote host is empty")
                 state.updateValidity()
                 return .none
             }
 
-            guard let portValue = state.portValue, (1...65535).contains(portValue) else {
-                state.status = .failure("Port must be between 1 and 65535")
+            let requiresPort = state.showsPortField
+            let portValue: Int?
+            if requiresPort {
+                guard let parsed = state.portValue, (1...65535).contains(parsed) else {
+                    state.status = .failure("Port must be between 1 and 65535")
+                    state.updateValidity()
+                    return .none
+                }
+                portValue = parsed
+            } else {
+                portValue = nil
+            }
+
+            guard let endpoint = ServerBackedEndpoint(hostInput: sanitizedHost, port: portValue) else {
+                state.status = .failure("Host or port could not be parsed")
                 state.updateValidity()
                 return .none
             }
+
+            let resolvedPort = portValue ?? endpoint.port
 
             state.status = .checking
             state.updateValidity()
 
             let intent = LLMConfigureServerBackedIntent(
                 instanceId: instanceId,
-                host: trimmed,
-                port: portValue
+                baseURL: endpoint.baseURL.absoluteString,
+                port: resolvedPort
             )
 
             return .run { send in
@@ -174,12 +268,9 @@ struct ServerBackedProviderSetupFeature: Reducer {
                 state.updateValidity()
                 return .none
 
-            case let .llmServerBackedConfigured(instanceId, host, port):
+            case let .llmServerBackedConfigured(instanceId, baseURL):
                 guard instanceId == state.instanceId else { return .none }
-                state.host = host
-                state.port = String(port)
-                state.savedHost = host
-                state.savedPort = port
+                state.hydrate(baseURL: baseURL)
                 state.status = .success
                 state.updateValidity()
                 return .none
