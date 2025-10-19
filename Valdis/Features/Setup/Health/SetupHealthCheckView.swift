@@ -5,37 +5,33 @@
 //  Created by You on 2025-09-24.
 //
 
+import ComposableArchitecture
 import SwiftUI
 
 public struct SetupHealthCheckView: View {
-    @EnvironmentObject private var vm: SetupHealthCheck
+    let store: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var setupPresentation: SetupPresentationController
 
+    public init(store: StoreOf<SetupHealthCheckFeature>) {
+        self.store = store
+    }
+
     public var body: some View {
-        VStack(spacing: 12) {
-            ForEach(Array(vm.items.prefix(vm.visibleCount))) { item in
-                SetupHealthRow(item: item)
-            }
-            if shouldShowOpenSettings {
-                HStack {
-                    Button("Open Settings") { openSettings() }
-                        .buttonStyle(.borderedProminent)
+        WithViewStore(store, observe: { $0 }) { viewStore in
+            VStack(spacing: 12) {
+                ForEach(viewStore.visibleItems) { item in
+                    SetupHealthRow(item: item)
+                }
+                if viewStore.shouldShowOpenSettings {
+                    HStack {
+                        Button("Open Settings") { setupPresentation.present() }
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             }
-        }
-        #if os(iOS)
+            #if os(iOS)
             .keyboardSuspendRestore()
-        #endif
-    }
-
-    private func openSettings() {
-        setupPresentation.present()
-    }
-
-    private var shouldShowOpenSettings: Bool {
-        vm.visibleCount == vm.items.count
-            && vm.items.contains { item in
-                if case .error = item.status { return true } else { return false }
-            }
+            #endif
+        }
     }
 }

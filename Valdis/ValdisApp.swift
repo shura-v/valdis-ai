@@ -18,7 +18,7 @@ struct ValdisApp: App {
 
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
-    @StateObject private var setupHealthCheck: SetupHealthCheck
+    @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var composerStore: ChatConversationService.ComposerStore
     @StateObject private var chatListService: ChatListService
@@ -34,6 +34,7 @@ struct ValdisApp: App {
 
     private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
+    private let setupHealthRunner: SetupHealthWorkflowRunner
     init() {
         let logLevel: Logger.Level = CommandLine.arguments.contains("--debug") ? .debug : .info
         LoggingSystem.bootstrap { label in
@@ -92,8 +93,14 @@ struct ValdisApp: App {
             let setupService = SetupService(deps: appDeps, selection: selection, agent: realtimeAgent)
             _setupService = StateObject(wrappedValue: setupService)
 
-            let healthCheck = SetupHealthCheck(deps: appDeps, selection: selection, setupService: setupService)
-            _setupHealthCheck = StateObject(wrappedValue: healthCheck)
+            let healthRunner = SetupHealthWorkflowRunner(deps: appDeps, selection: selection, setupService: setupService)
+            self.setupHealthRunner = healthRunner
+            let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
+                SetupHealthCheckFeature()
+            } withDependencies: {
+                $0.setupHealthWorkflowRunner = .live(runner: healthRunner)
+            }
+            _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
 
             let composerStore = ChatConversationService.ComposerStore()
             _composerStore = StateObject(wrappedValue: composerStore)
@@ -261,7 +268,7 @@ struct ValdisApp: App {
         .modelContainer(modelContainer)
         .environmentObject(deps)
         .environmentObject(router)
-        .environmentObject(setupHealthCheck)
+        .environmentObject(setupHealthCheckStore)
         .environmentObject(chatConversationService)
         .environmentObject(chatListService)
         .environmentObject(composerStore)
