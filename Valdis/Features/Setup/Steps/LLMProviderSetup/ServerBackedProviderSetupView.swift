@@ -75,10 +75,14 @@ struct ServerBackedProviderSetupView: View {
                         #endif
                         .onSubmit { viewStore.send(.submit) }
 
-                        Button("Set default") {
-                            viewStore.send(.setPortToDefault)
+                        if viewStore.portValue != ServerBackedProviderSetupFeature.defaultPort {
+                            Button("Set default") {
+                                viewStore.send(.setPortToDefault)
+                            }
+                            .font(.caption)
+                            .controlSize(.small)
+                            .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.bordered)
                     }
                 }
 

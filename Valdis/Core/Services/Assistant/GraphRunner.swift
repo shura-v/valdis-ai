@@ -56,7 +56,7 @@ final class GraphRunner: @unchecked Sendable {
     func run(runId: String, conversationId: UUID, model: String, params: LLMParams?) async throws -> String {
         let selectionSnapshot = deps.acquireCurrentLLM(from: selection)
 
-        guard let (llm, _) = selectionSnapshot else {
+        guard let llm = selectionSnapshot else {
             throw GraphRunnerError.llmNotConfigured
         }
 

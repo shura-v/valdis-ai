@@ -5,13 +5,14 @@
 //  Created by Alexander Vlasov on 13. 8. 2025..
 //
 
+import ComposableArchitecture
 import SwiftUI
 
 struct MainView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var chatConversationService: ChatConversationService
-    @EnvironmentObject private var healthCheck: SetupHealthCheck
+    @EnvironmentObject private var healthCheckStore: StoreOf<SetupHealthCheckFeature>
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isSidebarPresented: Bool = false
@@ -34,7 +35,7 @@ struct MainView: View {
                 }
             #endif
         }
-        .setupHealthOverlay(isPresented: $isHealthCheckPresented)
+        .setupHealthOverlay(isPresented: $isHealthCheckPresented, store: healthCheckStore)
         .onAppear {
             isHealthCheckPresented = true
         }
