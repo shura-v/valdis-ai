@@ -17,11 +17,17 @@ final class SetupHealthWorkflowRunner {
 
     private let deps: AppDependencies
     private let selection: SelectionContext
+    private let llmSession: any LLMSetupSessioning
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
-    init(deps: AppDependencies, selection: SelectionContext) {
+    init(
+        deps: AppDependencies,
+        selection: SelectionContext,
+        llmSession: (any LLMSetupSessioning)? = nil
+    ) {
         self.deps = deps
         self.selection = selection
+        self.llmSession = llmSession ?? deps.llmSetupSession
     }
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
@@ -214,10 +220,15 @@ final class SetupHealthWorkflowRunner {
     }
 
     private func fetchCurrentModels() async throws -> [String] {
-        guard let provider = deps.acquireCurrentLLM(from: selection) else {
+        guard let provider = selection.llmProvider else {
             throw RunnerError(message: "No LLM provider selected")
         }
-        return try await provider.listModels()
+        let descriptor = LLMProviderDescriptor(
+            kind: provider.providerKind,
+            baseURL: provider.baseURL,
+            keychainRef: provider.keychainRef
+        )
+        return try await llmSession.listModels(descriptor: descriptor)
     }
 
     private func checkSTT() async -> Result<Void, Error> {

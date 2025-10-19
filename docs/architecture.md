@@ -15,13 +15,20 @@
 3. Handlers orchestrate the active provider transport, persist mutations, and yield `RuntimeEvent`s describing progress and results. 【F:Valdis/Runtime/WorkflowRuntime.swift†L115-L194】
 4. Reducers consume the events to keep ephemeral UI state in sync with the canonical data written by the runtime.
 
-## Providers as transports
+## Sessions own providers
 
-Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) encapsulate all transport details. The runtime constructs them on demand through `AppDependencies`—or the slimmer factories that may replace it once responsibilities split—so that each handler can focus on sequencing work instead of managing networking or storage. As we fold server-backed providers into the same abstraction, all capabilities will follow an identical flow: runtime intent → provider transport → runtime persistence. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L189】
+Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) remain the capability-facing interfaces, but they are no longer created directly by `WorkflowRuntime`. Instead, the runtime requests the appropriate session for the current lifecycle, and that session constructs and owns the provider along with all transport state. The runtime stays focused on intent orchestration and persistence while the session turns capability calls into transport work. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L214】【F:Valdis/Runtime/Sessions/LLMSetupSession.swift†L1-L114】
 
 ### Provider sessions
 
-Sessions become the primary façade the runtime works with. Each session owns the underlying transport state (websocket, HTTP client, local queue) _and_ constructs the provider implementations that expose capability protocols such as `LLMProvider` or the future `HistoryProvider`. The runtime asks a session factory for a concrete lifecycle (history sync, conversation-scoped, local-only) and then talks to the capability interfaces the session vends. Providers remain thin adapters: they translate capability calls into transport operations orchestrated by the session.
+Sessions are now the primary façade the runtime collaborates with. Each session encapsulates the underlying transport state (websocket, HTTP client, local process bridge), constructs the provider implementations that conform to capability protocols such as `LLMProvider`, and exposes those interfaces back to the runtime. Because sessions vend ready-to-use providers, capability handlers stay transport-agnostic while sessions centralise retries, buffering, and recovery policies. The setup health workflow is the first adopter: `WorkflowRuntime` now relies on `LLMSetupSession` to probe providers and list models, leaving provider construction entirely inside the session. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L214】【F:Valdis/Runtime/Sessions/LLMSetupSession.swift†L1-L114】【F:Valdis/Features/Setup/Health/SetupHealthWorkflowRunner.swift†L1-L239】
+
+### Runtime ↔ Session contract
+
+- `WorkflowRuntime` resolves an intent and requests the appropriate session profile (setup, history sync, conversation, etc.).
+- The session spins up or reuses its transport client (e.g. `RealtimeAgent`), constructs capability providers, and exposes protocol-conforming handles back to the runtime.
+- Capability handlers invoke the provider interfaces while the session serialises transport work, handles retries, and emits results back to the runtime as intents.
+- The runtime persists outcomes and remains the single writer, ensuring sessions never mutate storage directly.
 
 For server-backed transports the session manages the websocket lifecycle, retry/backoff policy, buffering, and reconnection awareness. It hides `RealtimeAgent` (or another transport client) behind a higher-level API so capability code can issue domain commands while the session serialises access and applies recovery policies. Local transports (e.g. Ollama) use the same contract with a lighter session implementation that still centralises retries, queuing, throttling, and observability.
 

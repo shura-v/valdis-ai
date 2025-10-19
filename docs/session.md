@@ -17,6 +17,7 @@ An actor that owns the lifecycle of a transport channel. A session:
 - Constructs and retains the concrete provider(s) it needs to expose capability protocols (e.g. `LLMProvider`, upcoming `HistoryProvider`).
 - Serialises all transport commands, applies retry/backoff logic, buffers work while reconnecting, and decides how to recover from failures.
 - Emits intents back to `WorkflowRuntime` instead of mutating persistence directly, keeping the single-writer contract intact.
+- Vends capability interfaces (`LLMProvider`, `HistoryProvider`, etc.) to `WorkflowRuntime` so the runtime never instantiates providers on its own.
 
 Sessions are requested through explicit factories, e.g. `HistorySyncSessionFactory` or `ConversationSessionFactory`. The runtime picks the profile it needs and holds on to the resulting session for as long as the workflow requires.
 
@@ -68,5 +69,9 @@ The low-level implementation detail (e.g. `RealtimeAgent`, HTTP client, local pr
 - Sessions should expose clear cancellation semantics so the runtime can tear them down deterministically when scopes end.
 - Metrics and logging hooks belong inside sessions to ensure consistent observability across transports.
 - The factories that create sessions live alongside provider factories today (`AppDependencies`) but can be moved into more focused modules as the dependency container is decomposed.
+
+## Current adoption
+
+- Setup workflows now use `LLMSetupSession` to list models and probe transports, demonstrating how sessions hide transport creation while still letting the runtime coordinate persistence. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L214】【F:Valdis/Runtime/Sessions/LLMSetupSession.swift†L1-L114】
 
 This design positions sessions as the durable transport orchestrators, lets providers stay slim, and keeps the runtime in control of application state.

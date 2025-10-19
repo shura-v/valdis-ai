@@ -10,10 +10,15 @@ import Logging
 
 actor WorkflowRuntime {
     private let deps: AppDependencies
+    private let llmSession: any LLMSetupSessioning
     private let log = Logger(label: "WorkflowRuntime")
 
-    init(deps: AppDependencies) {
+    init(
+        deps: AppDependencies,
+        llmSession: (any LLMSetupSessioning)? = nil
+    ) {
         self.deps = deps
+        self.llmSession = llmSession ?? deps.llmSetupSession
     }
 
     func run(_ intent: AppIntent) async -> AsyncStream<RuntimeEvent> {
@@ -154,12 +159,7 @@ actor WorkflowRuntime {
     ) async {
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
-            let provider = try deps.makeLLMProvider(
-                kind: payload.provider.kind,
-                baseURL: payload.provider.baseURL,
-                keychainRef: payload.provider.keychainRef
-            )
-            let models = try await provider.listModels()
+            let models = try await llmSession.listModels(descriptor: payload.provider)
             continuation.yield(.llmModelsListed(instanceId: payload.instanceId, models: models))
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
         } catch {
@@ -200,12 +200,15 @@ actor WorkflowRuntime {
         let normalized = payload.baseURL.normalizedURL()
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
-            let provider = try deps.makeLLMProvider(
+            let descriptor = LLMProviderDescriptor(
                 kind: payload.providerKind,
                 baseURL: normalized,
                 keychainRef: payload.keychainRef
             )
-            try await provider.probeConnection()
+            try await llmSession.probeConnection(
+                descriptor: descriptor,
+                secretOverride: nil
+            )
             let hasSecret = hasStoredSecret(keychainRef: payload.keychainRef)
             continuation.yield(
                 .llmProviderReady(
@@ -234,13 +237,15 @@ actor WorkflowRuntime {
         let normalized = payload.baseURL.normalizedURL()
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
-            let provider = try makeLLMProvider(
+            let descriptor = LLMProviderDescriptor(
                 kind: payload.providerKind,
                 baseURL: normalized,
-                keychainRef: payload.keychainRef,
-                secret: payload.secret
+                keychainRef: payload.keychainRef
             )
-            try await provider.probeConnection()
+            try await llmSession.probeConnection(
+                descriptor: descriptor,
+                secretOverride: payload.secret
+            )
 
             let secretArgument: String?
             if let secret = payload.secret {
@@ -338,12 +343,15 @@ actor WorkflowRuntime {
                 ]
             )
 
-            let provider = try deps.makeLLMProvider(
+            let descriptor = LLMProviderDescriptor(
                 kind: snapshot.providerKind,
                 baseURL: snapshot.baseURL,
                 keychainRef: snapshot.keychainRef
             )
-            try await provider.probeConnection()
+            try await llmSession.probeConnection(
+                descriptor: descriptor,
+                secretOverride: nil
+            )
 
             await deps.applySelection(
                 capability: .llm,
@@ -684,35 +692,6 @@ actor WorkflowRuntime {
                 isValid: false
             )
         )
-    }
-
-    private func makeLLMProvider(
-        kind: ProviderKind,
-        baseURL: String,
-        keychainRef: String,
-        secret: String?
-    ) throws -> any LLMProvider {
-        if let secret {
-            if secret.isEmpty {
-                return try deps.makeLLMProvider(
-                    kind: kind,
-                    baseURL: baseURL,
-                    keychainRef: ""
-                )
-            } else {
-                return try deps.makeLLMProvider(
-                    kind: kind,
-                    baseURL: baseURL,
-                    credentials: secret
-                )
-            }
-        } else {
-            return try deps.makeLLMProvider(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        }
     }
 
     private func hasStoredSecret(keychainRef: String) -> Bool {

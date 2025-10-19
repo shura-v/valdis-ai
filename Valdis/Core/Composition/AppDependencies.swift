@@ -22,6 +22,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     let modelContainer: ModelContainer
     let settings: AppSettings
     var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
+    lazy var llmSetupSession = LLMSetupSession(deps: self)
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
