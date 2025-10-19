@@ -61,6 +61,7 @@ We are standardizing on [The Composable Architecture (TCA)](https://github.com/p
 
 - **Use key-path scoping helpers.** Prefer `scope(state: \.child, action: \.child)` over deprecated case-path operators. This requires marking the action enum with `@CasePathable`.
 - **Drop `/Enum.case` syntax.** Always reach enum cases through dynamic member lookup, e.g. `scope(state: \.childCase, action: \.childCase)`, and annotate both state and action enums with `@CasePathable` so the compiler can synthesize writable case key paths.
+- **Case-drive views with `SwitchStore`.** Replace `IfLetStore` chains with `SwitchStore` + `CaseLet` and provide a `Default` branch for unhandled cases. This keeps SwiftUI in sync with the reducer-side `@CasePathable` scoping and avoids deprecated case-path APIs.
 - **Send actions from the main actor.** When performing async work that feeds actions back into the store, hop onto the main actor before calling `send(_:)` to avoid runtime warnings.
 - **Prepare view payloads on the main actor.** If you need to create initial state snapshots for `.task(id:)`, collect them on the main actor before sending them into the store.
 - **Adopt modern SwiftUI change handlers.** Use the two-argument `.onChange(of:_:)` closure to access the new value directly instead of re-reading state.

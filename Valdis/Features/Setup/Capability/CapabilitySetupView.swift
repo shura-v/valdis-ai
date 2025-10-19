@@ -115,52 +115,41 @@ private extension CapabilitySetupView {
 private extension CapabilitySetupView {
     @ViewBuilder
     func providerSetupSection(viewStore: ViewStore<CapabilitySetupFeature.State, CapabilitySetupFeature.Action>) -> some View {
-        let modeStore: Store<CapabilitySetupFeature.Mode, CapabilitySetupFeature.ModeAction> =
-          store.scope(state: \.mode, action: \.mode)
-
-        IfLetStore(
-            modeStore.scope(
-                state: \.ollama,
-                action: \.ollama
+        SwitchStore(store.scope(state: \.mode, action: \.mode)) {
+            CaseLet(
+                \.ollama,
+                action: \.ollama,
+                then: OllamaSetupView.init
             )
-        ) { subStore in
-            OllamaSetupView(store: subStore)
-        }
 
-        IfLetStore(
-            modeStore.scope(
-                state: \.serverBacked,
-                action: \.serverBacked
+            CaseLet(
+                \.serverBacked,
+                action: \.serverBacked,
+                then: ServerBackedSetupView.init
             )
-        ) { subStore in
-            ServerBackedSetupView(store: subStore)
-        }
 
-        IfLetStore(
-            modeStore.scope(
-                state: \.apple,
+            CaseLet(
+                \.apple,
                 action: \.apple
-            )
-        ) { subStore in
-            WithViewStore(subStore, observe: \.isValid) { innerViewStore in
-                AppleProviderSection(isConfigured: innerViewStore.state)
+            ) { subStore in
+                WithViewStore(subStore, observe: \.isValid) { innerViewStore in
+                    AppleProviderSection(isConfigured: innerViewStore.state)
+                }
             }
-        }
 
-        IfLetStore(
-            modeStore.scope(
-                state: \.whisper,
+            CaseLet(
+                \.whisper,
                 action: \.whisper
-            )
-        ) { subStore in
-            WithViewStore(subStore, observe: \.isValid) { innerViewStore in
-                WhisperProviderSection(isConfigured: innerViewStore.state)
+            ) { subStore in
+                WithViewStore(subStore, observe: \.isValid) { innerViewStore in
+                    WhisperProviderSection(isConfigured: innerViewStore.state)
+                }
             }
-        }
 
-        if case .none = viewStore.mode {
-            Text("Select a provider to configure")
-                .foregroundStyle(.secondary)
+            Default {
+                Text("Select a provider to configure")
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

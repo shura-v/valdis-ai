@@ -97,19 +97,26 @@ struct CapabilitySetupFeature: Reducer {
             }
         }
         Scope(state: \State.mode, action: \.mode) {
-            Reduce { _, _ in .none }
-                .ifCaseLet(\.ollama, action: \.ollama) {
-                    OllamaSetupFeature()
-                }
-                .ifCaseLet(\.serverBacked, action: \.serverBacked) {
-                    ServerBackedSetupFeature()
-                }
-                .ifCaseLet(\.apple, action: \.apple) {
-                    AppleProviderSetupFeature()
-                }
-                .ifCaseLet(\.whisper, action: \.whisper) {
-                    WhisperProviderSetupFeature()
-                }
+            ModeReducer()
+        }
+    }
+}
+
+private extension CapabilitySetupFeature {
+    struct ModeReducer: Reducer {
+        var body: some Reducer<Mode, ModeAction> {
+            Scope(state: \.ollama, action: \.ollama) {
+                OllamaSetupFeature()
+            }
+            Scope(state: \.serverBacked, action: \.serverBacked) {
+                ServerBackedSetupFeature()
+            }
+            Scope(state: \.apple, action: \.apple) {
+                AppleProviderSetupFeature()
+            }
+            Scope(state: \.whisper, action: \.whisper) {
+                WhisperProviderSetupFeature()
+            }
         }
     }
 }
