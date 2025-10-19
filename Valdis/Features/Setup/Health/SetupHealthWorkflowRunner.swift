@@ -223,7 +223,7 @@ final class SetupHealthWorkflowRunner {
         guard let provider = selection.llmProvider else {
             throw RunnerError(message: "No LLM provider selected")
         }
-        let descriptor = LLMProviderDescriptor(
+        let descriptor = ProviderDescriptor(
             kind: provider.providerKind,
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef
@@ -233,14 +233,14 @@ final class SetupHealthWorkflowRunner {
     }
 
     private func resolveLLMSession(
-        descriptor: LLMProviderDescriptor
+        descriptor: ProviderDescriptor
     ) async throws -> ProviderSession<any LLMProvider> {
         if descriptor.keychainRef.isEmpty == false {
+            var keychainDescriptor = descriptor
+            keychainDescriptor.credentials = nil
             guard let session = await sessionFactory.get(
                 LLMProvider.self,
-                kind: descriptor.kind,
-                baseURL: descriptor.baseURL,
-                keychainRef: descriptor.keychainRef
+                descriptor: keychainDescriptor
             ) else {
                 throw SessionFactoryError.providerUnavailable(
                     "Unable to resolve provider for keychain reference \(descriptor.keychainRef)"
@@ -249,12 +249,12 @@ final class SetupHealthWorkflowRunner {
             return session
         }
 
+        var fallbackDescriptor = descriptor
+        fallbackDescriptor.keychainRef = ""
+        fallbackDescriptor.credentials = descriptor.credentials ?? ""
         guard let session = await sessionFactory.get(
             LLMProvider.self,
-            kind: descriptor.kind,
-            baseURL: descriptor.baseURL,
-            keychainRef: "",
-            credentials: ""
+            descriptor: fallbackDescriptor
         ) else {
             throw SessionFactoryError.providerUnavailable(
                 "Unable to resolve provider without credentials"

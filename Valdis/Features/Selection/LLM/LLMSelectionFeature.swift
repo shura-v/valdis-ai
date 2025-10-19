@@ -11,7 +11,7 @@ import Foundation
 struct LLMSelectionFeature: Reducer {
     struct State: Equatable {
         var instanceId: UUID?
-        var provider: LLMProviderDescriptor?
+        var provider: ProviderDescriptor?
         var models: [String] = []
         var selectedModel: String?
         var missingPreviouslySelectedModel: String?
@@ -34,7 +34,7 @@ struct LLMSelectionFeature: Reducer {
 
     struct InitialPayload: Equatable {
         var instanceId: UUID?
-        var provider: LLMProviderDescriptor?
+        var provider: ProviderDescriptor?
         var snapshot: RoleSelectionSnapshot<LLMParams>?
     }
 
@@ -197,7 +197,7 @@ struct LLMSelectionFeature: Reducer {
 
     private func runListModels(
         instanceId: UUID,
-        provider: LLMProviderDescriptor,
+        provider: ProviderDescriptor,
         forceRefresh: Bool
     ) -> Effect<Action> {
         .run { send in

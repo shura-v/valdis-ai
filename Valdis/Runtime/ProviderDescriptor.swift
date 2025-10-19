@@ -25,3 +25,18 @@ struct ProviderDescriptor: Equatable, Sendable {
         self.credentials = credentials
     }
 }
+
+extension ProviderDescriptor {
+    init(provider: ProviderInstance) {
+        self.init(
+            kind: provider.providerKind,
+            baseURL: provider.baseURL,
+            keychainRef: provider.keychainRef
+        )
+    }
+
+    init?(provider: ProviderInstance?) {
+        guard let provider else { return nil }
+        self.init(provider: provider)
+    }
+}

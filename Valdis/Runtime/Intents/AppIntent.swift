@@ -39,7 +39,7 @@ enum STTAppIntent: Equatable, Sendable {
 
 struct TTSListVoicesIntent: Equatable, Sendable {
     var instanceId: UUID
-    var provider: TTSProviderDescriptor
+    var provider: ProviderDescriptor
     var forceRefresh: Bool
 }
 
@@ -70,7 +70,7 @@ struct TTSValidateSelectionIntent: Equatable, Sendable {
 
 struct LLMListModelsIntent: Equatable, Sendable {
     var instanceId: UUID
-    var provider: LLMProviderDescriptor
+    var provider: ProviderDescriptor
     var forceRefresh: Bool
 }
 
@@ -104,7 +104,7 @@ struct LLMConfigureServerBackedIntent: Equatable, Sendable {
 
 struct STTLoadModelSupportIntent: Equatable, Sendable {
     var instanceId: UUID
-    var provider: STTProviderDescriptor
+    var provider: ProviderDescriptor
 }
 
 struct STTApplySelectionIntent: Equatable, Sendable {
@@ -121,7 +121,7 @@ struct STTValidateSelectionIntent: Equatable, Sendable {
 
 struct STTDownloadModelIntent: Equatable, Sendable {
     var instanceId: UUID
-    var provider: STTProviderDescriptor
+    var provider: ProviderDescriptor
     var modelId: String
 }
 

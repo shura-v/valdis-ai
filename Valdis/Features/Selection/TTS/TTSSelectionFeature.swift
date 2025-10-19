@@ -11,7 +11,7 @@ import Foundation
 struct TTSSelectionFeature: Reducer {
     struct State: Equatable {
         var instanceId: UUID?
-        var provider: TTSProviderDescriptor?
+        var provider: ProviderDescriptor?
         var voices: [TTSVoice] = []
         var languages: [String] = []
         var selectedLanguage: String?
@@ -123,7 +123,7 @@ struct TTSSelectionFeature: Reducer {
 
     struct InitialPayload: Equatable {
         var instanceId: UUID?
-        var provider: TTSProviderDescriptor?
+        var provider: ProviderDescriptor?
         var snapshot: RoleSelectionSnapshot<TTSParams>?
     }
 

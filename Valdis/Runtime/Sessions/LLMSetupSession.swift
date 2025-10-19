@@ -9,9 +9,9 @@ import Foundation
 import Logging
 
 protocol LLMSetupSessioning: Actor, Sendable {
-    func listModels(descriptor: LLMProviderDescriptor) async throws -> [String]
+    func listModels(descriptor: ProviderDescriptor) async throws -> [String]
     func probeConnection(
-        descriptor: LLMProviderDescriptor,
+        descriptor: ProviderDescriptor,
         secretOverride: String?
     ) async throws
 }
@@ -30,7 +30,7 @@ actor LLMSetupSession: LLMSetupSessioning {
         self.factory = factory
     }
 
-    func listModels(descriptor: LLMProviderDescriptor) async throws -> [String] {
+    func listModels(descriptor: ProviderDescriptor) async throws -> [String] {
         let session = try await resolveSession(
             descriptor: descriptor,
             credentials: .keychain(descriptor.keychainRef)
@@ -39,7 +39,7 @@ actor LLMSetupSession: LLMSetupSessioning {
     }
 
     func probeConnection(
-        descriptor: LLMProviderDescriptor,
+        descriptor: ProviderDescriptor,
         secretOverride: String?
     ) async throws {
         let source = credentialSource(secret: secretOverride, keychainRef: descriptor.keychainRef)
@@ -51,29 +51,21 @@ actor LLMSetupSession: LLMSetupSessioning {
     }
 
     private func resolveSession(
-        descriptor: LLMProviderDescriptor,
+        descriptor: ProviderDescriptor,
         credentials: CredentialSource
     ) async throws -> ProviderSession<any LLMProvider> {
-        let providerDescriptor: ProviderDescriptor
+        var providerDescriptor = descriptor
         let failureMessage: String
 
         switch credentials {
         case .keychain(let ref):
-            providerDescriptor = ProviderDescriptor(
-                kind: descriptor.kind,
-                baseURL: descriptor.baseURL,
-                keychainRef: ref,
-                credentials: nil
-            )
+            providerDescriptor.keychainRef = ref
+            providerDescriptor.credentials = nil
             failureMessage = "Unable to resolve provider for keychain reference \(ref)"
 
         case .none:
-            providerDescriptor = ProviderDescriptor(
-                kind: descriptor.kind,
-                baseURL: descriptor.baseURL,
-                keychainRef: "",
-                credentials: nil
-            )
+            providerDescriptor.keychainRef = ""
+            providerDescriptor.credentials = nil
             failureMessage = "Unable to resolve provider without credentials"
 
         case .inline(let secret):
@@ -84,12 +76,8 @@ actor LLMSetupSession: LLMSetupSessioning {
                     "baseURL": .string(descriptor.baseURL)
                 ]
             )
-            providerDescriptor = ProviderDescriptor(
-                kind: descriptor.kind,
-                baseURL: descriptor.baseURL,
-                keychainRef: "",
-                credentials: secret
-            )
+            providerDescriptor.keychainRef = ""
+            providerDescriptor.credentials = secret
             failureMessage = "Unable to resolve provider with inline credentials"
         }
 

@@ -42,19 +42,19 @@ actor WorkflowRuntime {
     }
 
     private func resolveLLMSession(
-        descriptor: LLMProviderDescriptor,
+        descriptor: ProviderDescriptor,
         secretOverride: String?
     ) async throws -> ProviderSession<any LLMProvider> {
         if let override = secretOverride {
             if override.isEmpty {
                 return try await resolveLLMSessionWithoutCredentials(descriptor: descriptor)
             }
+            var overrideDescriptor = descriptor
+            overrideDescriptor.keychainRef = ""
+            overrideDescriptor.credentials = override
             guard let session = await sessionFactory.get(
                 LLMProvider.self,
-                kind: descriptor.kind,
-                baseURL: descriptor.baseURL,
-                keychainRef: "",
-                credentials: override
+                descriptor: overrideDescriptor
             ) else {
                 throw SessionFactoryError.providerUnavailable(
                     "Unable to resolve provider with inline credentials"
@@ -64,11 +64,11 @@ actor WorkflowRuntime {
         }
 
         if descriptor.keychainRef.isEmpty == false {
+            var keychainDescriptor = descriptor
+            keychainDescriptor.credentials = nil
             guard let session = await sessionFactory.get(
                 LLMProvider.self,
-                kind: descriptor.kind,
-                baseURL: descriptor.baseURL,
-                keychainRef: descriptor.keychainRef
+                descriptor: keychainDescriptor
             ) else {
                 throw SessionFactoryError.providerUnavailable(
                     "Unable to resolve provider for keychain reference \(descriptor.keychainRef)"
@@ -81,14 +81,14 @@ actor WorkflowRuntime {
     }
 
     private func resolveLLMSessionWithoutCredentials(
-        descriptor: LLMProviderDescriptor
+        descriptor: ProviderDescriptor
     ) async throws -> ProviderSession<any LLMProvider> {
+        var fallbackDescriptor = descriptor
+        fallbackDescriptor.keychainRef = ""
+        fallbackDescriptor.credentials = descriptor.credentials ?? ""
         guard let session = await sessionFactory.get(
             LLMProvider.self,
-            kind: descriptor.kind,
-            baseURL: descriptor.baseURL,
-            keychainRef: "",
-            credentials: ""
+            descriptor: fallbackDescriptor
         ) else {
             throw SessionFactoryError.providerUnavailable(
                 "Unable to resolve provider without credentials"
@@ -264,7 +264,7 @@ actor WorkflowRuntime {
         let normalized = payload.baseURL.normalizedURL()
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
-            let descriptor = LLMProviderDescriptor(
+            let descriptor = ProviderDescriptor(
                 kind: payload.providerKind,
                 baseURL: normalized,
                 keychainRef: payload.keychainRef
@@ -302,7 +302,7 @@ actor WorkflowRuntime {
         let normalized = payload.baseURL.normalizedURL()
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
-            let descriptor = LLMProviderDescriptor(
+            let descriptor = ProviderDescriptor(
                 kind: payload.providerKind,
                 baseURL: normalized,
                 keychainRef: payload.keychainRef
@@ -409,7 +409,7 @@ actor WorkflowRuntime {
                 ]
             )
 
-            let descriptor = LLMProviderDescriptor(
+            let descriptor = ProviderDescriptor(
                 kind: snapshot.providerKind,
                 baseURL: snapshot.baseURL,
                 keychainRef: snapshot.keychainRef
@@ -496,11 +496,11 @@ actor WorkflowRuntime {
             if payload.forceRefresh, payload.provider.kind == .apple {
                 await AppleTTSProvider.invalidateVoiceCache()
             }
+            var descriptor = payload.provider
+            descriptor.credentials = nil
             guard let session = await sessionFactory.get(
                 TTSProvider.self,
-                kind: payload.provider.kind,
-                baseURL: payload.provider.baseURL,
-                keychainRef: payload.provider.keychainRef
+                descriptor: descriptor
             ) else {
                 throw SessionFactoryError.providerUnavailable("Unable to resolve TTS provider")
             }
@@ -629,11 +629,11 @@ actor WorkflowRuntime {
     ) async {
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
+            var descriptor = payload.provider
+            descriptor.credentials = nil
             guard let session = await sessionFactory.get(
                 STTProvider.self,
-                kind: payload.provider.kind,
-                baseURL: payload.provider.baseURL,
-                keychainRef: payload.provider.keychainRef
+                descriptor: descriptor
             ) else {
                 throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
             }
@@ -702,11 +702,11 @@ actor WorkflowRuntime {
         continuation.yield(.sttDownloadStarted(instanceId: payload.instanceId))
 
         do {
+            var descriptor = payload.provider
+            descriptor.credentials = nil
             guard let session = await sessionFactory.get(
                 STTProvider.self,
-                kind: payload.provider.kind,
-                baseURL: payload.provider.baseURL,
-                keychainRef: payload.provider.keychainRef
+                descriptor: descriptor
             ) else {
                 throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
             }
