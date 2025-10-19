@@ -294,11 +294,10 @@ actor WorkflowRuntime {
         _ payload: LLMConfigureServerBackedIntent,
         continuation: AsyncStream<RuntimeEvent>.Continuation
     ) async {
-        let trimmedHost = payload.host.trimmingCharacters(in: .whitespacesAndNewlines)
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         let previousSnapshot = await deps.providerInstances.snapshot(id: payload.instanceId)
         do {
-            guard let url = Self.makeRealtimeURL(host: trimmedHost, port: payload.port) else {
+            guard let endpoint = ServerBackedEndpoint(rawValue: payload.baseURL) else {
                 throw ServerBackedProvider.Error.missingEndpoint
             }
 
@@ -309,18 +308,20 @@ actor WorkflowRuntime {
                 connectionType = .remote
             #endif
 
+            let metadataPort = payload.port ?? endpoint.port
             log.info(
                 "Configuring server-backed provider",
                 metadata: [
                     "instanceId": .stringConvertible(payload.instanceId),
-                    "host": .string(trimmedHost),
-                    "port": .stringConvertible(payload.port)
+                    "baseURL": .string(endpoint.baseURL.absoluteString),
+                    "displayHost": .string(endpoint.displayHost),
+                    "port": metadataPort.map(Logger.MetadataValue.stringConvertible) ?? .string("nil")
                 ]
             )
 
             _ = await deps.providerInstances.edit(
                 id: payload.instanceId,
-                baseURL: url.absoluteString,
+                baseURL: endpoint.baseURL.absoluteString,
                 connection: connectionType
             )
 
@@ -350,10 +351,13 @@ actor WorkflowRuntime {
                 instanceId: snapshot.id
             )
 
+            let currentPort = await MainActor.run { deps.settings.realtimeRemoteServerPort }
+            let resolvedPort = payload.port ?? endpoint.port ?? currentPort
+
             await MainActor.run {
                 deps.settings.isUsingLocalRealtimeServer = false
-                deps.settings.realtimeRemoteServerHost = trimmedHost
-                deps.settings.realtimeRemoteServerPort = payload.port
+                deps.settings.realtimeRemoteServerHost = endpoint.displayHost
+                deps.settings.realtimeRemoteServerPort = resolvedPort
             }
 
             log.info(
@@ -367,8 +371,7 @@ actor WorkflowRuntime {
             continuation.yield(
                 .llmServerBackedConfigured(
                     instanceId: payload.instanceId,
-                    host: trimmedHost,
-                    port: payload.port
+                    baseURL: snapshot.baseURL
                 )
             )
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
@@ -406,51 +409,6 @@ actor WorkflowRuntime {
                 )
             )
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
-        }
-    }
-
-    private static func makeRealtimeURL(host raw: String, port: Int, apiPath: String = "/api/v1/realtime") -> URL? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-
-        let parseTarget = trimmed.contains("://") ? trimmed : ("placeholder://" + trimmed)
-        guard let parsed = URLComponents(string: parseTarget) else { return nil }
-
-        let host = parsed.host ?? trimmed
-        guard !host.isEmpty else { return nil }
-
-        let path = parsed.path
-        let embeddedPort = parsed.port
-
-        let local = Self.isLocalHost(host)
-        let finalScheme = local ? "ws" : "wss"
-        let finalPort = embeddedPort ?? port
-
-        var comps = URLComponents()
-        comps.scheme = finalScheme
-        comps.host = host
-        comps.port = finalPort
-        comps.path = joinedPath(path, apiPath)
-
-        return comps.url
-    }
-
-    private static func joinedPath(_ lhs: String, _ rhs: String) -> String {
-        if lhs.isEmpty { return rhs }
-        if rhs.isEmpty { return lhs }
-        let lhsEndsWithSlash = lhs.hasSuffix("/")
-        let rhsStartsWithSlash = rhs.hasPrefix("/")
-        if lhsEndsWithSlash && rhsStartsWithSlash { return lhs + rhs.dropFirst() }
-        if !lhsEndsWithSlash && !rhsStartsWithSlash { return lhs + "/" + rhs }
-        return lhs + rhs
-    }
-
-    private static func isLocalHost(_ host: String) -> Bool {
-        switch host {
-        case "localhost", "127.0.0.1", "0.0.0.0":
-            return true
-        default:
-            return false
         }
     }
 
