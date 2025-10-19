@@ -22,11 +22,13 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     let modelContainer: ModelContainer
     let settings: AppSettings
     var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
-    lazy var llmSetupSession = LLMSetupSession(deps: self)
+    let sessionFactory: SessionFactory
+    lazy var llmSetupSession = LLMSetupSession(factory: sessionFactory)
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
         settings = appSettings
+        sessionFactory = SessionFactory(deps: self)
     }
 
     // MARK: - Repositories (lazy — created on first access)

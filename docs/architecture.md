@@ -23,6 +23,10 @@ Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) remain the capability-fa
 
 Sessions are now the primary façade the runtime collaborates with. Each session encapsulates the underlying transport state (websocket, HTTP client, local process bridge), constructs the provider implementations that conform to capability protocols such as `LLMProvider`, and exposes those interfaces back to the runtime. Because sessions vend ready-to-use providers, capability handlers stay transport-agnostic while sessions centralise retries, buffering, and recovery policies. The setup health workflow is the first adopter: `WorkflowRuntime` now relies on `LLMSetupSession` to probe providers and list models, leaving provider construction entirely inside the session. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L214】【F:Valdis/Runtime/Sessions/LLMSetupSession.swift†L1-L114】【F:Valdis/Features/Setup/Health/SetupHealthWorkflowRunner.swift†L1-L239】
 
+### Session factory
+
+`SessionFactory` is a runtime-scoped actor that converts persisted selections into live provider sessions. It watches the `RoleSelection` and `ProviderInstance` repositories and builds lightweight `ProviderSession` actors that wrap the concrete transport alongside selection metadata. Each call to `get(_:)` resolves against the latest database snapshot (or an explicit override) so workflows always honour the current configuration while keeping provider construction out of feature code. Capability handlers call `withProvider` on the session to perform transport work without leaking the underlying provider across actors. 【F:Valdis/Runtime/SessionFactory.swift†L1-L200】【F:Valdis/Runtime/WorkflowRuntime.swift†L400-L676】
+
 ### Runtime ↔ Session contract
 
 - `WorkflowRuntime` resolves an intent and requests the appropriate session profile (setup, history sync, conversation, etc.).

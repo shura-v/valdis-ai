@@ -10,15 +10,25 @@ import Logging
 
 actor WorkflowRuntime {
     private let deps: AppDependencies
+    private let sessionFactory: SessionFactory
     private let llmSession: any LLMSetupSessioning
     private let log = Logger(label: "WorkflowRuntime")
 
     init(
         deps: AppDependencies,
+        sessionFactory: SessionFactory? = nil,
         llmSession: (any LLMSetupSessioning)? = nil
     ) {
         self.deps = deps
-        self.llmSession = llmSession ?? deps.llmSetupSession
+        let resolvedFactory = sessionFactory ?? deps.sessionFactory
+        self.sessionFactory = resolvedFactory
+        if let llmSession {
+            self.llmSession = llmSession
+        } else if sessionFactory != nil {
+            self.llmSession = LLMSetupSession(factory: resolvedFactory)
+        } else {
+            self.llmSession = deps.llmSetupSession
+        }
     }
 
     func run(_ intent: AppIntent) async -> AsyncStream<RuntimeEvent> {
@@ -429,12 +439,17 @@ actor WorkflowRuntime {
             if payload.forceRefresh, payload.provider.kind == .apple {
                 await AppleTTSProvider.invalidateVoiceCache()
             }
-            let provider = deps.makeTTSProvider(
+            guard let session = await sessionFactory.get(
+                TTSProvider.self,
                 kind: payload.provider.kind,
                 baseURL: payload.provider.baseURL,
                 keychainRef: payload.provider.keychainRef
-            )
-            let voices = try await provider.listVoices()
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve TTS provider")
+            }
+            let voices = try await session.withProvider { provider in
+                try await provider.listVoices()
+            }
             let languages = Self.extractLanguages(from: voices)
             continuation.yield(.ttsLanguagesListed(instanceId: payload.instanceId, languages: languages))
             continuation.yield(.ttsVoicesListed(instanceId: payload.instanceId, voices: voices))
@@ -558,14 +573,29 @@ actor WorkflowRuntime {
         continuation: AsyncStream<RuntimeEvent>.Continuation
     ) async {
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
-        let provider = deps.makeSTTProvider(
-            kind: payload.provider.kind,
-            baseURL: payload.provider.baseURL,
-            keychainRef: payload.provider.keychainRef
-        )
-        let support = await provider.loadModelSupport()
-        continuation.yield(.sttModelSupportLoaded(instanceId: payload.instanceId, support: support))
-        continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        do {
+            guard let session = await sessionFactory.get(
+                STTProvider.self,
+                kind: payload.provider.kind,
+                baseURL: payload.provider.baseURL,
+                keychainRef: payload.provider.keychainRef
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
+            }
+            let support = await session.withProvider { provider in
+                await provider.loadModelSupport()
+            }
+            continuation.yield(.sttModelSupportLoaded(instanceId: payload.instanceId, support: support))
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        } catch {
+            continuation.yield(
+                .error(
+                    instanceId: payload.instanceId,
+                    message: error.localizedDescription
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        }
     }
 
     private func handleApplySTTSelection(
@@ -619,23 +649,28 @@ actor WorkflowRuntime {
         continuation.yield(.sttDownloadStarted(instanceId: payload.instanceId))
 
         do {
-            let provider = deps.makeSTTProvider(
+            guard let session = await sessionFactory.get(
+                STTProvider.self,
                 kind: payload.provider.kind,
                 baseURL: payload.provider.baseURL,
                 keychainRef: payload.provider.keychainRef
-            )
-            let localPath = try await provider.download(
-                variant: payload.modelId,
-                useBackgroundSession: false,
-                onProgress: { fraction in
-                    continuation.yield(
-                        .sttDownloadProgress(
-                            instanceId: payload.instanceId,
-                            fraction: fraction
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
+            }
+            let localPath = try await session.withProvider { provider in
+                try await provider.download(
+                    variant: payload.modelId,
+                    useBackgroundSession: false,
+                    onProgress: { fraction in
+                        continuation.yield(
+                            .sttDownloadProgress(
+                                instanceId: payload.instanceId,
+                                fraction: fraction
+                            )
                         )
-                    )
-                }
-            )
+                    }
+                )
+            }
 
             await deps.installables.edit(
                 capability: .stt,

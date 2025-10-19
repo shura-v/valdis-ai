@@ -23,19 +23,21 @@ actor LLMSetupSession: LLMSetupSessioning {
         case none
     }
 
-    private let deps: AppDependencies
+    private let factory: SessionFactory
     private let logger = Logger(label: "Valdis.LLMSetupSession")
 
-    init(deps: AppDependencies) {
-        self.deps = deps
+    init(factory: SessionFactory) {
+        self.factory = factory
     }
 
     func listModels(descriptor: LLMProviderDescriptor) async throws -> [String] {
-        let provider = try resolveProvider(
+        let session = try await resolveSession(
             descriptor: descriptor,
             credentials: .keychain(descriptor.keychainRef)
         )
-        return try await provider.listModels()
+        return try await session.withProvider { provider in
+            try await provider.listModels()
+        }
     }
 
     func probeConnection(
@@ -43,33 +45,43 @@ actor LLMSetupSession: LLMSetupSessioning {
         secretOverride: String?
     ) async throws {
         let source = credentialSource(secret: secretOverride, keychainRef: descriptor.keychainRef)
-        let provider = try resolveProvider(
+        let session = try await resolveSession(
             descriptor: descriptor,
             credentials: source
         )
-        try await provider.probeConnection()
+        try await session.withProvider { provider in
+            try await provider.probeConnection()
+        }
     }
 
-    private func resolveProvider(
+    private func resolveSession(
         descriptor: LLMProviderDescriptor,
         credentials: CredentialSource
-    ) throws -> any LLMProvider {
+    ) async throws -> ProviderSession<any LLMProvider> {
         switch credentials {
         case .keychain(let ref):
-            let provider = try deps.makeLLMProvider(
+            guard let session = await factory.get(
+                LLMProvider.self,
                 kind: descriptor.kind,
                 baseURL: descriptor.baseURL,
-                keychainRef: ref
-            )
-            return provider
+                keychainRef: ref,
+                credentials: ""
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve provider for keychain reference \(ref)")
+            }
+            return session
 
         case .none:
-            let provider = try deps.makeLLMProvider(
+            guard let session = await factory.get(
+                LLMProvider.self,
                 kind: descriptor.kind,
                 baseURL: descriptor.baseURL,
-                keychainRef: ""
-            )
-            return provider
+                keychainRef: "",
+                credentials: ""
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve provider without credentials")
+            }
+            return session
 
         case .inline(let secret):
             logger.debug(
@@ -79,11 +91,16 @@ actor LLMSetupSession: LLMSetupSessioning {
                     "baseURL": .string(descriptor.baseURL)
                 ]
             )
-            return try deps.makeLLMProvider(
+            guard let session = await factory.get(
+                LLMProvider.self,
                 kind: descriptor.kind,
                 baseURL: descriptor.baseURL,
+                keychainRef: "",
                 credentials: secret
-            )
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve provider with inline credentials")
+            }
+            return session
         }
     }
 
