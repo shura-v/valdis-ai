@@ -33,13 +33,14 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private let agent: RealtimeAgent
+    private let agent: RealtimeAgent?
     private let deps: AppDependencies
     private let chatListService: ChatListService
     private let selection: SelectionContext
     private let settings: AppSettings
     private let log: Logger
     private let workflowManager: InferenceWorkflowManaging
+    private let historySyncEnabled: Bool
 
     private var conversationRepo: ConversationRepo { deps.conversations }
     private var messageRepo: MessageRepo { deps.messages }
@@ -52,7 +53,7 @@ final class ChatConversationService: ObservableObject {
     private var awaitingConversationCreation: Set<UUID> = []
 
     init(
-        agent: RealtimeAgent,
+        agent: RealtimeAgent?,
         deps: AppDependencies,
         chatListService: ChatListService,
         selection: SelectionContext,
@@ -66,6 +67,7 @@ final class ChatConversationService: ObservableObject {
         self.log = Logger(label: "ChatConversationService")
         self.currentConversationId = settings.activeConversationId
         self.workflowManager = workflowManager
+        self.historySyncEnabled = agent?.historySyncEnabled ?? false
     }
 
     func setConversationId(_ id: UUID?) {
@@ -75,7 +77,12 @@ final class ChatConversationService: ObservableObject {
         currentConversationId = id
         pendingHistoryRequest = nil
         shouldFlushBufferAfterHistory = false
-        
+
+        guard historySyncEnabled else {
+            state = .idle
+            return
+        }
+
         if let id {
             state = .loading
             subscribe(to: id, after: nil)
@@ -118,8 +125,10 @@ final class ChatConversationService: ObservableObject {
                 log.error("Failed to create conversation \(newConversationId): \(String(describing: error))")
                 return
             }
-            awaitingConversationCreation.insert(newConversationId)
-            sendConversationCreate(conversationId: newConversationId)
+            if historySyncEnabled {
+                awaitingConversationCreation.insert(newConversationId)
+                sendConversationCreate(conversationId: newConversationId)
+            }
         }
 
         guard let conversationId = targetConversationId else { return }
@@ -153,7 +162,7 @@ final class ChatConversationService: ObservableObject {
             guard let self else { return }
 
             let requiresConnection = await self.workflowManager.requiresConnection()
-            let isConnected = await MainActor.run { self.agent.connectionState == .connected }
+            let isConnected = await MainActor.run { self.agent?.connectionState == .connected }
 
             if requiresConnection && isConnected == false {
                 return
@@ -169,7 +178,13 @@ final class ChatConversationService: ObservableObject {
     }
 
     func requestHistoryForCurrentConversation(shouldFlush: Bool) {
-        guard agent.connectionState == .connected else {
+        guard historySyncEnabled else {
+            if shouldFlush {
+                flushBufferedMessages()
+            }
+            return
+        }
+        guard agent?.connectionState == .connected else {
             if shouldFlush {
                 flushBufferedMessages()
             }
@@ -198,6 +213,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func requestHistory(for conversationId: UUID, since seq: Int? = nil) {
+        guard historySyncEnabled else { return }
         let requestId = UUID()
         pendingHistoryRequest = PendingHistoryRequest(id: requestId, conversationId: conversationId, fromSeq: seq)
         let event = ConversationHistoryRequestEvent(
@@ -205,7 +221,7 @@ final class ChatConversationService: ObservableObject {
             conversation_id: conversationId,
             since_seq: seq
         )
-        agent.send(event: event)
+        agent?.send(event: event)
     }
 
     private func storeBufferedMessage(_ message: ProviderResponseCreateEvent.Message, conversationId: UUID) {
@@ -218,9 +234,10 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func sendConversationCreate(conversationId: UUID) {
-        guard agent.connectionState == .connected else { return }
+        guard historySyncEnabled else { return }
+        guard agent?.connectionState == .connected else { return }
         let event = ConversationCreateEvent(conversation_id: conversationId)
-        agent.send(event: event)
+        agent?.send(event: event)
     }
 
     private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
@@ -228,7 +245,7 @@ final class ChatConversationService: ObservableObject {
             guard let self else { return }
 
             let requiresConnection = await self.workflowManager.requiresConnection()
-            let isConnected = await MainActor.run { self.agent.connectionState == .connected }
+            let isConnected = await MainActor.run { self.agent?.connectionState == .connected }
 
             if requiresConnection && isConnected == false {
                 return
@@ -304,12 +321,14 @@ final class ChatConversationService: ObservableObject {
     }
 
     func handleAgentOpened() {
-        guard agent.connectionState == .connected else { return }
-        for conversationId in awaitingConversationCreation {
-            sendConversationCreate(conversationId: conversationId)
+        guard agent?.connectionState == .connected else { return }
+        if historySyncEnabled {
+            for conversationId in awaitingConversationCreation {
+                sendConversationCreate(conversationId: conversationId)
+            }
+            startPrimarySyncIfNeeded()
+            requestHistoryForCurrentConversation(shouldFlush: true)
         }
-        startPrimarySyncIfNeeded()
-        requestHistoryForCurrentConversation(shouldFlush: true)
         flushBufferedMessages()
     }
 
@@ -317,23 +336,28 @@ final class ChatConversationService: ObservableObject {
         state = .idle
         pendingHistoryRequest = nil
         shouldFlushBufferAfterHistory = false
-        chatListService.resetForDisconnect()
+        if historySyncEnabled {
+            chatListService.resetForDisconnect()
+        }
         hasRequestedPrimarySync = false
     }
 
     private func subscribe(to conversationId: UUID, after seq: Int?) {
+        guard historySyncEnabled else { return }
         sendConversationSubscribe(conversationId: conversationId, after: seq)
     }
 
     private func sendConversationSubscribe(conversationId: UUID?, after: Int?) {
+        guard historySyncEnabled else { return }
         let event = ConversationSubscribeEvent(
             conversation_id: conversationId,
             after_seq: after
         )
-        agent.send(event: event)
+        agent?.send(event: event)
     }
 
     func handleAgentEvent(_ event: RealtimeEvent) {
+        guard historySyncEnabled else { return }
         switch type(of: event).eventType {
         case .conversationCreated:
             guard let created = event as? ConversationCreatedEvent else { return }
@@ -490,6 +514,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func startPrimarySyncIfNeeded() {
+        guard historySyncEnabled else { return }
         guard hasRequestedPrimarySync == false else { return }
         hasRequestedPrimarySync = true
         chatListService.loadConversationListIfNeeded()

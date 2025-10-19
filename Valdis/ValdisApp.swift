@@ -23,7 +23,6 @@ struct ValdisApp: App {
     @StateObject private var composerStore: ChatConversationService.ComposerStore
     @StateObject private var chatListService: ChatListService
     @StateObject private var chatConversationService: ChatConversationService
-    @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
@@ -77,9 +76,6 @@ struct ValdisApp: App {
             let appDeps = AppDependencies(container: modelContainer, appSettings: AppSettings.shared)
             _deps = StateObject(wrappedValue: appDeps)
 
-            let realtimeAgent = RealtimeAgent()
-            _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
-
             let connectionContext = RealtimeServerConnectionContext()
             _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
@@ -102,7 +98,8 @@ struct ValdisApp: App {
             _composerStore = StateObject(wrappedValue: composerStore)
 
             let chatListService = ChatListService(
-                agent: realtimeAgent
+                agent: nil,
+                deps: appDeps
             )
             _chatListService = StateObject(wrappedValue: chatListService)
 
@@ -134,7 +131,7 @@ struct ValdisApp: App {
             
             let workflowManager = InferenceWorkflowManager(
                 settings: appDeps.settings,
-                realtimeFactory: { ServerBackedInferenceEntryPoint(sender: realtimeAgent) },
+                realtimeFactory: { ServerBackedInferenceEntryPoint(settings: appDeps.settings) },
                 localFactory: {
                     LocalInferenceEntryPoint(
                         runner: inferenceWorkflowRunner,
@@ -148,7 +145,7 @@ struct ValdisApp: App {
             )
 
             let chatConversationService = ChatConversationService(
-                agent: realtimeAgent,
+                agent: nil,
                 deps: appDeps,
                 chatListService: chatListService,
                 selection: selection,
@@ -159,7 +156,7 @@ struct ValdisApp: App {
             let environmentCoordinator = AppEnvironmentCoordinator(
                 realtimeServerManager: realtimeServer,
                 connectionContext: connectionContext,
-                realtimeAgent: realtimeAgent
+                realtimeAgent: nil
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
 
@@ -254,10 +251,15 @@ struct ValdisApp: App {
     private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
         RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer) {
             SelectionContextProvider(bootstrapper: environmentCoordinator.selectionBootstrapper) {
-                RealtimeAgentConnector(coordinator: environmentCoordinator.realtimeAgentConnector) {
-                    RealtimeAgentEventBridge(coordinator: environmentCoordinator.realtimeAgentEventBridge) {
-                        content
+                if let connector = environmentCoordinator.realtimeAgentConnector,
+                   let bridge = environmentCoordinator.realtimeAgentEventBridge {
+                    RealtimeAgentConnector(coordinator: connector) {
+                        RealtimeAgentEventBridge(coordinator: bridge) {
+                            content
+                        }
                     }
+                } else {
+                    content
                 }
             }
         }
@@ -272,7 +274,6 @@ struct ValdisApp: App {
         .environmentObject(llmProviderSelectionStore)
         .environmentObject(serverBackedProviderSetupStore)
         .environmentObject(capabilitySelectionStore)
-        .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)
         .environmentObject(setupPresentation)
     }

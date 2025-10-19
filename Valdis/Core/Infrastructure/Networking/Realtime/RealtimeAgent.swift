@@ -45,6 +45,7 @@ final class RealtimeAgent: NSObject, ObservableObject {
     private var closeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     private let log = Logger(label: "RealtimeAgent")
+    let historySyncEnabled: Bool
 
     private struct AckWaiter {
         let id: UUID
@@ -54,7 +55,8 @@ final class RealtimeAgent: NSObject, ObservableObject {
     }
     private var ackWaiters: [UUID: AckWaiter] = [:]
 
-    override init() {
+    init(historySyncEnabled: Bool = false) {
+        self.historySyncEnabled = historySyncEnabled
         super.init()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
@@ -109,14 +111,21 @@ final class RealtimeAgent: NSObject, ObservableObject {
     }
 
     func send(event: RealtimeEvent) {
+        let eventType = type(of: event).eventType
+        if shouldSuppressHistoryEvent(for: eventType) {
+            log.debug(
+                "Suppressing outbound history event (sync disabled)",
+                metadata: ["event": .string(eventType.rawValue)]
+            )
+            return
+        }
         do {
-            let eventType = eventTypeName(for: event)
             let text = try RealtimeEventCodec.encodeString(event)
-            log.debug("Sending event: \(eventType) -> \(text)")
+            log.debug("Sending event: \(eventType.rawValue) -> \(text)")
             task?.send(.string(text)) { [log, eventType] error in
                 if let error {
                     log.error(
-                        "Failed to send event \(eventType): \(error.localizedDescription)"
+                        "Failed to send event \(eventType.rawValue): \(error.localizedDescription)"
                     )
                 }
             }
@@ -485,6 +494,14 @@ final class RealtimeAgent: NSObject, ObservableObject {
     }
 
     private func dispatch(event: RealtimeEvent) {
+        let eventType = type(of: event).eventType
+        if shouldSuppressHistoryEvent(for: eventType) {
+            log.debug(
+                "Dropping inbound history event (sync disabled)",
+                metadata: ["event": .string(eventType.rawValue)]
+            )
+            return
+        }
         for continuation in eventContinuations.values {
             _ = continuation.yield(event)
         }
@@ -500,6 +517,11 @@ final class RealtimeAgent: NSObject, ObservableObject {
         for continuation in closeContinuations.values {
             _ = continuation.yield(())
         }
+    }
+
+    private func shouldSuppressHistoryEvent(for eventType: RealtimeEventType) -> Bool {
+        guard historySyncEnabled == false else { return false }
+        return eventType.rawValue.hasPrefix("conversation.")
     }
 }
 

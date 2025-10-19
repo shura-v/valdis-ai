@@ -7,12 +7,17 @@
 
 import Combine
 import Foundation
+import Logging
 
 @MainActor
 final class ChatListService: ObservableObject {
-    // NOTE: Сервис пока напрямую владеет RealtimeAgent. После появления ConversationDirectoryClient
-    // он станет зависеть от него, чтобы поддерживать альтернативные транспорты (iCloud, peer-to-peer, оффлайн).
-    private let agent: RealtimeAgent
+    // NOTE: Сервис пока напрямую владеет (опциональным) RealtimeAgent. После появления
+    // ConversationDirectoryClient он станет зависеть от него, чтобы поддерживать альтернативные
+    // транспорты (iCloud, peer-to-peer, оффлайн).
+    private let agent: RealtimeAgent?
+    private let deps: AppDependencies
+    private let historySyncEnabled: Bool
+    private let log = Logger(label: "ChatListService")
     private var pendingConversationListRequestId: UUID?
     private var shouldRequestConversationListOnConnect = false
     private var conversationListTimeoutTask: Task<Void, Never>?
@@ -20,17 +25,31 @@ final class ChatListService: ObservableObject {
 
     @Published private(set) var state: State = .idle
 
-    init(agent: RealtimeAgent) {
+    init(agent: RealtimeAgent?, deps: AppDependencies) {
         self.agent = agent
+        self.deps = deps
+        self.historySyncEnabled = agent?.historySyncEnabled ?? false
+        if historySyncEnabled == false {
+            hasLoadedConversationList = true
+        }
     }
 
     func loadConversationListIfNeeded() {
+        guard historySyncEnabled else {
+            hasLoadedConversationList = true
+            state = .idle
+            return
+        }
         guard pendingConversationListRequestId == nil else { return }
         guard hasLoadedConversationList == false else { return }
         requestConversationListOrDefer()
     }
 
     func reloadConversationList() {
+        guard historySyncEnabled else {
+            state = .idle
+            return
+        }
         guard pendingConversationListRequestId == nil else { return }
         hasLoadedConversationList = false
         requestConversationListOrDefer(forceLoadingState: true)
@@ -45,16 +64,61 @@ final class ChatListService: ObservableObject {
             normalized = nil
         }
 
+        guard historySyncEnabled else {
+            Task(priority: .utility) { [weak self, deps, log, conversationId, normalized] in
+                do {
+                    _ = try await deps.conversations.rename(conversationId, title: normalized)
+                } catch {
+                    log.error(
+                        "Failed to rename conversation",
+                        metadata: [
+                            "conversationId": .string(conversationId.uuidString),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                    await MainActor.run {
+                        self?.state = .error("Failed to rename conversation.")
+                    }
+                }
+            }
+            return
+        }
+
         let event = ConversationRenameRequestEvent(conversation_id: conversationId, title: normalized)
-        agent.send(event: event)
+        agent?.send(event: event)
     }
 
     func deleteConversation(_ conversationId: UUID) {
+        guard historySyncEnabled else {
+            Task(priority: .utility) { [weak self, deps, log, conversationId] in
+                do {
+                    _ = try await deps.conversations.delete(conversationId)
+                    try await deps.messages.deleteConversation(conversationId)
+                } catch {
+                    log.error(
+                        "Failed to delete conversation",
+                        metadata: [
+                            "conversationId": .string(conversationId.uuidString),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                    await MainActor.run {
+                        self?.state = .error("Failed to delete conversation.")
+                    }
+                }
+            }
+            return
+        }
+
         let event = ConversationDeleteRequestEvent(conversation_id: conversationId)
-        agent.send(event: event)
+        agent?.send(event: event)
     }
 
     func resetForDisconnect() {
+        guard historySyncEnabled else {
+            state = .idle
+            return
+        }
         pendingConversationListRequestId = nil
         shouldRequestConversationListOnConnect = false
         hasLoadedConversationList = false
@@ -63,7 +127,8 @@ final class ChatListService: ObservableObject {
     }
 
     func handleAgentOpened() {
-        guard agent.connectionState == .connected else { return }
+        guard historySyncEnabled else { return }
+        guard agent?.connectionState == .connected else { return }
         if pendingConversationListRequestId == nil,
            (hasLoadedConversationList == false || shouldRequestConversationListOnConnect) {
             requestConversationList()
@@ -71,6 +136,7 @@ final class ChatListService: ObservableObject {
     }
 
     func handleConversationListResponse(_ result: ConversationListResponseEvent) {
+        guard historySyncEnabled else { return }
         guard result.request_id == pendingConversationListRequestId else { return }
         pendingConversationListRequestId = nil
         hasLoadedConversationList = true
@@ -79,18 +145,21 @@ final class ChatListService: ObservableObject {
     }
 
     func handleConversationCreated(_ event: ConversationCreatedEvent) {
+        guard historySyncEnabled else { return }
         if event.conversation == nil, hasLoadedConversationList {
             reloadConversationList()
         }
     }
 
     func handleConversationDeleted(_ id: UUID) {
+        guard historySyncEnabled else { return }
         if hasLoadedConversationList == false {
             return
         }
     }
 
     func handleConversationListError(_ error: ErrorEvent) -> Bool {
+        guard historySyncEnabled else { return false }
         guard let requestIdString = error.error.details["request_id"],
               let requestId = UUID(uuidString: requestIdString),
               requestId == pendingConversationListRequestId,
@@ -105,7 +174,8 @@ final class ChatListService: ObservableObject {
     }
 
     private func requestConversationListOrDefer(forceLoadingState: Bool = false) {
-        guard agent.connectionState == .connected else {
+        guard historySyncEnabled else { return }
+        guard agent?.connectionState == .connected else {
             shouldRequestConversationListOnConnect = true
             if forceLoadingState || state == .idle {
                 state = .loading
@@ -116,16 +186,18 @@ final class ChatListService: ObservableObject {
     }
 
     private func requestConversationList() {
+        guard historySyncEnabled else { return }
         shouldRequestConversationListOnConnect = false
         state = .loading
         let requestId = UUID()
         pendingConversationListRequestId = requestId
         scheduleConversationListTimeout(for: requestId)
         let event = ConversationListRequestEvent(request_id: requestId)
-        agent.send(event: event)
+        agent?.send(event: event)
     }
 
     private func scheduleConversationListTimeout(for requestId: UUID) {
+        guard historySyncEnabled else { return }
         conversationListTimeoutTask?.cancel()
         conversationListTimeoutTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)

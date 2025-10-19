@@ -23,6 +23,8 @@ Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) encapsulate all transpor
 
 Realtime history (new chats, incoming messages, status updates) still relies on a long-lived listener, but that listener no longer writes directly to persistence. Instead, it translates each realtime event into an `AppIntent` and queues it through `WorkflowRuntime`, keeping the runtime the single writer while allowing history updates to trigger follow-up work in the active graph.
 
+> **Current state:** `RealtimeAgent` now exposes a `historySyncEnabled` flag that defaults to `false`, suppressing every `conversation.*` payload until the dedicated history runtime arrives. `ChatConversationService` and `ChatListService` short-circuit their realtime code paths when the flag is disabled, using the local repositories to create, rename, and delete conversations so that history remains fully local while we stabilise the workflow runtime. The application no longer instantiates a long-lived `RealtimeAgent`; instead, realtime senders are created on demand (for example, by `ServerBackedInferenceEntryPoint`) so the workflow runtime remains isolated from the yet-to-be-designed history sync loop.
+
 Existing services such as `ChatConversationService` already manage subscriptions via `RealtimeAgent`. By hardening them into a dedicated history runtime we gain:
 
 - **Single-writer integrity** – every mutation travels through `WorkflowRuntime`, whether it originates from user interaction or from the server’s realtime feed.

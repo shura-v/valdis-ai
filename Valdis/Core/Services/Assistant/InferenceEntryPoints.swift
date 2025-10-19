@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Logging
 
 protocol ProviderResponseDispatching: Sendable {
     var requiresConnection: Bool { get }
@@ -20,17 +21,45 @@ protocol RealtimeEventSending: AnyObject, Sendable {
 extension RealtimeAgent: RealtimeEventSending {}
 
 final class ServerBackedInferenceEntryPoint: ProviderResponseDispatching {
-    private let sender: RealtimeEventSending
+    private enum Constants {
+        static let connectionTimeout: TimeInterval = 10
+    }
 
-    init(sender: RealtimeEventSending) {
-        self.sender = sender
+    private let settings: AppSettings
+    private let logger = Logger(label: "ServerBackedInferenceEntryPoint")
+
+    init(settings: AppSettings) {
+        self.settings = settings
     }
 
     var requiresConnection: Bool { true }
 
     func submit(event: ProviderResponseCreateEvent) async {
-        await MainActor.run { [sender] in
-            sender.send(event: event)
+        let isUsingLocal = await MainActor.run { settings.isUsingLocalRealtimeServer }
+        guard isUsingLocal == false else {
+            logger.debug("Skipping server-backed submission while local realtime server is active")
+            return
+        }
+
+        guard let url = await MainActor.run({ settings.realtimeWebSocketURL }) else {
+            logger.error("Cannot submit provider response: realtime endpoint is missing")
+            return
+        }
+
+        let agent = await MainActor.run { RealtimeAgent() }
+        await MainActor.run { agent.connect(url: url) }
+        defer {
+            Task { @MainActor in agent.disconnect() }
+        }
+
+        let connected = await agent.waitUntilConnected(timeout: Constants.connectionTimeout)
+        guard connected else {
+            logger.error("Failed to connect realtime agent for server-backed inference")
+            return
+        }
+
+        await MainActor.run {
+            agent.send(event: event)
         }
     }
 }
