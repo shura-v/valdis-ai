@@ -148,7 +148,7 @@ struct LLMProviderSetupView: View {
             return ServerBackedProviderSetupFeature.InitialPayload(
                 instanceId: providerData.id,
                 host: endpoint?.host ?? providerData.baseURL,
-                port: endpoint?.port,
+                port: endpoint?.port ?? ServerBackedProviderSetupFeature.defaultPort,
                 isPersisted: providerData.baseURL.nonEmpty != nil
             )
         }
