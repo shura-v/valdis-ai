@@ -99,92 +99,43 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         if let override = llmProviderFactoryOverride {
             return try override(instance)
         }
-        return try ProviderFactory.makeLLM(
+        let descriptor = ProviderDescriptor(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
+        return try makeLLMProvider(descriptor: descriptor)
     }
 
-    func makeLLMProvider(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = "",
-        credentials: String = ""
-    ) throws -> any LLMProvider {
-        if credentials.isEmpty {
-            return try ProviderFactory.makeLLM(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return try ProviderFactory.makeLLM(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
+    func makeLLMProvider(descriptor: ProviderDescriptor) throws -> any LLMProvider {
+        try ProviderFactory.makeLLM(descriptor: descriptor)
     }
 
     // MARK: - STT Provider
     func makeSTTProvider(for instance: ProviderInstance) -> any STTProvider {
-        makeSTTProvider(
+        let descriptor = ProviderDescriptor(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
+        return makeSTTProvider(descriptor: descriptor)
     }
 
-    func makeSTTProvider(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = "",
-        credentials: String = ""
-    ) -> any STTProvider {
-        if credentials.isEmpty {
-            return try! ProviderFactory.makeSTT(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return try! ProviderFactory.makeSTT(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
+    func makeSTTProvider(descriptor: ProviderDescriptor) -> any STTProvider {
+        try! ProviderFactory.makeSTT(descriptor: descriptor)
     }
 
     func makeTTSProvider(for instance: ProviderInstance) -> any TTSProvider {
-        makeTTSProvider(
+        let descriptor = ProviderDescriptor(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef,
-            credentials: ""
+            keychainRef: instance.keychainRef
         )
+        return makeTTSProvider(descriptor: descriptor)
     }
 
-    func makeTTSProvider(
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = "",
-        credentials: String = ""
-    ) -> any TTSProvider {
-        if credentials.isEmpty {
-            return try! ProviderFactory.makeTTS(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return try! ProviderFactory.makeTTS(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
+    func makeTTSProvider(descriptor: ProviderDescriptor) -> any TTSProvider {
+        try! ProviderFactory.makeTTS(descriptor: descriptor)
     }
 
     @MainActor

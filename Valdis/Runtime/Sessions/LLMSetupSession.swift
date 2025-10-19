@@ -54,30 +54,27 @@ actor LLMSetupSession: LLMSetupSessioning {
         descriptor: LLMProviderDescriptor,
         credentials: CredentialSource
     ) async throws -> ProviderSession<any LLMProvider> {
+        let providerDescriptor: ProviderDescriptor
+        let failureMessage: String
+
         switch credentials {
         case .keychain(let ref):
-            guard let session = await factory.get(
-                LLMProvider.self,
+            providerDescriptor = ProviderDescriptor(
                 kind: descriptor.kind,
                 baseURL: descriptor.baseURL,
                 keychainRef: ref,
-                credentials: ""
-            ) else {
-                throw SessionFactoryError.providerUnavailable("Unable to resolve provider for keychain reference \(ref)")
-            }
-            return session
+                credentials: nil
+            )
+            failureMessage = "Unable to resolve provider for keychain reference \(ref)"
 
         case .none:
-            guard let session = await factory.get(
-                LLMProvider.self,
+            providerDescriptor = ProviderDescriptor(
                 kind: descriptor.kind,
                 baseURL: descriptor.baseURL,
                 keychainRef: "",
-                credentials: ""
-            ) else {
-                throw SessionFactoryError.providerUnavailable("Unable to resolve provider without credentials")
-            }
-            return session
+                credentials: nil
+            )
+            failureMessage = "Unable to resolve provider without credentials"
 
         case .inline(let secret):
             logger.debug(
@@ -87,17 +84,22 @@ actor LLMSetupSession: LLMSetupSessioning {
                     "baseURL": .string(descriptor.baseURL)
                 ]
             )
-            guard let session = await factory.get(
-                LLMProvider.self,
+            providerDescriptor = ProviderDescriptor(
                 kind: descriptor.kind,
                 baseURL: descriptor.baseURL,
                 keychainRef: "",
                 credentials: secret
-            ) else {
-                throw SessionFactoryError.providerUnavailable("Unable to resolve provider with inline credentials")
-            }
-            return session
+            )
+            failureMessage = "Unable to resolve provider with inline credentials"
         }
+
+        guard let session = await factory.get(
+            LLMProvider.self,
+            descriptor: providerDescriptor
+        ) else {
+            throw SessionFactoryError.providerUnavailable(failureMessage)
+        }
+        return session
     }
 
     private func credentialSource(secret: String?, keychainRef: String) -> CredentialSource {

@@ -118,12 +118,16 @@ actor SessionFactory {
             return nil
         }
 
-        guard let provider: T = instantiate(
-            capability: capabilityKind,
+        let descriptor = ProviderDescriptor(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,
-            credentials: ""
+            credentials: nil
+        )
+
+        guard let provider: T = instantiate(
+            capability: capabilityKind,
+            descriptor: descriptor
         ) else {
             return nil
         }
@@ -141,10 +145,7 @@ actor SessionFactory {
 
     func get<T>(
         _ capability: T.Type,
-        kind: ProviderKind,
-        baseURL: String = "",
-        keychainRef: String = "",
-        credentials: String = ""
+        descriptor: ProviderDescriptor
     ) async -> ProviderSession<T>? {
         guard let capabilityKind = capability(for: capability) else {
             logger.error(
@@ -156,19 +157,16 @@ actor SessionFactory {
 
         guard let provider: T = instantiate(
             capability: capabilityKind,
-            kind: kind,
-            baseURL: baseURL,
-            keychainRef: keychainRef,
-            credentials: credentials
+            descriptor: descriptor
         ) else {
             return nil
         }
 
         let context = ProviderSessionContext(
             capability: capabilityKind,
-            providerKind: kind,
-            baseURL: baseURL,
-            keychainRef: keychainRef,
+            providerKind: descriptor.kind,
+            baseURL: descriptor.baseURL,
+            keychainRef: descriptor.keychainRef,
             instanceId: nil,
             selection: nil
         )
@@ -177,19 +175,13 @@ actor SessionFactory {
 
     private func instantiate<T>(
         capability: Capability,
-        kind: ProviderKind,
-        baseURL: String,
-        keychainRef: String,
-        credentials: String
+        descriptor: ProviderDescriptor
     ) -> T? {
         do {
             switch capability {
             case .llm:
                 guard let provider = try buildLLM(
-                    kind: kind,
-                    baseURL: baseURL,
-                    keychainRef: keychainRef,
-                    credentials: credentials
+                    descriptor: descriptor
                 ) as? T else {
                     logger.error(
                         "Resolved LLM provider does not match requested type",
@@ -201,10 +193,7 @@ actor SessionFactory {
 
             case .stt:
                 guard let provider = try buildSTT(
-                    kind: kind,
-                    baseURL: baseURL,
-                    keychainRef: keychainRef,
-                    credentials: credentials
+                    descriptor: descriptor
                 ) as? T else {
                     logger.error(
                         "Resolved STT provider does not match requested type",
@@ -216,10 +205,7 @@ actor SessionFactory {
 
             case .tts:
                 guard let provider = try buildTTS(
-                    kind: kind,
-                    baseURL: baseURL,
-                    keychainRef: keychainRef,
-                    credentials: credentials
+                    descriptor: descriptor
                 ) as? T else {
                     logger.error(
                         "Resolved TTS provider does not match requested type",
@@ -234,8 +220,8 @@ actor SessionFactory {
                 "Failed to instantiate provider",
                 metadata: [
                     "capability": .string(capability.rawValue),
-                    "kind": .string(kind.rawValue),
-                    "baseURL": .string(baseURL),
+                    "kind": .string(descriptor.kind.rawValue),
+                    "baseURL": .string(descriptor.baseURL),
                     "error": .string(error.localizedDescription)
                 ]
             )
@@ -244,66 +230,21 @@ actor SessionFactory {
     }
 
     private func buildLLM(
-        kind: ProviderKind,
-        baseURL: String,
-        keychainRef: String,
-        credentials: String
+        descriptor: ProviderDescriptor
     ) throws -> any LLMProvider {
-        if credentials.isEmpty {
-            return try deps.makeLLMProvider(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return try deps.makeLLMProvider(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
+        try deps.makeLLMProvider(descriptor: descriptor)
     }
 
     private func buildSTT(
-        kind: ProviderKind,
-        baseURL: String,
-        keychainRef: String,
-        credentials: String
+        descriptor: ProviderDescriptor
     ) throws -> any STTProvider {
-        if credentials.isEmpty {
-            return deps.makeSTTProvider(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return deps.makeSTTProvider(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
+        deps.makeSTTProvider(descriptor: descriptor)
     }
 
     private func buildTTS(
-        kind: ProviderKind,
-        baseURL: String,
-        keychainRef: String,
-        credentials: String
+        descriptor: ProviderDescriptor
     ) throws -> any TTSProvider {
-        if credentials.isEmpty {
-            return deps.makeTTSProvider(
-                kind: kind,
-                baseURL: baseURL,
-                keychainRef: keychainRef
-            )
-        } else {
-            return deps.makeTTSProvider(
-                kind: kind,
-                baseURL: baseURL,
-                credentials: credentials
-            )
-        }
+        deps.makeTTSProvider(descriptor: descriptor)
     }
 
     private func capability(for type: Any.Type) -> Capability? {
