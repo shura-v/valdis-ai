@@ -173,7 +173,7 @@ struct WhisperSetupView: View {
     }
 
     var footerContent: some View {
-        SetupFooterView {
+        return SetupFooterView {
             SetupFooterText(
                 "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
             )

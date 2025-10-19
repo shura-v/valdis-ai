@@ -115,49 +115,21 @@ private extension CapabilitySetupView {
 private extension CapabilitySetupView {
     @ViewBuilder
     func providerSetupSection(viewStore: ViewStore<CapabilitySetupFeature.State, CapabilitySetupFeature.Action>) -> some View {
-        let modeStore = store.scope(state: \.mode, action: \.mode)
-
-        SwitchStore(modeStore) {
-            CaseLet(state: /CapabilitySetupFeature.State.Mode.none) { _ in
-                Text("Select a provider to configure")
-                    .foregroundStyle(.secondary)
+        if let ollamaStore = store.scope(state: \.mode.ollama, action: \.mode.ollama) {
+            OllamaSetupView(store: ollamaStore)
+        } else if let serverBackedStore = store.scope(state: \.mode.serverBacked, action: \.mode.serverBacked) {
+            ServerBackedSetupView(store: serverBackedStore)
+        } else if let appleStore = store.scope(state: \.mode.apple, action: \.mode.apple) {
+            WithViewStore(appleStore, observe: \.isValid) { innerViewStore in
+                AppleProviderSection(isConfigured: innerViewStore.state)
             }
-
-            CaseLet(
-                state: /CapabilitySetupFeature.State.Mode.ollama,
-                action: CapabilitySetupFeature.ModeAction.ollama,
-                then: { store in
-                    OllamaSetupView(store: store)
-                }
-            )
-
-            CaseLet(
-                state: /CapabilitySetupFeature.State.Mode.serverBacked,
-                action: CapabilitySetupFeature.ModeAction.serverBacked,
-                then: { store in
-                    ServerBackedSetupView(store: store)
-                }
-            )
-
-            CaseLet(
-                state: /CapabilitySetupFeature.State.Mode.apple,
-                action: CapabilitySetupFeature.ModeAction.apple,
-                then: { store in
-                    WithViewStore(store, observe: \.isValid) { innerViewStore in
-                        AppleProviderSection(isConfigured: innerViewStore.state)
-                    }
-                }
-            )
-
-            CaseLet(
-                state: /CapabilitySetupFeature.State.Mode.whisper,
-                action: CapabilitySetupFeature.ModeAction.whisper,
-                then: { store in
-                    WithViewStore(store, observe: \.isValid) { innerViewStore in
-                        WhisperProviderSection(isConfigured: innerViewStore.state)
-                    }
-                }
-            )
+        } else if let whisperStore = store.scope(state: \.mode.whisper, action: \.mode.whisper) {
+            WithViewStore(whisperStore, observe: \.isValid) { innerViewStore in
+                WhisperProviderSection(isConfigured: innerViewStore.state)
+            }
+        } else {
+            Text("Select a provider to configure")
+                .foregroundStyle(.secondary)
         }
     }
 }
