@@ -21,14 +21,15 @@ Providers (`LLMProvider`, `STTProvider`, `TTSProvider`) encapsulate all transpor
 
 ## History synchronisation
 
-Realtime history (new chats, incoming messages, status updates) requires a separate long-lived runtime that keeps listening to the server and hydrates the same repositories that `WorkflowRuntime` writes to. Existing services such as `ChatConversationService` already maintain those subscriptions via `RealtimeAgent`; formalising them as a dedicated history runtime lets us keep workflow execution and history synchronisation isolated while sharing the data store. 【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L15-L214】
+Realtime history (new chats, incoming messages, status updates) still relies on a long-lived listener, but that listener no longer writes directly to persistence. Instead, it translates each realtime event into an `AppIntent` and queues it through `WorkflowRuntime`, keeping the runtime the single writer while allowing history updates to trigger follow-up work in the active graph.
 
-The two runtimes therefore collaborate through shared repositories:
+Existing services such as `ChatConversationService` already manage subscriptions via `RealtimeAgent`. By hardening them into a dedicated history runtime we gain:
 
-- The history runtime keeps the cache fresh by ingesting server events.
-- `WorkflowRuntime` produces deterministic writes when the user initiates work (creating conversations, streaming responses, updating selections).
+- **Single-writer integrity** – every mutation travels through `WorkflowRuntime`, whether it originates from user interaction or from the server’s realtime feed.
+- **Graph awareness** – history events become intents; when a new message arrives, the runtime can wake the corresponding workflow (or LangGraph run in the future) with full context instead of merely patching the cache.
+- **Separation of concerns** – the history runtime listens and queues intents, while `WorkflowRuntime` owns ordering, persistence, and event emission back to features.
 
-Both layers only ever talk to persistence through `AppDependencies`, so they can coexist without leaking implementation details into TCA features.
+Both runtimes communicate exclusively through intents and `AppDependencies`, so they can collaborate without leaking implementation details into TCA features.
 
 ## Roadmap
 
