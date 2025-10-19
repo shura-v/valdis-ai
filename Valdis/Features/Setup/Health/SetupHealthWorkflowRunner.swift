@@ -17,13 +17,11 @@ final class SetupHealthWorkflowRunner {
 
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let realtimeAgent: RealtimeAgent
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
-    init(deps: AppDependencies, selection: SelectionContext, realtimeAgent: RealtimeAgent) {
+    init(deps: AppDependencies, selection: SelectionContext) {
         self.deps = deps
         self.selection = selection
-        self.realtimeAgent = realtimeAgent
     }
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
@@ -166,10 +164,6 @@ final class SetupHealthWorkflowRunner {
     private func checkProvider() async -> Result<Void, Error> {
         guard selection.llmProvider != nil else {
             return .failure(RunnerError(message: "No LLM provider selected"))
-        }
-        let isConnected = await realtimeAgent.waitUntilConnected(timeout: 5)
-        guard isConnected else {
-            return .failure(RunnerError(message: "Realtime agent is not connected yet"))
         }
         do {
             _ = try await fetchCurrentModels()
