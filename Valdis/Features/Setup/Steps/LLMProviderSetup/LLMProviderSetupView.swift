@@ -144,14 +144,12 @@ struct LLMProviderSetupView: View {
         viewStore: ViewStore<ServerBackedProviderSetupFeature.State, ServerBackedProviderSetupFeature.Action>
     ) async {
         let payload = await MainActor.run { () -> ServerBackedProviderSetupFeature.InitialPayload in
-            let host = deps.settings.realtimeRemoteServerHost
-            let port = deps.settings.realtimeRemoteServerPort
-            let isUsingLocal = deps.settings.isUsingLocalRealtimeServer
+            let endpoint = ServerBackedEndpoint(rawValue: providerData.baseURL)
             return ServerBackedProviderSetupFeature.InitialPayload(
                 instanceId: providerData.id,
-                host: host,
-                port: port,
-                isUsingLocalServer: isUsingLocal
+                host: endpoint?.host ?? providerData.baseURL,
+                port: endpoint?.port ?? ServerBackedProviderSetupFeature.defaultPort,
+                isPersisted: providerData.baseURL.nonEmpty != nil
             )
         }
 
