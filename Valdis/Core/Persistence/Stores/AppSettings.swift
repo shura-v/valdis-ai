@@ -65,11 +65,11 @@ final class AppSettings {
 
         self.realtimeLocalServerPort =
             defaults.get(Int.self, forKey: .realtimeLocalServerPort)
-            ?? ProviderDefaults.Transport.Realtime.defaultPort
+            ?? ProviderDefaults.LLM.ServerBacked.defaultPort
         self.realtimeRemoteServerHost = defaults.get(String.self, forKey: .realtimeRemoteServerHost) ?? ""
         self.realtimeRemoteServerPort =
             defaults.get(Int.self, forKey: .realtimeRemoteServerPort)
-            ?? ProviderDefaults.Transport.Realtime.defaultPort
+            ?? ProviderDefaults.LLM.ServerBacked.defaultPort
         self.activeConversationId = defaults.get(UUID.self, forKey: .activeConversationId)
     }
 

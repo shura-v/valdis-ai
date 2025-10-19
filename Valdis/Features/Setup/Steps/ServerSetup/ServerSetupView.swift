@@ -9,7 +9,7 @@ import Foundation
 import SwiftUI
 
 private enum ServerDefaults {
-    static var defaultPort: Int { ProviderDefaults.Transport.Realtime.defaultPort }
+    static var defaultPort: Int { ProviderDefaults.LLM.ServerBacked.defaultPort }
 
     static func remoteHelpCommand(port: Int) -> String {
         "tailscale serve --bg --https \(port) 127.0.0.1:\(port)"

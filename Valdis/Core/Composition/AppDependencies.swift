@@ -45,12 +45,12 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
             var baseURL: String = ""
             let providerKind: ProviderKind
             #if os(macOS)
-            connection = .remote
-            baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
-            providerKind = .ollama
+                connection = .remote
+                baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
+                providerKind = .ollama
             #else
-            connection = .mac
-            providerKind = .serverBacked
+                connection = .mac
+                providerKind = .serverBacked
             #endif
 
             let llmId = await providerInstances.create(
@@ -78,7 +78,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 instanceId: sttId
             )
         }
-                                                                                     
+
         if selection.ttsProvider == nil {
             let ttsId = await providerInstances.create(
                 capability: .tts,
@@ -169,7 +169,7 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String = ""
-    )  -> any TTSProvider {
+    ) -> any TTSProvider {
         if credentials.isEmpty {
             return try! ProviderFactory.makeTTS(
                 kind: kind,

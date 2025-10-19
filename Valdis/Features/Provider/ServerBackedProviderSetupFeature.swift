@@ -9,6 +9,8 @@ import ComposableArchitecture
 import Foundation
 
 struct ServerBackedProviderSetupFeature: Reducer {
+    static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
+    
     private enum CancelID: Hashable {
         case probe
     }
@@ -19,7 +21,6 @@ struct ServerBackedProviderSetupFeature: Reducer {
         var port: String = ""
         var savedHost: String = ""
         var savedPort: Int?
-        var isUsingLocalServer: Bool = false
         var status: Status = .idle
         var isValid: Bool = false
 
@@ -48,8 +49,7 @@ struct ServerBackedProviderSetupFeature: Reducer {
         }
 
         var hasPendingChanges: Bool {
-            if isUsingLocalServer { return true }
-            if trimmedHost != savedHost { return true }
+            if host != savedHost { return true }
             if portValue != savedPort { return true }
             return false
         }
@@ -76,8 +76,8 @@ struct ServerBackedProviderSetupFeature: Reducer {
     struct InitialPayload: Equatable {
         var instanceId: UUID?
         var host: String
-        var port: Int
-        var isUsingLocalServer: Bool
+        var port: Int?
+        var isPersisted: Bool
     }
 
     @Dependency(\.workflowRuntime) var workflowRuntime
@@ -92,25 +92,13 @@ struct ServerBackedProviderSetupFeature: Reducer {
             state = State()
             state.instanceId = payload.instanceId
             state.host = payload.host
-            state.port = payload.port > 0 ? String(payload.port) : ""
-            state.savedHost = payload.host.trimmingCharacters(in: .whitespacesAndNewlines)
-            state.savedPort = payload.port > 0 ? payload.port : nil
-            state.isUsingLocalServer = payload.isUsingLocalServer
-            state.status = .idle
+            state.port = payload.port.map(String.init) ?? ""
+            state.savedHost = payload.host
+            state.savedPort = payload.port
+            state.status = payload.isPersisted ? .success : .idle
             state.updateValidity()
 
-            guard
-                state.trimmedHost.isEmpty == false,
-                let portValue = state.portValue,
-                (1...65535).contains(portValue)
-            else {
-                return .cancel(id: CancelID.probe)
-            }
-
-            return .merge(
-                .cancel(id: CancelID.probe),
-                .send(.submit)
-            )
+            return .cancel(id: CancelID.probe)
 
         case let .setHost(rawValue):
             if state.host != rawValue {
@@ -152,7 +140,6 @@ struct ServerBackedProviderSetupFeature: Reducer {
             }
 
             state.status = .checking
-            state.isUsingLocalServer = false
             state.updateValidity()
 
             let intent = LLMConfigureServerBackedIntent(
@@ -193,7 +180,6 @@ struct ServerBackedProviderSetupFeature: Reducer {
                 state.port = String(port)
                 state.savedHost = host
                 state.savedPort = port
-                state.isUsingLocalServer = false
                 state.status = .success
                 state.updateValidity()
                 return .none
