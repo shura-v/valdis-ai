@@ -6,9 +6,11 @@
 //
 
 import Foundation
+import Logging
 
 actor WorkflowRuntime {
     private let deps: AppDependencies
+    private let log = Logger(label: "WorkflowRuntime")
 
     init(deps: AppDependencies) {
         self.deps = deps
@@ -307,6 +309,15 @@ actor WorkflowRuntime {
                 connectionType = .remote
             #endif
 
+            log.info(
+                "Configuring server-backed provider",
+                metadata: [
+                    "instanceId": .stringConvertible(payload.instanceId),
+                    "host": .string(trimmedHost),
+                    "port": .stringConvertible(payload.port)
+                ]
+            )
+
             _ = await deps.providerInstances.edit(
                 id: payload.instanceId,
                 baseURL: url.absoluteString,
@@ -317,6 +328,15 @@ actor WorkflowRuntime {
                 throw ServerBackedProvider.Error.missingEndpoint
             }
 
+            log.debug(
+                "Persisted realtime endpoint",
+                metadata: [
+                    "instanceId": .stringConvertible(snapshot.id),
+                    "baseURL": .string(snapshot.baseURL),
+                    "connection": .string(snapshot.connectionType.rawValue)
+                ]
+            )
+
             let provider = try deps.makeLLMProvider(
                 kind: snapshot.providerKind,
                 baseURL: snapshot.baseURL,
@@ -324,11 +344,25 @@ actor WorkflowRuntime {
             )
             try await provider.probeConnection()
 
+            await deps.applySelection(
+                capability: .llm,
+                providerKind: snapshot.providerKind,
+                instanceId: snapshot.id
+            )
+
             await MainActor.run {
                 deps.settings.isUsingLocalRealtimeServer = false
                 deps.settings.realtimeRemoteServerHost = trimmedHost
                 deps.settings.realtimeRemoteServerPort = payload.port
             }
+
+            log.info(
+                "Realtime endpoint verified",
+                metadata: [
+                    "instanceId": .stringConvertible(snapshot.id),
+                    "baseURL": .string(snapshot.baseURL)
+                ]
+            )
 
             continuation.yield(
                 .llmServerBackedConfigured(
@@ -339,6 +373,24 @@ actor WorkflowRuntime {
             )
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
         } catch {
+            if let previous = previousSnapshot {
+                log.error(
+                    "Server-backed configuration failed, restoring previous endpoint",
+                    metadata: [
+                        "instanceId": .stringConvertible(previous.id),
+                        "error": .string(error.localizedDescription)
+                    ]
+                )
+            } else {
+                log.error(
+                    "Server-backed configuration failed with no previous snapshot",
+                    metadata: [
+                        "instanceId": .stringConvertible(payload.instanceId),
+                        "error": .string(error.localizedDescription)
+                    ]
+                )
+            }
+
             if let previous = previousSnapshot {
                 _ = await deps.providerInstances.edit(
                     id: previous.id,
