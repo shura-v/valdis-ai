@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import SwiftUI
+import ComposableArchitecture
 
 struct SetupTabsView: View {
     @State private var selected: SetupStep = .server

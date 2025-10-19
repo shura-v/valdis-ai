@@ -55,6 +55,7 @@ struct CapabilitySetupFeature: Reducer {
         case whisper(UUID?)
     }
 
+    @CasePathable
     enum Action: Equatable {
         case hydrate(ProviderHydration)
         case mode(ModeAction)
@@ -95,19 +96,20 @@ struct CapabilitySetupFeature: Reducer {
                 return .none
             }
         }
-        .ifCaseLet(\State.mode, action: /Action.mode) {
-            Scope(state: /State.Mode.ollama, action: /ModeAction.ollama) {
-                OllamaSetupFeature()
-            }
-            Scope(state: /State.Mode.serverBacked, action: /ModeAction.serverBacked) {
-                ServerBackedSetupFeature()
-            }
-            Scope(state: /State.Mode.apple, action: /ModeAction.apple) {
-                AppleProviderSetupFeature()
-            }
-            Scope(state: /State.Mode.whisper, action: /ModeAction.whisper) {
-                WhisperProviderSetupFeature()
-            }
+        Scope(state: \State.mode, action: \.mode) {
+            Reduce { _, _ in .none }
+                .ifCaseLet(\.ollama, action: \.ollama) {
+                    OllamaSetupFeature()
+                }
+                .ifCaseLet(\.serverBacked, action: \.serverBacked) {
+                    ServerBackedSetupFeature()
+                }
+                .ifCaseLet(\.apple, action: \.apple) {
+                    AppleProviderSetupFeature()
+                }
+                .ifCaseLet(\.whisper, action: \.whisper) {
+                    WhisperProviderSetupFeature()
+                }
         }
     }
 }

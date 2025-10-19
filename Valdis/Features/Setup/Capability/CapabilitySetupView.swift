@@ -115,19 +115,50 @@ private extension CapabilitySetupView {
 private extension CapabilitySetupView {
     @ViewBuilder
     func providerSetupSection(viewStore: ViewStore<CapabilitySetupFeature.State, CapabilitySetupFeature.Action>) -> some View {
-        if let ollamaStore = store.scope(state: \.mode.ollama, action: \.mode.ollama) {
-            OllamaSetupView(store: ollamaStore)
-        } else if let serverBackedStore = store.scope(state: \.mode.serverBacked, action: \.mode.serverBacked) {
-            ServerBackedSetupView(store: serverBackedStore)
-        } else if let appleStore = store.scope(state: \.mode.apple, action: \.mode.apple) {
-            WithViewStore(appleStore, observe: \.isValid) { innerViewStore in
+        let modeStore: Store<CapabilitySetupFeature.Mode, CapabilitySetupFeature.ModeAction> =
+          store.scope(state: \.mode, action: \.mode)
+
+        IfLetStore(
+            modeStore.scope(
+                state: /CapabilitySetupFeature.Mode.ollama,
+                action: CapabilitySetupFeature.ModeAction.ollama
+            )
+        ) { subStore in
+            OllamaSetupView(store: subStore)
+        }
+
+        IfLetStore(
+            modeStore.scope(
+                state: /CapabilitySetupFeature.Mode.serverBacked,
+                action: CapabilitySetupFeature.ModeAction.serverBacked
+            )
+        ) { subStore in
+            ServerBackedSetupView(store: subStore)
+        }
+
+        IfLetStore(
+            modeStore.scope(
+                state: /CapabilitySetupFeature.Mode.apple,
+                action: CapabilitySetupFeature.ModeAction.apple
+            )
+        ) { subStore in
+            WithViewStore(subStore, observe: \.isValid) { innerViewStore in
                 AppleProviderSection(isConfigured: innerViewStore.state)
             }
-        } else if let whisperStore = store.scope(state: \.mode.whisper, action: \.mode.whisper) {
-            WithViewStore(whisperStore, observe: \.isValid) { innerViewStore in
+        }
+
+        IfLetStore(
+            modeStore.scope(
+                state: /CapabilitySetupFeature.Mode.whisper,
+                action: CapabilitySetupFeature.ModeAction.whisper
+            )
+        ) { subStore in
+            WithViewStore(subStore, observe: \.isValid) { innerViewStore in
                 WhisperProviderSection(isConfigured: innerViewStore.state)
             }
-        } else {
+        }
+
+        if case .none = viewStore.mode {
             Text("Select a provider to configure")
                 .foregroundStyle(.secondary)
         }
@@ -262,7 +293,7 @@ private extension CapabilitySetupView {
     func providerHydration(for capability: Capability) async -> CapabilitySetupFeature.ProviderHydration {
         switch capability {
         case .llm:
-            let provider = await MainActor.run { selection.llmProvider }
+            let provider = selection.llmProvider
             guard let provider else { return .none }
             switch provider.providerKind {
             case .ollama:
@@ -335,17 +366,8 @@ private extension CapabilitySetupView {
     }
 
     func loadProviderSnapshots(for capability: Capability) async {
-        let instances = await storage.providerInstances.list(capability: capability)
-        let snapshots = instances.map { instance in
-            ProviderSnapshot(
-                id: instance.id,
-                capability: instance.capability,
-                kind: instance.providerKind,
-                label: instance.label.nonEmpty ?? instance.providerKind.rawValue.capitalized,
-                baseURL: instance.baseURL
-            )
-        }
-        .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        let snapshots = await storage.providerInstances.list(capability: capability)
+            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
 
         await MainActor.run {
             providerSnapshots = snapshots
@@ -458,25 +480,7 @@ private extension CapabilitySetupView {
 
 // MARK: - Supporting types
 
-private struct ProviderSnapshot: Identifiable, Equatable {
-    var id: UUID
-    var capability: Capability
-    var kind: ProviderKind
-    var label: String
-    var baseURL: String
-
-    var displayName: String { label }
-
-    var subtitle: String {
-        switch kind {
-        case .ollama, .serverBacked:
-            return baseURL.nonEmpty ?? "No endpoint configured"
-        default:
-            return kind.rawValue.capitalized
-        }
-    }
-}
-
+@MainActor
 private struct CapabilitySelectionIdentity: Equatable {
     var providerId: UUID?
     var updatedAt: Date?

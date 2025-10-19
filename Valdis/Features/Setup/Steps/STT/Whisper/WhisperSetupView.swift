@@ -96,7 +96,7 @@ struct WhisperSetupView: View {
         viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
     ) -> some View {
         let selectedModel = viewStore.selectedModel ?? ""
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 Picker(
                     "Model",
