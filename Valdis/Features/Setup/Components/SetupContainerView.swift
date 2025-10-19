@@ -7,13 +7,15 @@
 import SwiftUI
 
 struct SetupContainerView<Content: View>: View {
-    var title: String
+    var title: String?
     var alignment: Alignment = .center
     @ViewBuilder var content: () -> Content
 
     var body: some View {
         VStack(spacing: 0) {
-            SetupContainerTitle(text: title)
+            if let text = title {
+                SetupContainerTitle(text: text)
+            }
             content()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

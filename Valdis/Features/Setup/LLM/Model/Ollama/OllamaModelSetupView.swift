@@ -14,9 +14,8 @@ struct OllamaModelSetupView: View {
 
     var body: some View {
         WithViewStore(store, observe: { $0 }) { viewStore in
-            SetupContainerView(title: "Pick your model") {
+            SetupContainerView {
                 form(viewStore: viewStore)
-                footer
             }
             .task(id: SelectionIdentity(selection: selection)) {
                 let payload = await MainActor.run {
@@ -48,6 +47,8 @@ struct OllamaModelSetupView: View {
                     modelPicker(viewStore: viewStore)
                     refreshButton(viewStore: viewStore)
                 }
+            } footer: {
+                footer
             }
         }
         .styledForm()
@@ -136,7 +137,7 @@ struct OllamaModelSetupView: View {
     }
 
     private var footer: some View {
-        SetupFooterView {
+        Group {
             SetupFooterText("Install models with Ollama:")
                 .foregroundStyle(.secondary)
             SetupFooterText("ollama pull llama3")

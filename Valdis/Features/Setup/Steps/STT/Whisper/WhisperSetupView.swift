@@ -31,7 +31,6 @@ struct WhisperSetupView: View {
         ) { viewStore in
             SetupContainerView(title: "Speech recognition") {
                 form(viewStore: viewStore)
-                footer
             }
             .task(id: SelectionIdentity(selection: selection)) {
                 let payload = await MainActor.run {
@@ -62,7 +61,9 @@ struct WhisperSetupView: View {
                     Text("This will remove \(formatBytes(viewStore.installedSize)) used by \"\(model)\" from your device.")
                 }
             }
+            Spacer()
         }
+        .frame(maxHeight: .infinity)
     }
 
     @ViewBuilder
