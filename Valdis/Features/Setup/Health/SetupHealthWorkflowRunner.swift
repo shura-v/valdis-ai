@@ -17,13 +17,13 @@ final class SetupHealthWorkflowRunner {
 
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let setupService: SetupService
+    private let realtimeAgent: RealtimeAgent
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
-    init(deps: AppDependencies, selection: SelectionContext, setupService: SetupService) {
+    init(deps: AppDependencies, selection: SelectionContext, realtimeAgent: RealtimeAgent) {
         self.deps = deps
         self.selection = selection
-        self.setupService = setupService
+        self.realtimeAgent = realtimeAgent
     }
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
@@ -167,12 +167,12 @@ final class SetupHealthWorkflowRunner {
         guard selection.llmProvider != nil else {
             return .failure(RunnerError(message: "No LLM provider selected"))
         }
-        let isConnected = await setupService.llm.ensureAgentConnected(timeout: 5)
+        let isConnected = await realtimeAgent.waitUntilConnected(timeout: 5)
         guard isConnected else {
             return .failure(RunnerError(message: "Realtime agent is not connected yet"))
         }
         do {
-            _ = try await setupService.llm.getCurrentModels()
+            _ = try await fetchCurrentModels()
             return .success(())
         } catch {
             return .failure(error)
@@ -209,7 +209,7 @@ final class SetupHealthWorkflowRunner {
             return .failure(RunnerError(message: "No LLM model/provider selected"))
         }
         do {
-            let models = try await setupService.llm.getCurrentModels()
+            let models = try await fetchCurrentModels()
             guard llm.resourceID.isEmpty == false, models.contains(llm.resourceID) else {
                 return .failure(RunnerError(message: "Selected LLM model is not available"))
             }
@@ -217,6 +217,13 @@ final class SetupHealthWorkflowRunner {
         } catch {
             return .failure(error)
         }
+    }
+
+    private func fetchCurrentModels() async throws -> [String] {
+        guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else {
+            throw RunnerError(message: "No LLM provider selected")
+        }
+        return try await provider.listModels()
     }
 
     private func checkSTT() async -> Result<Void, Error> {

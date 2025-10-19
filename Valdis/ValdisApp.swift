@@ -23,7 +23,6 @@ struct ValdisApp: App {
     @StateObject private var composerStore: ChatConversationService.ComposerStore
     @StateObject private var chatListService: ChatListService
     @StateObject private var chatConversationService: ChatConversationService
-    @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
@@ -90,10 +89,11 @@ struct ValdisApp: App {
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
 
-            let setupService = SetupService(deps: appDeps, selection: selection, agent: realtimeAgent)
-            _setupService = StateObject(wrappedValue: setupService)
-
-            let healthRunner = SetupHealthWorkflowRunner(deps: appDeps, selection: selection, setupService: setupService)
+            let healthRunner = SetupHealthWorkflowRunner(
+                deps: appDeps,
+                selection: selection,
+                realtimeAgent: realtimeAgent
+            )
             self.setupHealthRunner = healthRunner
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
                 SetupHealthCheckFeature()
@@ -272,7 +272,6 @@ struct ValdisApp: App {
         .environmentObject(chatConversationService)
         .environmentObject(chatListService)
         .environmentObject(composerStore)
-        .environmentObject(setupService)
         .environmentObject(selection)
         .environmentObject(llmProviderSelectionStore)
         .environmentObject(serverBackedProviderSetupStore)
