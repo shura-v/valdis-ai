@@ -35,7 +35,7 @@ struct LLMProviderSetupView: View {
                                 .foregroundColor(.red)
                         }
                     } else {
-                        Text("No LLM provider selected").foregroundColor(.gray)
+                        Text("No provider selected").foregroundColor(.gray)
                     }
                 }
                 .onAppear {
