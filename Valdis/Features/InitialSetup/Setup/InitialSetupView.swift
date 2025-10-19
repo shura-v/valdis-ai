@@ -88,10 +88,8 @@ struct InitialSetupView: View {
         switch step {
         case .server:
             ServerSetupView(isValid: $currentIsValid)
-        case .provider:
-            LLMProviderSetupView(isValid: $currentIsValid)
-        case .model:
-            LLMModelSetupView(isValid: $currentIsValid)
+        case .llm:
+            LLMSetupView(isValid: $currentIsValid)
         case .stt:
             STTSetupView(isValid: $currentIsValid)
         case .tts:

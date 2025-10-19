@@ -7,12 +7,12 @@
 
 
 enum SetupStep: Int, CaseIterable, Hashable {
-    case server, provider, model, stt, tts
+    case server, llm, stt, tts
 
     static func ordered(usingLocalRealtimeServer: Bool) -> [SetupStep] {
         if usingLocalRealtimeServer {
             return Array(Self.allCases)
         }
-        return [.provider, .model, .stt, .tts]
+        return [.llm, .stt, .tts]
     }
 }
