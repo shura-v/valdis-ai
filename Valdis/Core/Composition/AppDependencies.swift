@@ -40,6 +40,10 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
 
     @MainActor
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
+        #if os(iOS)
+            let serverBackedBaseURL = settings.realtimeWebSocketURL?.absoluteString
+        #endif
+
         if selection.llmProvider == nil {
             let connection: ConnectionType
             var baseURL: String = ""
@@ -51,6 +55,9 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
             #else
             connection = .mac
             providerKind = .serverBacked
+            if let serverBackedBaseURL, serverBackedBaseURL.isEmpty == false {
+                baseURL = serverBackedBaseURL
+            }
             #endif
 
             let llmId = await providerInstances.create(
@@ -65,6 +72,20 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 instanceId: llmId
             )
         }
+
+        #if os(iOS)
+            if let provider = selection.llmProvider,
+               provider.providerKind == .serverBacked,
+               let serverBackedBaseURL,
+               serverBackedBaseURL.isEmpty == false,
+               provider.baseURL != serverBackedBaseURL {
+                _ = await providerInstances.edit(
+                    id: provider.id,
+                    baseURL: serverBackedBaseURL
+                )
+                provider.baseURL = serverBackedBaseURL
+            }
+        #endif
 
         if selection.sttProvider == nil {
             let sttId = await providerInstances.create(
