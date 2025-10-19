@@ -152,14 +152,11 @@ final class ServerBackedProvider: LLMProvider {
     }
 
     private func resolvedRealtimeURL() async throws -> URL {
-        if let url = URL(string: baseURL), url.scheme?.isEmpty == false {
+        if baseURL.contains("://"),
+           let url = URL(string: baseURL),
+           let scheme = url.scheme,
+           Self.isRecognizedScheme(scheme) {
             return url
-        }
-
-        if baseURL.isEmpty == false, let url = URL(string: baseURL) {
-            if let scheme = url.scheme, scheme.isEmpty == false {
-                return url
-            }
         }
 
         if baseURL.isEmpty == false {
@@ -175,7 +172,9 @@ final class ServerBackedProvider: LLMProvider {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.isEmpty == false else { return nil }
 
-        if let direct = URL(string: trimmed), direct.scheme != nil {
+        if let direct = URL(string: trimmed),
+           let scheme = direct.scheme,
+           Self.isRecognizedScheme(scheme) {
             return direct
         }
 
@@ -200,6 +199,15 @@ final class ServerBackedProvider: LLMProvider {
     private static func isLocalHost(_ host: String) -> Bool {
         switch host {
         case "localhost", "127.0.0.1", "0.0.0.0":
+            return true
+        default:
+            return false
+        }
+    }
+
+    private static func isRecognizedScheme(_ scheme: String) -> Bool {
+        switch scheme.lowercased() {
+        case "ws", "wss", "http", "https":
             return true
         default:
             return false
