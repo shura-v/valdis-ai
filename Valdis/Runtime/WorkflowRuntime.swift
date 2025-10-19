@@ -400,12 +400,7 @@ actor WorkflowRuntime {
                 throw ServerBackedProvider.Error.missingEndpoint
             }
 
-            let connectionType: ConnectionType
-            #if os(iOS)
-                connectionType = .mac
-            #else
-                connectionType = .remote
-            #endif
+            let storageKind: StorageKind = .remote
 
             let metadataPort = payload.port ?? endpoint.port
             log.info(
@@ -421,7 +416,7 @@ actor WorkflowRuntime {
             _ = await storage.providerInstances.edit(
                 id: payload.instanceId,
                 baseURL: endpoint.baseURL.absoluteString,
-                connection: connectionType
+                storageKind: storageKind
             )
 
             guard let snapshot = await storage.providerInstances.snapshot(id: payload.instanceId) else {
@@ -433,7 +428,7 @@ actor WorkflowRuntime {
                 metadata: [
                     "instanceId": .stringConvertible(snapshot.id),
                     "baseURL": .string(snapshot.baseURL),
-                    "connection": .string(snapshot.connectionType.rawValue)
+                    "storage": .string(snapshot.storageKind.rawValue)
                 ]
             )
 
@@ -501,7 +496,7 @@ actor WorkflowRuntime {
                 _ = await storage.providerInstances.edit(
                     id: previous.id,
                     baseURL: previous.baseURL,
-                    connection: previous.connectionType
+                    storageKind: previous.storageKind
                 )
             }
 
