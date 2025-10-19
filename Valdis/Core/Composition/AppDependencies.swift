@@ -40,10 +40,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
 
     @MainActor
     func bootstrapSelectionsIfNeeded(_ selection: SelectionContext) async {
-        #if os(iOS)
-            let serverBackedBaseURL = settings.realtimeWebSocketURL?.absoluteString
-        #endif
-
         if selection.llmProvider == nil {
             let connection: ConnectionType
             var baseURL: String = ""
@@ -55,9 +51,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
             #else
             connection = .mac
             providerKind = .serverBacked
-            if let serverBackedBaseURL, serverBackedBaseURL.isEmpty == false {
-                baseURL = serverBackedBaseURL
-            }
             #endif
 
             let llmId = await providerInstances.create(
@@ -72,20 +65,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 instanceId: llmId
             )
         }
-
-        #if os(iOS)
-            if let provider = selection.llmProvider,
-               provider.providerKind == .serverBacked,
-               let serverBackedBaseURL,
-               serverBackedBaseURL.isEmpty == false,
-               provider.baseURL != serverBackedBaseURL {
-                _ = await providerInstances.edit(
-                    id: provider.id,
-                    baseURL: serverBackedBaseURL
-                )
-                provider.baseURL = serverBackedBaseURL
-            }
-        #endif
 
         if selection.sttProvider == nil {
             let sttId = await providerInstances.create(
@@ -112,7 +91,72 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 instanceId: ttsId
             )
         }
+
+        #if os(iOS)
+            await syncServerBackedBootstrapState(selection)
+        #endif
     }
+
+    #if os(iOS)
+        private func syncServerBackedBootstrapState(_ selection: SelectionContext) async {
+            let providerId = selection.llm?.instanceId ?? selection.llmProvider?.id
+            guard
+                let providerId,
+                let snapshot = await providerInstances.snapshot(id: providerId),
+                snapshot.providerKind == .serverBacked
+            else {
+                return
+            }
+
+            if let provider = selection.llmProvider, provider.id == snapshot.id {
+                if provider.baseURL != snapshot.baseURL {
+                    provider.baseURL = snapshot.baseURL
+                }
+                if provider.connectionType != snapshot.connectionType {
+                    provider.connectionType = snapshot.connectionType
+                }
+            }
+
+            guard let endpoint = ServerBackedEndpoint(rawValue: snapshot.baseURL) else {
+                return
+            }
+
+            applySettings(for: endpoint)
+        }
+
+        private func applySettings(for endpoint: ServerBackedEndpoint) {
+            let defaultPort = ProviderDefaults.Transport.Realtime.defaultPort
+            let localFallback = settings.realtimeLocalServerPort > 0
+                ? settings.realtimeLocalServerPort
+                : defaultPort
+            let remoteFallback = settings.realtimeRemoteServerPort > 0
+                ? settings.realtimeRemoteServerPort
+                : defaultPort
+            let resolvedPort = endpoint.resolvedPort(
+                local: localFallback,
+                remote: remoteFallback
+            )
+
+            if endpoint.isLocal {
+                if settings.isUsingLocalRealtimeServer == false {
+                    settings.isUsingLocalRealtimeServer = true
+                }
+                if settings.realtimeLocalServerPort != resolvedPort {
+                    settings.realtimeLocalServerPort = resolvedPort
+                }
+            } else {
+                if settings.isUsingLocalRealtimeServer == true {
+                    settings.isUsingLocalRealtimeServer = false
+                }
+                if settings.realtimeRemoteServerHost != endpoint.host {
+                    settings.realtimeRemoteServerHost = endpoint.host
+                }
+                if settings.realtimeRemoteServerPort != resolvedPort {
+                    settings.realtimeRemoteServerPort = resolvedPort
+                }
+            }
+        }
+    #endif
 
     func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
         if let override = llmProviderFactoryOverride {

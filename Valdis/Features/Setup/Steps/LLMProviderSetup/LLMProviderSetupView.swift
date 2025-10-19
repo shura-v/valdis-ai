@@ -144,9 +144,30 @@ struct LLMProviderSetupView: View {
         viewStore: ViewStore<ServerBackedProviderSetupFeature.State, ServerBackedProviderSetupFeature.Action>
     ) async {
         let payload = await MainActor.run { () -> ServerBackedProviderSetupFeature.InitialPayload in
-            let host = deps.settings.realtimeRemoteServerHost
-            let port = deps.settings.realtimeRemoteServerPort
-            let isUsingLocal = deps.settings.isUsingLocalRealtimeServer
+            let endpoint = ServerBackedEndpoint(rawValue: providerData.baseURL)
+            let isUsingLocal = endpoint?.isLocal ?? deps.settings.isUsingLocalRealtimeServer
+
+            let defaultPort = ProviderDefaults.Transport.Realtime.defaultPort
+            let localPortBaseline = deps.settings.realtimeLocalServerPort > 0
+                ? deps.settings.realtimeLocalServerPort
+                : defaultPort
+            let remotePortBaseline = deps.settings.realtimeRemoteServerPort > 0
+                ? deps.settings.realtimeRemoteServerPort
+                : defaultPort
+
+            let host: String
+            if let endpointHost = endpoint?.host {
+                host = endpointHost
+            } else if isUsingLocal {
+                host = "127.0.0.1"
+            } else {
+                host = deps.settings.realtimeRemoteServerHost
+            }
+
+            let port = endpoint?.resolvedPort(
+                local: localPortBaseline,
+                remote: remotePortBaseline
+            ) ?? (isUsingLocal ? localPortBaseline : remotePortBaseline)
             return ServerBackedProviderSetupFeature.InitialPayload(
                 instanceId: providerData.id,
                 host: host,
