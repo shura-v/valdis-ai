@@ -1,5 +1,5 @@
 //
-//  AppDependencies.swift
+//  Storage.swift
 //  Valdis
 //
 //  Created by Alexander Vlasov on 13. 8. 2025..
@@ -17,7 +17,7 @@ struct RealtimeDependencies {
     let context: LLMProviderRealtimeContext
 }
 
-final class AppDependencies: ObservableObject, @unchecked Sendable {
+final class Storage: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
     /// NOTE: The container is being dissolved; avoid adding new factories or services here.

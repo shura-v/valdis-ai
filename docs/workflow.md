@@ -17,7 +17,7 @@ let session = try await resolveLLMSession(descriptor: payload.provider, secretOv
 let models = try await session.listModels()
 ```
 
-`AppDependencies` no longer owns a session factory. Callers that need one construct a
+`Storage` no longer owns a session factory. Callers that need one construct a
 `SessionFactory` explicitly and pass it into the runtimes that require provider access.
 
 ## Consumers

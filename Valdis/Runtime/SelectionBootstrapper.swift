@@ -9,11 +9,11 @@ import Foundation
 import Logging
 
 actor SelectionBootstrapper {
-    private let deps: AppDependencies
+    private let storage: Storage
     private let log = Logger(label: "SelectionBootstrapper")
 
-    init(deps: AppDependencies) {
-        self.deps = deps
+    init(storage: Storage) {
+        self.storage = storage
     }
 
     func bootstrapSelectionsIfNeeded() async {
@@ -24,10 +24,10 @@ actor SelectionBootstrapper {
     }
 
     private func ensureLLMSelection() async {
-        let currentSelection = await deps.roleSelection.snapshot(capability: .llm)
+        let currentSelection = await storage.roleSelection.snapshot(capability: .llm)
         let hasProvider: Bool
         if let record = currentSelection {
-            hasProvider = (await deps.providerInstances.snapshot(id: record.instanceId)) != nil
+            hasProvider = (await storage.providerInstances.snapshot(id: record.instanceId)) != nil
         } else {
             hasProvider = false
         }
@@ -46,13 +46,13 @@ actor SelectionBootstrapper {
             providerKind = .serverBacked
         #endif
 
-        let llmId = await deps.providerInstances.create(
+        let llmId = await storage.providerInstances.create(
             capability: .llm,
             providerKind: providerKind,
             connection: connection,
             baseURL: baseURL
         )
-        await deps.applySelection(
+        await storage.applySelection(
             capability: .llm,
             providerKind: providerKind,
             instanceId: llmId
@@ -60,22 +60,22 @@ actor SelectionBootstrapper {
     }
 
     private func ensureSTTSelection() async {
-        let currentSelection = await deps.roleSelection.snapshot(capability: .stt)
+        let currentSelection = await storage.roleSelection.snapshot(capability: .stt)
         let hasProvider: Bool
         if let record = currentSelection {
-            hasProvider = (await deps.providerInstances.snapshot(id: record.instanceId)) != nil
+            hasProvider = (await storage.providerInstances.snapshot(id: record.instanceId)) != nil
         } else {
             hasProvider = false
         }
 
         guard hasProvider == false else { return }
 
-        let sttId = await deps.providerInstances.create(
+        let sttId = await storage.providerInstances.create(
             capability: .stt,
             providerKind: .whisper,
             connection: .local
         )
-        await deps.applySelection(
+        await storage.applySelection(
             capability: .stt,
             providerKind: .whisper,
             instanceId: sttId
@@ -83,22 +83,22 @@ actor SelectionBootstrapper {
     }
 
     private func ensureTTSSelection() async {
-        let currentSelection = await deps.roleSelection.snapshot(capability: .tts)
+        let currentSelection = await storage.roleSelection.snapshot(capability: .tts)
         let hasProvider: Bool
         if let record = currentSelection {
-            hasProvider = (await deps.providerInstances.snapshot(id: record.instanceId)) != nil
+            hasProvider = (await storage.providerInstances.snapshot(id: record.instanceId)) != nil
         } else {
             hasProvider = false
         }
 
         guard hasProvider == false else { return }
 
-        let ttsId = await deps.providerInstances.create(
+        let ttsId = await storage.providerInstances.create(
             capability: .tts,
             providerKind: .apple,
             connection: .local
         )
-        await deps.applySelection(
+        await storage.applySelection(
             capability: .tts,
             providerKind: .apple,
             instanceId: ttsId

@@ -4,7 +4,7 @@
 
 ## Responsibilities
 
-- **Single writer** – `WorkflowRuntime` is the only actor that mutates persistence. Reducers emit `AppIntent` values, the runtime resolves the appropriate `GraphIntent`, and then performs the necessary writes through the repositories bundled in `AppDependencies`. This guarantees ordering and prevents UI features from racing on the same entities. The dependency hub is incidental—`AppDependencies` currently aggregates repositories and factories, but the runtime remains the singular author even as that container evolves. 【F:Valdis/Runtime/WorkflowRuntime.swift†L9-L189】
+- **Single writer** – `WorkflowRuntime` is the only actor that mutates persistence. Reducers emit `AppIntent` values, the runtime resolves the appropriate `GraphIntent`, and then performs the necessary writes through the repositories bundled in `Storage`. This guarantees ordering and prevents UI features from racing on the same entities. The dependency hub is incidental—`Storage` currently aggregates repositories and factories, but the runtime remains the singular author even as that container evolves. 【F:Valdis/Runtime/WorkflowRuntime.swift†L9-L189】
 - **Capability hub** – LLM, STT, TTS, and future workflows all enter through the same `run(_:)` surface. Each intent family is mapped to dedicated handlers that coordinate provider transports, update caches, and emit `RuntimeEvent`s back to the reducers. 【F:Valdis/Runtime/WorkflowRuntime.swift†L15-L194】
 - **Environment bootstrap** – UI bootstrapping now issues an `AppIntent.initEnvironment(.bootstrapSelections)` and lets the runtime seed provider selections instead of mutating persistence directly from SwiftUI. This keeps initialization consistent with other graph intents and preserves the single-writer guarantee. 【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L17-L119】【F:Valdis/Runtime/WorkflowRuntime.swift†L15-L194】
 - **LangGraph ready** – the runtime is the place where upcoming LangGraph runs will execute. By funnelling every effectful workflow through this actor we can swap specific handlers for LangGraph-powered implementations without touching the surrounding features.
@@ -49,7 +49,7 @@ Existing services such as `ChatConversationService` already manage subscriptions
 - **Graph awareness** – history events become intents; when a new message arrives, the runtime can wake the corresponding workflow (or LangGraph run in the future) with full context instead of merely patching the cache.
 - **Separation of concerns** – the history runtime listens and queues intents, while `WorkflowRuntime` owns ordering, persistence, and event emission back to features.
 
-Both runtimes communicate exclusively through intents and `AppDependencies`, so they can collaborate without leaking implementation details into TCA features.
+Both runtimes communicate exclusively through intents and `Storage`, so they can collaborate without leaking implementation details into TCA features.
 
 ## Roadmap
 
@@ -57,7 +57,7 @@ Both runtimes communicate exclusively through intents and `AppDependencies`, so 
 - **Unified provider transports** – migrate server-backed providers so that every capability uses transport-first providers invoked by the runtime.
 - **Server-backed URL contract** – provider setup screens persist validated `wss://` base URLs without the `/api/v1/realtime` suffix. UI components collect host/port/path fragments without showing the scheme, `WorkflowRuntime` appends the realtime suffix only when probing transports, runtime calls trust the stored base URL without re-validating it, and runtime events echo the canonical base URL back so the UI can derive how to present host and port defaults.
 - **Dedicated history runtime** – package existing realtime services into a single actor that mirrors the storage that `WorkflowRuntime` updates, making the subscription story explicit in the architecture docs.
-- **Dependency container shake-out** – dissolve or partition `AppDependencies` once provider construction and repository ownership are clarified, keeping `WorkflowRuntime` the exclusive writer while shrinking the global container.
+- **Dependency container shake-out** – dissolve or partition `Storage` once provider construction and repository ownership are clarified, keeping `WorkflowRuntime` the exclusive writer while shrinking the global container.
 
 Always refer to docs/codestyle.md when refactoring.
 

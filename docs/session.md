@@ -68,7 +68,7 @@ The low-level implementation detail (e.g. `RealtimeAgent`, HTTP client, local pr
 
 - Sessions should expose clear cancellation semantics so the runtime can tear them down deterministically when scopes end.
 - Metrics and logging hooks belong inside sessions to ensure consistent observability across transports.
-- The factories that create sessions live alongside provider factories today (`AppDependencies`) but can be moved into more focused modules as the dependency container is decomposed.
+- The factories that create sessions live alongside provider factories today (`Storage`) but can be moved into more focused modules as the dependency container is decomposed.
 
 ## Current adoption
 
