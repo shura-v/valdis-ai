@@ -294,12 +294,35 @@ actor WorkflowRuntime {
     ) async {
         let trimmedHost = payload.host.trimmingCharacters(in: .whitespacesAndNewlines)
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
+        let previousSnapshot = await deps.providerInstances.snapshot(id: payload.instanceId)
         do {
-            guard let url = RealtimeServerProbe.makeRealtimeURL(host: trimmedHost, port: payload.port) else {
-                throw RealtimeServerProbe.ProbeError.invalidEndpoint
+            guard let url = Self.makeRealtimeURL(host: trimmedHost, port: payload.port) else {
+                throw ServerBackedProvider.Error.missingEndpoint
             }
 
-            try await RealtimeServerProbe.ping(url: url)
+            let connectionType: ConnectionType
+            #if os(iOS)
+                connectionType = .mac
+            #else
+                connectionType = .remote
+            #endif
+
+            _ = await deps.providerInstances.edit(
+                id: payload.instanceId,
+                baseURL: url.absoluteString,
+                connection: connectionType
+            )
+
+            guard let snapshot = await deps.providerInstances.snapshot(id: payload.instanceId) else {
+                throw ServerBackedProvider.Error.missingEndpoint
+            }
+
+            let provider = try deps.makeLLMProvider(
+                kind: snapshot.providerKind,
+                baseURL: snapshot.baseURL,
+                keychainRef: snapshot.keychainRef
+            )
+            try await provider.probeConnection()
 
             await MainActor.run {
                 deps.settings.isUsingLocalRealtimeServer = false
@@ -316,6 +339,14 @@ actor WorkflowRuntime {
             )
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
         } catch {
+            if let previous = previousSnapshot {
+                _ = await deps.providerInstances.edit(
+                    id: previous.id,
+                    baseURL: previous.baseURL,
+                    connection: previous.connectionType
+                )
+            }
+
             continuation.yield(
                 .error(
                     instanceId: payload.instanceId,
@@ -323,6 +354,51 @@ actor WorkflowRuntime {
                 )
             )
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        }
+    }
+
+    private static func makeRealtimeURL(host raw: String, port: Int, apiPath: String = "/api/v1/realtime") -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        let parseTarget = trimmed.contains("://") ? trimmed : ("placeholder://" + trimmed)
+        guard let parsed = URLComponents(string: parseTarget) else { return nil }
+
+        let host = parsed.host ?? trimmed
+        guard !host.isEmpty else { return nil }
+
+        let path = parsed.path
+        let embeddedPort = parsed.port
+
+        let local = Self.isLocalHost(host)
+        let finalScheme = local ? "ws" : "wss"
+        let finalPort = embeddedPort ?? port
+
+        var comps = URLComponents()
+        comps.scheme = finalScheme
+        comps.host = host
+        comps.port = finalPort
+        comps.path = joinedPath(path, apiPath)
+
+        return comps.url
+    }
+
+    private static func joinedPath(_ lhs: String, _ rhs: String) -> String {
+        if lhs.isEmpty { return rhs }
+        if rhs.isEmpty { return lhs }
+        let lhsEndsWithSlash = lhs.hasSuffix("/")
+        let rhsStartsWithSlash = rhs.hasPrefix("/")
+        if lhsEndsWithSlash && rhsStartsWithSlash { return lhs + rhs.dropFirst() }
+        if !lhsEndsWithSlash && !rhsStartsWithSlash { return lhs + "/" + rhs }
+        return lhs + rhs
+    }
+
+    private static func isLocalHost(_ host: String) -> Bool {
+        switch host {
+        case "localhost", "127.0.0.1", "0.0.0.0":
+            return true
+        default:
+            return false
         }
     }
 
