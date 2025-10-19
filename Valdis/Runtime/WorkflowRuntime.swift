@@ -9,25 +9,25 @@ import Foundation
 import Logging
 
 actor WorkflowRuntime {
-    private let deps: AppDependencies
+    private let storage: Storage
     private let sessionFactory: SessionFactory
     private let bootstrapper: SelectionBootstrapper
     private let settings: AppSettings
     private let log = Logger(label: "WorkflowRuntime")
 
     init(
-        deps: AppDependencies,
+        storage: Storage,
         settings: AppSettings,
         sessionFactory: SessionFactory? = nil
     ) {
-        self.deps = deps
+        self.storage = storage
         self.settings = settings
         if let sessionFactory {
             self.sessionFactory = sessionFactory
         } else {
-            self.sessionFactory = SessionFactory(deps: deps)
+            self.sessionFactory = SessionFactory(storage: storage)
         }
-        bootstrapper = SelectionBootstrapper(deps: deps)
+        bootstrapper = SelectionBootstrapper(storage: storage)
     }
 
     func run(_ intent: AppIntent) async -> AsyncStream<RuntimeEvent> {
@@ -348,19 +348,19 @@ actor WorkflowRuntime {
                 secretArgument = nil
             }
 
-            _ = await deps.providerInstances.edit(
+            _ = await storage.providerInstances.edit(
                 id: payload.instanceId,
                 baseURL: normalized,
                 secret: secretArgument
             )
 
-            await deps.applySelection(
+            await storage.applySelection(
                 capability: .llm,
                 providerKind: payload.providerKind,
                 instanceId: payload.instanceId
             )
 
-            let snapshot = await deps.providerInstances.snapshot(id: payload.instanceId)
+            let snapshot = await storage.providerInstances.snapshot(id: payload.instanceId)
             let keychainRef = snapshot?.keychainRef ?? payload.keychainRef
             let hasSecret: Bool
             if let override = payload.secret {
@@ -394,7 +394,7 @@ actor WorkflowRuntime {
         continuation: AsyncStream<RuntimeEvent>.Continuation
     ) async {
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
-        let previousSnapshot = await deps.providerInstances.snapshot(id: payload.instanceId)
+        let previousSnapshot = await storage.providerInstances.snapshot(id: payload.instanceId)
         do {
             guard let endpoint = ServerBackedEndpoint(rawValue: payload.baseURL) else {
                 throw ServerBackedProvider.Error.missingEndpoint
@@ -418,13 +418,13 @@ actor WorkflowRuntime {
                 ]
             )
 
-            _ = await deps.providerInstances.edit(
+            _ = await storage.providerInstances.edit(
                 id: payload.instanceId,
                 baseURL: endpoint.baseURL.absoluteString,
                 connection: connectionType
             )
 
-            guard let snapshot = await deps.providerInstances.snapshot(id: payload.instanceId) else {
+            guard let snapshot = await storage.providerInstances.snapshot(id: payload.instanceId) else {
                 throw ServerBackedProvider.Error.missingEndpoint
             }
 
@@ -448,7 +448,7 @@ actor WorkflowRuntime {
             )
             try await session.probeConnection()
 
-            await deps.applySelection(
+            await storage.applySelection(
                 capability: .llm,
                 providerKind: snapshot.providerKind,
                 instanceId: snapshot.id
@@ -498,7 +498,7 @@ actor WorkflowRuntime {
             }
 
             if let previous = previousSnapshot {
-                _ = await deps.providerInstances.edit(
+                _ = await storage.providerInstances.edit(
                     id: previous.id,
                     baseURL: previous.baseURL,
                     connection: previous.connectionType
@@ -633,7 +633,7 @@ actor WorkflowRuntime {
         params: (any Encodable & Sendable)?,
         clearParams: Bool
     ) async {
-        await deps.applySelection(
+        await storage.applySelection(
             capability: capability,
             providerKind: providerKind,
             instanceId: instanceId,
@@ -708,7 +708,7 @@ actor WorkflowRuntime {
             return
         }
 
-        let localURL = await deps.installables.getLocalUrl(
+        let localURL = await storage.installables.getLocalUrl(
             cap: .stt,
             kind: payload.providerKind,
             resourceID: modelId
@@ -751,7 +751,7 @@ actor WorkflowRuntime {
                 }
             )
 
-            await deps.installables.edit(
+            await storage.installables.edit(
                 capability: .stt,
                 kind: payload.provider.kind,
                 resourceID: payload.modelId,
@@ -789,7 +789,7 @@ actor WorkflowRuntime {
         _ payload: STTDeleteModelIntent,
         continuation: AsyncStream<RuntimeEvent>.Continuation
     ) async {
-        let removed = await deps.installables.delete(
+        let removed = await storage.installables.delete(
             capability: .stt,
             kind: payload.providerKind,
             resourceID: payload.modelId

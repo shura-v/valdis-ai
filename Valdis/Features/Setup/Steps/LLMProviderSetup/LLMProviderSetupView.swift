@@ -12,7 +12,7 @@ struct LLMProviderSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
     @EnvironmentObject private var providerStore: StoreOf<LLMProviderSelectionFeature>
     @EnvironmentObject private var serverBackedStore: StoreOf<ServerBackedProviderSetupFeature>
-    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var storage: Storage
     @Binding private var isValid: Bool
 
     init(isValid: Binding<Bool> = .constant(true)) {

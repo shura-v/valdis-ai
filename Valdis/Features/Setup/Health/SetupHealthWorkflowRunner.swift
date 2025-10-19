@@ -15,19 +15,19 @@ final class SetupHealthWorkflowRunner {
         var errorDescription: String? { message }
     }
 
-    private let deps: AppDependencies
+    private let storage: Storage
     private let selection: SelectionContext
     private let sessionFactory: SessionFactory
     private let settings: AppSettings
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
     init(
-        deps: AppDependencies,
+        storage: Storage,
         settings: AppSettings,
         selection: SelectionContext,
         sessionFactory: SessionFactory
     ) {
-        self.deps = deps
+        self.storage = storage
         self.settings = settings
         self.selection = selection
         self.sessionFactory = sessionFactory
@@ -285,7 +285,7 @@ final class SetupHealthWorkflowRunner {
             }
 
             if sttProvider.connectionType == .local {
-                let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
+                let url = await storage.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
                 let size: Int64 = url?.size() ?? 0
                 guard size > 0 else {
                     return .failure(RunnerError(message: "STT model is missing or empty"))
