@@ -67,13 +67,9 @@ extension SetupTabsView {
             ServerSetupView()
                 .tabItem { Label("Server", systemImage: "macmini.fill") }
                 .setupTitle()
-        case .provider:
-            LLMProviderSetupView()
-                .tabItem { Label("Provider", systemImage: "compass.drawing") }
-                .setupTitle()
-        case .model:
-            LLMModelSetupView()
-                .tabItem { Label("Model", systemImage: "brain") }
+        case .llm:
+            LLMSetupView()
+                .tabItem { Label("LLM", systemImage: "brain") }
                 .setupTitle()
         case .stt:
             STTSetupView()
