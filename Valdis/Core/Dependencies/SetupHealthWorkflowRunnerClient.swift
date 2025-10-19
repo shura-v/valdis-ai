@@ -21,7 +21,11 @@ extension SetupHealthWorkflowRunnerClient {
     })
 
     static func live(runner: SetupHealthWorkflowRunner) -> Self {
-        Self(run: { request in runner.run(request: request) })
+        Self(run: { request in
+            await MainActor.run {
+                runner.run(request: request)
+            }
+        })
     }
 }
 

@@ -8,9 +8,9 @@
 import SwiftUI
 
 public struct SetupHealthRow: View {
-    public let item: SetupHealthCheckFeature.State.Item
+    let item: SetupHealthCheckFeature.State.Item
 
-    public init(item: SetupHealthCheckFeature.State.Item) {
+    init(item: SetupHealthCheckFeature.State.Item) {
         self.item = item
     }
 
