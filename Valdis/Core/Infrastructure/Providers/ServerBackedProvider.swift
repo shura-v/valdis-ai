@@ -168,10 +168,6 @@ final class ServerBackedProvider: LLMProvider {
             }
         }
 
-        if let fallback = await MainActor.run({ AppSettings.shared.realtimeWebSocketURL }) {
-            return fallback
-        }
-
         throw Error.missingEndpoint
     }
 
