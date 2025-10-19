@@ -83,11 +83,11 @@ extension ProviderSession where Provider == any STTProvider {
 }
 
 actor SessionFactory {
-    private let deps: AppDependencies
+    private let storage: Storage
     private let logger = Logger(label: "Valdis.SessionFactory")
 
-    init(deps: AppDependencies) {
-        self.deps = deps
+    init(storage: Storage) {
+        self.storage = storage
     }
 
     func get<T>(_ capability: T.Type) async -> ProviderSession<T>? {
@@ -99,7 +99,7 @@ actor SessionFactory {
             return nil
         }
 
-        guard let selection = await deps.roleSelection.snapshot(capability: capabilityKind) else {
+        guard let selection = await storage.roleSelection.snapshot(capability: capabilityKind) else {
             logger.warning(
                 "No active selection when resolving session",
                 metadata: ["capability": .string(capabilityKind.rawValue)]
@@ -107,7 +107,7 @@ actor SessionFactory {
             return nil
         }
 
-        guard let instance = await deps.providerInstances.snapshot(id: selection.instanceId) else {
+        guard let instance = await storage.providerInstances.snapshot(id: selection.instanceId) else {
             logger.error(
                 "Provider instance missing for selection",
                 metadata: [

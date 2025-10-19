@@ -43,24 +43,24 @@ enum GraphRunnerError: Error {
 }
 
 final class GraphRunner: @unchecked Sendable {
-    private let deps: AppDependencies
+    private let storage: Storage
     private let selection: SelectionContext
     private let logger = Logger(label: "GraphRunner")
 
-    init(deps: AppDependencies, selection: SelectionContext) {
-        self.deps = deps
+    init(storage: Storage, selection: SelectionContext) {
+        self.storage = storage
         self.selection = selection
     }
 
     @MainActor
     func run(runId: String, conversationId: UUID, model: String, params: LLMParams?) async throws -> String {
-        let selectionSnapshot = deps.acquireCurrentLLM(from: selection)
+        let selectionSnapshot = storage.acquireCurrentLLM(from: selection)
 
         guard let llm = selectionSnapshot else {
             throw GraphRunnerError.llmNotConfigured
         }
 
-        let messages = try await deps.messages.latestMessages(conversationId: conversationId, limit: 10)
+        let messages = try await storage.messages.latestMessages(conversationId: conversationId, limit: 10)
         guard messages.isEmpty == false else {
             throw GraphRunnerError.providerFailed("Conversation history is empty")
         }

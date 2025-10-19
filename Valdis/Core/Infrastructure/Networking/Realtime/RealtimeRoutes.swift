@@ -3,7 +3,7 @@ import Vapor
 import Logging
 
 final class RealtimeRoutes: @unchecked Sendable {
-    private let deps: AppDependencies
+    private let storage: Storage
     private let selection: SelectionContext
     private let realtime: RealtimeDependencies
     private var realtimeContext: LLMProviderRealtimeContext { realtime.context }
@@ -15,17 +15,17 @@ final class RealtimeRoutes: @unchecked Sendable {
 
 
     init(
-        deps: AppDependencies,
+        storage: Storage,
         realtimeDeps: RealtimeDependencies,
         selection: SelectionContext
     ) {
-        self.deps = deps
+        self.storage = storage
         self.selection = selection
         self.realtime = realtimeDeps
 
         Task {
             do {
-                try await deps.conversations.resetStreamingStates()
+                try await storage.conversations.resetStreamingStates()
             } catch {
                 logger.error(
                     "Failed to reset streaming states",
@@ -149,7 +149,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         )
         do {
             let conversationId = event.conversation_id
-            if let isDeleted = try await deps.conversations.deletionState(for: conversationId) {
+            if let isDeleted = try await storage.conversations.deletionState(for: conversationId) {
                 if isDeleted {
                     logger.warning(
                         "Rejecting conversation create for deleted conversation",
@@ -175,14 +175,14 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "Creating conversation record",
                     metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
-                try await deps.conversations.create(
+                try await storage.conversations.create(
                     id: conversationId,
                     createdAt: now,
                     state: .idle
                 )
             }
 
-            let snapshot = try await deps.conversations.snapshot(conversationId)
+            let snapshot = try await storage.conversations.snapshot(conversationId)
                 ?? ConversationSnapshot(
                     id: conversationId,
                     title: nil,
@@ -220,7 +220,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             "Delegating provider response",
             metadata: ["connectionId": .string(connectionId.uuidString)]
         )
-        guard let provider = deps.acquireCurrentLLM(from: selection) else {
+        guard let provider = storage.acquireCurrentLLM(from: selection) else {
             await eventEmitter.sendError(
                 msg: "LLM provider not configured",
                 ws: nil,
@@ -244,7 +244,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleHistoryRequest(_ event: ConversationHistoryRequestEvent, ws: WebSocket) async throws {
         do {
-            let snapshots = try await deps.messages.messages(
+            let snapshots = try await storage.messages.messages(
                 since: event.since_seq,
                 conversationId: event.conversation_id
             )
@@ -279,7 +279,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleConversationListRequest(_ event: ConversationListRequestEvent, ws: WebSocket) async throws {
         do {
-            let snapshots = try await deps.conversations.listOrderedByActivity()
+            let snapshots = try await storage.conversations.listOrderedByActivity()
             let dto = snapshots.map(ConversationDTO.init)
             let result = ConversationListResponseEvent(
                 request_id: event.request_id,
@@ -312,7 +312,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let trimmed = event.title?.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalized = (trimmed?.isEmpty == true) ? nil : trimmed
-            guard let snapshot = try await deps.conversations.rename(event.conversation_id, title: normalized) else {
+            guard let snapshot = try await storage.conversations.rename(event.conversation_id, title: normalized) else {
                 await eventEmitter.sendError(
                     msg: "Conversation not found",
                     ws: ws,
@@ -356,7 +356,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             // Step: Cancel any active inference before removing conversation data.
             await inferenceStore.cancel(conversationId: conversationId)
 
-            guard let snapshot = try await deps.conversations.delete(conversationId) else {
+            guard let snapshot = try await storage.conversations.delete(conversationId) else {
                 await eventEmitter.sendError(
                     msg: "Conversation not found",
                     ws: ws,
@@ -365,7 +365,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 return
             }
-            try await deps.messages.deleteConversation(snapshot.id)
+            try await storage.messages.deleteConversation(snapshot.id)
             let subscribers = await clientHub.subscribers(for: snapshot.id)
             if subscribers.isEmpty == false {
                 for subscriber in subscribers {
@@ -399,7 +399,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func handleConversationSubscribe(_ event: ConversationSubscribeEvent, connectionId: UUID, ws _: WebSocket) async throws {
         _ = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
         if let conversationId = event.conversation_id, let after = event.after_seq {
-            let snapshots = try await deps.messages.messages(since: after, conversationId: conversationId)
+            let snapshots = try await storage.messages.messages(since: after, conversationId: conversationId)
             if snapshots.isEmpty == false {
                 for snapshot in snapshots {
                     try await eventEmitter.sendConversationMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
@@ -425,7 +425,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         switch capability {
         case .llm:
-            guard let provider = deps.acquireCurrentLLM(from: selection) else {
+            guard let provider = storage.acquireCurrentLLM(from: selection) else {
                 await eventEmitter.sendError(
                     msg: "LLM provider not selected",
                     ws: ws,
@@ -479,7 +479,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     @MainActor
     private func handleModelsList(_ req: ProviderModelListRequestEvent, ws: WebSocket) async throws {
         do {
-            let active = deps.acquireCurrentLLM(from: selection)
+            let active = storage.acquireCurrentLLM(from: selection)
             var modelNames: [String] = []
             if let llm = active {
                 modelNames = try await llm.listModels()

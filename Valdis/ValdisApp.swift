@@ -17,7 +17,7 @@ struct ValdisApp: App {
     private let appIdentifier: String
 
     @StateObject private var settings: AppSettings
-    @StateObject private var deps: AppDependencies
+    @StateObject private var storage: Storage
     @StateObject private var router: AppRouter
     @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
     @StateObject private var setupPresentation = SetupPresentationController()
@@ -78,8 +78,8 @@ struct ValdisApp: App {
             let settings = AppSettings.shared
             _settings = StateObject(wrappedValue: settings)
 
-            let appDeps = AppDependencies(container: modelContainer)
-            _deps = StateObject(wrappedValue: appDeps)
+            let storage = Storage(container: modelContainer)
+            _storage = StateObject(wrappedValue: storage)
 
             let realtimeAgent = RealtimeAgent()
             _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
@@ -93,9 +93,9 @@ struct ValdisApp: App {
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
 
-            let sessionFactory = SessionFactory(deps: appDeps)
+            let sessionFactory = SessionFactory(storage: storage)
             let healthRunner = SetupHealthWorkflowRunner(
-                deps: appDeps,
+                storage: storage,
                 settings: settings,
                 selection: selection,
                 sessionFactory: sessionFactory
@@ -119,11 +119,11 @@ struct ValdisApp: App {
             let socketStore = SocketStore()
             let clientHub = ClientHub()
             let inferenceStore = InferenceContextStore()
-            let graphRunner = GraphRunner(deps: appDeps, selection: selection)
+            let graphRunner = GraphRunner(storage: storage, selection: selection)
             let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settings: settings)
             let realtimeContext = LLMProviderRealtimeContext(
-                conversationRepo: appDeps.conversations,
-                messageRepo: appDeps.messages,
+                conversationRepo: storage.conversations,
+                messageRepo: storage.messages,
                 inferenceStore: inferenceStore,
                 graphRunner: graphRunner,
                 uuidGenerator: .live,
@@ -136,7 +136,7 @@ struct ValdisApp: App {
                 context: realtimeContext
             )
 
-            let realtimeRoutes = RealtimeRoutes(deps: appDeps, realtimeDeps: realtimeDependencies, selection: selection)
+            let realtimeRoutes = RealtimeRoutes(storage: storage, realtimeDeps: realtimeDependencies, selection: selection)
             let realtimeServer = RealtimeServerManager(routes: realtimeRoutes)
             self.realtimeServer = realtimeServer
 
@@ -149,8 +149,8 @@ struct ValdisApp: App {
                     LocalInferenceEntryPoint(
                         runner: inferenceWorkflowRunner,
                         context: realtimeContext,
-                        providerFactory: { @MainActor [deps = appDeps] in
-                            guard let provider = deps.acquireCurrentLLM(from: selection) else { return nil }
+                        providerFactory: { @MainActor [storage] in
+                            guard let provider = storage.acquireCurrentLLM(from: selection) else { return nil }
                             return provider as? (any InferenceWorkflowProvider)
                         }
                     )
@@ -159,7 +159,7 @@ struct ValdisApp: App {
 
             let chatConversationService = ChatConversationService(
                 agent: realtimeAgent,
-                deps: appDeps,
+                storage: storage,
                 settings: settings,
                 chatListService: chatListService,
                 selection: selection,
@@ -175,7 +175,7 @@ struct ValdisApp: App {
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
 
             let workflowRuntime = WorkflowRuntime(
-                deps: appDeps,
+                storage: storage,
                 settings: settings,
                 sessionFactory: sessionFactory
             )
@@ -281,7 +281,7 @@ struct ValdisApp: App {
         }
         .modelContainer(modelContainer)
         .environmentObject(settings)
-        .environmentObject(deps)
+        .environmentObject(storage)
         .environmentObject(router)
         .environmentObject(setupHealthCheckStore)
         .environmentObject(chatConversationService)
