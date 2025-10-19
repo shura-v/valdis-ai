@@ -34,7 +34,7 @@ struct ProviderSessionContext: Sendable {
     let selection: RoleSelectionRecord?
 }
 
-actor ProviderSession<Provider> {
+actor ProviderSession<Provider: Sendable> {
     let context: ProviderSessionContext
     fileprivate let provider: Provider
 
