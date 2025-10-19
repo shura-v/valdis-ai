@@ -18,12 +18,11 @@ struct ValdisApp: App {
 
     @StateObject private var deps: AppDependencies
     @StateObject private var router: AppRouter
-    @StateObject private var setupHealthCheck: SetupHealthCheck
+    @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var composerStore: ChatConversationService.ComposerStore
     @StateObject private var chatListService: ChatListService
     @StateObject private var chatConversationService: ChatConversationService
-    @StateObject private var setupService: SetupService
     @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
@@ -34,6 +33,7 @@ struct ValdisApp: App {
 
     private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
+    private let setupHealthRunner: SetupHealthWorkflowRunner
     init() {
         let logLevel: Logger.Level = CommandLine.arguments.contains("--debug") ? .debug : .info
         LoggingSystem.bootstrap { label in
@@ -89,11 +89,14 @@ struct ValdisApp: App {
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
 
-            let setupService = SetupService(deps: appDeps, selection: selection, agent: realtimeAgent)
-            _setupService = StateObject(wrappedValue: setupService)
-
-            let healthCheck = SetupHealthCheck(deps: appDeps, selection: selection, setupService: setupService)
-            _setupHealthCheck = StateObject(wrappedValue: healthCheck)
+            let healthRunner = SetupHealthWorkflowRunner(deps: appDeps, selection: selection)
+            self.setupHealthRunner = healthRunner
+            let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
+                SetupHealthCheckFeature()
+            } withDependencies: {
+                $0.setupHealthWorkflowRunner = .live(runner: healthRunner)
+            }
+            _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
 
             let composerStore = ChatConversationService.ComposerStore()
             _composerStore = StateObject(wrappedValue: composerStore)
@@ -137,7 +140,7 @@ struct ValdisApp: App {
                         runner: inferenceWorkflowRunner,
                         context: realtimeContext,
                         providerFactory: { @MainActor [deps = appDeps] in
-                            guard let (provider, _) = deps.acquireCurrentLLM(from: selection) else { return nil }
+                            guard let provider = deps.acquireCurrentLLM(from: selection) else { return nil }
                             return provider as? (any InferenceWorkflowProvider)
                         }
                     )
@@ -261,11 +264,10 @@ struct ValdisApp: App {
         .modelContainer(modelContainer)
         .environmentObject(deps)
         .environmentObject(router)
-        .environmentObject(setupHealthCheck)
+        .environmentObject(setupHealthCheckStore)
         .environmentObject(chatConversationService)
         .environmentObject(chatListService)
         .environmentObject(composerStore)
-        .environmentObject(setupService)
         .environmentObject(selection)
         .environmentObject(llmProviderSelectionStore)
         .environmentObject(serverBackedProviderSetupStore)

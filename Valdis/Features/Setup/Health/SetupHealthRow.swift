@@ -8,9 +8,9 @@
 import SwiftUI
 
 public struct SetupHealthRow: View {
-    public let item: SetupHealthItem
+    let item: SetupHealthCheckFeature.State.Item
 
-    public init(item: SetupHealthItem) {
+    init(item: SetupHealthCheckFeature.State.Item) {
         self.item = item
     }
 
@@ -62,10 +62,10 @@ public struct SetupHealthRow: View {
 
 #Preview("Row States") {
     VStack(spacing: 12) {
-        SetupHealthRow(item: .init(title: "Pending", status: .pending, run: { .success(()) }))
-        SetupHealthRow(item: .init(title: "Checking", status: .checking, run: { .success(()) }))
-        SetupHealthRow(item: .init(title: "OK", status: .ok, run: { .success(()) }))
-        SetupHealthRow(item: .init(title: "Error", status: .error("Something went wrong"), run: { .success(()) }))
+        SetupHealthRow(item: .init(kind: .provider, title: "Pending", status: .pending))
+        SetupHealthRow(item: .init(kind: .provider, title: "Checking", status: .checking))
+        SetupHealthRow(item: .init(kind: .provider, title: "OK", status: .ok))
+        SetupHealthRow(item: .init(kind: .provider, title: "Error", status: .error("Something went wrong")))
     }
     .padding()
     .frame(width: 420)

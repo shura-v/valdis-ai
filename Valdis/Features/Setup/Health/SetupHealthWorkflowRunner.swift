@@ -1,0 +1,290 @@
+//
+//  SetupHealthWorkflowRunner.swift
+//  Valdis
+//
+//  Created by OpenAI's ChatGPT on 2025-09-24.
+//
+
+import Foundation
+import Logging
+
+@MainActor
+final class SetupHealthWorkflowRunner {
+    private struct RunnerError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    private let deps: AppDependencies
+    private let selection: SelectionContext
+    private let logger = Logger(label: "SetupHealthWorkflowRunner")
+
+    init(deps: AppDependencies, selection: SelectionContext) {
+        self.deps = deps
+        self.selection = selection
+    }
+
+    func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
+        AsyncStream { continuation in
+            let task = Task { [weak self] in
+                guard let self else { return }
+                await self.execute(request: request, continuation: continuation)
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
+            }
+        }
+    }
+
+    private func execute(
+        request: SetupHealthWorkflowRequest,
+        continuation: AsyncStream<SetupHealthWorkflowEvent>.Continuation
+    ) async {
+        let items = makeItems()
+        continuation.yield(.bootstrap(items))
+
+        guard items.isEmpty == false else {
+            continuation.yield(.finished(allPassed: true))
+            continuation.finish()
+            return
+        }
+
+        let clock = ContinuousClock()
+        var allPassed = true
+
+        for item in items {
+            if Task.isCancelled {
+                continuation.finish()
+                return
+            }
+
+            continuation.yield(.statusChanged(id: item.id, status: .checking))
+
+            let startedAt = clock.now
+            let result = await runCheck(for: item.kind)
+
+            if Task.isCancelled {
+                continuation.finish()
+                return
+            }
+
+            switch result {
+            case .success:
+                break
+            case .failure(let error):
+                allPassed = false
+                logger.error("\(error.localizedDescription)")
+            }
+
+            let elapsed = startedAt.duration(to: clock.now)
+            if elapsed < request.minStepDuration {
+                do {
+                    try await Task.sleep(for: request.minStepDuration - elapsed)
+                } catch {
+                    continuation.finish()
+                    return
+                }
+            }
+
+            if Task.isCancelled {
+                continuation.finish()
+                return
+            }
+
+            let status: SetupHealthStatus
+            switch result {
+            case .success:
+                status = .ok
+            case .failure(let error):
+                status = .error(error.localizedDescription)
+            }
+
+            continuation.yield(.statusChanged(id: item.id, status: status))
+            continuation.yield(.revealNext(id: item.id))
+        }
+
+        continuation.yield(.finished(allPassed: allPassed))
+        continuation.finish()
+    }
+
+    private func makeItems() -> [SetupHealthItemDescriptor] {
+        var items: [SetupHealthItemDescriptor] = []
+
+        if deps.settings.isUsingLocalRealtimeServer {
+            items.append(
+                SetupHealthItemDescriptor(
+                    kind: .server,
+                    title: "Server",
+                    symbolSystemName: "macmini.fill"
+                )
+            )
+        }
+
+        items.append(contentsOf: [
+            SetupHealthItemDescriptor(
+                kind: .provider,
+                title: "Provider",
+                symbolSystemName: "compass.drawing"
+            ),
+            SetupHealthItemDescriptor(
+                kind: .model,
+                title: "Model",
+                symbolSystemName: "brain.fill"
+            ),
+            SetupHealthItemDescriptor(
+                kind: .stt,
+                title: "Speech recognition",
+                symbolSystemName: "mic.fill"
+            ),
+            SetupHealthItemDescriptor(
+                kind: .tts,
+                title: "Text to speech",
+                symbolSystemName: "mouth.fill"
+            ),
+        ])
+
+        return items
+    }
+
+    private func runCheck(for kind: SetupHealthCheckKind) async -> Result<Void, Error> {
+        switch kind {
+        case .server:
+            return await checkServer()
+        case .provider:
+            return await checkProvider()
+        case .model:
+            return await checkModel()
+        case .stt:
+            return await checkSTT()
+        case .tts:
+            return await checkTTS()
+        }
+    }
+
+    private func checkProvider() async -> Result<Void, Error> {
+        guard selection.llmProvider != nil else {
+            return .failure(RunnerError(message: "No LLM provider selected"))
+        }
+        do {
+            _ = try await fetchCurrentModels()
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func checkServer() async -> Result<Void, Error> {
+        if deps.settings.isUsingLocalRealtimeServer {
+            let port = deps.settings.realtimeLocalServerPort
+            guard (1...65535).contains(port) else {
+                return .failure(RunnerError(message: "Invalid local port"))
+            }
+            return .success(())
+        }
+
+        guard deps.settings.realtimeRemoteServerHost.isEmpty == false else {
+            return .failure(RunnerError(message: "Remote host is empty"))
+        }
+
+        guard let url = deps.settings.realtimeWebSocketURL else {
+            return .failure(RunnerError(message: "Remote endpoint is invalid"))
+        }
+
+        do {
+            try await ping(url: url)
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func checkModel() async -> Result<Void, Error> {
+        guard let llm = selection.llm, selection.llmProvider != nil else {
+            return .failure(RunnerError(message: "No LLM model/provider selected"))
+        }
+        do {
+            let models = try await fetchCurrentModels()
+            guard llm.resourceID.isEmpty == false, models.contains(llm.resourceID) else {
+                return .failure(RunnerError(message: "Selected LLM model is not available"))
+            }
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func fetchCurrentModels() async throws -> [String] {
+        guard let provider = deps.acquireCurrentLLM(from: selection) else {
+            throw RunnerError(message: "No LLM provider selected")
+        }
+        return try await provider.listModels()
+    }
+
+    private func checkSTT() async -> Result<Void, Error> {
+        let sttModel = selection.stt?.resourceID ?? ""
+        guard sttModel.isEmpty == false else {
+            return .failure(RunnerError(message: "No STT model selected"))
+        }
+        let url = await deps.installables.getLocalUrl(cap: .stt, kind: .whisper, resourceID: sttModel)
+        let size: Int64 = url?.size() ?? 0
+        guard size > 0 else {
+            return .failure(RunnerError(message: "STT model is missing or empty"))
+        }
+        return .success(())
+    }
+
+    private func checkTTS() async -> Result<Void, Error> {
+        let ctx = deps.acquireCurrentTTS(from: selection)
+        let ttsSelection = selection.tts
+        guard let provider = ctx, let roleSelection = ttsSelection else {
+            return .failure(RunnerError(message: "No TTS configured"))
+        }
+        let voice = roleSelection.params?.voiceId ?? ""
+        do {
+            let voices = try await provider.listVoices()
+            let base = baseLang(roleSelection.resourceID)
+            let matching = voices.filter { baseLang($0.language) == base }
+            guard matching.isEmpty == false else {
+                return .failure(RunnerError(message: "No TTS voices for language \(base)"))
+            }
+            if voice.isEmpty == false, matching.contains(where: { $0.id == voice }) == false {
+                return .failure(RunnerError(message: "Selected TTS voice is not installed"))
+            }
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func baseLang(_ code: String) -> String {
+        let lower = code.lowercased()
+        if let idx = lower.firstIndex(where: { $0 == "-" || $0 == "_" }) {
+            return String(lower[..<idx])
+        }
+        return lower
+    }
+
+    private func ping(url: URL) async throws {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 5
+        cfg.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: cfg)
+        let task = session.webSocketTask(with: url)
+        task.resume()
+        defer { task.cancel(with: .goingAway, reason: nil) }
+
+        try await sendPingAsync(task: task)
+    }
+
+    private func sendPingAsync(task: URLSessionWebSocketTask) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            task.sendPing { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+    }
+}
