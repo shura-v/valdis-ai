@@ -18,14 +18,17 @@ final class SetupHealthWorkflowRunner {
     private let deps: AppDependencies
     private let selection: SelectionContext
     private let sessionFactory: SessionFactory
+    private let settings: AppSettings
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
     init(
         deps: AppDependencies,
+        settings: AppSettings,
         selection: SelectionContext,
         sessionFactory: SessionFactory
     ) {
         self.deps = deps
+        self.settings = settings
         self.selection = selection
         self.sessionFactory = sessionFactory
     }
@@ -116,7 +119,7 @@ final class SetupHealthWorkflowRunner {
     private func makeItems() -> [SetupHealthItemDescriptor] {
         var items: [SetupHealthItemDescriptor] = []
 
-        if deps.settings.isUsingLocalRealtimeServer {
+        if settings.isUsingLocalRealtimeServer {
             items.append(
                 SetupHealthItemDescriptor(
                     kind: .server,
@@ -180,19 +183,19 @@ final class SetupHealthWorkflowRunner {
     }
 
     private func checkServer() async -> Result<Void, Error> {
-        if deps.settings.isUsingLocalRealtimeServer {
-            let port = deps.settings.realtimeLocalServerPort
+        if settings.isUsingLocalRealtimeServer {
+            let port = settings.realtimeLocalServerPort
             guard (1...65535).contains(port) else {
                 return .failure(RunnerError(message: "Invalid local port"))
             }
             return .success(())
         }
 
-        guard deps.settings.realtimeRemoteServerHost.isEmpty == false else {
+        guard settings.realtimeRemoteServerHost.isEmpty == false else {
             return .failure(RunnerError(message: "Remote host is empty"))
         }
 
-        guard let url = deps.settings.realtimeWebSocketURL else {
+        guard let url = settings.realtimeWebSocketURL else {
             return .failure(RunnerError(message: "Remote endpoint is invalid"))
         }
 

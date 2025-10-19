@@ -18,7 +18,7 @@ private enum ServerDefaults {
 
 struct ServerSetupView: View {
     @Binding var isValid: Bool
-    @EnvironmentObject private var deps: AppDependencies
+    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
 
     @State private var localPort: String = ""
@@ -27,7 +27,7 @@ struct ServerSetupView: View {
     private var defaultLocalPort: Int { ServerDefaults.defaultPort }
     private var defaultLocalPortString: String { String(defaultLocalPort) }
     private var appliedServerPort: Int {
-        deps.settings.realtimeLocalServerPort
+        settings.realtimeLocalServerPort
     }
     private var remoteHelpCommand: String { ServerDefaults.remoteHelpCommand(port: appliedServerPort) }
 
@@ -190,7 +190,7 @@ struct ServerSetupView: View {
     // MARK: - Lifecycle
     @MainActor
     private func bootstrap() {
-        localPort = String(deps.settings.realtimeLocalServerPort)
+        localPort = String(settings.realtimeLocalServerPort)
         refreshValidity()
     }
 
@@ -235,7 +235,7 @@ struct ServerSetupView: View {
 
     private var hasPendingLocalChanges: Bool {
         guard let port = validateLocalPort() else { return true }
-        return deps.settings.realtimeLocalServerPort != port
+        return settings.realtimeLocalServerPort != port
     }
 
     @MainActor
@@ -256,7 +256,7 @@ struct ServerSetupView: View {
         let currentPort: Int =
             attemptedPort
             ?? Int(localPort)
-            ?? deps.settings.realtimeLocalServerPort
+            ?? settings.realtimeLocalServerPort
 
         if let desc = (error as? LocalizedError)?.errorDescription, !desc.isEmpty {
             return desc
@@ -316,8 +316,8 @@ struct ServerSetupView: View {
 
     @MainActor
     private func persistLocalConfiguration(port: Int) {
-        deps.settings.isUsingLocalRealtimeServer = true
-        deps.settings.realtimeLocalServerPort = port
+        settings.isUsingLocalRealtimeServer = true
+        settings.realtimeLocalServerPort = port
     }
 }
 

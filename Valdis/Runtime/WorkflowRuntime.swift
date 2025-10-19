@@ -12,13 +12,16 @@ actor WorkflowRuntime {
     private let deps: AppDependencies
     private let sessionFactory: SessionFactory
     private let bootstrapper: SelectionBootstrapper
+    private let settings: AppSettings
     private let log = Logger(label: "WorkflowRuntime")
 
     init(
         deps: AppDependencies,
+        settings: AppSettings,
         sessionFactory: SessionFactory? = nil
     ) {
         self.deps = deps
+        self.settings = settings
         if let sessionFactory {
             self.sessionFactory = sessionFactory
         } else {
@@ -451,13 +454,13 @@ actor WorkflowRuntime {
                 instanceId: snapshot.id
             )
 
-            let currentPort = await MainActor.run { deps.settings.realtimeRemoteServerPort }
+            let currentPort = await MainActor.run { settings.realtimeRemoteServerPort }
             let resolvedPort = payload.port ?? endpoint.port ?? currentPort
 
             await MainActor.run {
-                deps.settings.isUsingLocalRealtimeServer = false
-                deps.settings.realtimeRemoteServerHost = endpoint.displayHost
-                deps.settings.realtimeRemoteServerPort = resolvedPort
+                settings.isUsingLocalRealtimeServer = false
+                settings.realtimeRemoteServerHost = endpoint.displayHost
+                settings.realtimeRemoteServerPort = resolvedPort
             }
 
             log.info(
