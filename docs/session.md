@@ -72,6 +72,6 @@ The low-level implementation detail (e.g. `RealtimeAgent`, HTTP client, local pr
 
 ## Current adoption
 
-- Setup workflows now use `LLMSetupSession` to list models and probe transports, demonstrating how sessions hide transport creation while still letting the runtime coordinate persistence. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L214】【F:Valdis/Runtime/Sessions/LLMSetupSession.swift†L1-L114】
+- Setup workflows now resolve LLM providers via `SessionFactory`, mirroring how the runtime lists models and probes transports without retaining long-lived actors. 【F:Valdis/Runtime/WorkflowRuntime.swift†L132-L462】【F:Valdis/Runtime/SessionFactory.swift†L1-L200】【F:Valdis/Features/Setup/Health/SetupHealthWorkflowRunner.swift†L1-L260】
 
 This design positions sessions as the durable transport orchestrators, lets providers stay slim, and keeps the runtime in control of application state.

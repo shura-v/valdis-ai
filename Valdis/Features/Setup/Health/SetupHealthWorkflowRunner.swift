@@ -17,17 +17,17 @@ final class SetupHealthWorkflowRunner {
 
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let llmSession: any LLMSetupSessioning
+    private let sessionFactory: SessionFactory
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
     init(
         deps: AppDependencies,
         selection: SelectionContext,
-        llmSession: (any LLMSetupSessioning)? = nil
+        sessionFactory: SessionFactory
     ) {
         self.deps = deps
         self.selection = selection
-        self.llmSession = llmSession ?? deps.llmSetupSession
+        self.sessionFactory = sessionFactory
     }
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
@@ -228,7 +228,39 @@ final class SetupHealthWorkflowRunner {
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef
         )
-        return try await llmSession.listModels(descriptor: descriptor)
+        let session = try await resolveLLMSession(descriptor: descriptor)
+        return try await session.listModels()
+    }
+
+    private func resolveLLMSession(
+        descriptor: LLMProviderDescriptor
+    ) async throws -> ProviderSession<any LLMProvider> {
+        if descriptor.keychainRef.isEmpty == false {
+            guard let session = await sessionFactory.get(
+                LLMProvider.self,
+                kind: descriptor.kind,
+                baseURL: descriptor.baseURL,
+                keychainRef: descriptor.keychainRef
+            ) else {
+                throw SessionFactoryError.providerUnavailable(
+                    "Unable to resolve provider for keychain reference \(descriptor.keychainRef)"
+                )
+            }
+            return session
+        }
+
+        guard let session = await sessionFactory.get(
+            LLMProvider.self,
+            kind: descriptor.kind,
+            baseURL: descriptor.baseURL,
+            keychainRef: "",
+            credentials: ""
+        ) else {
+            throw SessionFactoryError.providerUnavailable(
+                "Unable to resolve provider without credentials"
+            )
+        }
+        return session
     }
 
     private func checkSTT() async -> Result<Void, Error> {

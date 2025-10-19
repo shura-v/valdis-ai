@@ -21,8 +21,9 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     // MARK: Core
     let modelContainer: ModelContainer
     let settings: AppSettings
+    /// NOTE: The container is being dissolved; avoid adding new factories or services here.
+    /// Provider sessions are resolved via dedicated factories owned by the runtimes.
     var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
-    lazy var llmSetupSession = LLMSetupSession(deps: self)
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container

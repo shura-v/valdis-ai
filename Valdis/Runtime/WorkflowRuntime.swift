@@ -10,15 +10,19 @@ import Logging
 
 actor WorkflowRuntime {
     private let deps: AppDependencies
-    private let llmSession: any LLMSetupSessioning
+    private let sessionFactory: SessionFactory
     private let log = Logger(label: "WorkflowRuntime")
 
     init(
         deps: AppDependencies,
-        llmSession: (any LLMSetupSessioning)? = nil
+        sessionFactory: SessionFactory? = nil
     ) {
         self.deps = deps
-        self.llmSession = llmSession ?? deps.llmSetupSession
+        if let sessionFactory {
+            self.sessionFactory = sessionFactory
+        } else {
+            self.sessionFactory = SessionFactory(deps: deps)
+        }
     }
 
     func run(_ intent: AppIntent) async -> AsyncStream<RuntimeEvent> {
@@ -35,6 +39,62 @@ actor WorkflowRuntime {
         case let .tts(tts):
             return .tts(map(ttsIntent: tts))
         }
+    }
+
+    private func resolveLLMSession(
+        descriptor: LLMProviderDescriptor,
+        secretOverride: String?
+    ) async throws -> ProviderSession<any LLMProvider> {
+        if let override = secretOverride {
+            if override.isEmpty {
+                return try await resolveLLMSessionWithoutCredentials(descriptor: descriptor)
+            }
+            guard let session = await sessionFactory.get(
+                LLMProvider.self,
+                kind: descriptor.kind,
+                baseURL: descriptor.baseURL,
+                keychainRef: "",
+                credentials: override
+            ) else {
+                throw SessionFactoryError.providerUnavailable(
+                    "Unable to resolve provider with inline credentials"
+                )
+            }
+            return session
+        }
+
+        if descriptor.keychainRef.isEmpty == false {
+            guard let session = await sessionFactory.get(
+                LLMProvider.self,
+                kind: descriptor.kind,
+                baseURL: descriptor.baseURL,
+                keychainRef: descriptor.keychainRef
+            ) else {
+                throw SessionFactoryError.providerUnavailable(
+                    "Unable to resolve provider for keychain reference \(descriptor.keychainRef)"
+                )
+            }
+            return session
+        }
+
+        return try await resolveLLMSessionWithoutCredentials(descriptor: descriptor)
+    }
+
+    private func resolveLLMSessionWithoutCredentials(
+        descriptor: LLMProviderDescriptor
+    ) async throws -> ProviderSession<any LLMProvider> {
+        guard let session = await sessionFactory.get(
+            LLMProvider.self,
+            kind: descriptor.kind,
+            baseURL: descriptor.baseURL,
+            keychainRef: "",
+            credentials: ""
+        ) else {
+            throw SessionFactoryError.providerUnavailable(
+                "Unable to resolve provider without credentials"
+            )
+        }
+        return session
     }
 
     private func map(llmIntent: LLMAppIntent) -> LLMGraphIntent {
@@ -159,7 +219,11 @@ actor WorkflowRuntime {
     ) async {
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
-            let models = try await llmSession.listModels(descriptor: payload.provider)
+            let session = try await resolveLLMSession(
+                descriptor: payload.provider,
+                secretOverride: nil
+            )
+            let models = try await session.listModels()
             continuation.yield(.llmModelsListed(instanceId: payload.instanceId, models: models))
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
         } catch {
@@ -205,10 +269,11 @@ actor WorkflowRuntime {
                 baseURL: normalized,
                 keychainRef: payload.keychainRef
             )
-            try await llmSession.probeConnection(
+            let session = try await resolveLLMSession(
                 descriptor: descriptor,
                 secretOverride: nil
             )
+            try await session.probeConnection()
             let hasSecret = hasStoredSecret(keychainRef: payload.keychainRef)
             continuation.yield(
                 .llmProviderReady(
@@ -242,10 +307,11 @@ actor WorkflowRuntime {
                 baseURL: normalized,
                 keychainRef: payload.keychainRef
             )
-            try await llmSession.probeConnection(
+            let session = try await resolveLLMSession(
                 descriptor: descriptor,
                 secretOverride: payload.secret
             )
+            try await session.probeConnection()
 
             let secretArgument: String?
             if let secret = payload.secret {
@@ -348,10 +414,11 @@ actor WorkflowRuntime {
                 baseURL: snapshot.baseURL,
                 keychainRef: snapshot.keychainRef
             )
-            try await llmSession.probeConnection(
+            let session = try await resolveLLMSession(
                 descriptor: descriptor,
                 secretOverride: nil
             )
+            try await session.probeConnection()
 
             await deps.applySelection(
                 capability: .llm,
@@ -429,12 +496,15 @@ actor WorkflowRuntime {
             if payload.forceRefresh, payload.provider.kind == .apple {
                 await AppleTTSProvider.invalidateVoiceCache()
             }
-            let provider = deps.makeTTSProvider(
+            guard let session = await sessionFactory.get(
+                TTSProvider.self,
                 kind: payload.provider.kind,
                 baseURL: payload.provider.baseURL,
                 keychainRef: payload.provider.keychainRef
-            )
-            let voices = try await provider.listVoices()
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve TTS provider")
+            }
+            let voices = try await session.listVoices()
             let languages = Self.extractLanguages(from: voices)
             continuation.yield(.ttsLanguagesListed(instanceId: payload.instanceId, languages: languages))
             continuation.yield(.ttsVoicesListed(instanceId: payload.instanceId, voices: voices))
@@ -558,14 +628,27 @@ actor WorkflowRuntime {
         continuation: AsyncStream<RuntimeEvent>.Continuation
     ) async {
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
-        let provider = deps.makeSTTProvider(
-            kind: payload.provider.kind,
-            baseURL: payload.provider.baseURL,
-            keychainRef: payload.provider.keychainRef
-        )
-        let support = await provider.loadModelSupport()
-        continuation.yield(.sttModelSupportLoaded(instanceId: payload.instanceId, support: support))
-        continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        do {
+            guard let session = await sessionFactory.get(
+                STTProvider.self,
+                kind: payload.provider.kind,
+                baseURL: payload.provider.baseURL,
+                keychainRef: payload.provider.keychainRef
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
+            }
+            let support = await session.loadModelSupport()
+            continuation.yield(.sttModelSupportLoaded(instanceId: payload.instanceId, support: support))
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        } catch {
+            continuation.yield(
+                .error(
+                    instanceId: payload.instanceId,
+                    message: error.localizedDescription
+                )
+            )
+            continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
+        }
     }
 
     private func handleApplySTTSelection(
@@ -619,12 +702,15 @@ actor WorkflowRuntime {
         continuation.yield(.sttDownloadStarted(instanceId: payload.instanceId))
 
         do {
-            let provider = deps.makeSTTProvider(
+            guard let session = await sessionFactory.get(
+                STTProvider.self,
                 kind: payload.provider.kind,
                 baseURL: payload.provider.baseURL,
                 keychainRef: payload.provider.keychainRef
-            )
-            let localPath = try await provider.download(
+            ) else {
+                throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
+            }
+            let localPath = try await session.download(
                 variant: payload.modelId,
                 useBackgroundSession: false,
                 onProgress: { fraction in
