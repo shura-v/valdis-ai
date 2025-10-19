@@ -23,7 +23,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     let settings: AppSettings
     var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
     let sessionFactory: SessionFactory
-    lazy var llmSetupSession = LLMSetupSession(factory: sessionFactory)
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
@@ -94,6 +93,10 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
                 instanceId: ttsId
             )
         }
+    }
+
+    func makeLLMSetupSession() -> any LLMSetupSessioning {
+        LLMSetupSession(factory: sessionFactory)
     }
 
     func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {

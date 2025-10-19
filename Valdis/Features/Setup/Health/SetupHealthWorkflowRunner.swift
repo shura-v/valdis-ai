@@ -17,17 +17,21 @@ final class SetupHealthWorkflowRunner {
 
     private let deps: AppDependencies
     private let selection: SelectionContext
-    private let llmSession: any LLMSetupSessioning
+    private let llmSessionFactory: @Sendable () -> any LLMSetupSessioning
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
     init(
         deps: AppDependencies,
         selection: SelectionContext,
-        llmSession: (any LLMSetupSessioning)? = nil
+        llmSessionFactory: (@Sendable () -> any LLMSetupSessioning)? = nil
     ) {
         self.deps = deps
         self.selection = selection
-        self.llmSession = llmSession ?? deps.llmSetupSession
+        if let llmSessionFactory {
+            self.llmSessionFactory = llmSessionFactory
+        } else {
+            self.llmSessionFactory = { deps.makeLLMSetupSession() }
+        }
     }
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
@@ -228,6 +232,7 @@ final class SetupHealthWorkflowRunner {
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef
         )
+        let llmSession = llmSessionFactory()
         return try await llmSession.listModels(descriptor: descriptor)
     }
 

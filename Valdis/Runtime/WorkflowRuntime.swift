@@ -11,29 +11,33 @@ import Logging
 actor WorkflowRuntime {
     private let deps: AppDependencies
     private let sessionFactory: SessionFactory
-    private let llmSession: any LLMSetupSessioning
+    private let llmSessionFactory: @Sendable () -> any LLMSetupSessioning
     private let log = Logger(label: "WorkflowRuntime")
 
     init(
         deps: AppDependencies,
         sessionFactory: SessionFactory? = nil,
-        llmSession: (any LLMSetupSessioning)? = nil
+        llmSessionFactory: (@Sendable () -> any LLMSetupSessioning)? = nil
     ) {
         self.deps = deps
         let resolvedFactory = sessionFactory ?? deps.sessionFactory
         self.sessionFactory = resolvedFactory
-        if let llmSession {
-            self.llmSession = llmSession
+        if let llmSessionFactory {
+            self.llmSessionFactory = llmSessionFactory
         } else if sessionFactory != nil {
-            self.llmSession = LLMSetupSession(factory: resolvedFactory)
+            self.llmSessionFactory = { LLMSetupSession(factory: resolvedFactory) }
         } else {
-            self.llmSession = deps.llmSetupSession
+            self.llmSessionFactory = { deps.makeLLMSetupSession() }
         }
     }
 
     func run(_ intent: AppIntent) async -> AsyncStream<RuntimeEvent> {
         let graph = map(intent: intent)
         return await handle(graphIntent: graph)
+    }
+
+    private func makeLLMSetupSession() -> any LLMSetupSessioning {
+        llmSessionFactory()
     }
 
     private func map(intent: AppIntent) -> GraphIntent {
@@ -169,6 +173,7 @@ actor WorkflowRuntime {
     ) async {
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
+            let llmSession = makeLLMSetupSession()
             let models = try await llmSession.listModels(descriptor: payload.provider)
             continuation.yield(.llmModelsListed(instanceId: payload.instanceId, models: models))
             continuation.yield(.progress(instanceId: payload.instanceId, isActive: false))
@@ -210,6 +215,7 @@ actor WorkflowRuntime {
         let normalized = payload.baseURL.normalizedURL()
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
+            let llmSession = makeLLMSetupSession()
             let descriptor = LLMProviderDescriptor(
                 kind: payload.providerKind,
                 baseURL: normalized,
@@ -247,6 +253,7 @@ actor WorkflowRuntime {
         let normalized = payload.baseURL.normalizedURL()
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         do {
+            let llmSession = makeLLMSetupSession()
             let descriptor = LLMProviderDescriptor(
                 kind: payload.providerKind,
                 baseURL: normalized,
@@ -312,6 +319,7 @@ actor WorkflowRuntime {
         continuation.yield(.progress(instanceId: payload.instanceId, isActive: true))
         let previousSnapshot = await deps.providerInstances.snapshot(id: payload.instanceId)
         do {
+            let llmSession = makeLLMSetupSession()
             guard let endpoint = ServerBackedEndpoint(rawValue: payload.baseURL) else {
                 throw ServerBackedProvider.Error.missingEndpoint
             }
