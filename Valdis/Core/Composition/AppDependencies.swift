@@ -23,7 +23,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     let settings: AppSettings
     /// NOTE: The container is being dissolved; avoid adding new factories or services here.
     /// Provider sessions are resolved via dedicated factories owned by the runtimes.
-    var llmProviderFactoryOverride: ((ProviderInstance) throws -> any LLMProvider)?
 
     init(container: ModelContainer, appSettings: AppSettings) {
         modelContainer = container
@@ -96,9 +95,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     }
 
     func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
-        if let override = llmProviderFactoryOverride {
-            return try override(instance)
-        }
         let descriptor = ProviderDescriptor(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
@@ -127,7 +123,6 @@ final class AppDependencies: ObservableObject, @unchecked Sendable {
     ///   - resourceID: If `nil` — do not change the resource; if an empty string `""` — clear the resource.
     ///   - params: If `nil` — do not change parameters; otherwise repositories will JSON-encode them.
     ///   - clearParams: If `true` — clear parameters (empty JSON), regardless of `params`.
-
     func applySelection(
         capability: Capability,
         providerKind: ProviderKind,
