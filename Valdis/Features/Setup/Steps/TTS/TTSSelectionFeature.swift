@@ -129,7 +129,9 @@ struct TTSSelectionFeature {
         var snapshot: RoleSelectionSnapshot<TTSParams>?
     }
 
-    @Dependency(\.workflowRuntime) var workflowRuntime
+    @Dependency(\.workflowSessions) var workflowSessions
+    @Dependency(\.workflowStorage) var workflowStorage
+    @Dependency(\.appleTTSVoices) var appleTTSVoices
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -160,22 +162,11 @@ struct TTSSelectionFeature {
             state.isBusy = true
 
             return .merge(
-                .run { send in
-                    let events = await workflowRuntime.run(
-                        .tts(
-                            .listVoices(
-                                .init(
-                                    instanceId: instanceId,
-                                    provider: provider,
-                                    forceRefresh: false
-                                )
-                            )
-                        )
-                    )
-                    for await event in events {
-                        await send(.runtimeEvent(event))
-                    }
-                },
+                runListVoices(
+                    instanceId: instanceId,
+                    provider: provider,
+                    forceRefresh: false
+                ),
                 .send(.validateSelection)
             )
 
@@ -186,22 +177,11 @@ struct TTSSelectionFeature {
             guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
             state.error = nil
             state.isBusy = true
-            return .run { send in
-                let events = await workflowRuntime.run(
-                    .tts(
-                        .listVoices(
-                            .init(
-                                instanceId: instanceId,
-                                provider: provider,
-                                forceRefresh: forceRefresh
-                            )
-                        )
-                    )
-                )
-                for await event in events {
-                    await send(.runtimeEvent(event))
-                }
-            }
+            return runListVoices(
+                instanceId: instanceId,
+                provider: provider,
+                forceRefresh: forceRefresh
+            )
 
         case .selectLanguage(let language):
             state.selectedLanguage = language?.nonEmpty
@@ -212,22 +192,11 @@ struct TTSSelectionFeature {
             let selectedLanguage = state.selectedLanguage
 
             let selectionEffects: Effect<Action> = .merge(
-                .run { send in
-                    let events = await workflowRuntime.run(
-                        .tts(
-                            .selectLanguage(
-                                .init(
-                                    instanceId: instanceId,
-                                    providerKind: provider.kind,
-                                    languageCode: selectedLanguage
-                                )
-                            )
-                        )
-                    )
-                    for await event in events {
-                        await send(.runtimeEvent(event))
-                    }
-                },
+                runSelectLanguage(
+                    instanceId: instanceId,
+                    providerKind: provider.kind,
+                    languageCode: selectedLanguage
+                ),
                 .send(.validateSelection)
             )
 
@@ -242,22 +211,11 @@ struct TTSSelectionFeature {
             let selectedVoiceID = state.selectedVoiceID
 
             return .merge(
-                .run { send in
-                    let events = await workflowRuntime.run(
-                        .tts(
-                            .selectVoice(
-                                .init(
-                                    instanceId: instanceId,
-                                    providerKind: provider.kind,
-                                    voiceId: selectedVoiceID
-                                )
-                            )
-                        )
-                    )
-                    for await event in events {
-                        await send(.runtimeEvent(event))
-                    }
-                },
+                runSelectVoice(
+                    instanceId: instanceId,
+                    providerKind: provider.kind,
+                    voiceId: selectedVoiceID
+                ),
                 .send(.validateSelection)
             )
 
@@ -268,45 +226,26 @@ struct TTSSelectionFeature {
             let selectedLanguage = state.selectedLanguage
             let selectedVoiceID = state.selectedVoiceID
 
-            return .run { send in
-                let events = await workflowRuntime.run(
-                    .tts(
-                        .validateSelection(
-                            .init(
-                                instanceId: instanceId,
-                                languageCode: selectedLanguage,
-                                voiceId: selectedVoiceID
-                            )
-                        )
+            return .send(
+                .runtimeEvent(
+                    .ttsSelectionValidated(
+                        instanceId: instanceId,
+                        isValid: Self.validate(language: selectedLanguage, voiceId: selectedVoiceID)
                     )
                 )
-                for await event in events {
-                    await send(.runtimeEvent(event))
-                }
-            }
+            )
 
         case .applySelection:
             guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
             let selectedLanguage = state.selectedLanguage
             let selectedVoiceID = state.selectedVoiceID
 
-            return .run { send in
-                let events = await workflowRuntime.run(
-                    .tts(
-                        .applySelection(
-                            .init(
-                                instanceId: instanceId,
-                                providerKind: provider.kind,
-                                languageCode: selectedLanguage,
-                                voiceId: selectedVoiceID
-                            )
-                        )
-                    )
-                )
-                for await event in events {
-                    await send(.runtimeEvent(event))
-                }
-            }
+            return runApplySelection(
+                instanceId: instanceId,
+                providerKind: provider.kind,
+                languageCode: selectedLanguage,
+                voiceId: selectedVoiceID
+            )
 
         case .runtimeEvent(let event):
             switch event {
@@ -356,5 +295,166 @@ struct TTSSelectionFeature {
                 return .none
             }
         }
+    }
+}
+
+extension TTSSelectionFeature {
+    private func runListVoices(
+        instanceId: UUID,
+        provider: ProviderDescriptor,
+        forceRefresh: Bool
+    ) -> Effect<Action> {
+        .run { send in
+            await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+            do {
+                if forceRefresh, provider.kind == .apple {
+                    await appleTTSVoices.invalidateVoiceCache()
+                }
+
+                var descriptor = provider
+                descriptor.credentials = nil
+
+                let session = try await workflowSessions.resolveTTS(
+                    WorkflowTTSSessionRequest(descriptor: descriptor)
+                )
+                let voices = try await session.listVoices()
+                let languages = Self.extractLanguages(from: voices)
+
+                await send(
+                    .runtimeEvent(
+                        .ttsLanguagesListed(
+                            instanceId: instanceId,
+                            languages: languages
+                        )
+                    )
+                )
+                await send(
+                    .runtimeEvent(
+                        .ttsVoicesListed(
+                            instanceId: instanceId,
+                            voices: voices
+                        )
+                    )
+                )
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+            } catch {
+                await send(
+                    .runtimeEvent(
+                        .error(
+                            instanceId: instanceId,
+                            message: error.localizedDescription
+                        )
+                    )
+                )
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+            }
+        }
+    }
+
+    private func runSelectLanguage(
+        instanceId: UUID,
+        providerKind: ProviderKind,
+        languageCode: String?
+    ) -> Effect<Action> {
+        .run { send in
+            await workflowStorage.selections.apply(
+                WorkflowSelectionWrite(
+                    capability: .tts,
+                    providerKind: providerKind,
+                    instanceId: instanceId,
+                    resourceID: languageCode,
+                    params: .none,
+                    clearParams: true
+                )
+            )
+
+            await send(
+                .runtimeEvent(
+                    .ttsLanguageSelected(
+                        instanceId: instanceId,
+                        languageCode: languageCode
+                    )
+                )
+            )
+        }
+    }
+
+    private func runSelectVoice(
+        instanceId: UUID,
+        providerKind: ProviderKind,
+        voiceId: String?
+    ) -> Effect<Action> {
+        .run { send in
+            let write = WorkflowSelectionWrite(
+                capability: .tts,
+                providerKind: providerKind,
+                instanceId: instanceId,
+                resourceID: nil,
+                params: voiceId.map { WorkflowSelectionParams.ttsVoice(TTSParams(voiceId: $0)) } ?? .none,
+                clearParams: voiceId == nil
+            )
+
+            await workflowStorage.selections.apply(write)
+
+            await send(
+                .runtimeEvent(
+                    .ttsVoiceSelected(
+                        instanceId: instanceId,
+                        voiceId: voiceId
+                    )
+                )
+            )
+        }
+    }
+
+    private func runApplySelection(
+        instanceId: UUID,
+        providerKind: ProviderKind,
+        languageCode: String?,
+        voiceId: String?
+    ) -> Effect<Action> {
+        .run { send in
+            await workflowStorage.selections.apply(
+                WorkflowSelectionWrite(
+                    capability: .tts,
+                    providerKind: providerKind,
+                    instanceId: instanceId,
+                    resourceID: languageCode,
+                    params: .ttsVoice(TTSParams(voiceId: voiceId)),
+                    clearParams: false
+                )
+            )
+
+            await send(
+                .runtimeEvent(
+                    .ttsLanguageSelected(
+                        instanceId: instanceId,
+                        languageCode: languageCode
+                    )
+                )
+            )
+            await send(
+                .runtimeEvent(
+                    .ttsVoiceSelected(
+                        instanceId: instanceId,
+                        voiceId: voiceId
+                    )
+                )
+            )
+        }
+    }
+
+    private static func validate(language: String?, voiceId: String?) -> Bool {
+        guard let language, language.isEmpty == false else { return false }
+        guard let voiceId, voiceId.isEmpty == false else { return false }
+        return true
+    }
+
+    private static func extractLanguages(from voices: [TTSVoice]) -> [String] {
+        var baseCodes: Set<String> = []
+        for voice in voices {
+            baseCodes.insert(State.baseLanguageCode(voice.language))
+        }
+        return baseCodes.sorted()
     }
 }

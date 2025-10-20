@@ -13,6 +13,22 @@ struct WorkflowSecretsClient: Sendable {
 }
 
 extension WorkflowSecretsClient {
+    static func live() -> Self {
+        Self(
+            hasSecret: { keychainRef in
+                guard keychainRef.isEmpty == false else { return false }
+                do {
+                    let stored = try SecretRepo.shared.get(for: keychainRef)
+                    return stored?.isEmpty == false
+                } catch {
+                    return false
+                }
+            }
+        )
+    }
+}
+
+extension WorkflowSecretsClient {
     static let unimplemented = Self(
         hasSecret: { _ in
             XCTFail("WorkflowSecretsClient.hasSecret is unimplemented")

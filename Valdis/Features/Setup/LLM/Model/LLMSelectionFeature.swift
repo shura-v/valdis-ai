@@ -40,7 +40,8 @@ struct LLMSelectionFeature {
         var snapshot: RoleSelectionSnapshot<LLMParams>?
     }
 
-    @Dependency(\.workflowRuntime) var workflowRuntime
+    @Dependency(\.workflowSessions) var workflowSessions
+    @Dependency(\.workflowStorage) var workflowStorage
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -203,19 +204,34 @@ struct LLMSelectionFeature {
         forceRefresh: Bool
     ) -> Effect<Action> {
         .run { send in
-            let events = await workflowRuntime.run(
-                .llm(
-                    .listModels(
-                        .init(
+            await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+            do {
+                let session = try await workflowSessions.resolveLLM(
+                    WorkflowLLMSessionRequest(
+                        descriptor: provider,
+                        secretOverride: nil
+                    )
+                )
+                let models = try await session.listModels()
+                await send(
+                    .runtimeEvent(
+                        .llmModelsListed(
                             instanceId: instanceId,
-                            provider: provider,
-                            forceRefresh: forceRefresh
+                            models: models
                         )
                     )
                 )
-            )
-            for await event in events {
-                await send(.runtimeEvent(event))
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+            } catch {
+                await send(
+                    .runtimeEvent(
+                        .error(
+                            instanceId: instanceId,
+                            message: error.localizedDescription
+                        )
+                    )
+                )
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
             }
         }
     }
@@ -226,20 +242,24 @@ struct LLMSelectionFeature {
         modelId: String
     ) -> Effect<Action> {
         .run { send in
-            let events = await workflowRuntime.run(
-                .llm(
-                    .selectModel(
-                        .init(
-                            instanceId: instanceId,
-                            providerKind: providerKind,
-                            modelId: modelId
-                        )
+            await workflowStorage.selections.apply(
+                WorkflowSelectionWrite(
+                    capability: .llm,
+                    providerKind: providerKind,
+                    instanceId: instanceId,
+                    resourceID: modelId,
+                    params: .none,
+                    clearParams: true
+                )
+            )
+            await send(
+                .runtimeEvent(
+                    .llmModelSelected(
+                        instanceId: instanceId,
+                        modelId: modelId
                     )
                 )
             )
-            for await event in events {
-                await send(.runtimeEvent(event))
-            }
         }
     }
 }

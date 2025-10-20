@@ -1,35 +1,33 @@
-# Workflow runtime lifecycle
+# Workflow sessions lifecycle
 
-This document tracks how the runtime collaborates with capability sessions after the
-session factory refactor.
+Capability reducers interact with providers through `WorkflowSessionsClient`. The
+client wraps `SessionFactory` and vends lightweight handles that expose only the
+operations each feature needs. This keeps transport lifetime scoped to the request
+while avoiding shared global actors.
 
 ## Session instantiation
 
-`WorkflowRuntime` resolves capability providers directly through `SessionFactory`. Each
-LLM intent requests a transient `ProviderSession<LLMProvider>` via
-`sessionFactory.get(...)`, invokes the typed operations that session exposes (e.g.
-`listModels()` or `probeConnection()`), and then releases the session once the handler
-finishes. This keeps transport lifetimes scoped to the intent execution and avoids
-sharing websocket or HTTP clients across concurrent workflows.
+When a reducer needs to list models or probe connectivity it resolves a session:
 
 ```swift
-let session = try await resolveLLMSession(descriptor: payload.provider, secretOverride: nil)
+let session = try await workflowSessions.resolveLLM(
+    WorkflowLLMSessionRequest(descriptor: provider, secretOverride: nil)
+)
 let models = try await session.listModels()
 ```
 
-`Storage` no longer owns a session factory. Callers that need one construct a
-`SessionFactory` explicitly and pass it into the runtimes that require provider access.
+The same pattern applies to STT and TTS workflows. Sessions are created on demand,
+perform the requested work, and are discarded immediately afterwards.
 
 ## Consumers
 
-- `WorkflowRuntime` accepts a `SessionFactory` (or creates its own) and resolves a new
-  LLM provider session for every list/probe/configure handler. There is no shared
-  `LLMSetupSession` actor anymore; the runtime interacts with providers solely through
-  factory-issued sessions.
-- `SetupHealthWorkflowRunner` follows the same contract. It requires a
-  `SessionFactory`, resolves the active provider when running checks, and uses the
-  resulting session to list models. Health diagnostics therefore execute with the same
-  transport semantics as runtime intents.
+- Setup features (`OllamaSetupFeature`, `ServerBackedSetupFeature`) use sessions to
+  probe providers before persisting configuration changes.
+- Selection reducers (`LLMSelectionFeature`, `WhisperSelectionFeature`,
+  `TTSSelectionFeature`) fetch model metadata, download resources, and validate
+  selections using the appropriate session handle.
+- `SetupHealthWorkflowRunner` resolves sessions through the same client to reuse
+  transport logic during diagnostics. 【F:Valdis/Features/Setup/Health/SetupHealthWorkflowRunner.swift†L1-L187】
 
-This arrangement keeps provider construction inside the session factory while letting the
-runtime and supporting workflows remain agnostic about transport state.
+By consolidating provider access behind `WorkflowSessionsClient`, the codebase keeps
+transport concerns out of TCA reducers while maintaining explicit, testable effects.

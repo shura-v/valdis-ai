@@ -35,7 +35,7 @@ struct ValdisApp: App {
     @StateObject private var capabilitySetupStores: CapabilitySetupStores
     @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
 
-    private let workflowRuntime: WorkflowRuntime
+    private let selectionBootstrapper: SelectionBootstrapper
     private let setupHealthRunner: SetupHealthWorkflowRunner
     @MainActor init() {
         let logLevel: Logger.Level = CommandLine.arguments.contains("--debug") ? .debug : .info
@@ -177,16 +177,17 @@ struct ValdisApp: App {
             )
             _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
-            let workflowRuntime = WorkflowRuntime(
-                storage: storage,
-                settings: settings,
-                sessionFactory: sessionFactory,
-                serverRunner: serverRunner
-            )
-            self.workflowRuntime = workflowRuntime
+            let selectionBootstrapper = SelectionBootstrapper(storage: storage)
+            let workflowSessionsClient = WorkflowSessionsClient.live(sessionFactory: sessionFactory)
+            let workflowStorageClient = WorkflowStorageClient.live(storage: storage)
+            let workflowSecretsClient = WorkflowSecretsClient.live()
+            let appleTTSVoicesClient = AppleTTSVoicesClient.live()
+            let realtimeServerWorkflowClient = RealtimeServerWorkflowClient.live(runner: serverRunner)
+
+            self.selectionBootstrapper = selectionBootstrapper
 
             let environmentCoordinator = AppEnvironmentCoordinator(
-                workflowRuntime: workflowRuntime,
+                realtimeServerWorkflow: realtimeServerWorkflowClient,
                 connectionContext: connectionContext
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
@@ -194,7 +195,9 @@ struct ValdisApp: App {
             let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {
                 CapabilitySelectionFeature()
             } withDependencies: {
-                $0.workflowRuntime = .live(runtime: workflowRuntime)
+                $0.workflowSessions = workflowSessionsClient
+                $0.workflowStorage = workflowStorageClient
+                $0.appleTTSVoices = appleTTSVoicesClient
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
@@ -210,21 +213,30 @@ struct ValdisApp: App {
             let llmSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .llm, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                $0.workflowRuntime = .live(runtime: workflowRuntime)
+                $0.workflowSessions = workflowSessionsClient
+                $0.workflowStorage = workflowStorageClient
+                $0.workflowSecrets = workflowSecretsClient
+                $0.appleTTSVoices = appleTTSVoicesClient
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
             let sttSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .stt, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                $0.workflowRuntime = .live(runtime: workflowRuntime)
+                $0.workflowSessions = workflowSessionsClient
+                $0.workflowStorage = workflowStorageClient
+                $0.workflowSecrets = workflowSecretsClient
+                $0.appleTTSVoices = appleTTSVoicesClient
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
 
             let ttsSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .tts, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                $0.workflowRuntime = .live(runtime: workflowRuntime)
+                $0.workflowSessions = workflowSessionsClient
+                $0.workflowStorage = workflowStorageClient
+                $0.workflowSecrets = workflowSecretsClient
+                $0.appleTTSVoices = appleTTSVoicesClient
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
             _capabilitySetupStores = StateObject(
@@ -301,9 +313,8 @@ struct ValdisApp: App {
     @ViewBuilder
     private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
         RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer) {
-            SelectionContextProvider(runInitEnvironment: { [workflowRuntime] in
-                let stream = await workflowRuntime.run(.initEnvironment(.bootstrapSelections))
-                for await _ in stream {}
+            SelectionContextProvider(runInitEnvironment: {
+                await selectionBootstrapper.bootstrapSelectionsIfNeeded()
             }) {
                 content
             }
