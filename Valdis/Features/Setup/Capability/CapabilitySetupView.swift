@@ -9,7 +9,7 @@ import ComposableArchitecture
 import SwiftUI
 
 struct CapabilitySetupView: View {
-    @Bindable private var store: StoreOf<CapabilitySetupFeature>
+    private var store: StoreOf<CapabilitySetupFeature>
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var selection: SelectionContext
