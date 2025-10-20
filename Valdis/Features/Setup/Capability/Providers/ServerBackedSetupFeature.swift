@@ -8,7 +8,8 @@
 import ComposableArchitecture
 import Foundation
 
-struct ServerBackedSetupFeature: Reducer {
+@Reducer
+struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
     
     private enum CancelID: Hashable {

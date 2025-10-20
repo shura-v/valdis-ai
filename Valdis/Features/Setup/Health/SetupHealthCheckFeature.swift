@@ -8,7 +8,8 @@
 import ComposableArchitecture
 import Foundation
 
-struct SetupHealthCheckFeature: Reducer {
+@Reducer
+struct SetupHealthCheckFeature {
     @ObservableState
     struct State: Equatable, Sendable {
         struct Item: Equatable, Identifiable, Sendable {

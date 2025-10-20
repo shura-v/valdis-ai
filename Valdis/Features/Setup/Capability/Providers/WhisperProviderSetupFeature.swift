@@ -8,7 +8,8 @@
 import ComposableArchitecture
 import Foundation
 
-struct WhisperProviderSetupFeature: Reducer {
+@Reducer
+struct WhisperProviderSetupFeature {
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
