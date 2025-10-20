@@ -107,6 +107,9 @@ root reducer.
   `AppleTTSVoicesClient`, `RealtimeServerWorkflowClient`) capture the runtime’s
   collaborators without changing behaviour. Later phases will provide live
   implementations that wrap the existing actors and repositories.
+- Prefix scaffolding types with `Workflow` only while they remain placeholders.
+  New production reducers and dependencies created during the migration should
+  ship without the prefix so the naming matches the eventual root tree.
 - `WorkflowRuntimeInventory.snapshot` provides a typed view of the same
   inventory, enabling tests or tooling to assert coverage as we move work out of
   the actor.
