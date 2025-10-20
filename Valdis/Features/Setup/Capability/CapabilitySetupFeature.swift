@@ -9,6 +9,7 @@ import ComposableArchitecture
 import Foundation
 
 struct CapabilitySetupFeature: Reducer {
+    @ObservableState
     struct State: Equatable {
         var capability: Capability
         var providerKind: ProviderKind?
@@ -30,6 +31,7 @@ struct CapabilitySetupFeature: Reducer {
         }
     }
 
+    @ObservableState
     @CasePathable
     enum Mode: Equatable {
         case none

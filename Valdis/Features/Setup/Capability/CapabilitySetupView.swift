@@ -34,7 +34,7 @@ struct CapabilitySetupView: View {
                     }
 
                     Section(header: Text("Configuration")) {
-                        providerSetupSection(viewStore: viewStore)
+                        providerSetupSection
                     }
 
                     if viewStore.isProviderValid {
@@ -111,50 +111,37 @@ private extension CapabilitySetupView {
 }
 
 // MARK: - Provider setup
-
-private extension CapabilitySetupView {
+extension CapabilitySetupView {
     @ViewBuilder
-    func providerSetupSection(viewStore: ViewStore<CapabilitySetupFeature.State, CapabilitySetupFeature.Action>) -> some View {
-        SwitchStore(store.scope(state: \.mode, action: \.mode)) {
-            CaseLet(
-                \.ollama,
-                action: \.ollama,
-                then: OllamaSetupView.init
+    var providerSetupSection: some View {
+        switch store.mode {
+        case .none:
+            ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
+
+        case let .ollama(ollamaState):
+            OllamaSetupView(
+                store: Store(
+                    initialState: ollamaState,
+                    reducer: { OllamaSetupFeature() }
+                )
             )
 
-            CaseLet(
-                \.serverBacked,
-                action: \.serverBacked,
-                then: ServerBackedSetupView.init
+        case let .serverBacked(serverBackedState):
+            ServerBackedSetupView(
+                store: Store(
+                    initialState: serverBackedState,
+                    reducer: { ServerBackedSetupFeature() }
+                )
             )
 
-            CaseLet(
-                \.apple,
-                action: \.apple
-            ) { subStore in
-                WithViewStore(subStore, observe: \.isValid) { innerViewStore in
-                    AppleProviderSection(isConfigured: innerViewStore.state)
-                }
-            }
+        case let .apple(appleState):
+            AppleProviderSection(isConfigured: appleState.isValid)
 
-            CaseLet(
-                \.whisper,
-                action: \.whisper
-            ) { subStore in
-                WithViewStore(subStore, observe: \.isValid) { innerViewStore in
-                    WhisperProviderSection(isConfigured: innerViewStore.state)
-                }
-            }
-
-            Default {
-                Text("Select a provider to configure")
-                    .foregroundStyle(.secondary)
-            }
+        case let .whisper(whisperState):
+            WhisperProviderSection(isConfigured: whisperState.isValid)
         }
     }
 }
-
-// MARK: - Resource setup
 
 private extension CapabilitySetupView {
     @ViewBuilder
