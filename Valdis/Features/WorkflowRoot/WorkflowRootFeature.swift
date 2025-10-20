@@ -48,8 +48,44 @@ struct WorkflowRootFeature {
         Scope(state: \State.realtimeServer, action: \Action.realtimeServer) { WorkflowRealtimeServerFeature() }
         Scope(state: \State.legacy, action: \Action.legacy) { WorkflowLegacyBridgeFeature() }
 
-        Reduce { _, _ in
-            .none
+        Reduce { state, action in
+            switch action {
+            case let .legacy(.delegate(delegateAction)):
+                return .send(.delegate(delegateAction))
+
+            case let .delegate(.progress(progress)):
+                return .merge(
+                    .send(.environment(.delegate(.progress(progress)))),
+                    .send(.llm(.delegate(.progress(progress)))),
+                    .send(.tts(.delegate(.progress(progress)))),
+                    .send(.stt(.delegate(.progress(progress)))),
+                    .send(.realtimeServer(.delegate(.progress(progress))))
+                )
+
+            case let .delegate(.error(error)):
+                return .merge(
+                    .send(.environment(.delegate(.error(error)))),
+                    .send(.llm(.delegate(.error(error)))),
+                    .send(.tts(.delegate(.error(error)))),
+                    .send(.stt(.delegate(.error(error)))),
+                    .send(.realtimeServer(.delegate(.error(error))))
+                )
+
+            case let .delegate(.llm(event)):
+                return .send(.llm(.delegate(.event(event))))
+
+            case let .delegate(.tts(event)):
+                return .send(.tts(.delegate(.event(event))))
+
+            case let .delegate(.stt(event)):
+                return .send(.stt(.delegate(.event(event))))
+
+            case let .delegate(.realtimeServer(event)):
+                return .send(.realtimeServer(.delegate(.event(event))))
+
+            default:
+                return .none
+            }
         }
     }
 }
