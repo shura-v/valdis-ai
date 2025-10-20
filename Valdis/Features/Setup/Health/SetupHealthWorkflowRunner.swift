@@ -119,7 +119,7 @@ final class SetupHealthWorkflowRunner {
     private func makeItems() -> [SetupHealthItemDescriptor] {
         var items: [SetupHealthItemDescriptor] = []
 
-        if settings.canUseLocalRealtimeServer {
+        if settings.isLocalRealtimeServerEnabled {
             items.append(
                 SetupHealthItemDescriptor(
                     kind: .server,
@@ -183,28 +183,14 @@ final class SetupHealthWorkflowRunner {
     }
 
     private func checkServer() async -> Result<Void, Error> {
-        if settings.canUseLocalRealtimeServer {
+        if settings.isLocalRealtimeServerEnabled {
             let port = settings.realtimeLocalServerPort
             guard (1...65535).contains(port) else {
                 return .failure(RunnerError(message: "Invalid local port"))
             }
             return .success(())
         }
-
-        guard settings.realtimeRemoteServerHost.isEmpty == false else {
-            return .failure(RunnerError(message: "Remote host is empty"))
-        }
-
-        guard let url = settings.realtimeWebSocketURL else {
-            return .failure(RunnerError(message: "Remote endpoint is invalid"))
-        }
-
-        do {
-            try await ping(url: url)
-            return .success(())
-        } catch {
-            return .failure(error)
-        }
+        return .success(())
     }
 
     private func checkModel() async -> Result<Void, Error> {
@@ -347,27 +333,4 @@ final class SetupHealthWorkflowRunner {
         return lower
     }
 
-    private func ping(url: URL) async throws {
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 5
-        cfg.timeoutIntervalForResource = 5
-        let session = URLSession(configuration: cfg)
-        let task = session.webSocketTask(with: url)
-        task.resume()
-        defer { task.cancel(with: .goingAway, reason: nil) }
-
-        try await sendPingAsync(task: task)
-    }
-
-    private func sendPingAsync(task: URLSessionWebSocketTask) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            task.sendPing { error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume()
-                }
-            }
-        }
-    }
 }

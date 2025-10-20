@@ -5,14 +5,14 @@
 //  Created by Alexander Vlasov on 20. 8. 2025..
 //
 
-
 enum SetupStep: Int, CaseIterable, Hashable {
     case server, llm, stt, tts
 
-    static func ordered(withRealtimeServer: Bool) -> [SetupStep] {
-        if withRealtimeServer {
+    static func ordered() -> [SetupStep] {
+        #if os(macOS)
             return Array(Self.allCases)
-        }
-        return [.llm, .stt, .tts]
+        #else
+            return [.llm, .stt, .tts]
+        #endif
     }
 }

@@ -35,7 +35,7 @@ struct RealtimeServerReconfigureIntent: Equatable, Sendable {
 
 enum RealtimeServerConfiguration: Equatable, Sendable {
     case local(port: Int)
-    case remote(host: String, port: Int)
+    case disabled
 }
 
 enum RealtimeServerWorkflowStatus: Equatable, Sendable {
@@ -43,7 +43,6 @@ enum RealtimeServerWorkflowStatus: Equatable, Sendable {
     case starting(port: Int)
     case running(port: Int)
     case stopping(currentPort: Int?)
-    case remote(host: String, port: Int)
     case failed(RealtimeServerWorkflowFailure)
 }
 
