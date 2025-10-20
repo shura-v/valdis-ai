@@ -18,6 +18,7 @@ single-writer guarantees described in the earlier runtime design.
   `RuntimeEvent` payloads that previously came from the runtime. Because the logic now
   lives alongside UI state, progress and error handling stay local while persistence
   still routes through the storage client. 【F:Valdis/Features/Setup/Capability/Providers/OllamaSetupFeature.swift†L96-L193】【F:Valdis/Features/Setup/Steps/TTS/TTSSelectionFeature.swift†L180-L374】【F:Valdis/Features/Setup/Steps/STT/Whisper/WhisperSelectionFeature.swift†L198-L360】
+  Features use `RuntimeEvent` strictly as an internal DTO, mapping each value onto their scoped actions before updating state.
 - **Realtime server coordination** – `WorkflowRealtimeServerFeature` talks directly to
   `RealtimeServerWorkflowRunner` via `RealtimeServerWorkflowClient`. The coordinator
   used by SwiftUI no longer needs the runtime bridge and can stream status updates
@@ -32,7 +33,7 @@ single-writer guarantees described in the earlier runtime design.
 2. The reducer triggers the appropriate effect, resolves provider sessions via
    `WorkflowSessionsClient`, and performs the transport call.
 3. Results stream back as `RuntimeEvent` values so the rest of the feature can reuse
-   its existing event-handling logic.
+   its existing event-handling logic while still working purely through reducer actions.
 4. Any persistence happens through `WorkflowStorageClient`, which writes to SwiftData
    and updates derived caches such as `InstallableResourceRepo`.
 
@@ -64,7 +65,8 @@ its previous implementation while shedding the extra hop through the runtime act
 Provider setup (`CapabilitySetupFeature` and friends) and selection flows now emit
 requests directly to the dependency clients described above. Progress indicators,
 validation messages, and selection caches continue to react to `RuntimeEvent`
-payloads, so downstream UI components did not need to change. The tests for these
+payloads that the features immediately wrap in their action enums, so downstream UI
+components did not need to change. The tests for these
 reducers can substitute deterministic clients in place of live sessions or storage
 writes, enabling fine-grained assertions on previously opaque behaviour.
 
