@@ -92,6 +92,15 @@ request lifecycles around `.request/.response/.failed(.progress)` actions, and
 routes cross-feature coordination through explicit delegate cases handled in the
 root reducer.
 
+### Workflow root scaffolding (Phase 1 status)
+
+`WorkflowRootFeature` now compiles with placeholder reducers for each capability
+family, caches the latest runtime delegate payloads, and bridges legacy
+`WorkflowRuntime` streams through `WorkflowLegacyBridgeFeature`. The bridge feeds
+progress and error updates to every child reducer while routing capability
+events to the appropriate placeholder so follow-up phases can replace the actor
+incrementally without reshaping the root signature. 【F:Valdis/Features/WorkflowRoot/WorkflowRootFeature.swift†L1-L83】【F:Valdis/Features/WorkflowRoot/WorkflowRootPlaceholders.swift†L1-L297】
+
 ### Phase 0 scaffolding
 
 - `docs/workflowruntime-inventory.md` enumerates every `AppIntent` that
