@@ -6,14 +6,16 @@
 //
 
 import SwiftUI
+import ComposableArchitecture
 
 struct SetupTabsView: View {
     @State private var selected: SetupStep = .server
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
 
     private var availableSteps: [SetupStep] {
-        SetupStep.ordered(usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer)
+        SetupStep.ordered(withRealtimeServer: settings.canUseLocalRealtimeServer)
     }
 
     var body: some View {
@@ -37,7 +39,7 @@ struct SetupTabsView: View {
         .onAppear {
             syncSelection()
         }
-        .onChange(of: settings.isUsingLocalRealtimeServer) { _, _ in
+        .onChange(of: settings.canUseLocalRealtimeServer) { _, _ in
             syncSelection()
         }
     }
@@ -68,15 +70,15 @@ extension SetupTabsView {
                 .tabItem { Label("Server", systemImage: "macmini.fill") }
                 .setupTitle()
         case .llm:
-            LLMSetupView()
+            CapabilitySetupView(store: capabilitySetupStores.llm)
                 .tabItem { Label("LLM", systemImage: "brain") }
                 .setupTitle()
         case .stt:
-            STTSetupView()
+            CapabilitySetupView(store: capabilitySetupStores.stt)
                 .tabItem { Label("STT", systemImage: "waveform") }
                 .setupTitle()
         case .tts:
-            TTSSetupView()
+            CapabilitySetupView(store: capabilitySetupStores.tts)
                 .tabItem { Label("TTS", systemImage: "mouth.fill") }
                 .setupTitle()
         }

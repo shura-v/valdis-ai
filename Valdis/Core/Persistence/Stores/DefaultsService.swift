@@ -20,7 +20,7 @@ public struct DefaultsKey<Value: Codable>: Hashable, Sendable {
 extension DefaultsKey where Value == Bool {
     public static let isFirstLaunch = DefaultsKey<Bool>("isFirstLaunch")
     public static let isInitialSetupComplete = DefaultsKey<Bool>("isInitialSetupComplete")
-    public static let isUsingLocalRealtimeServer = DefaultsKey<Bool>("isUsingLocalRealtimeServer")
+    public static let canUseLocalRealtimeServer = DefaultsKey<Bool>("canUseLocalRealtimeServer")
 }
 
 extension DefaultsKey where Value == String {

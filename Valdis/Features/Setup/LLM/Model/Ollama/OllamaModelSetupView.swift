@@ -10,13 +10,14 @@ import SwiftUI
 
 struct OllamaModelSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    let store: StoreOf<LLMSelectionFeature>
+    private var store: StoreOf<LLMSelectionFeature>
+
+    init(store: StoreOf<LLMSelectionFeature>) {
+        self.store = store
+    }
 
     var body: some View {
-        WithViewStore(store, observe: { $0 }) { viewStore in
-            SetupContainerView {
-                form(viewStore: viewStore)
-            }
+        content
             .task(id: SelectionIdentity(selection: selection)) {
                 let payload = await MainActor.run {
                     LLMSelectionFeature.InitialPayload(
@@ -27,31 +28,25 @@ struct OllamaModelSetupView: View {
                 }
 
                 await MainActor.run {
-                    _ = viewStore.send(.loadInitial(payload))
+                    _ = store.send(.loadInitial(payload))
                 }
             }
-        }
     }
 
     @ViewBuilder
-    private func form(viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>) -> some View {
-        Form {
-            Section {
-                if viewStore.isLoading {
-                    loadingState
-                } else if let errorMessage = viewStore.errorMessage {
-                    errorState(viewStore: viewStore, message: errorMessage)
-                } else if viewStore.models.isEmpty {
-                    emptyState(viewStore: viewStore)
-                } else {
-                    modelPicker(viewStore: viewStore)
-                    refreshButton(viewStore: viewStore)
-                }
-            } footer: {
-                footer
+    private var content: some View {
+        if store.isLoading {
+            loadingState
+        } else if let errorMessage = store.errorMessage {
+            errorState(message: errorMessage)
+        } else if store.models.isEmpty {
+            emptyState
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                modelPicker
+                refreshButton
             }
         }
-        .styledForm()
     }
 
     private var loadingState: some View {
@@ -68,10 +63,7 @@ struct OllamaModelSetupView: View {
         .listRowBackground(Color.clear)
     }
 
-    private func errorState(
-        viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>,
-        message: String
-    ) -> some View {
+    private func errorState(message: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(
                 "No response from your llama. Maybe it’s chewing grass… 🦙🌱 \(message)",
@@ -80,63 +72,57 @@ struct OllamaModelSetupView: View {
             .foregroundColor(.red)
 
             Button("Retry") {
-                viewStore.send(.refreshModels(forceRefresh: true))
+                store.send(.refreshModels(forceRefresh: true))
             }
-            .disabled(viewStore.isLoading)
+            .disabled(store.isLoading)
         }
     }
 
-    private func emptyState(
-        viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>
-    ) -> some View {
+    private var emptyState: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(
                 "Try `ollama pull` and press Refresh.",
                 systemImage: "exclamationmark.triangle.fill"
             )
-            refreshButton(viewStore: viewStore)
+            refreshButton
         }
     }
 
-    private func modelPicker(
-        viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>
-    ) -> some View {
+    private var modelPicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             Picker(
                 "Model",
-                selection: viewStore.binding(
-                    get: { $0.currentSelection },
-                    send: { .selectModel($0.nonEmpty) }
+                selection: Binding(
+                    get: { store.currentSelection },
+                    set: { store.send(.selectModel($0.nonEmpty)) }
                 )
             ) {
-                if let missing = viewStore.missingPreviouslySelectedModel {
+                if let missing = store.missingPreviouslySelectedModel {
                     Text(missing).tag(missing)
                 }
-                ForEach(viewStore.models, id: \.self) { model in
+                ForEach(store.models, id: \.self) { model in
                     Text(model).tag(model)
                 }
             }
-            .disabled(viewStore.isLoading || selection.llmProvider == nil)
+            .disabled(store.isLoading || selection.llmProvider == nil)
 
-            if viewStore.missingPreviouslySelectedModel == viewStore.selectedModel {
+            if store.missingPreviouslySelectedModel == store.selectedModel {
                 Label(
-                    "“\(viewStore.currentSelection)” isn’t available on this Ollama host. Install it or pick another model, then Refresh.",
+                    "“\(store.currentSelection)” isn’t available on this Ollama host. Install it or pick another model, then Refresh.",
                     systemImage: "exclamationmark.triangle.fill"
                 )
             }
         }
     }
 
-    private func refreshButton(
-        viewStore: ViewStore<LLMSelectionFeature.State, LLMSelectionFeature.Action>
-    ) -> some View {
+    private var refreshButton: some View {
         Button("Refresh list") {
-            viewStore.send(.refreshModels(forceRefresh: true))
+            store.send(.refreshModels(forceRefresh: true))
         }
-        .disabled(viewStore.isLoading)
+        .disabled(store.isLoading)
     }
 
-    private var footer: some View {
+    var footerContent: some View {
         Group {
             SetupFooterText("Install models with Ollama:")
                 .foregroundStyle(.secondary)

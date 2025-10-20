@@ -119,7 +119,7 @@ final class SetupHealthWorkflowRunner {
     private func makeItems() -> [SetupHealthItemDescriptor] {
         var items: [SetupHealthItemDescriptor] = []
 
-        if settings.isUsingLocalRealtimeServer {
+        if settings.canUseLocalRealtimeServer {
             items.append(
                 SetupHealthItemDescriptor(
                     kind: .server,
@@ -183,7 +183,7 @@ final class SetupHealthWorkflowRunner {
     }
 
     private func checkServer() async -> Result<Void, Error> {
-        if settings.isUsingLocalRealtimeServer {
+        if settings.canUseLocalRealtimeServer {
             let port = settings.realtimeLocalServerPort
             guard (1...65535).contains(port) else {
                 return .failure(RunnerError(message: "Invalid local port"))

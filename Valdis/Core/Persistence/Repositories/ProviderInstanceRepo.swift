@@ -23,7 +23,7 @@ actor ProviderInstanceRepo {
         capability: Capability? = nil,
         providerKind: ProviderKind? = nil,
         storageKind: StorageKind? = nil
-    ) -> [ProviderInstance] {
+    ) -> [ProviderSnapshot] {
         var pred: Predicate<ProviderInstance>? = nil
         if let c = capability, let k = providerKind {
             pred = #Predicate { $0.capabilityRaw == c.rawValue && $0.providerKindRaw == k.rawValue }
@@ -35,7 +35,8 @@ actor ProviderInstanceRepo {
             pred = #Predicate { $0.storageKindRaw == k.rawValue }
         }
         let fd = pred.map { FetchDescriptor<ProviderInstance>(predicate: $0) } ?? FetchDescriptor<ProviderInstance>()
-        return (try? modelContext.fetch(fd)) ?? []
+        guard let instances = try? modelContext.fetch(fd) else { return [] }
+        return instances.map { instance in instance.toSnapshot() }
     }
 
     /// Create a new provider instance. Does not attempt to dedupe by natural keys.

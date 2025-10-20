@@ -258,7 +258,7 @@ extension RealtimeServerConnectorCoordinator {
         let remotePort: Int
 
         init(settings: AppSettings) {
-            self.isUsingLocalServer = settings.isUsingLocalRealtimeServer
+            self.isUsingLocalServer = settings.canUseLocalRealtimeServer
             self.localPort = settings.realtimeLocalServerPort
             self.remoteHost = settings.realtimeRemoteServerHost
             self.remotePort = settings.realtimeRemoteServerPort

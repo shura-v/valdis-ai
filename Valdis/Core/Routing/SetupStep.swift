@@ -9,8 +9,8 @@
 enum SetupStep: Int, CaseIterable, Hashable {
     case server, llm, stt, tts
 
-    static func ordered(usingLocalRealtimeServer: Bool) -> [SetupStep] {
-        if usingLocalRealtimeServer {
+    static func ordered(withRealtimeServer: Bool) -> [SetupStep] {
+        if withRealtimeServer {
             return Array(Self.allCases)
         }
         return [.llm, .stt, .tts]
