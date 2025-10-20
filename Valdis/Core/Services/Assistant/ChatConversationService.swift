@@ -33,7 +33,7 @@ final class ChatConversationService: ObservableObject {
         }
     }
 
-    private let agent: RealtimeAgent
+    private let agent: any RealtimeAgentProtocol
     private let storage: Storage
     private let chatListService: ChatListService
     private let selection: SelectionContext
@@ -52,7 +52,7 @@ final class ChatConversationService: ObservableObject {
     private var awaitingConversationCreation: Set<UUID> = []
 
     init(
-        agent: RealtimeAgent,
+        agent: any RealtimeAgentProtocol,
         storage: Storage,
         settings: AppSettings,
         chatListService: ChatListService,

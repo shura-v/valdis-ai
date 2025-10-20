@@ -17,7 +17,7 @@ final class AppEnvironmentCoordinator: ObservableObject {
     init(
         realtimeServerManager: RealtimeServerManager,
         connectionContext: RealtimeServerConnectionContext,
-        realtimeAgent: RealtimeAgent
+        realtimeAgent: any RealtimeAgentProtocol
     ) {
         self.realtimeServer = RealtimeServerConnectorCoordinator(
             server: realtimeServerManager,

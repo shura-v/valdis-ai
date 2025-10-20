@@ -37,13 +37,13 @@ struct RealtimeAgentConnector<Content: View>: View {
 
 @MainActor
 final class RealtimeAgentConnectionCoordinator: ObservableObject {
-    private let agent: RealtimeAgent
+    private let agent: any RealtimeAgentProtocol
     private var subscriberCount = 0
     private var lastURL: URL?
 
     @Published private var stateVersion: Int = 0
 
-    init(agent: RealtimeAgent) {
+    init(agent: any RealtimeAgentProtocol) {
         self.agent = agent
     }
 
