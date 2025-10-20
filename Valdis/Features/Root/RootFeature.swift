@@ -1,4 +1,3 @@
-import Combine
 import ComposableArchitecture
 
 @Reducer
@@ -95,7 +94,10 @@ struct RootFeature {
 
             case .showWelcome:
                 state.route = .welcome
-                return .none
+                return .run { [appSettingsClient] _ in
+                    await appSettingsClient.setInitialSetupComplete(false)
+                    await appSettingsClient.setFirstLaunch(true)
+                }
 
             case let .settingsChanged(snapshot):
                 state.route = Route.resolve(from: snapshot)
@@ -109,19 +111,28 @@ extension RootFeature {
     @MainActor
     fileprivate static func settingsStream(from settings: AppSettings) -> AsyncStream<SettingsSnapshot> {
         AsyncStream { continuation in
-            let yieldSnapshot = {
-                continuation.yield(SettingsSnapshot(settings: settings))
+            let yieldSnapshot: @Sendable () -> Void = {
+                _ = continuation.yield(SettingsSnapshot(settings: settings))
             }
 
             yieldSnapshot()
 
-            let cancellable = Publishers.Merge(
-                settings.$isFirstLaunch.map { _ in () },
-                settings.$isInitialSetupComplete.map { _ in () }
-            )
-            .sink { _ in yieldSnapshot() }
+            let observers: [Task<Void, Never>] = [
+                Task { @MainActor in
+                    for await _ in settings.$isFirstLaunch.values {
+                        yieldSnapshot()
+                    }
+                },
+                Task { @MainActor in
+                    for await _ in settings.$isInitialSetupComplete.values {
+                        yieldSnapshot()
+                    }
+                }
+            ]
 
-            continuation.onTermination = { _ in cancellable.cancel() }
+            continuation.onTermination = { _ in
+                observers.forEach { $0.cancel() }
+            }
         }
     }
 }
