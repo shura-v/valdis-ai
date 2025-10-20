@@ -101,6 +101,18 @@ progress and error updates to every child reducer while routing capability
 events to the appropriate placeholder so follow-up phases can replace the actor
 incrementally without reshaping the root signature. 【F:Valdis/Features/WorkflowRoot/WorkflowRootFeature.swift†L1-L83】【F:Valdis/Features/WorkflowRoot/WorkflowRootPlaceholders.swift†L1-L297】
 
+### Settings reducer pilot
+
+`WorkflowSettingsFeature` is the first production reducer scoped under the
+workflow root. It centralises `AppSettings` mutations such as toggling
+`isFirstLaunch` or marking the initial setup flow as complete, exposes standard
+request/response actions keyed by intent instance IDs, and emits delegate
+payloads back to the root so navigation and bootstrap features can react without
+touching the settings store directly. Progress and failure events reuse the same
+`WorkflowProgressEvent`/`WorkflowErrorEvent` routing that powers the other
+capability placeholders, making the settings pilot a template for subsequent
+runtime migrations. 【F:Valdis/Features/WorkflowRoot/WorkflowSettingsFeature.swift†L1-L140】【F:Valdis/Features/WorkflowRoot/WorkflowRootFeature.swift†L1-L132】
+
 ### Phase 0 scaffolding
 
 - `docs/workflowruntime-inventory.md` enumerates every `AppIntent` that
