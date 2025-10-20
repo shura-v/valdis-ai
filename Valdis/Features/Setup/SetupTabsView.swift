@@ -12,9 +12,7 @@ struct SetupTabsView: View {
     @State private var selected: SetupStep = .server
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var llmSetupStore: StoreOf<CapabilitySetupFeature>
-    @EnvironmentObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
-    @EnvironmentObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
+    @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
 
     private var availableSteps: [SetupStep] {
         SetupStep.ordered(usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer)
@@ -72,15 +70,15 @@ extension SetupTabsView {
                 .tabItem { Label("Server", systemImage: "macmini.fill") }
                 .setupTitle()
         case .llm:
-            CapabilitySetupView(store: llmSetupStore)
+            CapabilitySetupView(store: capabilitySetupStores.llm)
                 .tabItem { Label("LLM", systemImage: "brain") }
                 .setupTitle()
         case .stt:
-            CapabilitySetupView(store: sttSetupStore)
+            CapabilitySetupView(store: capabilitySetupStores.stt)
                 .tabItem { Label("STT", systemImage: "waveform") }
                 .setupTitle()
         case .tts:
-            CapabilitySetupView(store: ttsSetupStore)
+            CapabilitySetupView(store: capabilitySetupStores.tts)
                 .tabItem { Label("TTS", systemImage: "mouth.fill") }
                 .setupTitle()
         }
