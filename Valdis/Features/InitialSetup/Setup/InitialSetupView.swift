@@ -3,7 +3,7 @@ import SwiftUI
 
 struct InitialSetupView: View {
     @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var rootStore: StoreOf<RootFeature>
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
     @EnvironmentObject private var initialSetupStore: StoreOf<InitialSetupFeature>
 
@@ -31,9 +31,7 @@ struct InitialSetupView: View {
             VStack {
                 Spacer()
                 HStack {
-                    if !initialSetupStore.isFirstStep {
-                        NavChevronButton(direction: .left) { goPrev() }
-                    }
+                    NavChevronButton(direction: .left) { goPrev() }
 
                     Spacer()
 
@@ -75,8 +73,7 @@ struct InitialSetupView: View {
     private func goNext() {
         guard initialSetupStore.currentIsValid else { return }
         if initialSetupStore.isLastStep {
-            settings.isInitialSetupComplete = true
-            router.toMain()
+            rootStore.send(.completeInitialSetup)
         } else {
             _ = withAnimation(.easeInOut(duration: 0.28)) {
                 initialSetupStore.send(.goNext)
@@ -85,8 +82,12 @@ struct InitialSetupView: View {
     }
 
     private func goPrev() {
-        _ = withAnimation(.easeInOut(duration: 0.28)) {
-            initialSetupStore.send(.goPrevious)
+        if initialSetupStore.isFirstStep {
+            rootStore.send(.showWelcome)
+        } else {
+            _ = withAnimation(.easeInOut(duration: 0.28)) {
+                initialSetupStore.send(.goPrevious)
+            }
         }
     }
 

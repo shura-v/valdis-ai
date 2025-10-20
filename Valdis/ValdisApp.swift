@@ -18,7 +18,7 @@ struct ValdisApp: App {
 
     @StateObject private var settings: AppSettings
     @StateObject private var storage: Storage
-    @StateObject private var router: AppRouter
+    @StateObject private var rootStore: StoreOf<RootFeature>
     @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var composerStore: ChatConversationService.ComposerStore
@@ -38,7 +38,7 @@ struct ValdisApp: App {
     private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
     private let setupHealthRunner: SetupHealthWorkflowRunner
-    init() {
+    @MainActor init() {
         let logLevel: Logger.Level = CommandLine.arguments.contains("--debug") ? .debug : .info
         LoggingSystem.bootstrap { label in
             var handler = StreamLogHandler.standardError(label: label)
@@ -90,8 +90,14 @@ struct ValdisApp: App {
             let connectionContext = RealtimeServerConnectionContext()
             _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
-            let appRouter = AppRouter(settings: settings)
-            _router = StateObject(wrappedValue: appRouter)
+            let initialRoute = RootFeature.Route.resolve(from: settings)
+            let rootStore = Store(initialState: RootFeature.State(route: initialRoute)) {
+                RootFeature()
+            } withDependencies: {
+                $0.appSettings = .live(settings: settings)
+                $0.appSettingsClient = .live(settings: settings)
+            }
+            _rootStore = StateObject(wrappedValue: rootStore)
 
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
@@ -308,7 +314,7 @@ struct ValdisApp: App {
         .modelContainer(modelContainer)
         .environmentObject(settings)
         .environmentObject(storage)
-        .environmentObject(router)
+        .environmentObject(rootStore)
         .environmentObject(setupHealthCheckStore)
         .environmentObject(chatConversationService)
         .environmentObject(chatListService)
