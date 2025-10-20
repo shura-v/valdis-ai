@@ -123,6 +123,8 @@ struct ChatListView: View {
                 ProgressView()
                     .progressViewStyle(.circular)
                     .padding(.top, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(.ultraThinMaterial)
             }
         }
     }

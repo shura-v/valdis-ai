@@ -179,7 +179,6 @@ struct ValdisApp: App {
             let environmentCoordinator = AppEnvironmentCoordinator(
                 realtimeServerManager: realtimeServer,
                 connectionContext: connectionContext,
-                realtimeAgent: realtimeAgent
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
 
@@ -304,11 +303,7 @@ struct ValdisApp: App {
                 let stream = await workflowRuntime.run(.initEnvironment(.bootstrapSelections))
                 for await _ in stream {}
             }) {
-                RealtimeAgentConnector(coordinator: environmentCoordinator.realtimeAgentConnector) {
-                    RealtimeAgentEventBridge(coordinator: environmentCoordinator.realtimeAgentEventBridge) {
-                        content
-                    }
-                }
+                content
             }
         }
         .modelContainer(modelContainer)
