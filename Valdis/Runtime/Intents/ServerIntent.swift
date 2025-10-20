@@ -13,12 +13,6 @@ enum ServerAppIntent: Equatable, Sendable {
     case stopLocal(RealtimeServerStopIntent)
 }
 
-enum ServerGraphIntent: Equatable, Sendable {
-    case reconfigure(RealtimeServerReconfigureIntent)
-    case startLocal(RealtimeServerStartIntent)
-    case stopLocal(RealtimeServerStopIntent)
-}
-
 struct RealtimeServerStartIntent: Equatable, Sendable {
     var instanceId: UUID
     var port: Int
