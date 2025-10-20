@@ -9,7 +9,7 @@ import ComposableArchitecture
 import SwiftUI
 
 struct CapabilitySetupView: View {
-    private var store: StoreOf<CapabilitySetupFeature>
+    @Perception.Bindable private var store: StoreOf<CapabilitySetupFeature>
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var selection: SelectionContext
@@ -21,7 +21,7 @@ struct CapabilitySetupView: View {
     @State private var resourceIsValid: Bool = false
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
-        self.store = store
+        self._store = Perception.Bindable(store)
         self._isValid = isValid
     }
 
@@ -127,14 +127,10 @@ extension CapabilitySetupView {
             }
 
         case .apple(let state):
-            WithPerceptionTracking {
-                AppleProviderSection(isConfigured: state.isValid)
-            }
+            AppleProviderSection(isConfigured: state.isValid)
 
         case .whisper(let state):
-            WithPerceptionTracking {
-                WhisperProviderSection(isConfigured: state.isValid)
-            }
+            WhisperProviderSection(isConfigured: state.isValid)
         }
     }
 }
@@ -162,9 +158,8 @@ extension CapabilitySetupView {
                 state: \.stt,
                 action: \.stt
             )
-            WhisperSetupView()
+            WhisperSetupView(store: resourceStore)
                 .environmentObject(selection)
-                .environmentObject(capabilitySelectionStore)
                 .resourceValiditySync(
                     providerStore: store,
                     resourceStore: resourceStore,
@@ -177,9 +172,8 @@ extension CapabilitySetupView {
                 state: \.tts,
                 action: \.tts
             )
-            AppleTTSSetupView()
+            AppleTTSSetupView(store: resourceStore)
                 .environmentObject(selection)
-                .environmentObject(capabilitySelectionStore)
                 .resourceValiditySync(
                     providerStore: store,
                     resourceStore: resourceStore,

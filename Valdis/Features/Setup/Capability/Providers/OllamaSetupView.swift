@@ -10,28 +10,28 @@ import Foundation
 import SwiftUI
 
 struct OllamaSetupView: View {
-    let store: StoreOf<OllamaSetupFeature>
+    @Perception.Bindable private var store: StoreOf<OllamaSetupFeature>
+
+    init(store: StoreOf<OllamaSetupFeature>) {
+        self._store = Perception.Bindable(store)
+    }
 
     var body: some View {
-        WithViewStore(store, observe: { $0 }) { viewStore in
-            VStack(alignment: .leading, spacing: 16) {
-                baseURLField(viewStore: viewStore)
-                bearerField(viewStore: viewStore)
-                actionRow(viewStore: viewStore)
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            baseURLField
+            bearerField
+            actionRow
         }
     }
 
     @ViewBuilder
-    private func baseURLField(
-        viewStore: ViewStore<OllamaSetupFeature.State, OllamaSetupFeature.Action>
-    ) -> some View {
+    private var baseURLField: some View {
         HStack {
             TextField(
                 "Ollama base URL",
-                text: viewStore.binding(
-                    get: \.baseURL,
-                    send: OllamaSetupFeature.Action.setBaseURL
+                text: Binding(
+                    get: { store.baseURL },
+                    set: { store.send(.setBaseURL($0)) }
                 )
             )
             .submitLabel(.go)
@@ -41,12 +41,12 @@ struct OllamaSetupView: View {
                 .keyboardType(.URL)
                 .textContentType(.URL)
             #endif
-            .onSubmit { viewStore.send(.submit) }
+            .onSubmit { store.send(.submit) }
 
             #if os(macOS)
-                if viewStore.baseURL != viewStore.defaultBaseURL {
+                if store.baseURL != store.defaultBaseURL {
                     Button("Set default") {
-                        viewStore.send(.useDefaultURL)
+                        store.send(.useDefaultURL)
                     }
                     .font(.caption)
                     .controlSize(.small)
@@ -56,44 +56,38 @@ struct OllamaSetupView: View {
         }
     }
 
-    private func bearerField(
-        viewStore: ViewStore<OllamaSetupFeature.State, OllamaSetupFeature.Action>
-    ) -> some View {
-        SecureField("Bearer (optional)", text: bearerBinding(viewStore: viewStore))
+    private var bearerField: some View {
+        SecureField("Bearer (optional)", text: bearerBinding)
             .privacySensitive()
             #if !os(macOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled(true)
             #endif
-            .onSubmit { viewStore.send(.submit) }
+            .onSubmit { store.send(.submit) }
     }
 
-    private func actionRow(
-        viewStore: ViewStore<OllamaSetupFeature.State, OllamaSetupFeature.Action>
-    ) -> some View {
+    private var actionRow: some View {
         HStack(spacing: 8) {
-            statusMessage(viewStore: viewStore)
+            statusMessage
                 .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.2), value: viewStore.status)
+                .animation(.easeInOut(duration: 0.2), value: store.status)
 
             Spacer()
 
             Button("Poke") {
-                viewStore.send(.submit)
+                store.send(.submit)
             }
             .buttonStyle(.borderedProminent)
             .disabled(
-                viewStore.isChecking ||
-                    viewStore.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                store.isChecking ||
+                    store.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             )
         }
     }
 
     @ViewBuilder
-    private func statusMessage(
-        viewStore: ViewStore<OllamaSetupFeature.State, OllamaSetupFeature.Action>
-    ) -> some View {
-        if viewStore.isChecking {
+    private var statusMessage: some View {
+        if store.isChecking {
             HStack(spacing: 8) {
                 ProgressView()
                     .progressViewStyle(.circular)
@@ -102,7 +96,7 @@ struct OllamaSetupView: View {
                     .foregroundStyle(.secondary)
             }
         } else {
-            switch viewStore.status {
+            switch store.status {
             case .idle:
                 EmptyView()
             case .success:
@@ -121,25 +115,23 @@ struct OllamaSetupView: View {
         }
     }
 
-    private func bearerBinding(
-        viewStore: ViewStore<OllamaSetupFeature.State, OllamaSetupFeature.Action>
-    ) -> Binding<String> {
+    private var bearerBinding: Binding<String> {
         Binding(
             get: {
-                if viewStore.bearer.isEmpty == false {
-                    return viewStore.bearer
+                if store.bearer.isEmpty == false {
+                    return store.bearer
                 }
-                if viewStore.hasStoredSecret {
+                if store.hasStoredSecret {
                     return bearerMask
                 }
                 return ""
             },
             set: { newValue in
                 let token = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if token == bearerMask, (viewStore.hasStoredSecret || viewStore.bearer.isEmpty == false) {
+                if token == bearerMask, (store.hasStoredSecret || store.bearer.isEmpty == false) {
                     return
                 }
-                viewStore.send(.setBearer(token))
+                store.send(.setBearer(token))
             }
         )
     }

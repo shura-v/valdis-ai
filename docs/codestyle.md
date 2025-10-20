@@ -7,6 +7,9 @@ This Markdown file is the canonical source of our style guidance. Keep `docs/Cod
 ### Swift 6 as the baseline
 We target **Swift 6** across the entire codebase. This unlocks strict `Sendable` checking, actor isolation, and the rest of the modern concurrency safety model. Stick with Swift 6 language features and concurrency semantics when implementing new code so that we do not regress on compiler-enforced safety.
 
+### Platform minimums
+Ship features against **macOS 15** and **iOS 17** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
+
 ## Logging
 
 We standardize on [`swift-log`](https://github.com/apple/swift-log) for all structured logging. This keeps observability consistent and fully testable.
@@ -62,7 +65,8 @@ We are standardizing on [The Composable Architecture (TCA)](https://github.com/p
 - **Use key-path scoping helpers.** Prefer `scope(state: \.child, action: \.child)` over deprecated case-path operators. This requires marking the action enum with `@CasePathable`.
 - **Drop `/Enum.case` syntax.** Always reach enum cases through dynamic member lookup, e.g. `scope(state: \.childCase, action: \.childCase)`, and annotate both state and action enums with `@CasePathable` so the compiler can synthesize writable case key paths.
 - **Adopt `@ObservableState` + `@Perception.Bindable` in views.** Every feature state that drives SwiftUI must be annotated with `@ObservableState`, and view structs must hold their store in a `@Perception.Bindable var store` so that SwiftUI tracks state changes automatically.
-- **Prefer `WithPerceptionTracking` over `WithViewStore`.** `WithViewStore` is deprecated. Track observable state directly via perception and compute derived state with helpers or Combine publishers as needed.
+- **Avoid legacy perception wrappers.** `WithPerceptionTracking` was deprecated in macOS 14 and is gone in macOS 15. Access state directly on `@Perception.Bindable` stores and derive bindings manually or via `Binding` helpers instead of wrapping content views.
+- **Do not use `WithViewStore`.** TCA 1.23 deprecated it in favor of observation via `@ObservableState`. Bind inputs with `Binding(get:set:)` and send actions from the store directly.
 - **Drive enum state with vanilla `switch`/`case`.** `SwitchStore` and `CaseLet` are deprecated. Pattern-match on `store.state` (or a derived property), unwrap scoped stores with `store.scope(state: \\.child, action: \\.child)`, and provide fallbacks for `nil` scopes. This keeps us aligned with the observation tools introduced alongside `@ObservableState`.
 - **See `CapabilitySetupView`** for a concrete pattern that scopes provider sub-stores via `store.scope(...)`, observes validity via Combine-backed helpers, and keeps SwiftUI bindings entirely perception-driven.
 - **Send actions from the main actor.** When performing async work that feeds actions back into the store, hop onto the main actor before calling `send(_:)` to avoid runtime warnings.

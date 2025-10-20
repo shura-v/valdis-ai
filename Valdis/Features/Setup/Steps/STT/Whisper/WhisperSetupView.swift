@@ -22,14 +22,14 @@ private extension String {
 
 struct WhisperSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
+    @Perception.Bindable private var store: StoreOf<WhisperSelectionFeature>
+
+    init(store: StoreOf<WhisperSelectionFeature>) {
+        self._store = Perception.Bindable(store)
+    }
 
     var body: some View {
-        WithViewStore(
-            capabilitySelectionStore.scope(state: \.stt, action: \.stt),
-            observe: { $0 }
-        ) { viewStore in
-            content(viewStore: viewStore)
+        content
             .task(id: SelectionIdentity(selection: selection)) {
                 let payload = await MainActor.run {
                     WhisperSelectionFeature.InitialPayload(
@@ -40,43 +40,38 @@ struct WhisperSetupView: View {
                 }
 
                 await MainActor.run {
-                    _ = viewStore.send(.loadInitial(payload))
+                    store.send(.loadInitial(payload))
                 }
             }
             .alert(
                 "Delete model files?",
-                isPresented: viewStore.binding(
-                    get: \.showDeleteConfirmation,
-                    send: WhisperSelectionFeature.Action.setDeleteConfirmation
+                isPresented: Binding(
+                    get: { store.showDeleteConfirmation },
+                    set: { store.send(.setDeleteConfirmation($0)) }
                 )
             ) {
                 Button("Delete", role: .destructive) {
-                    viewStore.send(.deleteModel)
+                    store.send(.deleteModel)
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                if let model = viewStore.selectedModel?.whisperDisplayName {
-                    Text("This will remove \(formatBytes(viewStore.installedSize)) used by \"\(model)\" from your device.")
+                if let model = store.selectedModel?.whisperDisplayName {
+                    Text("This will remove \(formatBytes(store.installedSize)) used by \"\(model)\" from your device.")
                 }
             }
-        }
-        .frame(maxHeight: .infinity)
+            .frame(maxHeight: .infinity)
     }
 
     @ViewBuilder
-    private func content(
-        viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
-    ) -> some View {
-        if viewStore.supportedModels.isEmpty {
-            modelPreloader(viewStore: viewStore)
+    private var content: some View {
+        if store.supportedModels.isEmpty {
+            modelPreloader
         } else {
-            modelSelection(viewStore: viewStore)
+            modelSelection
         }
     }
 
-    private func modelPreloader(
-        viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
-    ) -> some View {
+    private var modelPreloader: some View {
         VStack(spacing: 12) {
             ProgressView()
                 .progressViewStyle(.circular)
@@ -84,7 +79,7 @@ struct WhisperSetupView: View {
             Text("Loading available models…")
                 .foregroundStyle(.secondary)
             Button("Reload") {
-                viewStore.send(.refreshModelSupport)
+                store.send(.refreshModelSupport)
             }
         }
         .frame(maxWidth: .infinity)
@@ -92,46 +87,45 @@ struct WhisperSetupView: View {
         .multilineTextAlignment(.center)
     }
 
-    private func modelSelection(
-        viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
-    ) -> some View {
-        let selectedModel = viewStore.selectedModel ?? ""
+    private var modelSelection: some View {
+        let selectedModel = store.selectedModel ?? ""
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 Picker(
                     "Model",
-                    selection: viewStore.binding(
-                        get: { $0.selectedModel ?? "" },
-                        send: { .selectModel($0.isEmpty ? nil : $0) }
+                    selection: Binding(
+                        get: { store.selectedModel ?? "" },
+                        set: { store.send(.selectModel($0.isEmpty ? nil : $0)) }
                     )
                 ) {
-                    if viewStore.invalidSelection {
+                    if store.invalidSelection {
                         Text("\(selectedModel.whisperDisplayName) (Unavailable)").tag(selectedModel)
                     }
-                    ForEach(viewStore.supportedModels, id: \.self) { model in
-                        let displayName = model.whisperDisplayName + (model == viewStore.defaultModel ? " (Recommended)" : "")
+                    ForEach(store.supportedModels, id: \.self) { model in
+                        let displayName =
+                            model.whisperDisplayName + (model == store.defaultModel ? " (Recommended)" : "")
                         Text(displayName).tag(model)
                     }
                 }
                 .pickerStyle(.menu)
-                .disabled(viewStore.isDownloading)
+                .disabled(store.isDownloading)
 
                 Spacer(minLength: 8)
 
                 Button {
-                    viewStore.send(.setDeleteConfirmation(true))
+                    store.send(.setDeleteConfirmation(true))
                 } label: {
                     Image(systemName: "trash")
                 }
                 .controlSize(.small)
                 .help("Delete downloaded file for this model")
                 .disabled(
-                    (viewStore.selectedModel?.isEmpty ?? true) ||
-                        viewStore.installedSize == 0 ||
-                        viewStore.isDownloading
+                    (store.selectedModel?.isEmpty ?? true) ||
+                        store.installedSize == 0 ||
+                        store.isDownloading
                 )
             }
-            if viewStore.invalidSelection, let model = viewStore.selectedModel?.whisperDisplayName {
+            if store.invalidSelection, let model = store.selectedModel?.whisperDisplayName {
                 Label {
                     Text("“\(model)” isn’t supported on this device. Please pick another model, then Refresh.")
                         .foregroundStyle(.secondary)
@@ -140,32 +134,30 @@ struct WhisperSetupView: View {
                         .foregroundStyle(.yellow)
                 }
             }
-            if viewStore.installedSize == 0 {
-                modelDownloader(viewStore: viewStore)
+            if store.installedSize == 0 {
+                modelDownloader
             }
         }
     }
 
-    private func modelDownloader(
-        viewStore: ViewStore<WhisperSelectionFeature.State, WhisperSelectionFeature.Action>
-    ) -> some View {
+    private var modelDownloader: some View {
         VStack {
-            if viewStore.isDownloading {
-                ProgressView(value: viewStore.downloadFraction ?? 0) {
-                    Text(viewStore.statusText).monospaced()
+            if store.isDownloading {
+                ProgressView(value: store.downloadFraction ?? 0) {
+                    Text(store.statusText).monospaced()
                 }
-                if viewStore.errorMessage == nil {
+                if store.errorMessage == nil {
                     Text("Downloads continue only while the app is open")
                 }
             } else {
                 Button("Download") {
-                    viewStore.send(.downloadModel)
+                    store.send(.downloadModel)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(viewStore.selectedModel?.isEmpty ?? true)
+                .disabled(store.selectedModel?.isEmpty ?? true)
             }
 
-            if let err = viewStore.errorMessage {
+            if let err = store.errorMessage {
                 Text(err).foregroundStyle(.red)
             }
         }

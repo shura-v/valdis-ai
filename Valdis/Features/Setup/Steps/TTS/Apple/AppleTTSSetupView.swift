@@ -11,14 +11,14 @@ import SwiftUI
 
 struct AppleTTSSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
+    @Perception.Bindable private var store: StoreOf<TTSSelectionFeature>
+
+    init(store: StoreOf<TTSSelectionFeature>) {
+        self._store = Perception.Bindable(store)
+    }
 
     var body: some View {
-        WithViewStore(
-            capabilitySelectionStore.scope(state: \.tts, action: \.tts),
-            observe: { $0 }
-        ) { viewStore in
-            content(viewStore: viewStore)
+        content
             .task(id: SelectionIdentity(selection: selection)) {
                 let payload = await MainActor.run {
                     TTSSelectionFeature.InitialPayload(
@@ -29,49 +29,44 @@ struct AppleTTSSetupView: View {
                 }
 
                 await MainActor.run {
-                    _ = viewStore.send(.loadInitial(payload))
+                    store.send(.loadInitial(payload))
                 }
             }
-        }
     }
 
     @ViewBuilder
-    private func content(viewStore: ViewStore<TTSSelectionFeature.State, TTSSelectionFeature.Action>) -> some View {
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !viewStore.voicesForSelectedLanguage.isEmpty {
-                languageSelection(viewStore: viewStore)
+            if !store.voicesForSelectedLanguage.isEmpty {
+                languageSelection
             }
-            voiceSelection(viewStore: viewStore)
-            if let error = viewStore.error {
+            voiceSelection
+            if let error = store.error {
                 Text(error)
                     .foregroundStyle(.red)
             }
         }
     }
 
-    private func languageSelection(
-        viewStore: ViewStore<TTSSelectionFeature.State, TTSSelectionFeature.Action>
-    ) -> some View {
+    private var languageSelection: some View {
         Picker(
             "Language",
-            selection: viewStore.binding(
-                get: { $0.selectedLanguage ?? "" },
-                send: { .selectLanguage($0.isEmpty ? nil : $0) }
+            selection: Binding(
+                get: { store.selectedLanguage ?? "" },
+                set: { store.send(.selectLanguage($0.isEmpty ? nil : $0)) }
             )
         ) {
-            ForEach(viewStore.localizedLanguages, id: \.self) { code in
-                Text(viewStore.state.languageLabel(for: code)).tag(code)
+            ForEach(store.localizedLanguages, id: \.self) { code in
+                Text(store.languageLabel(for: code)).tag(code)
             }
         }
         .pickerStyle(.menu)
     }
 
     @ViewBuilder
-    private func voiceSelection(
-        viewStore: ViewStore<TTSSelectionFeature.State, TTSSelectionFeature.Action>
-    ) -> some View {
+    private var voiceSelection: some View {
         Group {
-            if viewStore.isBusy {
+            if store.isBusy {
                 HStack(spacing: 8) {
                     ProgressView()
                         .progressViewStyle(.circular)
@@ -79,7 +74,7 @@ struct AppleTTSSetupView: View {
                     Text("Refreshing available voices…")
                         .foregroundStyle(.secondary)
                 }
-            } else if viewStore.voicesForSelectedLanguage.isEmpty {
+            } else if store.voicesForSelectedLanguage.isEmpty {
                 Text(
                     "No enhanced or premium voices installed. See info below."
                 )
@@ -87,12 +82,12 @@ struct AppleTTSSetupView: View {
             } else {
                 Picker(
                     "Voice",
-                    selection: viewStore.binding(
-                        get: { $0.selectedVoiceID ?? "" },
-                        send: { .selectVoice($0.isEmpty ? nil : $0) }
+                    selection: Binding(
+                        get: { store.selectedVoiceID ?? "" },
+                        set: { store.send(.selectVoice($0.isEmpty ? nil : $0)) }
                     )
                 ) {
-                    ForEach(viewStore.voicesForSelectedLanguage, id: \.id) { voice in
+                    ForEach(store.voicesForSelectedLanguage, id: \.id) { voice in
                         Text(voice.name).tag(voice.id)
                     }
                 }
@@ -100,7 +95,7 @@ struct AppleTTSSetupView: View {
             }
 
             Button("Refresh Voices") {
-                viewStore.send(.refreshVoices(forceRefresh: true))
+                store.send(.refreshVoices(forceRefresh: true))
             }
         }
     }
