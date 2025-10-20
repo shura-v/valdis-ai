@@ -453,7 +453,6 @@ actor WorkflowRuntime {
             let resolvedPort = payload.port ?? endpoint.port ?? currentPort
 
             await MainActor.run {
-                settings.canUseLocalRealtimeServer = false
                 settings.realtimeRemoteServerHost = endpoint.displayHost
                 settings.realtimeRemoteServerPort = resolvedPort
             }

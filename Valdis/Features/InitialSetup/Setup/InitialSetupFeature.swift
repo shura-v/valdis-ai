@@ -14,8 +14,8 @@ struct InitialSetupFeature {
         var stepValidity: [SetupStep: Bool] = [:]
         var navDirection: NavDirection = .forward
 
-        init(usingLocalRealtimeServer: Bool) {
-            self.steps = SetupStep.ordered(usingLocalRealtimeServer: usingLocalRealtimeServer)
+        init(canUseLocalRealtimeServer: Bool) {
+            self.steps = SetupStep.ordered(withRealtimeServer: canUseLocalRealtimeServer)
         }
 
         var hasSteps: Bool { !steps.isEmpty }
@@ -44,7 +44,7 @@ struct InitialSetupFeature {
 
     @CasePathable
     enum Action: Equatable {
-        case configureSteps(usingLocalRealtimeServer: Bool)
+        case configureSteps(canUseLocalRealtimeServer: Bool)
         case goNext
         case goPrevious
         case setStepValidity(step: SetupStep, isValid: Bool)
@@ -53,10 +53,10 @@ struct InitialSetupFeature {
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case let .configureSteps(usingLocalRealtimeServer):
+            case let .configureSteps(canUseLocalRealtimeServer):
                 let previousStep = state.currentStep
                 let previousIndex = state.safeIndex
-                let newSteps = SetupStep.ordered(usingLocalRealtimeServer: usingLocalRealtimeServer)
+                let newSteps = SetupStep.ordered(withRealtimeServer: canUseLocalRealtimeServer)
 
                 if state.steps != newSteps {
                     state.steps = newSteps

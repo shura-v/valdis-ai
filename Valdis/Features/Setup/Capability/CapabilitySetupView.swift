@@ -331,7 +331,6 @@ extension CapabilitySetupView {
         await loadProviderSnapshots(for: capability)
     }
 
-
     fileprivate func loadProviderSnapshots(for capability: Capability) async {
         let snapshots = await storage.providerInstances.list(capability: capability)
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
