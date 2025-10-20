@@ -12,17 +12,10 @@ protocol ProviderResponseDispatching: Sendable {
     func submit(event: ProviderResponseCreateEvent) async
 }
 
-protocol RealtimeEventSending: AnyObject, Sendable {
-    @MainActor
-    func send(event: RealtimeEvent)
-}
-
-extension RealtimeAgent: RealtimeEventSending {}
-
 final class ServerBackedInferenceEntryPoint: ProviderResponseDispatching {
-    private let sender: RealtimeEventSending
+    private let sender: any RealtimeAgentProtocol
 
-    init(sender: RealtimeEventSending) {
+    init(sender: any RealtimeAgentProtocol) {
         self.sender = sender
     }
 

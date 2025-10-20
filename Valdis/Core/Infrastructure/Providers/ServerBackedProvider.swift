@@ -55,7 +55,7 @@ final class ServerBackedProvider: LLMProvider {
 
     func probeConnection() async throws {
         let url = try resolvedRealtimeURL()
-        let agent = await MainActor.run { RealtimeAgent() }
+        let agent: any RealtimeAgentProtocol = await MainActor.run { RealtimeAgent() }
         defer { Task { @MainActor in agent.disconnect() } }
 
         await MainActor.run { agent.connect(url: url) }
@@ -97,7 +97,7 @@ final class ServerBackedProvider: LLMProvider {
 
     func listModels() async throws -> [String] {
         let url = try resolvedRealtimeURL()
-        let agent = await MainActor.run { RealtimeAgent() }
+        let agent: any RealtimeAgentProtocol = await MainActor.run { RealtimeAgent() }
         defer { Task { @MainActor in agent.disconnect() } }
 
         await MainActor.run { agent.connect(url: url) }
