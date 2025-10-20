@@ -37,8 +37,8 @@ struct Root {
 
 ## Context snapshot
 - `WorkflowRuntime` owns orchestration for every `AppIntent`, serialises writes
-  into `Storage`, and relays `RuntimeEvent`s back to TCA features via
-  `WorkflowRuntimeClient`. 【F:Valdis/Runtime/WorkflowRuntime.swift†L9-L200】【F:Valdis/Core/Dependencies/WorkflowRuntimeClient.swift†L1-L34】
+  into `Storage`, and exposes dependency clients (e.g. `WorkflowRuntimeClient`)
+  that features use to request work. 【F:Valdis/Runtime/WorkflowRuntime.swift†L9-L200】【F:Valdis/Core/Dependencies/WorkflowRuntimeClient.swift†L1-L34】
 - The SwiftUI entry point (`ValdisApp`) constructs `WorkflowRuntime` alongside
   multiple feature stores that depend on the runtime client. 【F:Valdis/ValdisApp.swift†L12-L170】
 - Architecture documentation positions `WorkflowRuntime` as the single writer
@@ -52,12 +52,14 @@ struct Root {
    funnel through a single serialized executor (likely an `ActorIsolated`
    dependency or `Dependency` wrappers) to avoid concurrent writes.
 2. **Intents become actions** – Each `AppIntent` family maps to a child action
-   namespace (`LLMFeature.Action`, `STTFeature.Action`, etc.). `RuntimeEvent`s
-   become delegate actions that bubble back to the parent reducer rather than
-   being emitted over `AsyncStream`.
-3. **Stream clients dissolve** – Features will call `send` on the store instead
-   of awaiting `WorkflowRuntimeClient.run`. Any remaining async workflows should
-   return `Effect.run` tasks that yield follow-up actions on the main actor.
+   namespace (`LLMFeature.Action`, `STTFeature.Action`, etc.). Follow-up work is
+   expressed as reducer effects that emit new actions (`.response`, `.failed`,
+   `.progress`). Cross-feature coordination happens through delegate actions
+   handled by the root reducer.
+3. **Dependency clients stay for IO** – Where features previously invoked
+   `WorkflowRuntimeClient`, they now dispatch actions whose effects call the
+   same underlying dependencies (sessions, repositories, runners). Effects
+   remain the only place that touches IO.
 4. **Incremental rollout** – Introduce the root reducer skeleton and convert one
    capability at a time, wiring the rest through temporary adapter actions. This
    keeps the app compiling between steps and isolates regressions.
@@ -65,14 +67,14 @@ struct Root {
 ## Phased plan
 
 ### Phase 0 – Inventory & shared types
-1. Catalogue every `AppIntent` and `RuntimeEvent` case.
+1. Catalogue every `AppIntent` and the dependency calls each handler performs.
 2. Identify shared state that currently lives outside reducers (e.g.
    `SelectionBootstrapper`, session resolution helpers) and decide whether it
    becomes reducer state, dependency, or inline effect.
-3. Define common delegate protocols or `Action` enums for cross-feature
-   messaging (e.g. `.llm(.delegate(.modelsUpdated(payload)))`).
+3. Define common delegate action enums for cross-feature messaging (e.g.
+   `.llm(.delegate(.modelsUpdated(payload)))`).
 4. Add the migration roadmap to `docs/architecture.md` and keep
-   `docs/codestyle.md` reference for TCA 1.23 conventions (already in place).
+   `docs/codestyle.md` reference for TCA conventions (already in place).
 
 ### Phase 1 – Root reducer scaffolding
 1. Create `WorkflowRootFeature` under `Valdis/Features/Root/` (or extend the
@@ -86,18 +88,19 @@ struct Root {
 2. Mirror the action enum with cases for each child (`case llm(LLMFeature.Action)`
    etc.) plus top-level intents like `.start` or `.delegate`.
 3. Wire `Scope` reducers for each child and add a `Reduce` block that routes
-   delegate actions between siblings (e.g. LLM events feeding TTS selectors).
+   delegate actions between siblings (e.g. LLM delegates feeding TTS selectors).
 4. Introduce dependencies that were previously injected into `WorkflowRuntime`
    (storage, session factory, server runner) via `@Dependency` wrappers.
 5. Keep the actor live by embedding it as a dependency for unported workflows;
    expose a shim child reducer that forwards actions to `WorkflowRuntimeClient`
-   until that area is migrated.
+   until that area is migrated. The shim’s effects must translate runtime
+   completions into actions so the root still observes a pure action stream.
 
 ### Phase 2 – Port environment/bootstrap flow
 1. Extract `handle(initEnvironmentIntent:)` logic into a dedicated reducer (e.g.
    `EnvironmentBootstrapFeature`).
 2. Convert the bootstrapper to a dependency that performs the same async work
-   inside `.run` effects.
+   inside `.run` effects that emit `.response`/`.failed` actions.
 3. Update callers (e.g. `AppEnvironmentCoordinator`) to dispatch actions instead
    of calling the runtime client.
 4. Remove the corresponding branch from `WorkflowRuntime`.
@@ -108,11 +111,12 @@ Repeat for each capability (LLM, STT, TTS):
    selections, progress flags).
 2. Translate each intent handler into reducer actions/effects. For example,
    `handleListModels` becomes `.listModelsRequested` → effect that resolves a
-   session and emits `.modelsResponse`.
+   session and emits `.modelsResponse`/`.failed` actions.
 3. Move shared helpers (e.g. `resolveLLMSession`) into reusable dependencies or
    static helper methods scoped to the reducer module.
-4. Convert `RuntimeEvent` emissions into reducer actions that mutate state or
-   bubble delegate messages upward.
+4. Replace runtime-level callbacks with delegate or domain actions that mutate
+   state directly. Effects should emit progress/response actions instead of
+   relying on shared streams.
 5. Update every feature using `WorkflowRuntimeClient.run(.llm(...))` to send the
    new TCA action instead.
 6. Delete migrated handlers from the actor and assert via tests that reducers
@@ -121,8 +125,9 @@ Repeat for each capability (LLM, STT, TTS):
 ### Phase 4 – Realtime server reducer
 1. Port `handle(serverIntent:)` into a reducer that talks directly to
    `RealtimeServerWorkflowRunner` via dependencies.
-2. Surface server status updates as `Action.delegate(.statusChanged(...))` cases
-   so parent features can react (e.g. update UI contexts).
+2. Surface server status updates as delegate actions (e.g.
+   `.delegate(.statusChanged(...))`) so parent features can react (e.g. update
+   UI contexts).
 3. Replace `RealtimeServerConnector` initialization paths to use the store.
 
 ### Phase 5 – Decommission actor & clients
@@ -137,7 +142,7 @@ Repeat for each capability (LLM, STT, TTS):
 
 ### Phase 6 – Validation
 1. Port existing integration tests to reducer tests where feasible (e.g.
-   verifying progress events, persistence writes, server status updates).
+   verifying progress actions, persistence writes, server status updates).
 2. Add regression coverage for delegate routing—ensure cross-feature messaging
    triggers expected follow-up actions.
 3. Conduct manual QA of setup flows, realtime server toggles, and capability

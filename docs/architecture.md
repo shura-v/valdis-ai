@@ -87,4 +87,4 @@ The setup overlay that runs provider and model diagnostics now rides on a dedica
 
 See `docs/workflowruntime-migration-plan.md` for the staged plan to fold the
 actor-based runtime into a TCA root reducer while preserving the single-writer
-contract and capability orchestration guarantees described above.
+contract and coordinating capabilities purely through TCA actions and effects.
