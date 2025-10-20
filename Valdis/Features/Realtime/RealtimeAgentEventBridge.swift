@@ -39,14 +39,14 @@ struct RealtimeAgentEventBridge<Content: View>: View {
 
 @MainActor
 final class RealtimeAgentEventBridgeCoordinator: ObservableObject {
-    private let agent: RealtimeAgent
+    private let agent: any RealtimeAgentProtocol
     private var subscriberCount = 0
 
     private var eventsTask: Task<Void, Never>?
     private var openedTask: Task<Void, Never>?
     private var closedTask: Task<Void, Never>?
 
-    init(agent: RealtimeAgent) {
+    init(agent: any RealtimeAgentProtocol) {
         self.agent = agent
     }
 

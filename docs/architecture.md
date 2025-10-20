@@ -37,6 +37,8 @@ Sessions are now the primary façade the runtime collaborates with. Each session
 
 For server-backed transports the session manages the websocket lifecycle, retry/backoff policy, buffering, and reconnection awareness. It hides `RealtimeAgent` (or another transport client) behind a higher-level API so capability code can issue domain commands while the session serialises access and applies recovery policies. Local transports (e.g. Ollama) use the same contract with a lighter session implementation that still centralises retries, queuing, throttling, and observability.
 
+All consumers depend on `RealtimeAgentProtocol` so they stay insulated from the concrete transport implementation. The live client conforms to the protocol, and a no-op `RealtimeAgentStub` keeps features from crashing in environments where realtime is unavailable.
+
 Because sessions are independent actors, multiple lifecycles can coexist—long-lived history sync, per-conversation interactions, background maintenance—without violating the single-writer rule. Each session feeds its results back into `WorkflowRuntime` as intents, keeping persistence updates serialised while letting transport behaviour vary per session profile.
 
 ## History synchronisation

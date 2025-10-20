@@ -17,14 +17,8 @@ import Network
 import Logging
 
 @MainActor
-final class RealtimeAgent: NSObject, ObservableObject {
-    enum ConnectionState {
-        case disconnected
-        case connecting
-        case connected
-    }
-
-    @Published private(set) var connectionState: ConnectionState = .disconnected
+final class RealtimeAgent: NSObject, ObservableObject, RealtimeAgentProtocol {
+    @Published private(set) var connectionState: RealtimeAgentConnectionState = .disconnected
     private var task: URLSessionWebSocketTask?
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -560,3 +554,5 @@ nonisolated extension RealtimeAgent: URLSessionWebSocketDelegate {
         }
     }
 }
+
+extension RealtimeAgent: @unchecked Sendable {}

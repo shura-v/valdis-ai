@@ -10,9 +10,9 @@ import Foundation
 
 @MainActor
 final class ChatListService: ObservableObject {
-    // NOTE: Сервис пока напрямую владеет RealtimeAgent. После появления ConversationDirectoryClient
+    // NOTE: Сервис пока напрямую владеет RealtimeAgentProtocol. После появления ConversationDirectoryClient
     // он станет зависеть от него, чтобы поддерживать альтернативные транспорты (iCloud, peer-to-peer, оффлайн).
-    private let agent: RealtimeAgent
+    private let agent: any RealtimeAgentProtocol
     private var pendingConversationListRequestId: UUID?
     private var shouldRequestConversationListOnConnect = false
     private var conversationListTimeoutTask: Task<Void, Never>?
@@ -20,7 +20,7 @@ final class ChatListService: ObservableObject {
 
     @Published private(set) var state: State = .idle
 
-    init(agent: RealtimeAgent) {
+    init(agent: any RealtimeAgentProtocol) {
         self.agent = agent
     }
 
