@@ -116,6 +116,8 @@ struct WorkflowErrorEvent: Equatable, Sendable {
     var message: String
 }
 
+extension WorkflowErrorEvent: Error {}
+
 @CasePathable
 enum WorkflowLLMDelegateEvent: Equatable, Sendable {
     case modelsListed(WorkflowLLMModelsPayload)

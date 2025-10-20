@@ -28,12 +28,14 @@ final class WorkflowSettingsFeatureTests: XCTestCase {
             $0.errorsByInstance[instanceId] = nil
         }
 
+        await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: true))))
         await store.receive(.setFirstLaunchResponse(instanceId, .success(expectedSnapshot))) {
             $0.progressByInstance[instanceId] = false
             $0.snapshotsByInstance[instanceId] = expectedSnapshot
             $0.errorsByInstance[instanceId] = nil
         }
 
+        await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: false))))
         await store.receive(.delegate(.snapshotUpdated(.init(instanceId: instanceId, snapshot: expectedSnapshot))))
     }
 
@@ -53,12 +55,16 @@ final class WorkflowSettingsFeatureTests: XCTestCase {
             $0.errorsByInstance[instanceId] = nil
         }
 
-        await store.receive(.setFirstLaunchResponse(instanceId, .failure(.init(TestError.failed, instanceId: instanceId)))) {
+        await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: true))))
+        let expectedError = WorkflowErrorEvent(instanceId: instanceId, message: String(describing: TestError.failed))
+
+        await store.receive(.setFirstLaunchResponse(instanceId, .failure(expectedError))) {
             $0.progressByInstance[instanceId] = false
-            $0.errorsByInstance[instanceId] = WorkflowSettingsErrorPayload(TestError.failed, instanceId: instanceId)
+            $0.errorsByInstance[instanceId] = expectedError
         }
 
-        await store.receive(.delegate(.failed(.init(TestError.failed, instanceId: instanceId))))
+        await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: false))))
+        await store.receive(.delegate(.failed(expectedError)))
     }
 
     func testSetInitialSetupCompleteSuccess() async {
@@ -85,12 +91,14 @@ final class WorkflowSettingsFeatureTests: XCTestCase {
             $0.errorsByInstance[instanceId] = nil
         }
 
+        await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: true))))
         await store.receive(.setInitialSetupCompleteResponse(instanceId, .success(expectedSnapshot))) {
             $0.progressByInstance[instanceId] = false
             $0.snapshotsByInstance[instanceId] = expectedSnapshot
             $0.errorsByInstance[instanceId] = nil
         }
 
+        await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: false))))
         await store.receive(.delegate(.snapshotUpdated(.init(instanceId: instanceId, snapshot: expectedSnapshot))))
     }
 }
