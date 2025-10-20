@@ -34,29 +34,17 @@ actor WorkflowRuntime {
     }
 
     func run(_ intent: AppIntent) async -> AsyncStream<RuntimeEvent> {
-        let graph = map(intent: intent)
-        return await handle(graphIntent: graph)
-    }
-
-    private func map(intent: AppIntent) -> GraphIntent {
         switch intent {
         case let .initEnvironment(initIntent):
-            return .initEnvironment(map(initEnvironmentIntent: initIntent))
-        case let .llm(llm):
-            return .llm(map(llmIntent: llm))
-        case let .stt(stt):
-            return .stt(map(sttIntent: stt))
-        case let .tts(tts):
-            return .tts(map(ttsIntent: tts))
-        case let .server(server):
-            return .server(map(serverIntent: server))
-        }
-    }
-
-    private func map(initEnvironmentIntent: InitEnvironmentAppIntent) -> InitEnvironmentGraphIntent {
-        switch initEnvironmentIntent {
-        case .bootstrapSelections:
-            return .bootstrapSelections
+            return await handle(initEnvironmentIntent: initIntent)
+        case let .llm(llmIntent):
+            return await handle(llmIntent: llmIntent)
+        case let .stt(sttIntent):
+            return await handle(sttIntent: sttIntent)
+        case let .tts(ttsIntent):
+            return await handle(ttsIntent: ttsIntent)
+        case let .server(serverIntent):
+            return await handle(serverIntent: serverIntent)
         }
     }
 
@@ -116,78 +104,7 @@ actor WorkflowRuntime {
         return session
     }
 
-    private func map(llmIntent: LLMAppIntent) -> LLMGraphIntent {
-        switch llmIntent {
-        case let .listModels(payload):
-            return .listModels(payload)
-        case let .selectModel(payload):
-            return .selectModel(payload)
-        case let .probeProvider(payload):
-            return .probeProvider(payload)
-        case let .configureProvider(payload):
-            return .configureProvider(payload)
-        case let .configureServerBacked(payload):
-            return .configureServerBacked(payload)
-        }
-    }
-
-    private func map(sttIntent: STTAppIntent) -> STTGraphIntent {
-        switch sttIntent {
-        case let .loadModelSupport(payload):
-            return .loadModelSupport(payload)
-        case let .applySelection(payload):
-            return .applySelection(payload)
-        case let .validateSelection(payload):
-            return .validateSelection(payload)
-        case let .downloadModel(payload):
-            return .downloadModel(payload)
-        case let .deleteModel(payload):
-            return .deleteModel(payload)
-        }
-    }
-
-    private func map(ttsIntent: TTSAppIntent) -> TTSGraphIntent {
-        switch ttsIntent {
-        case let .listVoices(payload):
-            return .listVoices(payload)
-        case let .selectLanguage(payload):
-            return .selectLanguage(payload)
-        case let .selectVoice(payload):
-            return .selectVoice(payload)
-        case let .applySelection(payload):
-            return .applySelection(payload)
-        case let .validateSelection(payload):
-            return .validateSelection(payload)
-        }
-    }
-
-    private func map(serverIntent: ServerAppIntent) -> ServerGraphIntent {
-        switch serverIntent {
-        case let .reconfigure(payload):
-            return .reconfigure(payload)
-        case let .startLocal(payload):
-            return .startLocal(payload)
-        case let .stopLocal(payload):
-            return .stopLocal(payload)
-        }
-    }
-
-    private func handle(graphIntent: GraphIntent) async -> AsyncStream<RuntimeEvent> {
-        switch graphIntent {
-        case let .initEnvironment(initEnvironmentIntent):
-            return await handle(initEnvironmentIntent: initEnvironmentIntent)
-        case let .llm(llmIntent):
-            return await handle(llmIntent: llmIntent)
-        case let .stt(sttIntent):
-            return await handle(sttIntent: sttIntent)
-        case let .tts(ttsIntent):
-            return await handle(ttsIntent: ttsIntent)
-        case let .server(serverIntent):
-            return await handle(serverIntent: serverIntent)
-        }
-    }
-
-    private func handle(initEnvironmentIntent: InitEnvironmentGraphIntent) async -> AsyncStream<RuntimeEvent> {
+    private func handle(initEnvironmentIntent: InitEnvironmentAppIntent) async -> AsyncStream<RuntimeEvent> {
         AsyncStream { continuation in
             Task {
                 switch initEnvironmentIntent {
@@ -199,7 +116,7 @@ actor WorkflowRuntime {
         }
     }
 
-    private func handle(llmIntent: LLMGraphIntent) async -> AsyncStream<RuntimeEvent> {
+    private func handle(llmIntent: LLMAppIntent) async -> AsyncStream<RuntimeEvent> {
         AsyncStream { continuation in
             Task {
                 switch llmIntent {
@@ -219,7 +136,7 @@ actor WorkflowRuntime {
         }
     }
 
-    private func handle(sttIntent: STTGraphIntent) async -> AsyncStream<RuntimeEvent> {
+    private func handle(sttIntent: STTAppIntent) async -> AsyncStream<RuntimeEvent> {
         AsyncStream { continuation in
             Task {
                 switch sttIntent {
@@ -239,7 +156,7 @@ actor WorkflowRuntime {
         }
     }
 
-    private func handle(ttsIntent: TTSGraphIntent) async -> AsyncStream<RuntimeEvent> {
+    private func handle(ttsIntent: TTSAppIntent) async -> AsyncStream<RuntimeEvent> {
         AsyncStream { continuation in
             Task {
                 switch ttsIntent {
@@ -259,7 +176,7 @@ actor WorkflowRuntime {
         }
     }
 
-    private func handle(serverIntent: ServerGraphIntent) async -> AsyncStream<RuntimeEvent> {
+    private func handle(serverIntent: ServerAppIntent) async -> AsyncStream<RuntimeEvent> {
         AsyncStream { continuation in
             let task = Task {
                 let stream = await serverRunner.run(intent: serverIntent)
