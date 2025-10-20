@@ -24,7 +24,7 @@ struct ValdisApp: App {
     @StateObject private var composerStore: ChatConversationService.ComposerStore
     @StateObject private var chatListService: ChatListService
     @StateObject private var chatConversationService: ChatConversationService
-    @StateObject private var realtimeAgent: RealtimeAgent
+    @StateObject private var realtimeAgent: RealtimeAgentStub
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
@@ -84,7 +84,7 @@ struct ValdisApp: App {
             let storage = Storage(container: modelContainer)
             _storage = StateObject(wrappedValue: storage)
 
-            let realtimeAgent = RealtimeAgent()
+            let realtimeAgent = RealtimeAgentStub()
             _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
 
             let connectionContext = RealtimeServerConnectionContext()

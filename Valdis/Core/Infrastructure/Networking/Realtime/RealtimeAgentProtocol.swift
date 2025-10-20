@@ -18,7 +18,7 @@ enum RealtimeAgentConnectionState: Equatable {
 /// Protocol describing the realtime transport surface that the rest of the
 /// application depends on.
 @MainActor
-protocol RealtimeAgentProtocol: ObservableObject, Sendable {
+protocol RealtimeAgentProtocol: NSObject, ObservableObject, Sendable {
     var connectionState: RealtimeAgentConnectionState { get }
 
     func events() -> AsyncStream<RealtimeEvent>
@@ -42,7 +42,7 @@ protocol RealtimeAgentProtocol: ObservableObject, Sendable {
 /// No-op implementation that always remains disconnected. Useful for tests or
 /// scenarios where realtime transport is unavailable.
 @MainActor
-final class RealtimeAgentStub: ObservableObject, RealtimeAgentProtocol {
+final class RealtimeAgentStub: NSObject, RealtimeAgentProtocol {
     @Published private(set) var connectionState: RealtimeAgentConnectionState = .disconnected
 
     func events() -> AsyncStream<RealtimeEvent> {
@@ -80,5 +80,3 @@ final class RealtimeAgentStub: ObservableObject, RealtimeAgentProtocol {
         request
     }
 }
-
-extension RealtimeAgentStub: @unchecked Sendable {}

@@ -17,7 +17,7 @@ import Network
 import Logging
 
 @MainActor
-final class RealtimeAgent: NSObject, ObservableObject, RealtimeAgentProtocol {
+final class RealtimeAgent: NSObject, RealtimeAgentProtocol {
     @Published private(set) var connectionState: RealtimeAgentConnectionState = .disconnected
     private var task: URLSessionWebSocketTask?
     private lazy var session: URLSession = {
