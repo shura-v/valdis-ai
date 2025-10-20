@@ -82,3 +82,12 @@ The setup overlay that runs provider and model diagnostics now rides on a dedica
 ## Capability setup orchestration
 
 `CapabilitySetupFeature` unifies the provider and resource configuration flow across LLM, STT, and TTS. The parent feature switches between provider-kind subfeatures—`OllamaSetupFeature`, `ServerBackedSetupFeature`, `AppleProviderSetupFeature`, `WhisperProviderSetupFeature`—and bridges into the existing resource selectors housed in `CapabilitySelectionFeature`. The single SwiftUI surface (`CapabilitySetupView`) renders consistent provider selection, provider configuration, and resource configuration sections regardless of capability, keeping validation logic localized to the provider-specific reducers while the view gates resource setup on those validations. 【F:Valdis/Features/Setup/Capability/CapabilitySetupFeature.swift†L1-L168】【F:Valdis/Features/Setup/Capability/CapabilitySetupView.swift†L1-L333】
+
+## WorkflowRuntime migration roadmap
+
+See `docs/workflowruntime-migration-plan.md` for the staged plan to fold the
+actor-based runtime into a TCA root reducer. The migration introduces a dedicated
+`StorageWriter` client to uphold the single-writer guarantee, standardises
+request lifecycles around `.request/.response/.failed(.progress)` actions, and
+routes cross-feature coordination through explicit delegate cases handled in the
+root reducer.
