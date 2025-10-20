@@ -5,6 +5,7 @@
 //  Created by OpenAI Assistant on 2024-03-31.
 //
 
+import Foundation
 import SwiftUI
 import Logging
 
@@ -38,9 +39,10 @@ struct RealtimeServerConnector<Content: View>: View {
 
 @MainActor
 final class RealtimeServerConnectorCoordinator: ObservableObject {
-    private let realtimeServer: RealtimeServerManager
+    private let workflowRuntime: WorkflowRuntime
     private let context: RealtimeServerConnectionContext
     private let log = Logger(label: "RealtimeServerConnector")
+    private let serverInstanceId = UUID()
 
     @Published private var taskNonce: Int = 0
 
@@ -52,8 +54,8 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
     private var lastSnapshot: SettingsSnapshot?
     private var lastHandledTaskNonce: Int?
 
-    init(server: RealtimeServerManager, context: RealtimeServerConnectionContext) {
-        self.realtimeServer = server
+    init(runtime: WorkflowRuntime, context: RealtimeServerConnectionContext) {
+        self.workflowRuntime = runtime
         self.context = context
     }
 
@@ -152,70 +154,146 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
     }
 
     private func performTransition(to mode: ConnectionMode, snapshot: SettingsSnapshot) async -> TransitionResult {
+        guard !Task.isCancelled else { return .cancelled }
+
+        let reconfigureIntent = ServerAppIntent.reconfigure(
+            RealtimeServerReconfigureIntent(
+                instanceId: serverInstanceId,
+                configuration: mode.configuration
+            )
+        )
+
+        let reconfigureResult = await runServerIntent(reconfigureIntent, desiredMode: mode)
+
+        if case .failed = reconfigureResult {
+            return reconfigureResult
+        }
+
+        guard !Task.isCancelled else { return .cancelled }
+
         switch mode {
         case let .local(port):
-            await MainActor.run {
-                context.setConnecting(attemptedPort: port)
-                log.info("requesting local server restart on port \(port)")
-            }
+            let startIntent = ServerAppIntent.startLocal(
+                RealtimeServerStartIntent(instanceId: serverInstanceId, port: port)
+            )
+            return await runServerIntent(startIntent, desiredMode: mode)
+        case .remote:
+            let stopIntent = ServerAppIntent.stopLocal(
+                RealtimeServerStopIntent(instanceId: serverInstanceId)
+            )
+            return await runServerIntent(stopIntent, desiredMode: mode)
+        }
+    }
 
-            do {
-                try Task.checkCancellation()
-                try await realtimeServer.restart(port: port)
-                try Task.checkCancellation()
+    private func runServerIntent(
+        _ intent: ServerAppIntent,
+        desiredMode: ConnectionMode
+    ) async -> TransitionResult {
+        guard !Task.isCancelled else { return .cancelled }
 
-                await MainActor.run {
-                    log.info("local restart completed on port \(port)")
-                    context.setConnected(port: port)
-                }
-                return .succeeded
-            } catch is CancellationError {
-                await MainActor.run {
-                    log.info("local restart cancelled; resetting state")
-                    context.setIdle()
-                }
+        let stream = await workflowRuntime.run(.server(intent))
+        var result: TransitionResult = .succeeded
+
+        for await event in stream {
+            if Task.isCancelled {
                 return .cancelled
-            } catch {
-                await MainActor.run {
-                    log.error("local restart failed with error: \(String(describing: error))")
-                    context.setError(error, attemptedPort: port)
-                }
-                return .failed(error)
             }
 
-        case let .remote(host, port):
-            await MainActor.run {
-                let currentPort = context.lastAttemptPort ?? snapshot.localPort
-                context.setDisconnecting(currentPort: currentPort)
-                let hostDescription = host.isEmpty ? "<empty>" : host
-                log.info("transitioning to remote host=\(hostDescription) port=\(port); shutting down local server")
-            }
-
-            do {
-                try Task.checkCancellation()
-                await realtimeServer.shutdown()
-                try Task.checkCancellation()
-
-                await MainActor.run {
-                    let hostDescription = host.isEmpty ? "<empty>" : host
-                    log.info("finished local shutdown for remote host=\(hostDescription) port=\(port)")
-                    context.setIdle()
+            if let outcome = await handle(event: event, desiredMode: desiredMode) {
+                switch outcome {
+                case .succeeded:
+                    result = .succeeded
+                    return result
+                case let .failed(error):
+                    return .failed(error)
+                case .cancelled:
+                    return .cancelled
                 }
-                return .succeeded
-            } catch is CancellationError {
-                await MainActor.run {
-                    log.info("remote transition cancelled; resetting state")
-                    context.setIdle()
-                }
-                return .cancelled
-            } catch {
-                await MainActor.run {
-                    log.error("remote transition failed with error: \(String(describing: error))")
-                    context.setError(error, attemptedPort: nil)
-                }
-                return .failed(error)
             }
         }
+
+        return result
+    }
+
+    private func handle(
+        event: RuntimeEvent,
+        desiredMode: ConnectionMode
+    ) async -> TransitionResult? {
+        switch event {
+        case let .realtimeServerStatus(instanceId, status):
+            guard instanceId == serverInstanceId else { return nil }
+            return await handle(status: status, desiredMode: desiredMode)
+        case let .error(instanceId, message):
+            guard instanceId == serverInstanceId else { return nil }
+            let error = NSError(
+                domain: "RealtimeServer",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
+            await MainActor.run {
+                context.setError(error, attemptedPort: nil)
+            }
+            return .failed(error)
+        default:
+            return nil
+        }
+    }
+
+    private func handle(
+        status: RealtimeServerWorkflowStatus,
+        desiredMode: ConnectionMode
+    ) async -> TransitionResult? {
+        switch status {
+        case .idle:
+            await MainActor.run {
+                context.setIdle()
+            }
+            if case .remote = desiredMode {
+                return .succeeded
+            }
+            return nil
+        case let .starting(port):
+            await MainActor.run {
+                context.setConnecting(attemptedPort: port)
+            }
+            return nil
+        case let .running(port):
+            await MainActor.run {
+                context.setConnected(port: port)
+            }
+            return .succeeded
+        case let .stopping(currentPort):
+            await MainActor.run {
+                context.setDisconnecting(currentPort: currentPort)
+            }
+            return nil
+        case let .remote(host, port):
+            await MainActor.run {
+                let hostDescription = host.isEmpty ? "<empty>" : host
+                log.info("remote configuration active host=\(hostDescription) port=\(port)")
+                context.setIdle()
+            }
+            if case .remote = desiredMode {
+                return .succeeded
+            }
+            return nil
+        case let .failed(failure):
+            let error = makeError(from: failure)
+            await MainActor.run {
+                context.setError(error, attemptedPort: failure.attemptedPort)
+            }
+            return .failed(error)
+        }
+    }
+
+    private func makeError(from failure: RealtimeServerWorkflowFailure) -> NSError {
+        var userInfo: [String: Any] = [NSLocalizedDescriptionKey: failure.message]
+        if let detail = failure.detail, detail.isEmpty == false {
+            userInfo[NSLocalizedFailureReasonErrorKey] = detail
+        }
+        let domain = failure.domain ?? "RealtimeServer"
+        let code = failure.code ?? -1
+        return NSError(domain: domain, code: code, userInfo: userInfo)
     }
 
     private func finalizeTransition(id: UUID, mode: ConnectionMode, result: TransitionResult) {
@@ -287,6 +365,15 @@ extension RealtimeServerConnectorCoordinator {
             case let .remote(host, port):
                 let hostDescription = host.isEmpty ? "<empty>" : host
                 return "remote(host: \(hostDescription), port: \(port))"
+            }
+        }
+
+        var configuration: RealtimeServerConfiguration {
+            switch self {
+            case let .local(port):
+                return .local(port: port)
+            case let .remote(host, port):
+                return .remote(host: host, port: port)
             }
         }
     }

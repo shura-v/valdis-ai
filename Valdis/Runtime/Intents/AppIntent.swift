@@ -12,6 +12,7 @@ enum AppIntent: Equatable, Sendable {
     case llm(LLMAppIntent)
     case stt(STTAppIntent)
     case tts(TTSAppIntent)
+    case server(ServerAppIntent)
 }
 
 enum InitEnvironmentAppIntent: Equatable, Sendable {
