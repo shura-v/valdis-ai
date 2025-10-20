@@ -29,7 +29,7 @@ struct AppleTTSSetupView: View {
                 }
 
                 await MainActor.run {
-                    store.send(.loadInitial(payload))
+                    _ = store.send(.loadInitial(payload))
                 }
             }
     }
@@ -49,15 +49,18 @@ struct AppleTTSSetupView: View {
     }
 
     private var languageSelection: some View {
-        Picker(
-            "Language",
-            selection: Binding(
-                get: { store.selectedLanguage ?? "" },
-                set: { store.send(.selectLanguage($0.isEmpty ? nil : $0)) }
-            )
-        ) {
-            ForEach(store.localizedLanguages, id: \.self) { code in
-                Text(store.languageLabel(for: code)).tag(code)
+        let langs: [String] = store.localizedLanguages
+
+        let selectionBinding: Binding<String> = .init(
+            get: { store.selectedLanguage ?? "" },
+            set: { newValue in
+                store.send(.selectLanguage(newValue.isEmpty ? nil : newValue))
+            }
+        )
+
+        return Picker("Language", selection: selectionBinding) {
+            ForEach(langs, id: \.self) { code in
+                Text(store.state.languageLabel(for: code)).tag(code)
             }
         }
         .pickerStyle(.menu)

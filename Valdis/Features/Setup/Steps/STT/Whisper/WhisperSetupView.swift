@@ -40,7 +40,7 @@ struct WhisperSetupView: View {
                 }
 
                 await MainActor.run {
-                    store.send(.loadInitial(payload))
+                    _ = store.send(.loadInitial(payload))
                 }
             }
             .alert(
