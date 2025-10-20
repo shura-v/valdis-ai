@@ -25,7 +25,9 @@ struct WelcomeView: View {
             Store(initialState: RootFeature.State(route: .welcome)) {
                 RootFeature()
             } withDependencies: {
-                $0.appSettings = .unimplemented
+                let settings = AppSettings.shared
+                $0.appSettings = .live(settings: settings)
+                $0.appSettingsClient = .live(settings: settings)
             }
         )
 }

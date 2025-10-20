@@ -95,6 +95,7 @@ struct ValdisApp: App {
                 RootFeature()
             } withDependencies: {
                 $0.appSettings = .live(settings: settings)
+                $0.appSettingsClient = .live(settings: settings)
             }
             _rootStore = StateObject(wrappedValue: rootStore)
 

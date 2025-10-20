@@ -1,45 +1,19 @@
-import Combine
 import ComposableArchitecture
 import XCTestDynamicOverlay
 
 struct AppSettingsClient: Sendable {
-    var observeRoute: @Sendable () -> AsyncStream<RootFeature.Route>
     var setFirstLaunch: @Sendable (Bool) async -> Void
     var setInitialSetupComplete: @Sendable (Bool) async -> Void
 }
 
 extension AppSettingsClient {
     static let unimplemented = Self(
-        observeRoute: {
-            AsyncStream { continuation in
-                XCTFail("AppSettingsClient.observeRoute is unimplemented")
-                continuation.finish()
-            }
-        },
         setFirstLaunch: { _ in XCTFail("AppSettingsClient.setFirstLaunch is unimplemented") },
         setInitialSetupComplete: { _ in XCTFail("AppSettingsClient.setInitialSetupComplete is unimplemented") }
     )
 
     static func live(settings: AppSettings) -> Self {
         Self(
-            observeRoute: {
-                AsyncStream { continuation in
-                    continuation.yield(RootFeature.Route.resolve(from: settings))
-
-                    let cancellable = Publishers.Merge(
-                        settings.$isFirstLaunch.map { _ in () },
-                        settings.$isInitialSetupComplete.map { _ in () }
-                    )
-                    .map { RootFeature.Route.resolve(from: settings) }
-                    .sink { route in
-                        continuation.yield(route)
-                    }
-
-                    continuation.onTermination = { _ in
-                        cancellable.cancel()
-                    }
-                }
-            },
             setFirstLaunch: { value in
                 await MainActor.run {
                     settings.isFirstLaunch = value
@@ -54,12 +28,53 @@ extension AppSettingsClient {
     }
 }
 
+extension AppSettingsDependency {
+    static func live(settings: AppSettings) -> Self {
+        Self(instance: { @MainActor in settings })
+    }
+}
+
+struct AppSettingsDependency: Sendable {
+    private let instance: @Sendable @MainActor () -> AppSettings
+
+    init(instance: @escaping @Sendable @MainActor () -> AppSettings) {
+        self.instance = instance
+    }
+
+    @MainActor
+    func callAsFunction() -> AppSettings {
+        instance()
+    }
+}
+
+extension AppSettingsDependency: DependencyKey {
+    static let liveValue = AppSettingsDependency(instance: { @MainActor in AppSettings.shared })
+}
+
+extension AppSettingsDependency: TestDependencyKey {
+    static let previewValue = AppSettingsDependency(instance: { @MainActor in AppSettings.shared })
+    static let testValue = AppSettingsDependency(instance: { @MainActor in
+        XCTUnimplemented("AppSettingsDependency")
+    })
+}
+
+extension AppSettingsDependency {
+    static let unimplemented = AppSettingsDependency(instance: { @MainActor in
+        XCTUnimplemented("AppSettingsDependency.unimplemented")
+    })
+}
+
 private enum AppSettingsClientKey: DependencyKey {
     static let liveValue = AppSettingsClient.unimplemented
 }
 
 extension DependencyValues {
-    var appSettings: AppSettingsClient {
+    var appSettings: AppSettingsDependency {
+        get { self[AppSettingsDependency.self] }
+        set { self[AppSettingsDependency.self] = newValue }
+    }
+
+    var appSettingsClient: AppSettingsClient {
         get { self[AppSettingsClientKey.self] }
         set { self[AppSettingsClientKey.self] = newValue }
     }

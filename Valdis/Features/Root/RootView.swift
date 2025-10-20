@@ -17,6 +17,6 @@ struct RootView: View {
         }
         .id(store.route)
         .animation(.easeInOut, value: store.route)
-        .task { await store.send(.observe).finish() }
+        .task { await store.send(.observeSettings).finish() }
     }
 }

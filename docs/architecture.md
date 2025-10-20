@@ -64,9 +64,9 @@ Always refer to docs/codestyle.md when refactoring.
 ## Root navigation
 
 `RootFeature` is the TCA entry point that replaces the ad-hoc `AppRouter`. It derives the active screen from `AppSettings`,
-observes changes through `AppSettingsClient`, and exposes intent-style actions for welcome, setup, and main transitions.
-`RootView` consumes the store directly, eliminating the navigation stack chrome on welcome and main while letting the setup
-flow drive its own arrow controls. 【F:Valdis/Features/Root/RootFeature.swift†L1-L70】【F:Valdis/Features/Root/RootView.swift†L1-L23】
+observes changes inside the reducer, and exposes intent-style actions for welcome, setup, and main transitions. `RootView`
+consumes the store directly, eliminating the navigation stack chrome on welcome and main while letting the setup flow drive
+its own arrow controls. 【F:Valdis/Features/Root/RootFeature.swift†L1-L132】【F:Valdis/Features/Root/RootView.swift†L1-L23】
 
 ## Setup health workflow
 
