@@ -16,7 +16,7 @@ extension RealtimeServerWorkflowClient {
     static func live(runner: RealtimeServerWorkflowRunner) -> Self {
         Self(
             run: { intent in
-                await runner.run(intent)
+                await runner.run(intent: intent)
             }
         )
     }

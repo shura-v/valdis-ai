@@ -92,19 +92,14 @@ struct OllamaSetupFeature {
             state.status = .idle
             state.isValid = false
 
-            let probeIntent = LLMProbeProviderIntent(
-                instanceId: instanceId,
-                providerKind: providerKind,
-                baseURL: state.baseURL,
-                keychainRef: payload.keychainRef
-            )
+            let normalizedBaseURL = state.baseURL.normalizedURL()
 
             return .run { send in
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
                 do {
                     var descriptor = ProviderDescriptor(
                         kind: providerKind,
-                        baseURL: state.baseURL.normalizedURL(),
+                        baseURL: normalizedBaseURL,
                         keychainRef: payload.keychainRef
                     )
                     descriptor.credentials = nil
@@ -189,13 +184,7 @@ struct OllamaSetupFeature {
                 secret = state.bearer
             }
 
-            let intent = LLMConfigureProviderIntent(
-                instanceId: instanceId,
-                providerKind: providerKind,
-                baseURL: normalizedBaseURL,
-                keychainRef: state.keychainRef,
-                secret: secret
-            )
+            let keychainRef = state.keychainRef
 
             let configureEffect: Effect<Action> = .run { send in
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
@@ -203,7 +192,7 @@ struct OllamaSetupFeature {
                     var descriptor = ProviderDescriptor(
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
-                        keychainRef: state.keychainRef
+                        keychainRef: keychainRef
                     )
                     descriptor.credentials = nil
 
@@ -245,7 +234,7 @@ struct OllamaSetupFeature {
 
                     let snapshot = await workflowStorage.providerInstances.snapshot(instanceId)
                     let resolvedBaseURL = snapshot?.baseURL ?? normalizedBaseURL
-                    let resolvedKeychainRef = snapshot?.keychainRef ?? state.keychainRef
+                    let resolvedKeychainRef = snapshot?.keychainRef ?? keychainRef
 
                     let hasSecret: Bool
                     if let secret {
@@ -321,4 +310,3 @@ struct OllamaSetupFeature {
         }
     }
 }
-

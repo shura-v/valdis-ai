@@ -216,27 +216,14 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
     }
 
     private func handle(
-        event: RuntimeEvent,
+        event: RealtimeServerWorkflowEvent,
         desiredMode: ConnectionMode
     ) async -> TransitionResult? {
-        switch event {
-        case let .realtimeServerStatus(instanceId, status):
-            guard instanceId == serverInstanceId else { return nil }
-            return await handle(status: status, desiredMode: desiredMode)
-        case let .error(instanceId, message):
-            guard instanceId == serverInstanceId else { return nil }
-            let error = NSError(
-                domain: "RealtimeServer",
-                code: -1,
-                userInfo: [NSLocalizedDescriptionKey: message]
-            )
-            await MainActor.run {
-                context.setError(error, attemptedPort: nil)
-            }
-            return .failed(error)
-        default:
+        guard case let .status(instanceId: instanceId, status: status) = event else {
             return nil
         }
+        guard instanceId == serverInstanceId else { return nil }
+        return await handle(status: status, desiredMode: desiredMode)
     }
 
     private func handle(

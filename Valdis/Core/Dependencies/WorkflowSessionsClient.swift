@@ -40,7 +40,7 @@ struct WorkflowTTSSession: Sendable {
 
 struct WorkflowSTTSession: Sendable {
     var loadModelSupport: @Sendable () async throws -> STTModelSupport
-    var download: @Sendable (_ modelId: String, _ useBackgroundSession: Bool, _ onProgress: @Sendable (Double) -> Void) async throws -> URL
+    var download: @Sendable (_ modelId: String, _ useBackgroundSession: Bool, _ onProgress: @escaping @Sendable (Double) -> Void) async throws -> URL
 }
 
 extension WorkflowSessionsClient {

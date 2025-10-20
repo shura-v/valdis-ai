@@ -62,7 +62,7 @@ struct WhisperSelectionFeature {
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        case let .loadInitial(payload):
+        case .loadInitial(let payload):
             let previousInstance = state.instanceId
 
             state.instanceId = payload.instanceId
@@ -105,7 +105,7 @@ struct WhisperSelectionFeature {
             state.errorMessage = nil
             return runLoadModelSupport(instanceId: instanceId, provider: provider)
 
-        case let .selectModel(modelId):
+        case .selectModel(let modelId):
             state.selectedModel = modelId?.nonEmpty
             state.errorMessage = nil
             state.pendingAutoApplyDefault = false
@@ -168,19 +168,19 @@ struct WhisperSelectionFeature {
                 modelId: model
             )
 
-        case let .setDeleteConfirmation(isPresented):
+        case .setDeleteConfirmation(let isPresented):
             state.showDeleteConfirmation = isPresented
             return .none
 
-        case let .runtimeEvent(event):
+        case .runtimeEvent(let event):
             switch event {
-            case let .progress(instanceId, isActive):
+            case .progress(let instanceId, let isActive):
                 guard instanceId == state.instanceId else { return .none }
                 state.isLoadingSupport = isActive
                 if isActive { state.errorMessage = nil }
                 return .none
 
-            case let .error(instanceId, message):
+            case .error(let instanceId, let message):
                 guard instanceId == state.instanceId else { return .none }
                 state.errorMessage = message
                 state.isLoadingSupport = false
@@ -191,10 +191,11 @@ struct WhisperSelectionFeature {
                 }
                 return .none
 
-            case .llmModelsListed, .llmModelSelected, .ttsLanguagesListed, .ttsVoicesListed, .ttsLanguageSelected, .ttsVoiceSelected, .ttsSelectionValidated:
+            case .llmModelsListed, .llmModelSelected, .ttsLanguagesListed, .ttsVoicesListed, .ttsLanguageSelected,
+                .ttsVoiceSelected, .ttsSelectionValidated:
                 return .none
 
-            case let .sttModelSupportLoaded(instanceId, support):
+            case .sttModelSupportLoaded(let instanceId, let support):
                 guard instanceId == state.instanceId else { return .none }
                 state.modelSupport = support
                 state.isLoadingSupport = false
@@ -217,7 +218,7 @@ struct WhisperSelectionFeature {
 
                 return .none
 
-            case let .sttSelectionValidated(instanceId, installedSize, isValid):
+            case .sttSelectionValidated(let instanceId, let installedSize, let isValid):
                 guard instanceId == state.instanceId else { return .none }
                 state.installedSize = installedSize
                 state.isSelectionValid = isValid
@@ -226,7 +227,7 @@ struct WhisperSelectionFeature {
                 }
                 return .none
 
-            case let .sttDownloadStarted(instanceId):
+            case .sttDownloadStarted(let instanceId):
                 guard instanceId == state.instanceId else { return .none }
                 state.isDownloading = true
                 state.downloadFraction = nil
@@ -234,14 +235,14 @@ struct WhisperSelectionFeature {
                 state.errorMessage = nil
                 return .none
 
-            case let .sttDownloadProgress(instanceId, fraction):
+            case .sttDownloadProgress(let instanceId, let fraction):
                 guard instanceId == state.instanceId else { return .none }
                 state.isDownloading = true
                 state.downloadFraction = fraction
                 state.statusText = "Downloading… \(Int((fraction * 100).rounded()))%"
                 return .none
 
-            case let .sttDownloadFinished(instanceId, installedSize):
+            case .sttDownloadFinished(let instanceId, let installedSize):
                 guard instanceId == state.instanceId else { return .none }
                 state.isDownloading = false
                 state.downloadFraction = nil
@@ -249,14 +250,14 @@ struct WhisperSelectionFeature {
                 state.installedSize = installedSize
                 return .none
 
-            case let .sttDownloadCancelled(instanceId):
+            case .sttDownloadCancelled(let instanceId):
                 guard instanceId == state.instanceId else { return .none }
                 state.isDownloading = false
                 state.downloadFraction = nil
                 state.statusText = "Cancelled"
                 return .none
 
-            case let .sttModelDeleted(instanceId):
+            case .sttModelDeleted(let instanceId):
                 guard instanceId == state.instanceId else { return .none }
                 state.installedSize = 0
                 state.isSelectionValid = false
@@ -318,7 +319,8 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action> {
+    private func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action>
+    {
         .run { send in
             guard let modelId, modelId.isEmpty == false else {
                 await send(
@@ -333,11 +335,7 @@ struct WhisperSelectionFeature {
                 return
             }
 
-            if let localURL = await workflowStorage.installables.localURL(
-                capability: .stt,
-                kind: providerKind,
-                resourceID: modelId
-            ) {
+            if let localURL = await workflowStorage.installables.localURL(.stt, providerKind, modelId) {
                 let size = localURL.size()
                 await send(
                     .runtimeEvent(
@@ -374,8 +372,8 @@ struct WhisperSelectionFeature {
                 )
                 let localURL = try await session.download(
                     modelId,
-                    useBackgroundSession: false,
-                    onProgress: { fraction in
+                    false,
+                    { fraction in
                         Task {
                             await send(
                                 .runtimeEvent(

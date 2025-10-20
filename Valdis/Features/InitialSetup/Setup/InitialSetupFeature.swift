@@ -53,7 +53,7 @@ struct InitialSetupFeature {
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case let .configureSteps(isLocalRealtimeServerEnabled):
+            case .configureSteps:
                 let previousStep = state.currentStep
                 let previousIndex = state.safeIndex
                 let newSteps = SetupStep.ordered()
