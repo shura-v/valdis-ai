@@ -189,7 +189,7 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
     // MARK: - Private helpers
 
     private func shouldEmit() async -> Bool {
-        await MainActor.run { settings.isUsingLocalRealtimeServer }
+        await MainActor.run { settings.canUseLocalRealtimeServer }
     }
 
     private func send(event: RealtimeEvent, to initiating: UUID?) async throws {

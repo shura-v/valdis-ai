@@ -27,7 +27,7 @@ struct InitialSetupView: View {
     }
 
     private var steps: [SetupStep] {
-        SetupStep.ordered(usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer)
+        SetupStep.ordered(withRealtimeServer: settings.canUseLocalRealtimeServer)
     }
 
     private var safeStepIndex: Int {
@@ -78,7 +78,7 @@ struct InitialSetupView: View {
             .frame(minWidth: 600, minHeight: 400)
         #endif
         .onAppear(perform: syncStepIndex)
-        .onChange(of: settings.isUsingLocalRealtimeServer) { _, _ in
+        .onChange(of: settings.canUseLocalRealtimeServer) { _, _ in
             syncStepIndex()
         }
     }

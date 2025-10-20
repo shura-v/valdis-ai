@@ -20,6 +20,7 @@ struct CapabilitySetupView: View {
     @State private var selectedProviderId: UUID?
     @State private var resourceIsValid: Bool = false
     @State private var pendingProviderId: UUID?
+    @State private var lastHydration: CapabilitySetupFeature.ProviderHydration?
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
@@ -43,6 +44,7 @@ struct CapabilitySetupView: View {
                     }
                 }
             }
+            .padding(.top, 4)
             .styledForm()
             footer(for: store.capability, providerKind: store.providerKind)
         }
@@ -115,7 +117,10 @@ extension CapabilitySetupView {
 
         switch modeStore.state {
         case .idle:
-            ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
+            VStack {
+                ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
 
         case .ollama:
             if let providerStore = modeStore.scope(state: \.ollama, action: \.ollama) {
@@ -304,24 +309,19 @@ extension CapabilitySetupView {
         return stored?.isEmpty == false
     }
 
-    fileprivate func syncSelection(
-        for capability: Capability
-    ) async {
-        let hydration = await providerHydration(for: capability)
-        await MainActor.run {
-            store.send(.hydrate(hydration))
-            let current = currentProviderId(for: capability)
-            if let pending = pendingProviderId, pending == current {
-                pendingProviderId = nil
-            }
-
-            let target = pendingProviderId ?? current
-            if selectedProviderId != target {
-                selectedProviderId = target
-            }
-            let resourceValid = resourceValidity(for: capability)
-            syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
+    @MainActor
+    fileprivate func syncSelection(for capability: Capability) async {
+        let current = currentProviderId(for: capability)
+        if let pending = pendingProviderId, pending == current {
+            pendingProviderId = nil
         }
+
+        let target = pendingProviderId ?? current
+        if selectedProviderId != target {
+            selectedProviderId = target
+        }
+        let resourceValid = resourceValidity(for: capability)
+        syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
         await loadProviderSnapshots(for: capability)
     }
 

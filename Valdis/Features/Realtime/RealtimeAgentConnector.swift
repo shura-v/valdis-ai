@@ -85,7 +85,7 @@ final class RealtimeAgentConnectionCoordinator: ObservableObject {
             return
         }
 
-        if settings.isUsingLocalRealtimeServer, status != .connected {
+        if settings.canUseLocalRealtimeServer, status != .connected {
             if lastURL != nil {
                 agent.disconnect()
                 lastURL = nil

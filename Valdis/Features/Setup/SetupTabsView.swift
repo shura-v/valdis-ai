@@ -15,7 +15,7 @@ struct SetupTabsView: View {
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
 
     private var availableSteps: [SetupStep] {
-        SetupStep.ordered(usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer)
+        SetupStep.ordered(withRealtimeServer: settings.canUseLocalRealtimeServer)
     }
 
     var body: some View {
@@ -39,7 +39,7 @@ struct SetupTabsView: View {
         .onAppear {
             syncSelection()
         }
-        .onChange(of: settings.isUsingLocalRealtimeServer) { _, _ in
+        .onChange(of: settings.canUseLocalRealtimeServer) { _, _ in
             syncSelection()
         }
     }
