@@ -7,7 +7,8 @@
 
 import ComposableArchitecture
 
-struct CapabilitySelectionFeature: Reducer {
+@Reducer
+struct CapabilitySelectionFeature {
     struct State: Equatable {
         var llm = LLMSelectionFeature.State()
         var stt = WhisperSelectionFeature.State()

@@ -8,7 +8,8 @@
 import ComposableArchitecture
 import Foundation
 
-struct TTSSelectionFeature: Reducer {
+@Reducer
+struct TTSSelectionFeature {
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
