@@ -11,7 +11,7 @@ import SwiftUI
 
 struct AppleTTSSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    @Bindable private var store: StoreOf<TTSSelectionFeature>
+    private var store: StoreOf<TTSSelectionFeature>
 
     init(store: StoreOf<TTSSelectionFeature>) {
         self.store = store

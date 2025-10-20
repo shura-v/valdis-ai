@@ -9,7 +9,7 @@ import ComposableArchitecture
 import SwiftUI
 
 struct CapabilitySetupView: View {
-    @Bindable private var store: StoreOf<CapabilitySetupFeature>
+    private var store: StoreOf<CapabilitySetupFeature>
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var selection: SelectionContext
@@ -28,7 +28,7 @@ struct CapabilitySetupView: View {
     var body: some View {
         SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
             Form {
-                Section(header: Text("Provider")) {
+                Section {
                     providerSelectionSection
                 }
 
@@ -71,8 +71,6 @@ extension CapabilitySetupView {
         if providerSnapshots.isEmpty {
             Text("No providers configured")
                 .foregroundStyle(.secondary)
-        } else if providerSnapshots.count == 1, let snapshot = providerSnapshots.first {
-            providerSummary(snapshot: snapshot)
         } else {
             Picker("Provider", selection: providerBinding()) {
                 ForEach(providerSnapshots) { snapshot in

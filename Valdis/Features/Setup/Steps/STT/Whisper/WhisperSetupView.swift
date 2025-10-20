@@ -22,7 +22,7 @@ private extension String {
 
 struct WhisperSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    @Bindable private var store: StoreOf<WhisperSelectionFeature>
+    private var store: StoreOf<WhisperSelectionFeature>
 
     init(store: StoreOf<WhisperSelectionFeature>) {
         self.store = store
@@ -91,13 +91,12 @@ struct WhisperSetupView: View {
         let selectedModel = store.selectedModel ?? ""
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
-                Picker(
-                    "Model",
-                    selection: Binding(
-                        get: { store.selectedModel ?? "" },
-                        set: { store.send(.selectModel($0.isEmpty ? nil : $0)) }
-                    )
-                ) {
+                let selectionBinding = Binding(
+                    get: { store.selectedModel ?? "" },
+                    set: { store.send(.selectModel($0.isEmpty ? nil : $0)) }
+                )
+                
+                Picker("Model", selection: selectionBinding) {
                     if store.invalidSelection {
                         Text("\(selectedModel.whisperDisplayName) (Unavailable)").tag(selectedModel)
                     }

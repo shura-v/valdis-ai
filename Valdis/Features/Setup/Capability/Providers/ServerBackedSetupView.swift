@@ -9,7 +9,7 @@ import ComposableArchitecture
 import SwiftUI
 
 struct ServerBackedSetupView: View {
-    @Bindable private var store: StoreOf<ServerBackedSetupFeature>
+    private var store: StoreOf<ServerBackedSetupFeature>
 
     init(store: StoreOf<ServerBackedSetupFeature>) {
         self.store = store

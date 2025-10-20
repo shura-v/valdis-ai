@@ -10,7 +10,7 @@ import Foundation
 import SwiftUI
 
 struct OllamaSetupView: View {
-    @Bindable private var store: StoreOf<OllamaSetupFeature>
+    private var store: StoreOf<OllamaSetupFeature>
 
     init(store: StoreOf<OllamaSetupFeature>) {
         self.store = store

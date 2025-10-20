@@ -8,7 +8,7 @@ import ComposableArchitecture
 import SwiftUI
 
 struct SetupHealthCard: View {
-    @Bindable private var store: StoreOf<SetupHealthCheckFeature>
+    private var store: StoreOf<SetupHealthCheckFeature>
     let onClose: () -> Void
 
     @State private var didFireSuccess = false
