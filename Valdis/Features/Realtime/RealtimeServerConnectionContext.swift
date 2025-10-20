@@ -7,6 +7,7 @@
 import SwiftUI
 
 @MainActor
+@available(*, deprecated, message: "Logic will be moved to WorkflowRuntime")
 final class RealtimeServerConnectionContext: ObservableObject {
     enum Status: Equatable {
         case idle

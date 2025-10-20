@@ -8,6 +8,7 @@
 import SwiftUI
 
 /// Bridges `RealtimeAgent` async streams into the SwiftUI view tree.
+@available(*, deprecated, message: "Logic will be moved to WorkflowRuntime")
 struct RealtimeAgentEventBridge<Content: View>: View {
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
