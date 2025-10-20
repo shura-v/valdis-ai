@@ -196,8 +196,7 @@ struct ServerSetupView: View {
 
     private var footer: some View {
         SetupFooterView {
-            SetupFooterText("\(AppEnvironment.shared.appName) will run the server locally.")
-            SetupFooterText("Choose a free port if \(defaultLocalPort) is taken.")
+            SetupFooterText("This Mac will host the local \(AppEnvironment.shared.appName) brain, so your iPhone or another Mac can talk to it directly — no cloud needed.")
         }
     }
 
