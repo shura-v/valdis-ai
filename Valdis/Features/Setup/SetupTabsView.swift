@@ -27,6 +27,7 @@ struct SetupTabsView: View {
                 }
             }
             .tabViewStyle(.automatic)
+            .animation(.easeInOut(duration: 0.2), value: selected)
         }
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)

@@ -56,7 +56,6 @@ struct InitialSetupView: View {
             stepView(for: currentStep)
                 .id(currentStep)
                 .transition(stepTransition)
-                .animation(.easeInOut(duration: 0.28), value: currentStep)
 
             VStack {
                 Spacer()
