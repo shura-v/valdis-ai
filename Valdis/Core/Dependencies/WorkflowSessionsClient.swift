@@ -39,7 +39,7 @@ struct WorkflowTTSSession: Sendable {
 }
 
 struct WorkflowSTTSession: Sendable {
-    var loadModelSupport: @Sendable () async -> STTModelSupport
+    var loadModelSupport: @Sendable () async throws -> STTModelSupport
     var download: @Sendable (_ modelId: String, _ useBackgroundSession: Bool, _ onProgress: @Sendable (Double) -> Void) async throws -> URL
 }
 

@@ -41,17 +41,24 @@ struct WorkflowRootFeature {
     }
 
     var body: some ReducerOf<Self> {
-        Scope(state: \State.environment, action: \Action.environment) { WorkflowEnvironmentFeature() }
-        Scope(state: \State.llm, action: \Action.llm) { WorkflowLLMFeature() }
-        Scope(state: \State.tts, action: \Action.tts) { WorkflowTTSFeature() }
-        Scope(state: \State.stt, action: \Action.stt) { WorkflowSTTFeature() }
-        Scope(state: \State.realtimeServer, action: \Action.realtimeServer) { WorkflowRealtimeServerFeature() }
-        Scope(state: \State.legacy, action: \Action.legacy) { WorkflowLegacyBridgeFeature() }
+        Scope(state: \.environment, action: \.environment) { WorkflowEnvironmentFeature() }
+        Scope(state: \.llm, action: \.llm) { WorkflowLLMFeature() }
+        Scope(state: \.tts, action: \.tts) { WorkflowTTSFeature() }
+        Scope(state: \.stt, action: \.stt) { WorkflowSTTFeature() }
+        Scope(state: \.realtimeServer, action: \.realtimeServer) { WorkflowRealtimeServerFeature() }
+        Scope(state: \.legacy, action: \.legacy) { WorkflowLegacyBridgeFeature() }
 
         Reduce { state, action in
             switch action {
-            case let .legacy(.delegate(delegateAction)):
-                return .send(.delegate(delegateAction))
+            case let .legacy(.delegate(legacy)):
+                switch legacy {
+                case .progress(let p):       return .send(.delegate(.progress(p)))
+                case .error(let e):          return .send(.delegate(.error(e)))
+                case .llm(let e):            return .send(.delegate(.llm(e)))
+                case .tts(let e):            return .send(.delegate(.tts(e)))
+                case .stt(let e):            return .send(.delegate(.stt(e)))
+                case .realtimeServer(let e): return .send(.delegate(.realtimeServer(e)))
+                }
 
             case let .delegate(.progress(progress)):
                 return .merge(
