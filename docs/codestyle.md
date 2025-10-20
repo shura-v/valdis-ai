@@ -62,6 +62,7 @@ SwiftData together with CloudKit requires fully-specified defaults for every sto
 
 We are standardizing on [The Composable Architecture (TCA)](https://github.com/pointfreeco/swift-composable-architecture) **version 1.23**. Please make sure any new reducers, stores, or views follow the conventions introduced in this release and its immediate predecessors:
 
+- In all reducers, when defining Scope, use the shorthand key path syntax (e.g. \.environment) instead of the explicit form (e.g. \State.environment or \Action.environment).
 - **Use key-path scoping helpers.** Prefer `scope(state: \.child, action: \.child)` over deprecated case-path operators. This requires marking the action enum with `@CasePathable`.
 - **Synthesize case accessors.** Apply `@dynamicMemberLookup` alongside `@CasePathable` (or model the domain with the `@Reducer` macro) so enum cases expose writable key paths that work with the new scoping APIs and `.case` extraction helpers.
 - **Annotate reducers with `@Reducer`.** Stop conforming to `Reducer` manually. Wrap every domain in the macro (including helper reducers such as `ModeReducer`) and let it synthesize protocol requirements for you.

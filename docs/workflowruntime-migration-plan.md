@@ -99,25 +99,66 @@ struct Root {
    `docs/codestyle.md` reference for TCA conventions (already in place).
 
 ### Phase 1 – Root reducer scaffolding
-1. Create `WorkflowRootFeature` under `Valdis/Features/Root/` (or extend the
-   existing `RootFeature` if we collapse navigation + runtime). State should
-   embed child states for each active workflow domain:
-   - Environment/bootstrap
-   - LLM capability
-   - STT capability
-   - TTS capability
-   - Realtime server control
-2. Mirror the action enum with cases for each child (`case llm(LLMFeature.Action)`
-   etc.) plus top-level intents like `.start` or `.delegate`.
-3. Wire `Scope` reducers for each child and add a `Reduce` block that routes
-   delegate actions between siblings (e.g. LLM delegates feeding TTS selectors).
-4. Introduce dependencies that were previously injected into `WorkflowRuntime`
-   (storage, session factory, server runner) via `@Dependency` wrappers.
-5. Keep the actor live by embedding it as a dependency for unported workflows;
-   expose a `LegacyAdapterFeature` child reducer whose only job is to forward
-   `.run(AppIntent)` requests to the existing runtime and immediately dispatch a
-   `.response`/`.failed` action when the actor completes. No streams—just a thin
-   bridge that keeps features compiling.
+This phase creates the reducer tree that will eventually replace
+`WorkflowRuntime`. The outcome should be a compiling root reducer with empty
+child domains and a legacy bridge so existing features continue to run on the
+actor. Lean on the architectural overview for guarantees the runtime must keep
+single-writer semantics and capability orchestration intact. 【F:docs/architecture.md†L1-L120】
+
+1. **Shape the root state from the inventory.**
+   - Add `WorkflowRootFeature` under `Valdis/Features/WorkflowRoot/` (or extend
+     `RootFeature` if navigation and runtime state live together).
+   - Create nested state structs that mirror the intent families enumerated in
+     `docs/workflowruntime-inventory.md`: environment bootstrap, LLM, TTS, STT,
+     and realtime server orchestration. Each child may start with placeholder
+     properties (`var status: Status = .idle`) so reducers can compile before
+     they gain real logic. 【F:docs/workflowruntime-inventory.md†L9-L89】
+   - Keep placeholder types prefixed with `Workflow` to match the Phase 0
+     guidance; remove the prefix only when a domain is fully migrated.
+2. **Mirror actions and delegates.**
+   - Define a root action enum with cases for every child reducer plus
+     top-level lifecycle hooks such as `.start` and `.delegate(DelegateAction)`.
+     Each child case should wrap the corresponding action enum (`case llm(WorkflowLLMFeature.Action)` etc.).
+   - Introduce a nested `DelegateAction` enum that covers cross-domain events
+     the actor used to signal via `RuntimeEvent` (e.g.
+     `.llmModelsListed(models)`), allowing the root reducer to forward updates
+     explicitly instead of relying on shared streams.
+   - Stub child reducers with minimal action enums that include the standard
+     request/response/failure lifecycle outlined earlier in this document.
+3. **Wire scopes and placeholder reducers.**
+   - In the root reducer body, `Scope` each child state/action pair to a
+     temporary reducer that simply stores intents and emits delegates. Include a
+     `Reduce` block that listens for delegate cases and forwards them to the
+     relevant sibling (`.delegate(.llmModelsListed(let models))` should send an
+     action to the TTS selector, for example). Even if the follow-up work is
+     `return .none` for now, land the plumbing so later phases only have to fill
+     in effect logic.
+   - Add cancellable IDs for long-lived workflows (`CancelID.llm`,
+     `CancelID.realtimeServer`) to establish the naming convention before real
+     effects arrive.
+4. **Expose dependencies via clients.**
+   - Register dependency clients for storage, session factory, realtime server
+     runner, and any other collaborators listed in the inventory tables. Use the
+     same signatures the actor currently calls so we can plug existing
+     implementations behind them. Mark long-lived clients (storage writer,
+     realtime server) as `@unchecked Sendable` wrappers only after confirming
+     they satisfy the single-writer rule documented in
+     `docs/architecture.md`. 【F:docs/architecture.md†L7-L57】
+   - Provide stub live values that forward to `WorkflowRuntime` for now; tests
+     can inject failing placeholders to ensure reducers never talk to global
+     singletons.
+5. **Bridge unmigrated intents through a legacy adapter.**
+   - Add a `LegacyWorkflowAdapterFeature` child reducer whose state stores the
+     outstanding request (e.g. `AppIntent?`) and whose actions wrap the actor’s
+     completion callbacks. The reducer should:
+       1. Accept `.run(AppIntent)` actions from features.
+       2. Call the actor via `WorkflowRuntimeClient` inside an effect.
+       3. Emit `.completed(Result<RuntimeEvent, Error>)` actions that feed back
+          into the root reducer so delegate routing can remain centralized.
+   - Route every unmigrated feature through the adapter by scoping its store to
+     the legacy reducer. This lets us land the root structure without deleting
+     the actor, keeping behaviour unchanged while giving Phase 2 a concrete home
+     for the first migrated domain.
 
 ### Phase 2 – SettingsFeature (pilot)
 1. Port the settings-related intents first—they touch storage but have limited
