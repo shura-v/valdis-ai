@@ -5,12 +5,11 @@
 //  Created by OpenAI Assistant on 2025-10-30.
 //
 
-import Combine
 import ComposableArchitecture
 import SwiftUI
 
 struct CapabilitySetupView: View {
-    @Perception.Bindable private var store: StoreOf<CapabilitySetupFeature>
+    private var store: StoreOf<CapabilitySetupFeature>
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var selection: SelectionContext
@@ -27,50 +26,48 @@ struct CapabilitySetupView: View {
     }
 
     var body: some View {
-        WithPerceptionTracking {
-            SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
-                Form {
-                    Section(header: Text("Provider")) {
-                        providerSelectionSection
-                    }
+        SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
+            Form {
+                Section(header: Text("Provider")) {
+                    providerSelectionSection
+                }
 
-                    Section(header: Text("Configuration")) {
-                        providerSetupSection
-                    }
+                Section(header: Text("Configuration")) {
+                    providerSetupSection
+                }
 
-                    if store.isProviderValid {
-                        Section(header: Text(resourceHeader(for: store.capability))) {
-                            resourceSection()
-                        }
+                if store.isProviderValid {
+                    Section(header: Text(resourceHeader(for: store.capability))) {
+                        resourceSection()
                     }
                 }
-                .styledForm()
-                footer(for: store.capability, providerKind: store.providerKind)
             }
-            .task(id: selectionIdentity(for: store.capability)) {
-                await syncSelection(for: store.capability)
+            .styledForm()
+            footer(for: store.capability, providerKind: store.providerKind)
+        }
+        .task(id: selectionIdentity(for: store.capability)) {
+            await syncSelection(for: store.capability)
+        }
+        .onChange(of: selectedProviderId) { previous, newValue in
+            guard let newValue, newValue != previous else { return }
+            Task {
+                await applyProviderSelection(instanceId: newValue)
             }
-            .onChange(of: selectedProviderId) { previous, newValue in
-                guard let newValue, newValue != previous else { return }
-                Task {
-                    await applyProviderSelection(instanceId: newValue)
-                }
-            }
-            .onAppear {
-                syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
-            }
-            .onChange(of: store.isProviderValid) { _, newValue in
-                syncValidity(providerValid: newValue, resourceValid: resourceIsValid)
-            }
+        }
+        .onAppear {
+            syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
+        }
+        .onChange(of: store.isProviderValid) { _, newValue in
+            syncValidity(providerValid: newValue, resourceValid: resourceIsValid)
         }
     }
 }
 
 // MARK: - Provider selection
 
-private extension CapabilitySetupView {
+extension CapabilitySetupView {
     @ViewBuilder
-    var providerSelectionSection: some View {
+    fileprivate var providerSelectionSection: some View {
         if providerSnapshots.isEmpty {
             Text("No providers configured")
                 .foregroundStyle(.secondary)
@@ -91,7 +88,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    func providerSummary(snapshot: ProviderSnapshot) -> some View {
+    fileprivate func providerSummary(snapshot: ProviderSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(snapshot.displayName)
                 .font(.headline)
@@ -101,7 +98,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    func providerBinding() -> Binding<UUID?> {
+    fileprivate func providerBinding() -> Binding<UUID?> {
         Binding(
             get: { selectedProviderId },
             set: { newValue in
@@ -129,12 +126,12 @@ extension CapabilitySetupView {
                 ServerBackedSetupView(store: serverBackedStore)
             }
 
-        case let .apple(state):
+        case .apple(let state):
             WithPerceptionTracking {
                 AppleProviderSection(isConfigured: state.isValid)
             }
 
-        case let .whisper(state):
+        case .whisper(let state):
             WithPerceptionTracking {
                 WhisperProviderSection(isConfigured: state.isValid)
             }
@@ -142,9 +139,9 @@ extension CapabilitySetupView {
     }
 }
 
-private extension CapabilitySetupView {
+extension CapabilitySetupView {
     @ViewBuilder
-    func resourceSection() -> some View {
+    fileprivate func resourceSection() -> some View {
         switch store.capability {
         case .llm:
             let resourceStore = capabilitySelectionStore.scope(
@@ -195,12 +192,12 @@ private extension CapabilitySetupView {
 
 // MARK: - Helpers
 
-private extension CapabilitySetupView {
-    func selectionIdentity(for capability: Capability) -> CapabilitySelectionIdentity {
+extension CapabilitySetupView {
+    fileprivate func selectionIdentity(for capability: Capability) -> CapabilitySelectionIdentity {
         CapabilitySelectionIdentity(selection: selection, capability: capability)
     }
 
-    func title(for capability: Capability, providerKind: ProviderKind?) -> String {
+    fileprivate func title(for capability: Capability, providerKind: ProviderKind?) -> String {
         switch (capability, providerKind) {
         case (.llm, .ollama):
             return "Poke your llama"
@@ -215,7 +212,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    func syncValidity(providerValid: Bool, resourceValid: Bool) {
+    fileprivate func syncValidity(providerValid: Bool, resourceValid: Bool) {
         resourceIsValid = resourceValid
         let overall = providerValid && resourceValid
         if isValid != overall {
@@ -224,7 +221,7 @@ private extension CapabilitySetupView {
     }
 
     @ViewBuilder
-    func footer(for capability: Capability, providerKind: ProviderKind?) -> some View {
+    fileprivate func footer(for capability: Capability, providerKind: ProviderKind?) -> some View {
         switch (capability, providerKind) {
         case (.llm, .ollama):
             ollamaFooter
@@ -239,7 +236,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    func resourceHeader(for capability: Capability) -> String {
+    fileprivate func resourceHeader(for capability: Capability) -> String {
         switch capability {
         case .llm:
             return "Models"
@@ -250,7 +247,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    func providerHydration(for capability: Capability) async -> CapabilitySetupFeature.ProviderHydration {
+    fileprivate func providerHydration(for capability: Capability) async -> CapabilitySetupFeature.ProviderHydration {
         switch capability {
         case .llm:
             let provider = selection.llmProvider
@@ -291,7 +288,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    func currentProviderId(for capability: Capability) -> UUID? {
+    fileprivate func currentProviderId(for capability: Capability) -> UUID? {
         switch capability {
         case .llm:
             return selection.llmProvider?.id
@@ -302,13 +299,13 @@ private extension CapabilitySetupView {
         }
     }
 
-    func hasStoredSecret(keychainRef: String) -> Bool {
+    fileprivate func hasStoredSecret(keychainRef: String) -> Bool {
         guard keychainRef.isEmpty == false else { return false }
         let stored = try? SecretRepo.shared.get(for: keychainRef)
         return stored?.isEmpty == false
     }
 
-    func syncSelection(
+    fileprivate func syncSelection(
         for capability: Capability
     ) async {
         let hydration = await providerHydration(for: capability)
@@ -324,7 +321,7 @@ private extension CapabilitySetupView {
         await loadProviderSnapshots(for: capability)
     }
 
-    func loadProviderSnapshots(for capability: Capability) async {
+    fileprivate func loadProviderSnapshots(for capability: Capability) async {
         let snapshots = await storage.providerInstances.list(capability: capability)
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
 
@@ -337,7 +334,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    func applyProviderSelection(
+    fileprivate func applyProviderSelection(
         instanceId: UUID
     ) async {
         guard let snapshot = providerSnapshots.first(where: { $0.id == instanceId }) else { return }
@@ -354,7 +351,7 @@ private extension CapabilitySetupView {
         await syncSelection(for: snapshot.capability)
     }
 
-    var ollamaFooter: some View {
+    fileprivate var ollamaFooter: some View {
         let appName = AppEnvironment.shared.appName
         return SetupFooterView {
             SetupFooterText("\(appName) needs an OpenAI-compatible API server.")
@@ -373,7 +370,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    var serverBackedFooter: some View {
+    fileprivate var serverBackedFooter: some View {
         SetupFooterView {
             SetupFooterText(
                 "Keep \(AppEnvironment.shared.appName) running on a Mac and expose its server.\nEnter its IP or hostname and port, then tap “Poke”."
@@ -381,7 +378,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    var whisperFooter: some View {
+    fileprivate var whisperFooter: some View {
         SetupFooterView {
             SetupFooterText(
                 "Explore the official guide with models, their memory needs, speed trade-offs, and language support — so you can pick the perfect fit."
@@ -393,7 +390,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    var appleFooter: some View {
+    fileprivate var appleFooter: some View {
         SetupFooterView {
             SetupFooterText(
                 "To install or manage voices, go to Settings → **Spoken Content**."
@@ -412,7 +409,7 @@ private extension CapabilitySetupView {
         }
     }
 
-    func resourceValidity(for capability: Capability) -> Bool {
+    fileprivate func resourceValidity(for capability: Capability) -> Bool {
         capabilitySelectionStore.withState { state in
             switch capability {
             case .llm:
@@ -426,8 +423,8 @@ private extension CapabilitySetupView {
     }
 }
 
-private extension View {
-    func resourceValiditySync<ResourceState, ResourceAction>(
+extension View {
+    fileprivate func resourceValiditySync<ResourceState, ResourceAction>(
         providerStore: StoreOf<CapabilitySetupFeature>,
         resourceStore: Store<ResourceState, ResourceAction>,
         resourceValidity: KeyPath<ResourceState, Bool>,
@@ -444,7 +441,8 @@ private extension View {
     }
 }
 
-private struct ResourceValiditySyncModifier<ResourceState, ResourceAction>: ViewModifier where ResourceState: Equatable {
+private struct ResourceValiditySyncModifier<ResourceState, ResourceAction>: ViewModifier
+where ResourceState: Equatable {
     let providerStore: StoreOf<CapabilitySetupFeature>
     let resourceStore: Store<ResourceState, ResourceAction>
     let resourceValidity: KeyPath<ResourceState, Bool>

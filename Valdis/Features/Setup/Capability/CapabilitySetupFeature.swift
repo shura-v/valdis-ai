@@ -8,7 +8,8 @@
 import ComposableArchitecture
 import Foundation
 
-struct CapabilitySetupFeature: Reducer {
+@Reducer
+struct CapabilitySetupFeature {
     @ObservableState
     struct State: Equatable {
         var capability: Capability
@@ -31,7 +32,6 @@ struct CapabilitySetupFeature: Reducer {
         }
     }
 
-    @ObservableState
     @CasePathable
     enum Mode: Equatable {
         case none
@@ -57,7 +57,6 @@ struct CapabilitySetupFeature: Reducer {
         case whisper(UUID?)
     }
 
-    @CasePathable
     enum Action: Equatable {
         case hydrate(ProviderHydration)
         case mode(ModeAction)
