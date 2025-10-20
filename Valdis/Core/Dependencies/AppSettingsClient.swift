@@ -54,19 +54,15 @@ extension AppSettingsDependency: DependencyKey {
 extension AppSettingsDependency: TestDependencyKey {
     static let previewValue = AppSettingsDependency(instance: { @MainActor in AppSettings.shared })
     static let testValue = AppSettingsDependency(instance: { @MainActor in
-        XCTUnimplemented(
-            "AppSettingsDependency.testValue",
-            placeholder: AppSettings(defaults: UserDefaultsService(suiteName: "AppSettingsDependencyTests"))
-        )
+        XCTFail("AppSettingsDependency.testValue is unimplemented")
+        return AppSettings(defaults: UserDefaultsService(suiteName: "AppSettingsDependencyTests"))
     })
 }
 
 extension AppSettingsDependency {
     static let unimplemented = AppSettingsDependency(instance: { @MainActor in
-        XCTUnimplemented(
-            "AppSettingsDependency.unimplemented",
-            placeholder: AppSettings(defaults: UserDefaultsService(suiteName: "AppSettingsDependencyUnimplemented"))
-        )
+        XCTFail("AppSettingsDependency.unimplemented is not implemented")
+        return AppSettings(defaults: UserDefaultsService(suiteName: "AppSettingsDependencyUnimplemented"))
     })
 }
 

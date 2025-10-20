@@ -72,7 +72,7 @@ struct RootFeature {
                         }
                     }
                 }
-                .cancellable(id: CancelID.settings)
+                .cancellable(id: CancelID.settings, cancelInFlight: true)
 
             case .startInitialSetup:
                 state.route = .setup
