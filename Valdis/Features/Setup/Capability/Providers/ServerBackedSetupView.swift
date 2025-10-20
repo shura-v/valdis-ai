@@ -24,16 +24,17 @@ struct ServerBackedSetupView: View {
             actionRow
         }
     }
+    
+    private var endpointBinding: Binding<String> {
+        Binding(
+            get: { store.host },
+            set: { store.send(.setHost($0)) }
+        )
+    }
 
     private var hostField: some View {
         HStack(spacing: 8) {
-            TextField(
-                "Server host",
-                text: Binding(
-                    get: { store.host },
-                    set: { store.send(.setHost($0)) }
-                )
-            )
+            TextField("Mac endpoint", text: endpointBinding)
             .frame(maxWidth: .infinity)
             .submitLabel(.next)
             .disableAutocorrection(true)

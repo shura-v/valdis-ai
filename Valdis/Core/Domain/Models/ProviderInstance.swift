@@ -86,7 +86,7 @@ final class ProviderInstance {
             id: id,
             capability: capability,
             kind: providerKind,
-            label: label.nonEmpty ?? providerKind.rawValue.capitalized,
+            label: label.nonEmpty ?? providerKind.label,
             baseURL: baseURL
         )
     }
