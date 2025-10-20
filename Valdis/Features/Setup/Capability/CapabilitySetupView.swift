@@ -395,7 +395,7 @@ extension CapabilitySetupView {
     fileprivate var serverBackedFooter: some View {
         SetupFooterView {
             SetupFooterText(
-                "Keep \(AppEnvironment.shared.appName) running on a Mac and expose its server.\nEnter its IP or hostname and port, then tap “Poke”."
+                "Keep \(AppEnvironment.shared.appName) running on a Mac and expose its server.\nEnter its address, then tap “Poke”."
             )
         }
     }

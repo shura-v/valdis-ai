@@ -12,4 +12,13 @@ public enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
     case ollama
     case apple
     case whisper
+    
+    var label: String {
+        switch self {
+        case .serverBacked: return "\(AppEnvironment.shared.appName) on your Mac"
+        case .ollama:       return "Ollama"
+        case .apple:        return "Apple"
+        case .whisper:      return "Whisper"
+        }
+    }
 }
