@@ -46,23 +46,40 @@ struct Root {
   reducer tree. 【F:docs/architecture.md†L1-L120】
 
 ## Migration principles
-1. **Single writer remains** – Persistence mutations stay in one place. The root
-   reducer will host effectful dependencies (repositories, sessions, server
-   runner) and expose helper reducers for each capability. Effects must still
-   funnel through a single serialized executor (likely an `ActorIsolated`
-   dependency or `Dependency` wrappers) to avoid concurrent writes.
-2. **Intents become actions** – Each `AppIntent` family maps to a child action
-   namespace (`LLMFeature.Action`, `STTFeature.Action`, etc.). Follow-up work is
-   expressed as reducer effects that emit new actions (`.response`, `.failed`,
-   `.progress`). Cross-feature coordination happens through delegate actions
-   handled by the root reducer.
-3. **Dependency clients stay for IO** – Where features previously invoked
-   `WorkflowRuntimeClient`, they now dispatch actions whose effects call the
-   same underlying dependencies (sessions, repositories, runners). Effects
-   remain the only place that touches IO.
-4. **Incremental rollout** – Introduce the root reducer skeleton and convert one
-   capability at a time, wiring the rest through temporary adapter actions. This
-   keeps the app compiling between steps and isolates regressions.
+1. **Single writer = one client** – Persistence still flows through a single
+   dependency. Introduce a dedicated `StorageWriter` actor that wraps the write
+   surface and expose it via a `StorageClient` dependency:
+
+   ```swift
+   actor StorageWriter {
+       func write(_ change: Change) async throws { /* SwiftData */ }
+   }
+
+   struct StorageClient {
+       var write: @Sendable (Change) async throws -> Void
+   }
+   ```
+
+   Every process feature calls `@Dependency(\.storageWriter)` and funnels
+   mutations through the client to preserve serialization.
+2. **Unified request lifecycle** – Each handler adopts the
+   `.request → .response | .failed | (optional) .progress` naming scheme. This
+   keeps tests predictable and gives every effect a standard set of follow-up
+   actions.
+3. **Effects own coordination** – Intents turn into reducer actions, effects do
+   the IO through dependency clients, and any cross-feature coordination is
+   expressed as delegate actions handled by the root reducer.
+4. **Cancel IDs per domain** – Long-running effects (websockets, downloads,
+   polling) must use `Effect.cancellable(id:cancelInFlight:)` with stable IDs per
+   capability family to prevent duplicate work when two screens request the same
+   workflow.
+5. **Delegate wiring is explicit** – Delegate action enums (e.g.
+   `LLMFeature.Action.delegate`) are routed through the root reducer with clear
+   case names such as `.delegate(.didChange(payload))` → `.send(.feature(.apply(payload)))`.
+6. **Incremental rollout** – Stand up the root reducer skeleton first, then port
+   capabilities one by one while a thin legacy adapter keeps unmigrated intents
+   alive. Each phase should compile independently and leave the runtime actor as
+   the final component to delete.
 
 ## Phased plan
 
@@ -71,8 +88,8 @@ struct Root {
 2. Identify shared state that currently lives outside reducers (e.g.
    `SelectionBootstrapper`, session resolution helpers) and decide whether it
    becomes reducer state, dependency, or inline effect.
-3. Define common delegate action enums for cross-feature messaging (e.g.
-   `.llm(.delegate(.modelsUpdated(payload)))`).
+3. Define delegate action enums for cross-feature messaging (e.g.
+   `.llm(.delegate(.modelsUpdated(payload)))`) that the root will pattern match.
 4. Add the migration roadmap to `docs/architecture.md` and keep
    `docs/codestyle.md` reference for TCA conventions (already in place).
 
@@ -92,35 +109,34 @@ struct Root {
 4. Introduce dependencies that were previously injected into `WorkflowRuntime`
    (storage, session factory, server runner) via `@Dependency` wrappers.
 5. Keep the actor live by embedding it as a dependency for unported workflows;
-   expose a shim child reducer that forwards actions to `WorkflowRuntimeClient`
-   until that area is migrated. The shim’s effects must translate runtime
-   completions into actions so the root still observes a pure action stream.
+   expose a `LegacyAdapterFeature` child reducer whose only job is to forward
+   `.run(AppIntent)` requests to the existing runtime and immediately dispatch a
+   `.response`/`.failed` action when the actor completes. No streams—just a thin
+   bridge that keeps features compiling.
 
-### Phase 2 – Port environment/bootstrap flow
-1. Extract `handle(initEnvironmentIntent:)` logic into a dedicated reducer (e.g.
-   `EnvironmentBootstrapFeature`).
-2. Convert the bootstrapper to a dependency that performs the same async work
-   inside `.run` effects that emit `.response`/`.failed` actions.
-3. Update callers (e.g. `AppEnvironmentCoordinator`) to dispatch actions instead
-   of calling the runtime client.
-4. Remove the corresponding branch from `WorkflowRuntime`.
+### Phase 2 – SettingsFeature (pilot)
+1. Port the settings-related intents first—they touch storage but have limited
+   cross-feature coordination, making them the safest proving ground.
+2. Route Settings delegate actions through the root with explicit case names so
+   other features (e.g. bootstrap) can react.
+3. Add reducer tests using the request/response helper to lock in the pattern.
 
-### Phase 3 – Port capability workflows
-Repeat for each capability (LLM, STT, TTS):
+### Phase 3 – Capability families
+Migrate one intent family at a time: LLM → TTS → STT (or whichever order matches
+current priorities).
 1. Model state mirroring the runtime’s transient context (`isLoading`, active
    selections, progress flags).
-2. Translate each intent handler into reducer actions/effects. For example,
-   `handleListModels` becomes `.listModelsRequested` → effect that resolves a
-   session and emits `.modelsResponse`/`.failed` actions.
+2. Translate each intent handler into reducer actions/effects using the unified
+   naming scheme (e.g. `.listRequested` → `.listResponse`/`.listFailed`).
 3. Move shared helpers (e.g. `resolveLLMSession`) into reusable dependencies or
    static helper methods scoped to the reducer module.
-4. Replace runtime-level callbacks with delegate or domain actions that mutate
-   state directly. Effects should emit progress/response actions instead of
-   relying on shared streams.
+4. Replace runtime-level callbacks with delegate actions that mutate state
+   directly. Effects should emit progress/response actions instead of relying on
+   shared streams.
 5. Update every feature using `WorkflowRuntimeClient.run(.llm(...))` to send the
    new TCA action instead.
 6. Delete migrated handlers from the actor and assert via tests that reducers
-   still serialize persistence writes.
+   still serialize persistence writes through `StorageWriter`.
 
 ### Phase 4 – Realtime server reducer
 1. Port `handle(serverIntent:)` into a reducer that talks directly to
@@ -128,7 +144,8 @@ Repeat for each capability (LLM, STT, TTS):
 2. Surface server status updates as delegate actions (e.g.
    `.delegate(.statusChanged(...))`) so parent features can react (e.g. update
    UI contexts).
-3. Replace `RealtimeServerConnector` initialization paths to use the store.
+3. Use a stable `CancelID.server` (or similar) for websocket lifetimes to avoid
+   duplicate connections when multiple screens observe the server.
 
 ### Phase 5 – Decommission actor & clients
 1. Remove the remaining `WorkflowRuntime` actor once all callers dispatch TCA
@@ -150,6 +167,78 @@ Repeat for each capability (LLM, STT, TTS):
 4. Benchmark initialization times to confirm no regressions from removing the
    actor indirection.
 
+## Action/effect template and helpers
+
+Adopt a canonical template for request lifecycles and cancellable long-running
+effects.
+
+```swift
+enum LLMAction {
+    case listRequested
+    case listResponse([Model])
+    case listFailed(String)
+    case listProgress(Double)
+}
+
+case .listRequested:
+    state.isLoading = true
+    return .run { send, deps in
+        do {
+            let session = try await deps.sessions.llm()
+            let models = try await session.listModels()
+            await send(.listResponse(models))
+        } catch {
+            await send(.listFailed(error.localizedDescription))
+        }
+    }
+
+case .start:
+    state.status = .connecting
+    return .run { send, deps in
+        try await deps.ws.start()
+        for await msg in deps.ws.events() {
+            await send(.socketEvent(msg))
+        }
+    }
+    .cancellable(id: CancelID.ws, cancelInFlight: true)
+```
+
+Add a reusable test helper to assert the pattern without duplicating boilerplate:
+
+```swift
+func assertRequestResponse<Feature>(
+    _ store: TestStoreOf<Feature>,
+    request: Feature.Action,
+    response: Feature.Action,
+    mutate: (inout Feature.State) -> Void
+) async rethrows {
+    await store.send(request) { mutate(&$0) }
+    await store.receive(response)
+}
+```
+
+## Delegate routing example
+
+Root reducer cases should spell out delegate hops clearly:
+
+```swift
+switch action {
+case .feature1(.delegate(.didChange(let payload))):
+    return .send(.feature2(.apply(payload)))
+default:
+    return .none
+}
+```
+
+## Red flags to monitor
+
+- Duplicate subscriptions when two screens observe the same feed – mitigate with
+  domain-specific `CancelID`s plus `isSubscribed` flags in state.
+- Mixing navigation/UI state with domain reducers – keep navigation local to the
+  screen feature and limit shared state to domain facts.
+- Marking IO dependencies as `@MainActor` – keep storage and transport clients
+  off the main actor to avoid blocking the UI thread.
+
 ## Risk mitigation
 - **Effect explosion** – Break migrations into small PRs per capability. Keep a
   temporary adapter reducer that forwards actions to the actor to maintain
@@ -162,12 +251,13 @@ Repeat for each capability (LLM, STT, TTS):
   bundles like `Storage` directly.
 
 ## Deliverables checklist
-- [ ] Root reducer scaffolding landed with adapter reducers for yet-unported
-      workflows.
-- [ ] Environment bootstrap reducer migrated.
-- [ ] LLM, STT, and TTS reducers migrated with delegate routing.
-- [ ] Realtime server reducer migrated.
+- [ ] Root reducer scaffolding landed with `LegacyAdapterFeature` in place.
+- [ ] SettingsFeature migrated and routed through delegate actions.
+- [ ] LLM, STT, and TTS reducers migrated with request/response patterns and
+      domain `CancelID`s.
+- [ ] Realtime server reducer migrated with cancellable websocket management.
 - [ ] Actor + client removed; documentation updated accordingly.
-- [ ] Test suite covers new reducers and critical workflows.
+- [ ] Test suite (including the request/response helper) covers new reducers and
+      critical workflows.
 
 Keep the plan synchronized with `docs/architecture.md` as phases complete.

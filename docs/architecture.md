@@ -86,5 +86,8 @@ The setup overlay that runs provider and model diagnostics now rides on a dedica
 ## WorkflowRuntime migration roadmap
 
 See `docs/workflowruntime-migration-plan.md` for the staged plan to fold the
-actor-based runtime into a TCA root reducer while preserving the single-writer
-contract and coordinating capabilities purely through TCA actions and effects.
+actor-based runtime into a TCA root reducer. The migration introduces a dedicated
+`StorageWriter` client to uphold the single-writer guarantee, standardises
+request lifecycles around `.request/.response/.failed(.progress)` actions, and
+routes cross-feature coordination through explicit delegate cases handled in the
+root reducer.
