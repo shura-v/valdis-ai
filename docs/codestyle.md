@@ -7,6 +7,9 @@ This Markdown file is the canonical source of our style guidance. Keep `docs/Cod
 ### Swift 6 as the baseline
 We target **Swift 6** across the entire codebase. This unlocks strict `Sendable` checking, actor isolation, and the rest of the modern concurrency safety model. Stick with Swift 6 language features and concurrency semantics when implementing new code so that we do not regress on compiler-enforced safety.
 
+### Platform minimums
+Ship features against **macOS 15** and **iOS 17** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
+
 ## Logging
 
 We standardize on [`swift-log`](https://github.com/apple/swift-log) for all structured logging. This keeps observability consistent and fully testable.
@@ -60,6 +63,17 @@ SwiftData together with CloudKit requires fully-specified defaults for every sto
 We are standardizing on [The Composable Architecture (TCA)](https://github.com/pointfreeco/swift-composable-architecture) **version 1.23**. Please make sure any new reducers, stores, or views follow the conventions introduced in this release and its immediate predecessors:
 
 - **Use key-path scoping helpers.** Prefer `scope(state: \.child, action: \.child)` over deprecated case-path operators. This requires marking the action enum with `@CasePathable`.
+- **Synthesize case accessors.** Apply `@dynamicMemberLookup` alongside `@CasePathable` (or model the domain with the `@Reducer` macro) so enum cases expose writable key paths that work with the new scoping APIs and `.case` extraction helpers.
+- **Annotate reducers with `@Reducer`.** Stop conforming to `Reducer` manually. Wrap every domain in the macro (including helper reducers such as `ModeReducer`) and let it synthesize protocol requirements for you.
+- **Drop `/Enum.case` syntax.** Always reach enum cases through dynamic member lookup, e.g. `scope(state: \.childCase, action: \.childCase)`, and annotate both state and action enums with `@CasePathable` so the compiler can synthesize writable case key paths.
+- **Adopt `@ObservableState` in views.** Every feature state that drives SwiftUI must use `@ObservableState`, and SwiftUI views should keep their store as a stored property. Our macOS 15/iOS 17 minimums ship the native property wrapper, so do not reach for any perception backports. This replaces any use of `WithViewStore`—observe state directly on the store and send actions from there.
+- **Avoid legacy perception wrappers.** `WithPerceptionTracking` (and the rest of the perception helpers) were deprecated in macOS 14 and are gone in macOS 15. Access state directly on stores and derive bindings manually or via `Binding` helpers instead of wrapping content views. These APIs are unavailable on our supported OSes, so do not import the `Perception` module in new code.
+- **Scope optional children with SwiftUI control flow.** Replace `IfLetStore` with `if let` on the result of `store.scope(state:action:)`.
+- **Render collections with `ForEach`.** Replace `ForEachStore` with SwiftUI's `ForEach`, optionally enumerating the scoped stores when you need positional data.
+- **Lean on `@Presents` for presentation state.** `@PresentationState` is incompatible with `@ObservableState`. Switch to `@Presents` and drive sheets/alerts via SwiftUI's native modifiers (e.g. `sheet(item:)`, `alert(_:)`) using bindings derived from the store.
+- **Do not use `WithViewStore`.** TCA 1.23 deprecated it in favor of observation via `@ObservableState`. Bind inputs with `Binding(get:set:)` and send actions from the store directly.
+- **Drive enum state with vanilla `switch`/`case`.** `SwitchStore` and `CaseLet` are deprecated. Pattern-match on `store.state` (or a derived property), unwrap scoped stores with `store.scope(state: \\.child, action: \\.child)`, and provide fallbacks for `nil` scopes. This keeps us aligned with the observation tools introduced alongside `@ObservableState`.
+- **See `CapabilitySetupView`** for a concrete pattern that scopes provider sub-stores via `store.scope(...)`, observes validity via Combine-backed helpers, and keeps SwiftUI bindings entirely perception-driven. In particular, `providerSetupSection` demonstrates the preferred way to `switch` on an enum-backed child state, unwrap scoped stores with optional binding, and render SwiftUI content without `SwitchStore` or other deprecated helpers.
 - **Send actions from the main actor.** When performing async work that feeds actions back into the store, hop onto the main actor before calling `send(_:)` to avoid runtime warnings.
 - **Prepare view payloads on the main actor.** If you need to create initial state snapshots for `.task(id:)`, collect them on the main actor before sending them into the store.
 - **Adopt modern SwiftUI change handlers.** Use the two-argument `.onChange(of:_:)` closure to access the new value directly instead of re-reading state.

@@ -189,21 +189,21 @@ struct ValdisApp: App {
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
-            let llmSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .llm, providerKind: nil, mode: .none)) {
+            let llmSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .llm, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
                 $0.workflowRuntime = .live(runtime: workflowRuntime)
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
-            let sttSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .stt, providerKind: nil, mode: .none)) {
+            let sttSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .stt, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
                 $0.workflowRuntime = .live(runtime: workflowRuntime)
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
 
-            let ttsSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .tts, providerKind: nil, mode: .none)) {
+            let ttsSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .tts, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
                 $0.workflowRuntime = .live(runtime: workflowRuntime)
@@ -247,7 +247,7 @@ struct ValdisApp: App {
                 applyAppEnvironment(
                     SetupTabsView()
                 )
-                .frame(minWidth: 600, minHeight: 400)
+                .frame(minWidth: 600, minHeight: 480)
             }
         #else
             WindowGroup(appName, id: appIdentifier) {

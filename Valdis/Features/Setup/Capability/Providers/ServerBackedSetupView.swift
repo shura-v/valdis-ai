@@ -9,27 +9,30 @@ import ComposableArchitecture
 import SwiftUI
 
 struct ServerBackedSetupView: View {
-    let store: StoreOf<ServerBackedSetupFeature>
+    private var store: StoreOf<ServerBackedSetupFeature>
+
+    init(store: StoreOf<ServerBackedSetupFeature>) {
+        self.store = store
+    }
 
     var body: some View {
-        WithViewStore(store, observe: { $0 }) { viewStore in
-            VStack(alignment: .leading, spacing: 16) {
-                hostField(viewStore: viewStore)
-                if viewStore.showsPortField {
-                    portField(viewStore: viewStore)
-                }
-                actionRow(viewStore: viewStore)
+        VStack(alignment: .leading, spacing: 16) {
+            hostField
+            if store.showsPortField {
+                portField
             }
+            actionRow
         }
     }
 
-    private func hostField(
-        viewStore: ViewStore<ServerBackedSetupFeature.State, ServerBackedSetupFeature.Action>
-    ) -> some View {
+    private var hostField: some View {
         HStack(spacing: 8) {
             TextField(
                 "Server host",
-                text: viewStore.binding(get: \.host, send: ServerBackedSetupFeature.Action.setHost)
+                text: Binding(
+                    get: { store.host },
+                    set: { store.send(.setHost($0)) }
+                )
             )
             .frame(maxWidth: .infinity)
             .submitLabel(.next)
@@ -40,11 +43,11 @@ struct ServerBackedSetupView: View {
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
             #endif
-            .onSubmit { viewStore.send(.submit) }
+            .onSubmit { store.send(.submit) }
 
-            if viewStore.host.isEmpty == false {
+            if store.host.isEmpty == false {
                 Button {
-                    viewStore.send(.setHost(""))
+                    store.send(.setHost(""))
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
@@ -55,24 +58,25 @@ struct ServerBackedSetupView: View {
         }
     }
 
-    private func portField(
-        viewStore: ViewStore<ServerBackedSetupFeature.State, ServerBackedSetupFeature.Action>
-    ) -> some View {
+    private var portField: some View {
         HStack(spacing: 8) {
             TextField(
                 "Port",
-                text: viewStore.binding(get: \.port, send: ServerBackedSetupFeature.Action.setPort)
+                text: Binding(
+                    get: { store.port },
+                    set: { store.send(.setPort($0)) }
+                )
             )
             .frame(maxWidth: .infinity)
             .submitLabel(.done)
             #if os(iOS)
                 .keyboardType(.numberPad)
             #endif
-            .onSubmit { viewStore.send(.submit) }
+            .onSubmit { store.send(.submit) }
 
-            if viewStore.portValue != ServerBackedSetupFeature.defaultPort {
+            if store.portValue != ServerBackedSetupFeature.defaultPort {
                 Button("Set default") {
-                    viewStore.send(.setPortToDefault)
+                    store.send(.setPortToDefault)
                 }
                 .font(.caption)
                 .controlSize(.small)
@@ -81,29 +85,25 @@ struct ServerBackedSetupView: View {
         }
     }
 
-    private func actionRow(
-        viewStore: ViewStore<ServerBackedSetupFeature.State, ServerBackedSetupFeature.Action>
-    ) -> some View {
+    private var actionRow: some View {
         HStack(spacing: 8) {
-            statusMessage(viewStore: viewStore)
+            statusMessage
                 .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.2), value: viewStore.status)
+                .animation(.easeInOut(duration: 0.2), value: store.status)
 
             Spacer()
 
             Button("Poke") {
-                viewStore.send(.submit)
+                store.send(.submit)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(viewStore.canSubmit == false)
+            .disabled(store.canSubmit == false)
         }
     }
 
     @ViewBuilder
-    private func statusMessage(
-        viewStore: ViewStore<ServerBackedSetupFeature.State, ServerBackedSetupFeature.Action>
-    ) -> some View {
-        switch viewStore.status {
+    private var statusMessage: some View {
+        switch store.status {
         case .idle:
             EmptyView()
         case .checking:

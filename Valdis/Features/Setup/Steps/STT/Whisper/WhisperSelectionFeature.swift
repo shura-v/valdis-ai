@@ -9,6 +9,7 @@ import ComposableArchitecture
 import Foundation
 
 struct WhisperSelectionFeature: Reducer {
+    @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
         var provider: ProviderDescriptor?

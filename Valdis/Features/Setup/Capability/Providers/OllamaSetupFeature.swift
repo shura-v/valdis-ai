@@ -14,6 +14,7 @@ struct OllamaSetupFeature: Reducer {
         case configure
     }
 
+    @ObservableState
     struct State: Equatable {
         static let defaultBaseURL = ProviderDefaults.LLM.Ollama.localBaseURL
 

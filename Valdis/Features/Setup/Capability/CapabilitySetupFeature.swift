@@ -8,15 +8,17 @@
 import ComposableArchitecture
 import Foundation
 
-struct CapabilitySetupFeature: Reducer {
+@Reducer
+struct CapabilitySetupFeature {
+    @ObservableState
     struct State: Equatable {
         var capability: Capability
         var providerKind: ProviderKind?
-        var mode: Mode = .none
+        var mode: ModeReducer.State = .idle
 
         var isProviderValid: Bool {
             switch mode {
-            case .none:
+            case .idle:
                 return false
             case let .ollama(state):
                 return state.isValid
@@ -30,23 +32,6 @@ struct CapabilitySetupFeature: Reducer {
         }
     }
 
-    @CasePathable
-    enum Mode: Equatable {
-        case none
-        case ollama(OllamaSetupFeature.State)
-        case serverBacked(ServerBackedSetupFeature.State)
-        case apple(AppleProviderSetupFeature.State)
-        case whisper(WhisperProviderSetupFeature.State)
-    }
-
-    @CasePathable
-    enum ModeAction: Equatable {
-        case ollama(OllamaSetupFeature.Action)
-        case serverBacked(ServerBackedSetupFeature.Action)
-        case apple(AppleProviderSetupFeature.Action)
-        case whisper(WhisperProviderSetupFeature.Action)
-    }
-
     enum ProviderHydration: Equatable {
         case none
         case ollama(OllamaSetupFeature.InitialPayload)
@@ -55,9 +40,10 @@ struct CapabilitySetupFeature: Reducer {
         case whisper(UUID?)
     }
 
+    @CasePathable
     enum Action: Equatable {
         case hydrate(ProviderHydration)
-        case mode(ModeAction)
+        case mode(ModeReducer.Action)
     }
 
     var body: some ReducerOf<Self> {
@@ -67,7 +53,7 @@ struct CapabilitySetupFeature: Reducer {
                 switch payload {
                 case .none:
                     state.providerKind = nil
-                    state.mode = .none
+                    state.mode = .idle
                     return .none
 
                 case let .ollama(initial):
@@ -95,19 +81,48 @@ struct CapabilitySetupFeature: Reducer {
                 return .none
             }
         }
-        .ifCaseLet(\State.mode, action: /Action.mode) {
-            Scope(state: /State.Mode.ollama, action: /ModeAction.ollama) {
-                OllamaSetupFeature()
-            }
-            Scope(state: /State.Mode.serverBacked, action: /ModeAction.serverBacked) {
-                ServerBackedSetupFeature()
-            }
-            Scope(state: /State.Mode.apple, action: /ModeAction.apple) {
-                AppleProviderSetupFeature()
-            }
-            Scope(state: /State.Mode.whisper, action: /ModeAction.whisper) {
-                WhisperProviderSetupFeature()
-            }
+        Scope(state: \State.mode, action: \.mode) {
+            ModeReducer()
+        }
+    }
+}
+
+@Reducer
+struct ModeReducer {
+    @ObservableState
+    @CasePathable
+    @dynamicMemberLookup
+    enum State: Equatable {
+        case idle
+        case ollama(OllamaSetupFeature.State)
+        case serverBacked(ServerBackedSetupFeature.State)
+        case apple(AppleProviderSetupFeature.State)
+        case whisper(WhisperProviderSetupFeature.State)
+    }
+
+    @CasePathable
+    enum Action: Equatable {
+        case ollama(OllamaSetupFeature.Action)
+        case serverBacked(ServerBackedSetupFeature.Action)
+        case apple(AppleProviderSetupFeature.Action)
+        case whisper(WhisperProviderSetupFeature.Action)
+    }
+
+    var body: some ReducerOf<Self> {
+        Scope(state: \.ollama, action: \.ollama) {
+            OllamaSetupFeature()
+        }
+
+        Scope(state: \.serverBacked, action: \.serverBacked) {
+            ServerBackedSetupFeature()
+        }
+
+        Scope(state: \.apple, action: \.apple) {
+            AppleProviderSetupFeature()
+        }
+
+        Scope(state: \.whisper, action: \.whisper) {
+            WhisperProviderSetupFeature()
         }
     }
 }

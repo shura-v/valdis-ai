@@ -15,6 +15,7 @@ struct ServerBackedSetupFeature: Reducer {
         case probe
     }
 
+    @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
         var host: String = ""

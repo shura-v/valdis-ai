@@ -80,4 +80,34 @@ final class ProviderInstance {
             self.touch()
         }
     }
+    
+    func toSnapshot() -> ProviderSnapshot {
+        ProviderSnapshot(
+            id: id,
+            capability: capability,
+            kind: providerKind,
+            label: label.nonEmpty ?? providerKind.rawValue.capitalized,
+            baseURL: baseURL
+        )
+    }
+}
+
+
+struct ProviderSnapshot: Identifiable, Equatable {
+    var id: UUID
+    var capability: Capability
+    var kind: ProviderKind
+    var label: String
+    var baseURL: String
+
+    var displayName: String { label }
+
+    var subtitle: String {
+        switch kind {
+        case .ollama, .serverBacked:
+            return baseURL.nonEmpty ?? "No endpoint configured"
+        default:
+            return kind.rawValue.capitalized
+        }
+    }
 }

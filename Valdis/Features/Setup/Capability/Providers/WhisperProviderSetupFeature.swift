@@ -9,6 +9,7 @@ import ComposableArchitecture
 import Foundation
 
 struct WhisperProviderSetupFeature: Reducer {
+    @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
         var isValid: Bool = false

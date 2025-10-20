@@ -1,6 +1,6 @@
 import ComposableArchitecture
 import SwiftUI
-
+import ComposableArchitecture
 
 struct InitialSetupView: View {
     @State private var stepIndex: Int = 0
