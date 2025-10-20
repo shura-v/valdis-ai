@@ -22,10 +22,10 @@ private extension String {
 
 struct WhisperSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    @Perception.Bindable private var store: StoreOf<WhisperSelectionFeature>
+    @Bindable private var store: StoreOf<WhisperSelectionFeature>
 
     init(store: StoreOf<WhisperSelectionFeature>) {
-        self._store = Perception.Bindable(store)
+        self.store = store
     }
 
     var body: some View {

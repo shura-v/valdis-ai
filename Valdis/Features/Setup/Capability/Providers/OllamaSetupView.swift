@@ -10,10 +10,10 @@ import Foundation
 import SwiftUI
 
 struct OllamaSetupView: View {
-    @Perception.Bindable private var store: StoreOf<OllamaSetupFeature>
+    @Bindable private var store: StoreOf<OllamaSetupFeature>
 
     init(store: StoreOf<OllamaSetupFeature>) {
-        self._store = Perception.Bindable(store)
+        self.store = store
     }
 
     var body: some View {

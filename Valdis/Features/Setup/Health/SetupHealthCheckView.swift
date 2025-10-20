@@ -9,11 +9,11 @@ import ComposableArchitecture
 import SwiftUI
 
 public struct SetupHealthCheckView: View {
-    @Perception.Bindable private var store: StoreOf<SetupHealthCheckFeature>
+    @Bindable private var store: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var setupPresentation: SetupPresentationController
 
     init(store: StoreOf<SetupHealthCheckFeature>) {
-        self._store = Perception.Bindable(store)
+        self.store = store
     }
 
     public var body: some View {

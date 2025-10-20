@@ -11,10 +11,10 @@ import SwiftUI
 
 struct AppleTTSSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    @Perception.Bindable private var store: StoreOf<TTSSelectionFeature>
+    @Bindable private var store: StoreOf<TTSSelectionFeature>
 
     init(store: StoreOf<TTSSelectionFeature>) {
-        self._store = Perception.Bindable(store)
+        self.store = store
     }
 
     var body: some View {

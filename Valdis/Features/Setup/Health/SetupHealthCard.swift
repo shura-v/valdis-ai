@@ -8,13 +8,13 @@ import ComposableArchitecture
 import SwiftUI
 
 struct SetupHealthCard: View {
-    @Perception.Bindable private var store: StoreOf<SetupHealthCheckFeature>
+    @Bindable private var store: StoreOf<SetupHealthCheckFeature>
     let onClose: () -> Void
 
     @State private var didFireSuccess = false
 
     init(store: StoreOf<SetupHealthCheckFeature>, onClose: @escaping () -> Void) {
-        self._store = Perception.Bindable(store)
+        self.store = store
         self.onClose = onClose
     }
 

@@ -10,10 +10,10 @@ import SwiftUI
 
 struct OllamaModelSetupView: View {
     @EnvironmentObject private var selection: SelectionContext
-    @Perception.Bindable private var store: StoreOf<LLMSelectionFeature>
+    @Bindable private var store: StoreOf<LLMSelectionFeature>
 
     init(store: StoreOf<LLMSelectionFeature>) {
-        self._store = Perception.Bindable(store)
+        self.store = store
     }
 
     var body: some View {
