@@ -61,6 +61,13 @@ Both runtimes communicate exclusively through intents and `Storage`, so they can
 
 Always refer to docs/codestyle.md when refactoring.
 
+## Root navigation
+
+`RootFeature` is the TCA entry point that replaces the ad-hoc `AppRouter`. It derives the active screen from `AppSettings`,
+observes changes through `AppSettingsClient`, and exposes intent-style actions for welcome, setup, and main transitions.
+`RootView` consumes the store directly, eliminating the navigation stack chrome on welcome and main while letting the setup
+flow drive its own arrow controls. 【F:Valdis/Features/Root/RootFeature.swift†L1-L70】【F:Valdis/Features/Root/RootView.swift†L1-L23】
+
 ## Setup health workflow
 
 The setup overlay that runs provider and model diagnostics now rides on a dedicated TCA feature backed by `SetupHealthWorkflowRunner`. The reducer (`SetupHealthCheckFeature`) drives UI state, while the runner performs sequential checks against the current selection and `AppSettings`, yielding `SetupHealthWorkflowEvent` values back through the dependency client. This keeps the UI free of ad-hoc `ObservableObject` view models and aligns the health check with the rest of the workflow-driven architecture. 【F:Valdis/Features/Setup/Health/SetupHealthCheckFeature.swift†L1-L114】【F:Valdis/Features/Setup/Health/SetupHealthWorkflowRunner.swift†L1-L187】

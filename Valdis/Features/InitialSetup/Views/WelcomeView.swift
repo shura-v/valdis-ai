@@ -1,8 +1,8 @@
+import ComposableArchitecture
 import SwiftUI
 
 struct WelcomeView: View {
-    @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var store: StoreOf<RootFeature>
 
     var body: some View {
         VStack(spacing: 16) {
@@ -12,14 +12,20 @@ struct WelcomeView: View {
                 Text("Welcome to \(AppEnvironment.shared.appName)")
                     .font(.largeTitle)
             }
-            Button("Start Setup") {
-                settings.isFirstLaunch = false
-                router.toSetup()
-            }
+            Button("Start Setup") { store.send(.startInitialSetup) }
             .modifier(GlassButton())
             .controlSize(.extraLarge)
         }
     }
 }
 
-#Preview { WelcomeView() }
+#Preview {
+    WelcomeView()
+        .environmentObject(
+            Store(initialState: RootFeature.State(route: .welcome)) {
+                RootFeature()
+            } withDependencies: {
+                $0.appSettings = .unimplemented
+            }
+        )
+}
