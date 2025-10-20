@@ -20,6 +20,7 @@ struct CapabilitySetupView: View {
     @State private var selectedProviderId: UUID?
     @State private var resourceIsValid: Bool = false
     @State private var pendingProviderId: UUID?
+    @State private var lastHydration: CapabilitySetupFeature.ProviderHydration?
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
@@ -309,7 +310,10 @@ extension CapabilitySetupView {
     ) async {
         let hydration = await providerHydration(for: capability)
         await MainActor.run {
-            store.send(.hydrate(hydration))
+            if lastHydration != hydration {
+                store.send(.hydrate(hydration))
+                lastHydration = hydration
+            }
             let current = currentProviderId(for: capability)
             if let pending = pendingProviderId, pending == current {
                 pendingProviderId = nil

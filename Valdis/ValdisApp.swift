@@ -32,6 +32,8 @@ struct ValdisApp: App {
     @StateObject private var llmSetupStore: StoreOf<CapabilitySetupFeature>
     @StateObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
     @StateObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject private var capabilitySetupStores: CapabilitySetupStores
+    @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
 
     private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
@@ -189,6 +191,15 @@ struct ValdisApp: App {
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
+            let initialSetupStore = Store(
+                initialState: InitialSetupFeature.State(
+                    usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer
+                )
+            ) {
+                InitialSetupFeature()
+            }
+            _initialSetupStore = StateObject(wrappedValue: initialSetupStore)
+
             let llmSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .llm, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
@@ -209,6 +220,13 @@ struct ValdisApp: App {
                 $0.workflowRuntime = .live(runtime: workflowRuntime)
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
+            _capabilitySetupStores = StateObject(
+                wrappedValue: CapabilitySetupStores(
+                    llm: llmSetupStore,
+                    stt: sttSetupStore,
+                    tts: ttsSetupStore
+                )
+            )
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
@@ -296,9 +314,8 @@ struct ValdisApp: App {
         .environmentObject(chatListService)
         .environmentObject(composerStore)
         .environmentObject(selection)
-        .environmentObject(llmSetupStore)
-        .environmentObject(sttSetupStore)
-        .environmentObject(ttsSetupStore)
+        .environmentObject(capabilitySetupStores)
+        .environmentObject(initialSetupStore)
         .environmentObject(capabilitySelectionStore)
         .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)
