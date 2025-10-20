@@ -90,7 +90,12 @@ struct Root {
    becomes reducer state, dependency, or inline effect.
 3. Define delegate action enums for cross-feature messaging (e.g.
    `.llm(.delegate(.modelsUpdated(payload)))`) that the root will pattern match.
-4. Add the migration roadmap to `docs/architecture.md` and keep
+4. Prefer future-facing names without the `Workflow` prefix when introducing
+   new entities. Temporary scaffolding in Phase 0 keeps the prefix to
+   distinguish placeholders from production implementations, but as soon as a
+   reducer or dependency graduates into the real feature tree it should drop
+   the prefix.
+5. Add the migration roadmap to `docs/architecture.md` and keep
    `docs/codestyle.md` reference for TCA conventions (already in place).
 
 ### Phase 1 – Root reducer scaffolding
