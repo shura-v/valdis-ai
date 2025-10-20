@@ -48,11 +48,11 @@ struct InitialSetupView: View {
         #endif
         .onAppear {
             initialSetupStore.send(
-                .configureSteps(canUseLocalRealtimeServer: settings.canUseLocalRealtimeServer)
+                .configureSteps(isLocalRealtimeServerEnabled: settings.isLocalRealtimeServerEnabled)
             )
         }
-        .onChange(of: settings.canUseLocalRealtimeServer) { _, newValue in
-            initialSetupStore.send(.configureSteps(canUseLocalRealtimeServer: newValue))
+        .onChange(of: settings.isLocalRealtimeServerEnabled) { _, newValue in
+            initialSetupStore.send(.configureSteps(isLocalRealtimeServerEnabled: newValue))
         }
     }
 

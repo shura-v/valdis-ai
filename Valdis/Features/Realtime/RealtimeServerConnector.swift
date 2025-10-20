@@ -172,12 +172,12 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
         guard !Task.isCancelled else { return .cancelled }
 
         switch mode {
-        case let .local(port):
+        case let .enabled(port):
             let startIntent = ServerAppIntent.startLocal(
                 RealtimeServerStartIntent(instanceId: serverInstanceId, port: port)
             )
             return await runServerIntent(startIntent, desiredMode: mode)
-        case .remote:
+        case .disabled:
             let stopIntent = ServerAppIntent.stopLocal(
                 RealtimeServerStopIntent(instanceId: serverInstanceId)
             )
@@ -248,7 +248,7 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
             await MainActor.run {
                 context.setIdle()
             }
-            if case .remote = desiredMode {
+            if desiredMode == .disabled {
                 return .succeeded
             }
             return nil
@@ -265,16 +265,6 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
         case let .stopping(currentPort):
             await MainActor.run {
                 context.setDisconnecting(currentPort: currentPort)
-            }
-            return nil
-        case let .remote(host, port):
-            await MainActor.run {
-                let hostDescription = host.isEmpty ? "<empty>" : host
-                log.info("remote configuration active host=\(hostDescription) port=\(port)")
-                context.setIdle()
-            }
-            if case .remote = desiredMode {
-                return .succeeded
             }
             return nil
         case let .failed(failure):
@@ -330,50 +320,45 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
 extension RealtimeServerConnectorCoordinator {
     @MainActor
     private struct SettingsSnapshot: Equatable {
-        let isUsingLocalServer: Bool
+        let isLocalServerEnabled: Bool
         let localPort: Int
-        let remoteHost: String
-        let remotePort: Int
 
         init(settings: AppSettings) {
-            self.isUsingLocalServer = settings.canUseLocalRealtimeServer
+            self.isLocalServerEnabled = settings.isLocalRealtimeServerEnabled
             self.localPort = settings.realtimeLocalServerPort
-            self.remoteHost = settings.realtimeRemoteServerHost
-            self.remotePort = settings.realtimeRemoteServerPort
         }
 
         var key: String {
-            "\(isUsingLocalServer)-\(localPort)-\(remoteHost)-\(remotePort)"
+            "\(isLocalServerEnabled)-\(localPort)"
         }
 
         func makeDesiredMode() -> ConnectionMode {
-            if isUsingLocalServer {
-                return .local(port: localPort)
+            if isLocalServerEnabled {
+                return .enabled(port: localPort)
             }
-            return .remote(host: remoteHost, port: remotePort)
+            return .disabled
         }
     }
 
     private enum ConnectionMode: Equatable {
-        case local(port: Int)
-        case remote(host: String, port: Int)
+        case enabled(port: Int)
+        case disabled
 
         var logDescription: String {
             switch self {
-            case let .local(port):
-                return "local(port: \(port))"
-            case let .remote(host, port):
-                let hostDescription = host.isEmpty ? "<empty>" : host
-                return "remote(host: \(hostDescription), port: \(port))"
+            case let .enabled(port):
+                return "enabled(port: \(port))"
+            case .disabled:
+                return "disabled"
             }
         }
 
         var configuration: RealtimeServerConfiguration {
             switch self {
-            case let .local(port):
+            case let .enabled(port):
                 return .local(port: port)
-            case let .remote(host, port):
-                return .remote(host: host, port: port)
+            case .disabled:
+                return .disabled
             }
         }
     }

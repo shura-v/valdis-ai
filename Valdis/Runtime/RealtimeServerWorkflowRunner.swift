@@ -37,34 +37,22 @@ actor RealtimeServerWorkflowRunner {
                     case let .local(port):
                         log.info("Reconfiguring realtime server for local mode", metadata: ["port": .stringConvertible(port)])
                         await MainActor.run { [settings] in
-                            if settings.canUseLocalRealtimeServer == false {
-                                settings.canUseLocalRealtimeServer = true
+                            if settings.isLocalRealtimeServerEnabled == false {
+                                settings.isLocalRealtimeServerEnabled = true
                             }
                             if settings.realtimeLocalServerPort != port {
                                 settings.realtimeLocalServerPort = port
                             }
                         }
                         continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
-                    case let .remote(host, port):
-                        log.info(
-                            "Reconfiguring realtime server for remote mode",
-                            metadata: [
-                                "host": .string(host),
-                                "port": .stringConvertible(port)
-                            ]
-                        )
+                    case .disabled:
+                        log.info("Reconfiguring realtime server for disabled mode")
                         await MainActor.run { [settings] in
-                            if settings.canUseLocalRealtimeServer == true {
-                                settings.canUseLocalRealtimeServer = false
-                            }
-                            if settings.realtimeRemoteServerHost != host {
-                                settings.realtimeRemoteServerHost = host
-                            }
-                            if settings.realtimeRemoteServerPort != port {
-                                settings.realtimeRemoteServerPort = port
+                            if settings.isLocalRealtimeServerEnabled == true {
+                                settings.isLocalRealtimeServerEnabled = false
                             }
                         }
-                        continuation.yield(.status(instanceId: payload.instanceId, status: .remote(host: host, port: port)))
+                        continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
                     }
                 }
                 continuation.finish()
@@ -85,8 +73,8 @@ actor RealtimeServerWorkflowRunner {
                 continuation.yield(.status(instanceId: payload.instanceId, status: .starting(port: port)))
 
                 await MainActor.run { [settings] in
-                    if settings.canUseLocalRealtimeServer == false {
-                        settings.canUseLocalRealtimeServer = true
+                    if settings.isLocalRealtimeServerEnabled == false {
+                        settings.isLocalRealtimeServerEnabled = true
                     }
                     if settings.realtimeLocalServerPort != port {
                         settings.realtimeLocalServerPort = port
