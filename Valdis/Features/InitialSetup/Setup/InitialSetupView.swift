@@ -1,18 +1,14 @@
-import SwiftUI
 import ComposableArchitecture
+import SwiftUI
 
 struct InitialSetupView: View {
-    @State private var stepIndex: Int = 0
-    @State private var currentIsValid: Bool = false
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
-
-    private enum NavDirection { case forward, backward }
-    @State private var navDirection: NavDirection = .forward
+    @EnvironmentObject private var initialSetupStore: StoreOf<InitialSetupFeature>
 
     private var stepTransition: AnyTransition {
-        switch navDirection {
+        switch initialSetupStore.navDirection {
         case .forward:
             return .asymmetric(
                 insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -26,48 +22,23 @@ struct InitialSetupView: View {
         }
     }
 
-    private var steps: [SetupStep] {
-        SetupStep.ordered(withRealtimeServer: settings.canUseLocalRealtimeServer)
-    }
-
-    private var safeStepIndex: Int {
-        guard !steps.isEmpty else { return 0 }
-        let lastIndex = steps.count - 1
-        return min(stepIndex, lastIndex)
-    }
-
-    private var currentStep: SetupStep {
-        guard !steps.isEmpty else { return .server }
-        return steps[safeStepIndex]
-    }
-
-    private var isFirstStep: Bool {
-        guard !steps.isEmpty else { return true }
-        return safeStepIndex == steps.startIndex
-    }
-
-    private var isLastStep: Bool {
-        guard !steps.isEmpty else { return true }
-        return safeStepIndex == steps.count - 1
-    }
-
     var body: some View {
-        ZStack() {
-            stepView(for: currentStep)
-                .id(currentStep)
+        ZStack {
+            stepView(for: initialSetupStore.currentStep)
+                .id(initialSetupStore.currentStep)
                 .transition(stepTransition)
 
             VStack {
                 Spacer()
                 HStack {
-                    if !isFirstStep {
+                    if !initialSetupStore.isFirstStep {
                         NavChevronButton(direction: .left) { goPrev() }
                     }
 
                     Spacer()
 
                     NavChevronButton(direction: .right) { goNext() }
-                        .disabled(!currentIsValid)
+                        .disabled(!initialSetupStore.currentIsValid)
                 }
                 .padding(.vertical, 24)
                 .padding(.horizontal)
@@ -77,9 +48,13 @@ struct InitialSetupView: View {
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
         #endif
-        .onAppear(perform: syncStepIndex)
-        .onChange(of: settings.canUseLocalRealtimeServer) { _, _ in
-            syncStepIndex()
+        .onAppear {
+            initialSetupStore.send(
+                .configureSteps(usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer)
+            )
+        }
+        .onChange(of: settings.isUsingLocalRealtimeServer) { _, newValue in
+            initialSetupStore.send(.configureSteps(usingLocalRealtimeServer: newValue))
         }
     }
 
@@ -87,42 +62,40 @@ struct InitialSetupView: View {
     private func stepView(for step: SetupStep) -> some View {
         switch step {
         case .server:
-            ServerSetupView(isValid: $currentIsValid)
+            ServerSetupView(isValid: validityBinding(for: step))
         case .llm:
-            CapabilitySetupView(store: capabilitySetupStores.llm, isValid: $currentIsValid)
+            CapabilitySetupView(store: capabilitySetupStores.llm, isValid: validityBinding(for: step))
         case .stt:
-            CapabilitySetupView(store: capabilitySetupStores.stt, isValid: $currentIsValid)
+            CapabilitySetupView(store: capabilitySetupStores.stt, isValid: validityBinding(for: step))
         case .tts:
-            CapabilitySetupView(store: capabilitySetupStores.tts, isValid: $currentIsValid)
+            CapabilitySetupView(store: capabilitySetupStores.tts, isValid: validityBinding(for: step))
         }
     }
 
     private func goNext() {
-        guard currentIsValid else { return }
-        if safeStepIndex < steps.count - 1 {
-            navDirection = .forward
-            withAnimation(.easeInOut(duration: 0.28)) { stepIndex = safeStepIndex + 1 }
-        } else {
+        guard initialSetupStore.currentIsValid else { return }
+        if initialSetupStore.isLastStep {
             settings.isInitialSetupComplete = true
             router.toMain()
+        } else {
+            withAnimation(.easeInOut(duration: 0.28)) {
+                initialSetupStore.send(.goNext)
+            }
         }
     }
 
     private func goPrev() {
-        if safeStepIndex > 0 {
-            navDirection = .backward
-            withAnimation(.easeInOut(duration: 0.28)) { stepIndex = safeStepIndex - 1 }
+        withAnimation(.easeInOut(duration: 0.28)) {
+            initialSetupStore.send(.goPrevious)
         }
     }
 
-    private func syncStepIndex() {
-        guard !steps.isEmpty else {
-            stepIndex = 0
-            return
-        }
-        let lastIndex = steps.count - 1
-        if stepIndex > lastIndex {
-            stepIndex = lastIndex
-        }
+    private func validityBinding(for step: SetupStep) -> Binding<Bool> {
+        Binding(
+            get: { initialSetupStore.stepValidity[step] ?? false },
+            set: { newValue in
+                initialSetupStore.send(.setStepValidity(step: step, isValid: newValue))
+            }
+        )
     }
 }

@@ -33,6 +33,7 @@ struct ValdisApp: App {
     @StateObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
     @StateObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
     @StateObject private var capabilitySetupStores: CapabilitySetupStores
+    @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
 
     private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
@@ -190,6 +191,15 @@ struct ValdisApp: App {
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
+            let initialSetupStore = Store(
+                initialState: InitialSetupFeature.State(
+                    usingLocalRealtimeServer: settings.isUsingLocalRealtimeServer
+                )
+            ) {
+                InitialSetupFeature()
+            }
+            _initialSetupStore = StateObject(wrappedValue: initialSetupStore)
+
             let llmSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .llm, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
@@ -305,6 +315,7 @@ struct ValdisApp: App {
         .environmentObject(composerStore)
         .environmentObject(selection)
         .environmentObject(capabilitySetupStores)
+        .environmentObject(initialSetupStore)
         .environmentObject(capabilitySelectionStore)
         .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)

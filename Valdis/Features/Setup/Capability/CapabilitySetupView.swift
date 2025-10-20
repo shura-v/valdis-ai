@@ -309,21 +309,28 @@ extension CapabilitySetupView {
         return stored?.isEmpty == false
     }
 
-    @MainActor
     fileprivate func syncSelection(for capability: Capability) async {
-        let current = currentProviderId(for: capability)
-        if let pending = pendingProviderId, pending == current {
-            pendingProviderId = nil
-        }
+        let hydration = await providerHydration(for: capability)
+        await MainActor.run {
+            if lastHydration != hydration {
+                store.send(.hydrate(hydration))
+                lastHydration = hydration
+            }
+            let current = currentProviderId(for: capability)
+            if let pending = pendingProviderId, pending == current {
+                pendingProviderId = nil
+            }
 
-        let target = pendingProviderId ?? current
-        if selectedProviderId != target {
-            selectedProviderId = target
+            let target = pendingProviderId ?? current
+            if selectedProviderId != target {
+                selectedProviderId = target
+            }
+            let resourceValid = resourceValidity(for: capability)
+            syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
         }
-        let resourceValid = resourceValidity(for: capability)
-        syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
         await loadProviderSnapshots(for: capability)
     }
+
 
     fileprivate func loadProviderSnapshots(for capability: Capability) async {
         let snapshots = await storage.providerInstances.list(capability: capability)
