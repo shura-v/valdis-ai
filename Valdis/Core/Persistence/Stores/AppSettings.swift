@@ -19,8 +19,8 @@ final class AppSettings: ObservableObject {
     @Published var isInitialSetupComplete: Bool {
         didSet { defaults.set(isInitialSetupComplete, forKey: .isInitialSetupComplete) }
     }
-    @Published var isUsingLocalRealtimeServer: Bool {
-        didSet { defaults.set(isUsingLocalRealtimeServer, forKey: .isUsingLocalRealtimeServer) }
+    @Published var canUseLocalRealtimeServer: Bool {
+        didSet { defaults.set(canUseLocalRealtimeServer, forKey: .canUseLocalRealtimeServer) }
     }
     @Published var realtimeLocalServerPort: Int {
         didSet { defaults.set(realtimeLocalServerPort, forKey: .realtimeLocalServerPort) }
@@ -36,7 +36,7 @@ final class AppSettings: ObservableObject {
     }
 
     var realtimeWebSocketURL: URL? {
-        if isUsingLocalRealtimeServer {
+        if canUseLocalRealtimeServer {
             return makeRealtimeWebSocketURL(
                 base: "127.0.0.1",
                 port: realtimeLocalServerPort,
@@ -57,9 +57,9 @@ final class AppSettings: ObservableObject {
         self.isInitialSetupComplete = defaults.get(Bool.self, forKey: .isInitialSetupComplete) ?? false
 
         #if os(macOS)
-            self.isUsingLocalRealtimeServer = true
+            self.canUseLocalRealtimeServer = true
         #else
-            self.isUsingLocalRealtimeServer = false
+            self.canUseLocalRealtimeServer = false
         #endif
 
         self.realtimeLocalServerPort =
@@ -124,7 +124,7 @@ final class AppSettings: ObservableObject {
     static func reset(defaults: DefaultsService = UserDefaultsService()) {
         defaults.remove(.isFirstLaunch)
         defaults.remove(.isInitialSetupComplete)
-        defaults.remove(.isUsingLocalRealtimeServer)
+        defaults.remove(.canUseLocalRealtimeServer)
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.realtimeRemoteServerHost)
         defaults.remove(.realtimeRemoteServerPort)

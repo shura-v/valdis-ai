@@ -1,5 +1,5 @@
 //
-//  ServerBackedProviderSetupFeature.swift
+//  ServerBackedSetupFeature.swift
 //  Valdis
 //
 //  Created by OpenAI Assistant on 2025-10-19.
@@ -8,17 +8,18 @@
 import ComposableArchitecture
 import Foundation
 
-struct ServerBackedProviderSetupFeature: Reducer {
+struct ServerBackedSetupFeature: Reducer {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
     
     private enum CancelID: Hashable {
         case probe
     }
 
+    @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
         var host: String = ""
-        var port: String = String(ServerBackedProviderSetupFeature.defaultPort)
+        var port: String = String(ServerBackedSetupFeature.defaultPort)
         var savedHost: String = ""
         var savedPort: Int?
         var status: Status = .idle
@@ -124,9 +125,9 @@ struct ServerBackedProviderSetupFeature: Reducer {
 
         private mutating func applyEmptyDefaults() {
             host = ""
-            port = String(ServerBackedProviderSetupFeature.defaultPort)
+            port = String(ServerBackedSetupFeature.defaultPort)
             savedHost = ""
-            savedPort = ServerBackedProviderSetupFeature.defaultPort
+            savedPort = ServerBackedSetupFeature.defaultPort
         }
     }
 

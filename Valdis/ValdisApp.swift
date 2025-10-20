@@ -29,8 +29,11 @@ struct ValdisApp: App {
     @StateObject private var selection: SelectionContext
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
-    @StateObject private var llmProviderSelectionStore: StoreOf<LLMProviderSelectionFeature>
-    @StateObject private var serverBackedProviderSetupStore: StoreOf<ServerBackedProviderSetupFeature>
+    @StateObject private var llmSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
+    @StateObject private var capabilitySetupStores: CapabilitySetupStores
+    @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
 
     private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
@@ -188,19 +191,42 @@ struct ValdisApp: App {
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
-            let llmProviderSelectionStore = Store(initialState: LLMProviderSelectionFeature.State()) {
-                LLMProviderSelectionFeature()
-            } withDependencies: {
-                $0.workflowRuntime = .live(runtime: workflowRuntime)
+            let initialSetupStore = Store(
+                initialState: InitialSetupFeature.State(
+                    canUseLocalRealtimeServer: settings.canUseLocalRealtimeServer
+                )
+            ) {
+                InitialSetupFeature()
             }
-            _llmProviderSelectionStore = StateObject(wrappedValue: llmProviderSelectionStore)
+            _initialSetupStore = StateObject(wrappedValue: initialSetupStore)
 
-            let serverBackedProviderSetupStore = Store(initialState: ServerBackedProviderSetupFeature.State()) {
-                ServerBackedProviderSetupFeature()
+            let llmSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .llm, providerKind: nil, mode: .idle)) {
+                CapabilitySetupFeature()
             } withDependencies: {
                 $0.workflowRuntime = .live(runtime: workflowRuntime)
             }
-            _serverBackedProviderSetupStore = StateObject(wrappedValue: serverBackedProviderSetupStore)
+            _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
+
+            let sttSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .stt, providerKind: nil, mode: .idle)) {
+                CapabilitySetupFeature()
+            } withDependencies: {
+                $0.workflowRuntime = .live(runtime: workflowRuntime)
+            }
+            _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
+
+            let ttsSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .tts, providerKind: nil, mode: .idle)) {
+                CapabilitySetupFeature()
+            } withDependencies: {
+                $0.workflowRuntime = .live(runtime: workflowRuntime)
+            }
+            _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
+            _capabilitySetupStores = StateObject(
+                wrappedValue: CapabilitySetupStores(
+                    llm: llmSetupStore,
+                    stt: sttSetupStore,
+                    tts: ttsSetupStore
+                )
+            )
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
@@ -239,7 +265,7 @@ struct ValdisApp: App {
                 applyAppEnvironment(
                     SetupTabsView()
                 )
-                .frame(minWidth: 600, minHeight: 400)
+                .frame(minWidth: 600, minHeight: 560)
             }
         #else
             WindowGroup(appName, id: appIdentifier) {
@@ -288,8 +314,8 @@ struct ValdisApp: App {
         .environmentObject(chatListService)
         .environmentObject(composerStore)
         .environmentObject(selection)
-        .environmentObject(llmProviderSelectionStore)
-        .environmentObject(serverBackedProviderSetupStore)
+        .environmentObject(capabilitySetupStores)
+        .environmentObject(initialSetupStore)
         .environmentObject(capabilitySelectionStore)
         .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)

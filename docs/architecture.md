@@ -64,3 +64,7 @@ Always refer to docs/codestyle.md when refactoring.
 ## Setup health workflow
 
 The setup overlay that runs provider and model diagnostics now rides on a dedicated TCA feature backed by `SetupHealthWorkflowRunner`. The reducer (`SetupHealthCheckFeature`) drives UI state, while the runner performs sequential checks against the current selection and `AppSettings`, yielding `SetupHealthWorkflowEvent` values back through the dependency client. This keeps the UI free of ad-hoc `ObservableObject` view models and aligns the health check with the rest of the workflow-driven architecture. 【F:Valdis/Features/Setup/Health/SetupHealthCheckFeature.swift†L1-L114】【F:Valdis/Features/Setup/Health/SetupHealthWorkflowRunner.swift†L1-L187】
+
+## Capability setup orchestration
+
+`CapabilitySetupFeature` unifies the provider and resource configuration flow across LLM, STT, and TTS. The parent feature switches between provider-kind subfeatures—`OllamaSetupFeature`, `ServerBackedSetupFeature`, `AppleProviderSetupFeature`, `WhisperProviderSetupFeature`—and bridges into the existing resource selectors housed in `CapabilitySelectionFeature`. The single SwiftUI surface (`CapabilitySetupView`) renders consistent provider selection, provider configuration, and resource configuration sections regardless of capability, keeping validation logic localized to the provider-specific reducers while the view gates resource setup on those validations. 【F:Valdis/Features/Setup/Capability/CapabilitySetupFeature.swift†L1-L168】【F:Valdis/Features/Setup/Capability/CapabilitySetupView.swift†L1-L333】

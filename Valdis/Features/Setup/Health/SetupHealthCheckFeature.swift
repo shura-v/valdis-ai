@@ -9,6 +9,7 @@ import ComposableArchitecture
 import Foundation
 
 struct SetupHealthCheckFeature: Reducer {
+    @ObservableState
     struct State: Equatable, Sendable {
         struct Item: Equatable, Identifiable, Sendable {
             var id: UUID

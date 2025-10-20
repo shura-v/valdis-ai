@@ -9,6 +9,7 @@ import ComposableArchitecture
 import Foundation
 
 struct TTSSelectionFeature: Reducer {
+    @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
         var provider: ProviderDescriptor?

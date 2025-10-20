@@ -80,7 +80,7 @@ actor InferenceWorkflowManager: InferenceWorkflowManaging {
     }
 
     private func resolveTransport() async -> InferenceWorkflowTransport {
-        let wantsLocal = await MainActor.run { settings.isUsingLocalRealtimeServer }
+        let wantsLocal = await MainActor.run { settings.canUseLocalRealtimeServer }
         if wantsLocal, localFactory != nil {
             return .local
         }

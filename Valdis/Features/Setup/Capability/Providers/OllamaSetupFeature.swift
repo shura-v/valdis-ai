@@ -1,5 +1,5 @@
 //
-//  LLMProviderSelectionFeature.swift
+//  OllamaSetupFeature.swift
 //  Valdis
 //
 //  Created by OpenAI on 2025-09-16.
@@ -8,12 +8,13 @@
 import ComposableArchitecture
 import Foundation
 
-struct LLMProviderSelectionFeature: Reducer {
+struct OllamaSetupFeature: Reducer {
     private enum CancelID: Hashable {
         case probe
         case configure
     }
 
+    @ObservableState
     struct State: Equatable {
         static let defaultBaseURL = ProviderDefaults.LLM.Ollama.localBaseURL
 

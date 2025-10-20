@@ -9,7 +9,7 @@ import ComposableArchitecture
 import SwiftUI
 
 public struct SetupHealthCheckView: View {
-    let store: StoreOf<SetupHealthCheckFeature>
+    private var store: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var setupPresentation: SetupPresentationController
 
     init(store: StoreOf<SetupHealthCheckFeature>) {
@@ -17,21 +17,19 @@ public struct SetupHealthCheckView: View {
     }
 
     public var body: some View {
-        WithViewStore(store, observe: { $0 }) { viewStore in
-            VStack(spacing: 12) {
-                ForEach(viewStore.visibleItems) { item in
-                    SetupHealthRow(item: item)
-                }
-                if viewStore.shouldShowOpenSettings {
-                    HStack {
-                        Button("Open Settings") { setupPresentation.present() }
-                            .buttonStyle(.borderedProminent)
-                    }
+        VStack(spacing: 12) {
+            ForEach(store.visibleItems) { item in
+                SetupHealthRow(item: item)
+            }
+            if store.shouldShowOpenSettings {
+                HStack {
+                    Button("Open Settings") { setupPresentation.present() }
+                        .buttonStyle(.borderedProminent)
                 }
             }
-            #if os(iOS)
-            .keyboardSuspendRestore()
-            #endif
         }
+        #if os(iOS)
+        .keyboardSuspendRestore()
+        #endif
     }
 }
