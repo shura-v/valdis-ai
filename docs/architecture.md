@@ -91,3 +91,22 @@ actor-based runtime into a TCA root reducer. The migration introduces a dedicate
 request lifecycles around `.request/.response/.failed(.progress)` actions, and
 routes cross-feature coordination through explicit delegate cases handled in the
 root reducer.
+
+### Phase 0 scaffolding
+
+- `docs/workflowruntime-inventory.md` enumerates every `AppIntent` that
+  `WorkflowRuntime` handles today together with the dependencies it touches and
+  the `RuntimeEvent` payloads it emits. Keep this table up to date while
+  migrating handlers so that follow-up phases remain mechanical.
+- `WorkflowRootFeature` under `Valdis/Features/WorkflowRoot/` defines the shared
+  state/action layout for the upcoming reducer tree. Each capability is already
+  represented by a placeholder reducer so migrated handlers can slot into place
+  without reshaping the root signature.
+- New dependency clients (`WorkflowSessionsClient`, `WorkflowStorageClient`,
+  `SelectionBootstrapperClient`, `WorkflowSecretsClient`,
+  `AppleTTSVoicesClient`, `RealtimeServerWorkflowClient`) capture the runtime’s
+  collaborators without changing behaviour. Later phases will provide live
+  implementations that wrap the existing actors and repositories.
+- `WorkflowRuntimeInventory.snapshot` provides a typed view of the same
+  inventory, enabling tests or tooling to assert coverage as we move work out of
+  the actor.
