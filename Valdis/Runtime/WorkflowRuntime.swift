@@ -14,14 +14,17 @@ actor WorkflowRuntime {
     private let bootstrapper: SelectionBootstrapper
     private let settings: AppSettings
     private let log = Logger(label: "WorkflowRuntime")
+    private let serverRunner: RealtimeServerWorkflowRunner
 
     init(
         storage: Storage,
         settings: AppSettings,
-        sessionFactory: SessionFactory? = nil
+        sessionFactory: SessionFactory? = nil,
+        serverRunner: RealtimeServerWorkflowRunner
     ) {
         self.storage = storage
         self.settings = settings
+        self.serverRunner = serverRunner
         if let sessionFactory {
             self.sessionFactory = sessionFactory
         } else {
@@ -45,6 +48,8 @@ actor WorkflowRuntime {
             return .stt(map(sttIntent: stt))
         case let .tts(tts):
             return .tts(map(ttsIntent: tts))
+        case let .server(server):
+            return .server(map(serverIntent: server))
         }
     }
 
@@ -156,6 +161,17 @@ actor WorkflowRuntime {
         }
     }
 
+    private func map(serverIntent: ServerAppIntent) -> ServerGraphIntent {
+        switch serverIntent {
+        case let .reconfigure(payload):
+            return .reconfigure(payload)
+        case let .startLocal(payload):
+            return .startLocal(payload)
+        case let .stopLocal(payload):
+            return .stopLocal(payload)
+        }
+    }
+
     private func handle(graphIntent: GraphIntent) async -> AsyncStream<RuntimeEvent> {
         switch graphIntent {
         case let .initEnvironment(initEnvironmentIntent):
@@ -166,6 +182,8 @@ actor WorkflowRuntime {
             return await handle(sttIntent: sttIntent)
         case let .tts(ttsIntent):
             return await handle(ttsIntent: ttsIntent)
+        case let .server(serverIntent):
+            return await handle(serverIntent: serverIntent)
         }
     }
 
@@ -238,6 +256,22 @@ actor WorkflowRuntime {
                 }
                 continuation.finish()
             }
+        }
+    }
+
+    private func handle(serverIntent: ServerGraphIntent) async -> AsyncStream<RuntimeEvent> {
+        AsyncStream { continuation in
+            let task = Task {
+                let stream = await serverRunner.run(intent: serverIntent)
+                for await event in stream {
+                    switch event {
+                    case let .status(instanceId, status):
+                        continuation.yield(.realtimeServerStatus(instanceId: instanceId, status: status))
+                    }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 

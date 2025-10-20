@@ -26,4 +26,5 @@ enum RuntimeEvent: Equatable, Sendable {
     case sttDownloadFinished(instanceId: UUID, installedSize: Int64)
     case sttDownloadCancelled(instanceId: UUID)
     case sttModelDeleted(instanceId: UUID)
+    case realtimeServerStatus(instanceId: UUID, status: RealtimeServerWorkflowStatus)
 }

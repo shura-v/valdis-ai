@@ -35,7 +35,6 @@ struct ValdisApp: App {
     @StateObject private var capabilitySetupStores: CapabilitySetupStores
     @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
 
-    private let realtimeServer: RealtimeServerManager
     private let workflowRuntime: WorkflowRuntime
     private let setupHealthRunner: SetupHealthWorkflowRunner
     @MainActor init() {
@@ -146,9 +145,11 @@ struct ValdisApp: App {
             )
 
             let realtimeRoutes = RealtimeRoutes(storage: storage, realtimeDeps: realtimeDependencies, selection: selection)
-            let realtimeServer = RealtimeServerManager(routes: realtimeRoutes)
-            self.realtimeServer = realtimeServer
-
+            let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
+            let serverRunner = RealtimeServerWorkflowRunner(
+                serverManager: realtimeServerManager,
+                settings: settings
+            )
             let inferenceWorkflowRunner = InferenceWorkflowRunner()
 
             let workflowManager = InferenceWorkflowManager(
@@ -176,18 +177,19 @@ struct ValdisApp: App {
             )
             _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
-            let environmentCoordinator = AppEnvironmentCoordinator(
-                realtimeServerManager: realtimeServer,
-                connectionContext: connectionContext,
-            )
-            _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
-
             let workflowRuntime = WorkflowRuntime(
                 storage: storage,
                 settings: settings,
-                sessionFactory: sessionFactory
+                sessionFactory: sessionFactory,
+                serverRunner: serverRunner
             )
             self.workflowRuntime = workflowRuntime
+
+            let environmentCoordinator = AppEnvironmentCoordinator(
+                workflowRuntime: workflowRuntime,
+                connectionContext: connectionContext
+            )
+            _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
 
             let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {
                 CapabilitySelectionFeature()

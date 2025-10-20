@@ -12,6 +12,7 @@ enum GraphIntent: Equatable, Sendable {
     case llm(LLMGraphIntent)
     case stt(STTGraphIntent)
     case tts(TTSGraphIntent)
+    case server(ServerGraphIntent)
 }
 
 enum InitEnvironmentGraphIntent: Equatable, Sendable {
