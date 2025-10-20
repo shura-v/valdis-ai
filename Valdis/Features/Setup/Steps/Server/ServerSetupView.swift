@@ -316,7 +316,7 @@ struct ServerSetupView: View {
 
     @MainActor
     private func persistLocalConfiguration(port: Int) {
-        settings.canUseLocalRealtimeServer = true
+        settings.isLocalRealtimeServerEnabled = true
         settings.realtimeLocalServerPort = port
     }
 }

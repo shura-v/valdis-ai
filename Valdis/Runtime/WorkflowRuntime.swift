@@ -483,14 +483,6 @@ actor WorkflowRuntime {
                 instanceId: snapshot.id
             )
 
-            let currentPort = await MainActor.run { settings.realtimeRemoteServerPort }
-            let resolvedPort = payload.port ?? endpoint.port ?? currentPort
-
-            await MainActor.run {
-                settings.realtimeRemoteServerHost = endpoint.displayHost
-                settings.realtimeRemoteServerPort = resolvedPort
-            }
-
             log.info(
                 "Realtime endpoint verified",
                 metadata: [

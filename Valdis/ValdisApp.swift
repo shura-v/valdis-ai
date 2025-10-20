@@ -200,7 +200,7 @@ struct ValdisApp: App {
 
             let initialSetupStore = Store(
                 initialState: InitialSetupFeature.State(
-                    canUseLocalRealtimeServer: settings.canUseLocalRealtimeServer
+                    isLocalRealtimeServerEnabled: settings.isLocalRealtimeServerEnabled
                 )
             ) {
                 InitialSetupFeature()
