@@ -61,9 +61,7 @@ struct ServerSetupView: View {
                 Toggle(isOn: $isServerEnabled) {
                     Text("Run local server")
                 }
-                #if os(macOS)
-                    .toggleStyle(.checkbox)
-                #endif
+                .toggleStyle(.switch)
 
                 LabeledContent {
                     HStack() {
