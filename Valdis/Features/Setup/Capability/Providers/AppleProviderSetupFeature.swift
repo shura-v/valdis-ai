@@ -8,7 +8,8 @@
 import ComposableArchitecture
 import Foundation
 
-struct AppleProviderSetupFeature: Reducer {
+@Reducer
+struct AppleProviderSetupFeature {
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?

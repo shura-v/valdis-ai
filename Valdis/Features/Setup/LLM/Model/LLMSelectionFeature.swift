@@ -8,7 +8,8 @@
 import ComposableArchitecture
 import Foundation
 
-struct LLMSelectionFeature: Reducer {
+@Reducer
+struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?

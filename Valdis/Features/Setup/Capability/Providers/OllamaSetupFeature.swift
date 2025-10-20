@@ -8,7 +8,8 @@
 import ComposableArchitecture
 import Foundation
 
-struct OllamaSetupFeature: Reducer {
+@Reducer
+struct OllamaSetupFeature {
     private enum CancelID: Hashable {
         case probe
         case configure
