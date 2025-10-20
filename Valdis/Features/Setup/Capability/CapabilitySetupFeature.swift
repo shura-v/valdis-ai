@@ -33,6 +33,7 @@ struct CapabilitySetupFeature {
     }
 
     @CasePathable
+    @dynamicMemberLookup
     enum Mode: Equatable {
         case none
         case ollama(OllamaSetupFeature.State)
@@ -42,6 +43,7 @@ struct CapabilitySetupFeature {
     }
 
     @CasePathable
+    @dynamicMemberLookup
     enum ModeAction: Equatable {
         case ollama(OllamaSetupFeature.Action)
         case serverBacked(ServerBackedSetupFeature.Action)
@@ -104,8 +106,12 @@ struct CapabilitySetupFeature {
 }
 
 private extension CapabilitySetupFeature {
-    struct ModeReducer: Reducer {
-        var body: some Reducer<Mode, ModeAction> {
+    @Reducer
+    struct ModeReducer {
+        typealias State = Mode
+        typealias Action = ModeAction
+
+        var body: some ReducerOf<Self> {
             Scope(state: \.ollama, action: \.ollama) {
                 OllamaSetupFeature()
             }
