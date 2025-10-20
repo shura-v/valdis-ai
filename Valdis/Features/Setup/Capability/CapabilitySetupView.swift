@@ -112,23 +112,31 @@ extension CapabilitySetupView {
 extension CapabilitySetupView {
     @ViewBuilder
     var providerSetupSection: some View {
-        guard let modeStore = store.scope(state: \.mode, action: \.mode) else {
+        let modeStore = store.scope(state: \.mode, action: \.mode)
+
+        switch modeStore.state {
+        case .idle:
             ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
-            return
-        }
 
-        switch modeStore.case {
-        case let .ollama(store):
-            OllamaSetupView(store: store)
+        case .ollama:
+            if let providerStore = modeStore.scope(state: \.ollama, action: \.ollama) {
+                OllamaSetupView(store: providerStore)
+            }
 
-        case let .serverBacked(store):
-            ServerBackedSetupView(store: store)
+        case .serverBacked:
+            if let providerStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
+                ServerBackedSetupView(store: providerStore)
+            }
 
-        case let .apple(store):
-            AppleProviderSection(isConfigured: store.state.isValid)
+        case .apple:
+            if let providerStore = modeStore.scope(state: \.apple, action: \.apple) {
+                AppleProviderSection(isConfigured: providerStore.state.isValid)
+            }
 
-        case let .whisper(store):
-            WhisperProviderSection(isConfigured: store.state.isValid)
+        case .whisper:
+            if let providerStore = modeStore.scope(state: \.whisper, action: \.whisper) {
+                WhisperProviderSection(isConfigured: providerStore.state.isValid)
+            }
         }
     }
 }

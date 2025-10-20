@@ -14,12 +14,12 @@ struct CapabilitySetupFeature {
     struct State: Equatable {
         var capability: Capability
         var providerKind: ProviderKind?
-        var mode: ModeReducer.State?
+        var mode: ModeReducer.State = .idle
 
         var isProviderValid: Bool {
-            guard let mode else { return false }
-
             switch mode {
+            case .idle:
+                return false
             case let .ollama(state):
                 return state.isValid
             case let .serverBacked(state):
@@ -40,6 +40,7 @@ struct CapabilitySetupFeature {
         case whisper(UUID?)
     }
 
+    @CasePathable
     enum Action: Equatable {
         case hydrate(ProviderHydration)
         case mode(ModeReducer.Action)
@@ -52,7 +53,7 @@ struct CapabilitySetupFeature {
                 switch payload {
                 case .none:
                     state.providerKind = nil
-                    state.mode = nil
+                    state.mode = .idle
                     return .none
 
                 case let .ollama(initial):
@@ -80,16 +81,48 @@ struct CapabilitySetupFeature {
                 return .none
             }
         }
-        .ifLet(\State.mode, action: \.mode) {
+        Scope(state: \State.mode, action: \.mode) {
             ModeReducer()
         }
     }
 }
 
-@Reducer(state: .equatable, action: .equatable)
-enum ModeReducer {
-    case ollama(OllamaSetupFeature)
-    case serverBacked(ServerBackedSetupFeature)
-    case apple(AppleProviderSetupFeature)
-    case whisper(WhisperProviderSetupFeature)
+@Reducer
+struct ModeReducer {
+    @ObservableState
+    @CasePathable
+    @dynamicMemberLookup
+    enum State: Equatable {
+        case idle
+        case ollama(OllamaSetupFeature.State)
+        case serverBacked(ServerBackedSetupFeature.State)
+        case apple(AppleProviderSetupFeature.State)
+        case whisper(WhisperProviderSetupFeature.State)
+    }
+
+    @CasePathable
+    enum Action: Equatable {
+        case ollama(OllamaSetupFeature.Action)
+        case serverBacked(ServerBackedSetupFeature.Action)
+        case apple(AppleProviderSetupFeature.Action)
+        case whisper(WhisperProviderSetupFeature.Action)
+    }
+
+    var body: some ReducerOf<Self> {
+        Scope(state: \.ollama, action: \.ollama) {
+            OllamaSetupFeature()
+        }
+
+        Scope(state: \.serverBacked, action: \.serverBacked) {
+            ServerBackedSetupFeature()
+        }
+
+        Scope(state: \.apple, action: \.apple) {
+            AppleProviderSetupFeature()
+        }
+
+        Scope(state: \.whisper, action: \.whisper) {
+            WhisperProviderSetupFeature()
+        }
+    }
 }
