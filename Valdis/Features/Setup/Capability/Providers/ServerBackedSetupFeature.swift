@@ -148,7 +148,8 @@ struct ServerBackedSetupFeature {
         var isPersisted: Bool
     }
 
-    @Dependency(\.workflowRuntime) var workflowRuntime
+    @Dependency(\.workflowSessions) var workflowSessions
+    @Dependency(\.workflowStorage) var workflowStorage
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -245,9 +246,85 @@ struct ServerBackedSetupFeature {
             )
 
             return .run { send in
-                let events = await workflowRuntime.run(.llm(.configureServerBacked(intent)))
-                for await event in events {
-                    await send(.runtimeEvent(event))
+                await send(.runtimeEvent(.progress(instanceId: intent.instanceId, isActive: true)))
+
+                let previousSnapshot = await workflowStorage.providerInstances.snapshot(intent.instanceId)
+
+                do {
+                    guard let endpoint = ServerBackedEndpoint(rawValue: intent.baseURL) else {
+                        throw ServerBackedProvider.Error.missingEndpoint
+                    }
+
+                    _ = await workflowStorage.providerInstances.edit(
+                        WorkflowProviderInstanceEdit(
+                            id: intent.instanceId,
+                            baseURL: endpoint.baseURL.absoluteString,
+                            storageKind: .remote,
+                            secret: nil,
+                            secretSynchronizable: nil
+                        )
+                    )
+
+                    guard let snapshot = await workflowStorage.providerInstances.snapshot(intent.instanceId) else {
+                        throw ServerBackedProvider.Error.missingEndpoint
+                    }
+
+                    let descriptor = ProviderDescriptor(
+                        kind: snapshot.providerKind,
+                        baseURL: snapshot.baseURL,
+                        keychainRef: snapshot.keychainRef
+                    )
+
+                    let session = try await workflowSessions.resolveLLM(
+                        WorkflowLLMSessionRequest(
+                            descriptor: descriptor,
+                            secretOverride: nil
+                        )
+                    )
+                    try await session.probeConnection()
+
+                    await workflowStorage.selections.apply(
+                        WorkflowSelectionWrite(
+                            capability: .llm,
+                            providerKind: snapshot.providerKind,
+                            instanceId: snapshot.id,
+                            resourceID: nil,
+                            params: .none,
+                            clearParams: true
+                        )
+                    )
+
+                    await send(
+                        .runtimeEvent(
+                            .llmServerBackedConfigured(
+                                instanceId: intent.instanceId,
+                                baseURL: snapshot.baseURL
+                            )
+                        )
+                    )
+                    await send(.runtimeEvent(.progress(instanceId: intent.instanceId, isActive: false)))
+                } catch {
+                    if let previousSnapshot {
+                        _ = await workflowStorage.providerInstances.edit(
+                            WorkflowProviderInstanceEdit(
+                                id: previousSnapshot.id,
+                                baseURL: previousSnapshot.baseURL,
+                                storageKind: previousSnapshot.storageKind,
+                                secret: nil,
+                                secretSynchronizable: nil
+                            )
+                        )
+                    }
+
+                    await send(
+                        .runtimeEvent(
+                            .error(
+                                instanceId: intent.instanceId,
+                                message: error.localizedDescription
+                            )
+                        )
+                    )
+                    await send(.runtimeEvent(.progress(instanceId: intent.instanceId, isActive: false)))
                 }
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)

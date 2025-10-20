@@ -13,6 +13,16 @@ struct SelectionBootstrapperClient: Sendable {
 }
 
 extension SelectionBootstrapperClient {
+    static func live(bootstrapper: SelectionBootstrapper) -> Self {
+        Self(
+            bootstrapSelectionsIfNeeded: {
+                await bootstrapper.bootstrapSelectionsIfNeeded()
+            }
+        )
+    }
+}
+
+extension SelectionBootstrapperClient {
     static let unimplemented = Self(
         bootstrapSelectionsIfNeeded: {
             XCTFail("SelectionBootstrapperClient.bootstrapSelectionsIfNeeded is unimplemented")

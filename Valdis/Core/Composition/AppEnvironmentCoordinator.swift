@@ -13,11 +13,11 @@ final class AppEnvironmentCoordinator: ObservableObject {
     let realtimeServer: RealtimeServerConnectorCoordinator
 
     init(
-        workflowRuntime: WorkflowRuntime,
+        realtimeServerWorkflow: RealtimeServerWorkflowClient,
         connectionContext: RealtimeServerConnectionContext
     ) {
         self.realtimeServer = RealtimeServerConnectorCoordinator(
-            runtime: workflowRuntime,
+            workflow: realtimeServerWorkflow,
             context: connectionContext
         )
     }
