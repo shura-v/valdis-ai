@@ -198,6 +198,12 @@ current priorities).
 3. Use a stable `CancelID.server` (or similar) for websocket lifetimes to avoid
    duplicate connections when multiple screens observe the server.
 
+`WorkflowRealtimeServerFeature` now fulfills this phase. The reducer drives
+`RealtimeServerWorkflowRunner` through the `RealtimeServerWorkflowClient`,
+translates stream events into delegate payloads, and publishes failures via the
+shared `WorkflowErrorEvent` channel. Focused tests cover both successful and
+failing start flows to lock in the request/response wiring.
+
 ### Phase 5 – Decommission actor & clients
 1. Remove the remaining `WorkflowRuntime` actor once all callers dispatch TCA
    actions.

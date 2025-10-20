@@ -247,52 +247,6 @@ struct WorkflowSTTFeature {
 }
 
 @Reducer
-struct WorkflowRealtimeServerFeature {
-    @ObservableState
-    struct State: Equatable {
-        var progressByInstance: [UUID: Bool] = [:]
-        var errorsByInstance: [UUID: WorkflowErrorEvent] = [:]
-        var statusByInstance: [UUID: RealtimeServerWorkflowStatus] = [:]
-    }
-
-    @CasePathable
-    enum Action: Equatable {
-        case delegate(DelegateAction)
-    }
-
-    enum DelegateAction: Equatable, Sendable {
-        case progress(WorkflowProgressEvent)
-        case error(WorkflowErrorEvent)
-        case event(WorkflowRealtimeServerDelegateEvent)
-    }
-
-    var body: some ReducerOf<Self> {
-        Reduce { state, action in
-            switch action {
-            case let .delegate(.progress(event)):
-                state.progressByInstance[event.instanceId] = event.isActive
-                if event.isActive {
-                    state.errorsByInstance[event.instanceId] = nil
-                }
-                return .none
-
-            case let .delegate(.error(event)):
-                state.progressByInstance[event.instanceId] = false
-                state.errorsByInstance[event.instanceId] = event
-                return .none
-
-            case let .delegate(.event(event)):
-                switch event {
-                case let .statusChanged(payload):
-                    state.statusByInstance[payload.instanceId] = payload.status
-                }
-                return .none
-            }
-        }
-    }
-}
-
-@Reducer
 struct WorkflowLegacyBridgeFeature {
     @ObservableState
     struct State: Equatable {
