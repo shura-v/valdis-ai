@@ -112,17 +112,18 @@ extension CapabilitySetupView {
 extension CapabilitySetupView {
     @ViewBuilder
     var providerSetupSection: some View {
+        let modeStore = store.scope(state: \.mode, action: \.mode)
         switch store.mode {
         case .none:
             ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
 
         case .ollama:
-            if let ollamaStore = store.scope(state: \.mode.ollama, action: \.mode.ollama) {
+            if let ollamaStore = modeStore.scope(state: \.ollama, action: \.ollama) {
                 OllamaSetupView(store: ollamaStore)
             }
 
         case .serverBacked:
-            if let serverBackedStore = store.scope(state: \.mode.serverBacked, action: \.mode.serverBacked) {
+            if let serverBackedStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
                 ServerBackedSetupView(store: serverBackedStore)
             }
 
