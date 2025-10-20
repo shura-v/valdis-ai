@@ -115,29 +115,28 @@ private extension CapabilitySetupView {
 extension CapabilitySetupView {
     @ViewBuilder
     var providerSetupSection: some View {
-        SwitchStore(store.scope(state: \.mode, action: \.mode)) {
-            CaseLet(\.ollama, action: \.ollama) { store in
-                OllamaSetupView(store: store)
+        switch store.mode {
+        case .none:
+            ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
+
+        case .ollama:
+            if let ollamaStore = store.scope(state: \.mode.ollama, action: \.mode.ollama) {
+                OllamaSetupView(store: ollamaStore)
             }
 
-            CaseLet(\.serverBacked, action: \.serverBacked) { store in
-                ServerBackedSetupView(store: store)
+        case .serverBacked:
+            if let serverBackedStore = store.scope(state: \.mode.serverBacked, action: \.mode.serverBacked) {
+                ServerBackedSetupView(store: serverBackedStore)
             }
 
-            CaseLet(\.apple, action: \.apple) { store in
-                WithPerceptionTracking {
-                    AppleProviderSection(isConfigured: store.isValid)
-                }
+        case let .apple(state):
+            WithPerceptionTracking {
+                AppleProviderSection(isConfigured: state.isValid)
             }
 
-            CaseLet(\.whisper, action: \.whisper) { store in
-                WithPerceptionTracking {
-                    WhisperProviderSection(isConfigured: store.isValid)
-                }
-            }
-
-            Default {
-                ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
+        case let .whisper(state):
+            WithPerceptionTracking {
+                WhisperProviderSection(isConfigured: state.isValid)
             }
         }
     }
