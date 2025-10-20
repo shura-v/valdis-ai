@@ -15,10 +15,17 @@ struct RootFeature {
         var isFirstLaunch: Bool
         var isInitialSetupComplete: Bool
 
+        init(isFirstLaunch: Bool, isInitialSetupComplete: Bool) {
+            self.isFirstLaunch = isFirstLaunch
+            self.isInitialSetupComplete = isInitialSetupComplete
+        }
+
         @MainActor
-        init(settings: AppSettings) {
-            self.isFirstLaunch = settings.isFirstLaunch
-            self.isInitialSetupComplete = settings.isInitialSetupComplete
+        static func make(from settings: AppSettings) -> Self {
+            Self(
+                isFirstLaunch: settings.isFirstLaunch,
+                isInitialSetupComplete: settings.isInitialSetupComplete
+            )
         }
     }
 
@@ -29,7 +36,7 @@ struct RootFeature {
 
         @MainActor
         static func resolve(from settings: AppSettings) -> Self {
-            resolve(from: SettingsSnapshot(settings: settings))
+            resolve(from: SettingsSnapshot.make(from: settings))
         }
 
         static func resolve(from snapshot: SettingsSnapshot) -> Self {
@@ -110,12 +117,14 @@ struct RootFeature {
 extension RootFeature {
     @MainActor
     fileprivate static func settingsStream(from settings: AppSettings) -> AsyncStream<SettingsSnapshot> {
-        AsyncStream { continuation in
-            let yieldSnapshot: @Sendable () -> Void = {
-                _ = continuation.yield(SettingsSnapshot(settings: settings))
-            }
+        let initialSnapshot = SettingsSnapshot.make(from: settings)
 
-            yieldSnapshot()
+        return AsyncStream { continuation in
+            _ = continuation.yield(initialSnapshot)
+
+            let yieldSnapshot: @Sendable @MainActor () -> Void = {
+                _ = continuation.yield(SettingsSnapshot.make(from: settings))
+            }
 
             let observers: [Task<Void, Never>] = [
                 Task { @MainActor in
