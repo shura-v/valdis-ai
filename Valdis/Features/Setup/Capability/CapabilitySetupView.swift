@@ -5,11 +5,12 @@
 //  Created by OpenAI Assistant on 2025-10-30.
 //
 
+import Combine
 import ComposableArchitecture
 import SwiftUI
 
 struct CapabilitySetupView: View {
-    let store: StoreOf<CapabilitySetupFeature>
+    @Perception.Bindable private var store: StoreOf<CapabilitySetupFeature>
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var selection: SelectionContext
@@ -26,39 +27,39 @@ struct CapabilitySetupView: View {
     }
 
     var body: some View {
-        WithViewStore(store, observe: { $0 }) { viewStore in
-            SetupContainerView(title: title(for: viewStore.capability, providerKind: viewStore.providerKind)) {
+        WithPerceptionTracking {
+            SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
                 Form {
                     Section(header: Text("Provider")) {
-                        providerSelectionSection(viewStore: viewStore)
+                        providerSelectionSection
                     }
 
                     Section(header: Text("Configuration")) {
                         providerSetupSection
                     }
 
-                    if viewStore.isProviderValid {
-                        Section(header: Text(resourceHeader(for: viewStore.capability))) {
-                            resourceSection(viewStore: viewStore)
+                    if store.isProviderValid {
+                        Section(header: Text(resourceHeader(for: store.capability))) {
+                            resourceSection()
                         }
                     }
                 }
                 .styledForm()
-                footer(for: viewStore.capability, providerKind: viewStore.providerKind)
+                footer(for: store.capability, providerKind: store.providerKind)
             }
-            .task(id: selectionIdentity(for: viewStore.capability)) {
-                await syncSelection(for: viewStore.capability, viewStore: viewStore)
+            .task(id: selectionIdentity(for: store.capability)) {
+                await syncSelection(for: store.capability)
             }
             .onChange(of: selectedProviderId) { previous, newValue in
                 guard let newValue, newValue != previous else { return }
                 Task {
-                    await applyProviderSelection(instanceId: newValue, viewStore: viewStore)
+                    await applyProviderSelection(instanceId: newValue)
                 }
             }
             .onAppear {
-                syncValidity(providerValid: viewStore.isProviderValid, resourceValid: resourceIsValid)
+                syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
             }
-            .onChange(of: viewStore.isProviderValid) { _, newValue in
+            .onChange(of: store.isProviderValid) { _, newValue in
                 syncValidity(providerValid: newValue, resourceValid: resourceIsValid)
             }
         }
@@ -69,7 +70,7 @@ struct CapabilitySetupView: View {
 
 private extension CapabilitySetupView {
     @ViewBuilder
-    func providerSelectionSection(viewStore: ViewStore<CapabilitySetupFeature.State, CapabilitySetupFeature.Action>) -> some View {
+    var providerSelectionSection: some View {
         if providerSnapshots.isEmpty {
             Text("No providers configured")
                 .foregroundStyle(.secondary)
@@ -114,97 +115,81 @@ private extension CapabilitySetupView {
 extension CapabilitySetupView {
     @ViewBuilder
     var providerSetupSection: some View {
-        switch store.mode {
-        case .none:
-            ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
+        SwitchStore(store.scope(state: \.mode, action: \.mode)) {
+            CaseLet(\.ollama, action: \.ollama) { store in
+                OllamaSetupView(store: store)
+            }
 
-        case let .ollama(ollamaState):
-            OllamaSetupView(
-                store: Store(
-                    initialState: ollamaState,
-                    reducer: { OllamaSetupFeature() }
-                )
-            )
+            CaseLet(\.serverBacked, action: \.serverBacked) { store in
+                ServerBackedSetupView(store: store)
+            }
 
-        case let .serverBacked(serverBackedState):
-            ServerBackedSetupView(
-                store: Store(
-                    initialState: serverBackedState,
-                    reducer: { ServerBackedSetupFeature() }
-                )
-            )
+            CaseLet(\.apple, action: \.apple) { store in
+                WithPerceptionTracking {
+                    AppleProviderSection(isConfigured: store.isValid)
+                }
+            }
 
-        case let .apple(appleState):
-            AppleProviderSection(isConfigured: appleState.isValid)
+            CaseLet(\.whisper, action: \.whisper) { store in
+                WithPerceptionTracking {
+                    WhisperProviderSection(isConfigured: store.isValid)
+                }
+            }
 
-        case let .whisper(whisperState):
-            WhisperProviderSection(isConfigured: whisperState.isValid)
+            Default {
+                ContentUnavailableView("Select a provider", systemImage: "wand.and.stars")
+            }
         }
     }
 }
 
 private extension CapabilitySetupView {
     @ViewBuilder
-    func resourceSection(viewStore: ViewStore<CapabilitySetupFeature.State, CapabilitySetupFeature.Action>) -> some View {
-        switch viewStore.capability {
+    func resourceSection() -> some View {
+        switch store.capability {
         case .llm:
             let resourceStore = capabilitySelectionStore.scope(
                 state: \.llm,
                 action: \.llm
             )
-            WithViewStore(resourceStore, observe: \.isSelectionValid) { selectionViewStore in
-                OllamaModelSetupView(store: resourceStore)
-                    .environmentObject(selection)
-                    .onAppear {
-                        syncValidity(providerValid: viewStore.isProviderValid, resourceValid: selectionViewStore.state)
-                    }
-                    .onChange(of: selectionViewStore.state) { _, newValue in
-                        syncValidity(providerValid: viewStore.isProviderValid, resourceValid: newValue)
-                    }
-                    .onChange(of: viewStore.isProviderValid) { _, newValue in
-                        syncValidity(providerValid: newValue, resourceValid: selectionViewStore.state)
-                    }
-            }
+            OllamaModelSetupView(store: resourceStore)
+                .environmentObject(selection)
+                .resourceValiditySync(
+                    providerStore: store,
+                    resourceStore: resourceStore,
+                    resourceValidity: \.isSelectionValid,
+                    sync: syncValidity
+                )
 
         case .stt:
             let resourceStore = capabilitySelectionStore.scope(
                 state: \.stt,
                 action: \.stt
             )
-            WithViewStore(resourceStore, observe: \.isSelectionValid) { selectionViewStore in
-                WhisperSetupView()
-                    .environmentObject(selection)
-                    .environmentObject(capabilitySelectionStore)
-                    .onAppear {
-                        syncValidity(providerValid: viewStore.isProviderValid, resourceValid: selectionViewStore.state)
-                    }
-                    .onChange(of: selectionViewStore.state) { _, newValue in
-                        syncValidity(providerValid: viewStore.isProviderValid, resourceValid: newValue)
-                    }
-                    .onChange(of: viewStore.isProviderValid) { _, newValue in
-                        syncValidity(providerValid: newValue, resourceValid: selectionViewStore.state)
-                    }
-            }
+            WhisperSetupView()
+                .environmentObject(selection)
+                .environmentObject(capabilitySelectionStore)
+                .resourceValiditySync(
+                    providerStore: store,
+                    resourceStore: resourceStore,
+                    resourceValidity: \.isSelectionValid,
+                    sync: syncValidity
+                )
 
         case .tts:
             let resourceStore = capabilitySelectionStore.scope(
                 state: \.tts,
                 action: \.tts
             )
-            WithViewStore(resourceStore, observe: \.isSelectionValid) { selectionViewStore in
-                AppleTTSSetupView()
-                    .environmentObject(selection)
-                    .environmentObject(capabilitySelectionStore)
-                    .onAppear {
-                        syncValidity(providerValid: viewStore.isProviderValid, resourceValid: selectionViewStore.state)
-                    }
-                    .onChange(of: selectionViewStore.state) { _, newValue in
-                        syncValidity(providerValid: viewStore.isProviderValid, resourceValid: newValue)
-                    }
-                    .onChange(of: viewStore.isProviderValid) { _, newValue in
-                        syncValidity(providerValid: newValue, resourceValid: selectionViewStore.state)
-                    }
-            }
+            AppleTTSSetupView()
+                .environmentObject(selection)
+                .environmentObject(capabilitySelectionStore)
+                .resourceValiditySync(
+                    providerStore: store,
+                    resourceStore: resourceStore,
+                    resourceValidity: \.isSelectionValid,
+                    sync: syncValidity
+                )
         }
     }
 }
@@ -325,18 +310,17 @@ private extension CapabilitySetupView {
     }
 
     func syncSelection(
-        for capability: Capability,
-        viewStore: ViewStore<CapabilitySetupFeature.State, CapabilitySetupFeature.Action>
+        for capability: Capability
     ) async {
         let hydration = await providerHydration(for: capability)
         await MainActor.run {
-            viewStore.send(.hydrate(hydration))
+            store.send(.hydrate(hydration))
             let current = currentProviderId(for: capability)
             if selectedProviderId != current {
                 selectedProviderId = current
             }
             let resourceValid = resourceValidity(for: capability)
-            syncValidity(providerValid: viewStore.isProviderValid, resourceValid: resourceValid)
+            syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
         }
         await loadProviderSnapshots(for: capability)
     }
@@ -355,8 +339,7 @@ private extension CapabilitySetupView {
     }
 
     func applyProviderSelection(
-        instanceId: UUID,
-        viewStore: ViewStore<CapabilitySetupFeature.State, CapabilitySetupFeature.Action>
+        instanceId: UUID
     ) async {
         guard let snapshot = providerSnapshots.first(where: { $0.id == instanceId }) else { return }
         guard currentProviderId(for: snapshot.capability) != instanceId else { return }
@@ -369,7 +352,7 @@ private extension CapabilitySetupView {
             clearParams: true
         )
 
-        await syncSelection(for: snapshot.capability, viewStore: viewStore)
+        await syncSelection(for: snapshot.capability)
     }
 
     var ollamaFooter: some View {
@@ -431,26 +414,67 @@ private extension CapabilitySetupView {
     }
 
     func resourceValidity(for capability: Capability) -> Bool {
-        switch capability {
-        case .llm:
-            let store = capabilitySelectionStore.scope(
-                state: \.llm,
-                action: \.llm
-            )
-            return ViewStore(store, observe: \.isSelectionValid).state
-        case .stt:
-            let store = capabilitySelectionStore.scope(
-                state: \.stt,
-                action: \.stt
-            )
-            return ViewStore(store, observe: \.isSelectionValid).state
-        case .tts:
-            let store = capabilitySelectionStore.scope(
-                state: \.tts,
-                action: \.tts
-            )
-            return ViewStore(store, observe: \.isSelectionValid).state
+        capabilitySelectionStore.withState { state in
+            switch capability {
+            case .llm:
+                return state.llm.isSelectionValid
+            case .stt:
+                return state.stt.isSelectionValid
+            case .tts:
+                return state.tts.isSelectionValid
+            }
         }
+    }
+}
+
+private extension View {
+    func resourceValiditySync<ResourceState, ResourceAction>(
+        providerStore: StoreOf<CapabilitySetupFeature>,
+        resourceStore: Store<ResourceState, ResourceAction>,
+        resourceValidity: KeyPath<ResourceState, Bool>,
+        sync: @escaping (Bool, Bool) -> Void
+    ) -> some View where ResourceState: Equatable {
+        modifier(
+            ResourceValiditySyncModifier(
+                providerStore: providerStore,
+                resourceStore: resourceStore,
+                resourceValidity: resourceValidity,
+                sync: sync
+            )
+        )
+    }
+}
+
+private struct ResourceValiditySyncModifier<ResourceState, ResourceAction>: ViewModifier where ResourceState: Equatable {
+    let providerStore: StoreOf<CapabilitySetupFeature>
+    let resourceStore: Store<ResourceState, ResourceAction>
+    let resourceValidity: KeyPath<ResourceState, Bool>
+    let sync: (Bool, Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                sync(
+                    providerStore.withState(\.isProviderValid),
+                    resourceStore.withState { $0[keyPath: resourceValidity] }
+                )
+            }
+            .onReceive(
+                providerStore.publisher
+                    .map(\.isProviderValid)
+                    .removeDuplicates()
+            ) { providerValid in
+                let resourceValid = resourceStore.withState { $0[keyPath: resourceValidity] }
+                sync(providerValid, resourceValid)
+            }
+            .onReceive(
+                resourceStore.publisher
+                    .map { $0[keyPath: resourceValidity] }
+                    .removeDuplicates()
+            ) { resourceValid in
+                let providerValid = providerStore.withState(\.isProviderValid)
+                sync(providerValid, resourceValid)
+            }
     }
 }
 

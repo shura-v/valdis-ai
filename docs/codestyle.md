@@ -61,6 +61,9 @@ We are standardizing on [The Composable Architecture (TCA)](https://github.com/p
 
 - **Use key-path scoping helpers.** Prefer `scope(state: \.child, action: \.child)` over deprecated case-path operators. This requires marking the action enum with `@CasePathable`.
 - **Drop `/Enum.case` syntax.** Always reach enum cases through dynamic member lookup, e.g. `scope(state: \.childCase, action: \.childCase)`, and annotate both state and action enums with `@CasePathable` so the compiler can synthesize writable case key paths.
+- **Adopt `@ObservableState` + `@Perception.Bindable` in views.** Every feature state that drives SwiftUI must be annotated with `@ObservableState`, and view structs must hold their store in a `@Perception.Bindable var store` so that SwiftUI tracks state changes automatically.
+- **Prefer `WithPerceptionTracking` over `WithViewStore`.** `WithViewStore` is deprecated. Track observable state directly via perception and compute derived state with helpers or Combine publishers as needed.
+- **See `CapabilitySetupView`** for a concrete pattern that scopes provider sub-stores with `SwitchStore`, observes validity via Combine-backed helpers, and keeps SwiftUI bindings entirely perception-driven.
 - **Case-drive views with `SwitchStore`.** Replace `IfLetStore` chains with `SwitchStore` + `CaseLet` and provide a `Default` branch for unhandled cases. This keeps SwiftUI in sync with the reducer-side `@CasePathable` scoping and avoids deprecated case-path APIs.
 - **Send actions from the main actor.** When performing async work that feeds actions back into the store, hop onto the main actor before calling `send(_:)` to avoid runtime warnings.
 - **Prepare view payloads on the main actor.** If you need to create initial state snapshots for `.task(id:)`, collect them on the main actor before sending them into the store.
