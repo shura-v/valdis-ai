@@ -67,6 +67,92 @@ struct WorkflowInstallableDelete: Equatable, Sendable {
 }
 
 extension WorkflowStorageClient {
+    static func live(storage: Storage) -> Self {
+        Self(
+            selections: .live(storage: storage),
+            providerInstances: .live(storage: storage),
+            installables: .live(storage: storage)
+        )
+    }
+}
+
+private extension WorkflowSelectionClient {
+    static func live(storage: Storage) -> Self {
+        Self(
+            apply: { write in
+                let params: (any Encodable & Sendable)?
+                switch write.params {
+                case .none:
+                    params = nil
+                case let .ttsVoice(voiceParams):
+                    params = voiceParams
+                }
+
+                await storage.applySelection(
+                    capability: write.capability,
+                    providerKind: write.providerKind,
+                    instanceId: write.instanceId,
+                    resourceID: write.resourceID,
+                    params: params,
+                    clearParams: write.clearParams
+                )
+            }
+        )
+    }
+}
+
+private extension WorkflowProviderInstancesClient {
+    static func live(storage: Storage) -> Self {
+        Self(
+            edit: { edit in
+                await storage.providerInstances.edit(
+                    id: edit.id,
+                    baseURL: edit.baseURL,
+                    storageKind: edit.storageKind,
+                    secret: edit.secret,
+                    secretSynchronizable: edit.secretSynchronizable
+                )
+            },
+            snapshot: { id in
+                await storage.providerInstances.snapshot(id: id)
+            },
+            kind: { id in
+                await storage.providerInstances.getKind(id: id)
+            }
+        )
+    }
+}
+
+private extension WorkflowInstallablesClient {
+    static func live(storage: Storage) -> Self {
+        Self(
+            edit: { edit in
+                await storage.installables.edit(
+                    capability: edit.capability,
+                    kind: edit.kind,
+                    resourceID: edit.resourceID,
+                    localPath: edit.localPath
+                )
+            },
+            delete: { delete in
+                await storage.installables.delete(
+                    capability: delete.capability,
+                    kind: delete.kind,
+                    resourceID: delete.resourceID
+                )
+            },
+            localURL: { capability, kind, resourceID in
+                await storage.installables.getLocalUrl(
+                    cap: capability,
+                    kind: kind,
+                    resourceID: resourceID
+                )
+            }
+        )
+    }
+}
+
+extension WorkflowStorageClient {
     static let unimplemented = Self(
         selections: .unimplemented,
         providerInstances: .unimplemented,

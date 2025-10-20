@@ -13,6 +13,16 @@ struct AppleTTSVoicesClient: Sendable {
 }
 
 extension AppleTTSVoicesClient {
+    static func live() -> Self {
+        Self(
+            invalidateVoiceCache: {
+                await AppleTTSProvider.invalidateVoiceCache()
+            }
+        )
+    }
+}
+
+extension AppleTTSVoicesClient {
     static let unimplemented = Self(
         invalidateVoiceCache: {
             XCTFail("AppleTTSVoicesClient.invalidateVoiceCache is unimplemented")

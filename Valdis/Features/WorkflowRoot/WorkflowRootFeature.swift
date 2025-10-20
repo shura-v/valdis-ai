@@ -18,7 +18,6 @@ struct WorkflowRootFeature {
         var tts = WorkflowTTSFeature.State()
         var stt = WorkflowSTTFeature.State()
         var realtimeServer = WorkflowRealtimeServerFeature.State()
-        var legacy = WorkflowLegacyBridgeFeature.State()
     }
 
     @CasePathable
@@ -29,7 +28,6 @@ struct WorkflowRootFeature {
         case tts(WorkflowTTSFeature.Action)
         case stt(WorkflowSTTFeature.Action)
         case realtimeServer(WorkflowRealtimeServerFeature.Action)
-        case legacy(WorkflowLegacyBridgeFeature.Action)
         case delegate(DelegateAction)
     }
 
@@ -50,20 +48,9 @@ struct WorkflowRootFeature {
         Scope(state: \.tts, action: \.tts) { WorkflowTTSFeature() }
         Scope(state: \.stt, action: \.stt) { WorkflowSTTFeature() }
         Scope(state: \.realtimeServer, action: \.realtimeServer) { WorkflowRealtimeServerFeature() }
-        Scope(state: \.legacy, action: \.legacy) { WorkflowLegacyBridgeFeature() }
 
         Reduce { state, action in
             switch action {
-            case let .legacy(.delegate(legacy)):
-                switch legacy {
-                case .progress(let p):       return .send(.delegate(.progress(p)))
-                case .error(let e):          return .send(.delegate(.error(e)))
-                case .llm(let e):            return .send(.delegate(.llm(e)))
-                case .tts(let e):            return .send(.delegate(.tts(e)))
-                case .stt(let e):            return .send(.delegate(.stt(e)))
-                case .realtimeServer(let e): return .send(.delegate(.realtimeServer(e)))
-                }
-
             case let .delegate(.progress(progress)):
                 return .merge(
                     .send(.environment(.delegate(.progress(progress)))),

@@ -61,7 +61,9 @@ struct OllamaSetupFeature {
         var hasStoredSecret: Bool
     }
 
-    @Dependency(\.workflowRuntime) var workflowRuntime
+    @Dependency(\.workflowSessions) var workflowSessions
+    @Dependency(\.workflowStorage) var workflowStorage
+    @Dependency(\.workflowSecrets) var workflowSecrets
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -98,9 +100,45 @@ struct OllamaSetupFeature {
             )
 
             return .run { send in
-                let events = await workflowRuntime.run(.llm(.probeProvider(probeIntent)))
-                for await event in events {
-                    await send(.runtimeEvent(event))
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+                do {
+                    var descriptor = ProviderDescriptor(
+                        kind: providerKind,
+                        baseURL: state.baseURL.normalizedURL(),
+                        keychainRef: payload.keychainRef
+                    )
+                    descriptor.credentials = nil
+
+                    let session = try await workflowSessions.resolveLLM(
+                        WorkflowLLMSessionRequest(
+                            descriptor: descriptor,
+                            secretOverride: nil
+                        )
+                    )
+                    try await session.probeConnection()
+
+                    let hasSecret = await workflowSecrets.hasSecret(payload.keychainRef)
+                    await send(
+                        .runtimeEvent(
+                            .llmProviderReady(
+                                instanceId: instanceId,
+                                baseURL: descriptor.baseURL,
+                                keychainRef: payload.keychainRef,
+                                hasStoredSecret: hasSecret
+                            )
+                        )
+                    )
+                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                } catch {
+                    await send(
+                        .runtimeEvent(
+                            .error(
+                                instanceId: instanceId,
+                                message: error.localizedDescription
+                            )
+                        )
+                    )
+                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
                 }
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)
@@ -160,9 +198,83 @@ struct OllamaSetupFeature {
             )
 
             let configureEffect: Effect<Action> = .run { send in
-                let events = await workflowRuntime.run(.llm(.configureProvider(intent)))
-                for await event in events {
-                    await send(.runtimeEvent(event))
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+                do {
+                    var descriptor = ProviderDescriptor(
+                        kind: providerKind,
+                        baseURL: normalizedBaseURL,
+                        keychainRef: state.keychainRef
+                    )
+                    descriptor.credentials = nil
+
+                    let session = try await workflowSessions.resolveLLM(
+                        WorkflowLLMSessionRequest(
+                            descriptor: descriptor,
+                            secretOverride: secret
+                        )
+                    )
+                    try await session.probeConnection()
+
+                    let secretArgument: String?
+                    if let secret {
+                        secretArgument = secret
+                    } else {
+                        secretArgument = nil
+                    }
+
+                    _ = await workflowStorage.providerInstances.edit(
+                        WorkflowProviderInstanceEdit(
+                            id: instanceId,
+                            baseURL: normalizedBaseURL,
+                            storageKind: nil,
+                            secret: secretArgument,
+                            secretSynchronizable: nil
+                        )
+                    )
+
+                    await workflowStorage.selections.apply(
+                        WorkflowSelectionWrite(
+                            capability: .llm,
+                            providerKind: providerKind,
+                            instanceId: instanceId,
+                            resourceID: nil,
+                            params: .none,
+                            clearParams: true
+                        )
+                    )
+
+                    let snapshot = await workflowStorage.providerInstances.snapshot(instanceId)
+                    let resolvedBaseURL = snapshot?.baseURL ?? normalizedBaseURL
+                    let resolvedKeychainRef = snapshot?.keychainRef ?? state.keychainRef
+
+                    let hasSecret: Bool
+                    if let secret {
+                        hasSecret = !secret.isEmpty
+                    } else {
+                        hasSecret = await workflowSecrets.hasSecret(resolvedKeychainRef)
+                    }
+
+                    await send(
+                        .runtimeEvent(
+                            .llmProviderReady(
+                                instanceId: instanceId,
+                                baseURL: resolvedBaseURL,
+                                keychainRef: resolvedKeychainRef,
+                                hasStoredSecret: hasSecret
+                            )
+                        )
+                    )
+                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                } catch {
+                    await send(
+                        .runtimeEvent(
+                            .error(
+                                instanceId: instanceId,
+                                message: error.localizedDescription
+                            )
+                        )
+                    )
+                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
                 }
             }
             .cancellable(id: CancelID.configure, cancelInFlight: true)

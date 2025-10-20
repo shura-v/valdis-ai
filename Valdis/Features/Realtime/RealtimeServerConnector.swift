@@ -39,7 +39,7 @@ struct RealtimeServerConnector<Content: View>: View {
 
 @MainActor
 final class RealtimeServerConnectorCoordinator: ObservableObject {
-    private let workflowRuntime: WorkflowRuntime
+    private let realtimeServerWorkflow: RealtimeServerWorkflowClient
     private let context: RealtimeServerConnectionContext
     private let log = Logger(label: "RealtimeServerConnector")
     private let serverInstanceId = UUID()
@@ -54,8 +54,8 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
     private var lastSnapshot: SettingsSnapshot?
     private var lastHandledTaskNonce: Int?
 
-    init(runtime: WorkflowRuntime, context: RealtimeServerConnectionContext) {
-        self.workflowRuntime = runtime
+    init(workflow: RealtimeServerWorkflowClient, context: RealtimeServerConnectionContext) {
+        self.realtimeServerWorkflow = workflow
         self.context = context
     }
 
@@ -191,7 +191,7 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
     ) async -> TransitionResult {
         guard !Task.isCancelled else { return .cancelled }
 
-        let stream = await workflowRuntime.run(.server(intent))
+        let stream = await realtimeServerWorkflow.run(intent)
         var result: TransitionResult = .succeeded
 
         for await event in stream {

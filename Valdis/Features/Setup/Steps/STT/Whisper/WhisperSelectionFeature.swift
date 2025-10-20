@@ -57,7 +57,8 @@ struct WhisperSelectionFeature {
         var snapshot: RoleSelectionSnapshot<STTParams>?
     }
 
-    @Dependency(\.workflowRuntime) var workflowRuntime
+    @Dependency(\.workflowSessions) var workflowSessions
+    @Dependency(\.workflowStorage) var workflowStorage
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -269,95 +270,191 @@ struct WhisperSelectionFeature {
 
     private func runLoadModelSupport(instanceId: UUID, provider: ProviderDescriptor) -> Effect<Action> {
         .run { send in
-            let events = await workflowRuntime.run(
-                .stt(
-                    .loadModelSupport(
-                        .init(
+            await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+            do {
+                var descriptor = provider
+                descriptor.credentials = nil
+
+                let session = try await workflowSessions.resolveSTT(
+                    WorkflowSTTSessionRequest(descriptor: descriptor)
+                )
+                let support = try await session.loadModelSupport()
+
+                await send(
+                    .runtimeEvent(
+                        .sttModelSupportLoaded(
                             instanceId: instanceId,
-                            provider: provider
+                            support: support
                         )
                     )
                 )
-            )
-            for await event in events {
-                await send(.runtimeEvent(event))
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+            } catch {
+                await send(
+                    .runtimeEvent(
+                        .error(
+                            instanceId: instanceId,
+                            message: error.localizedDescription
+                        )
+                    )
+                )
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
             }
         }
     }
 
     private func runApplySelection(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
-        .run { send in
-            let events = await workflowRuntime.run(
-                .stt(
-                    .applySelection(
-                        .init(
-                            instanceId: instanceId,
-                            providerKind: providerKind,
-                            modelId: modelId
-                        )
-                    )
+        .run { _ in
+            await workflowStorage.selections.apply(
+                WorkflowSelectionWrite(
+                    capability: .stt,
+                    providerKind: providerKind,
+                    instanceId: instanceId,
+                    resourceID: modelId,
+                    params: .none,
+                    clearParams: true
                 )
             )
-            for await event in events {
-                await send(.runtimeEvent(event))
-            }
         }
     }
 
     private func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action> {
         .run { send in
-            let events = await workflowRuntime.run(
-                .stt(
-                    .validateSelection(
-                        .init(
+            guard let modelId, modelId.isEmpty == false else {
+                await send(
+                    .runtimeEvent(
+                        .sttSelectionValidated(
                             instanceId: instanceId,
-                            providerKind: providerKind,
-                            modelId: modelId
+                            installedSize: 0,
+                            isValid: false
                         )
                     )
                 )
-            )
-            for await event in events {
-                await send(.runtimeEvent(event))
+                return
+            }
+
+            if let localURL = await workflowStorage.installables.localURL(
+                capability: .stt,
+                kind: providerKind,
+                resourceID: modelId
+            ) {
+                let size = localURL.size()
+                await send(
+                    .runtimeEvent(
+                        .sttSelectionValidated(
+                            instanceId: instanceId,
+                            installedSize: size,
+                            isValid: size > 0
+                        )
+                    )
+                )
+            } else {
+                await send(
+                    .runtimeEvent(
+                        .sttSelectionValidated(
+                            instanceId: instanceId,
+                            installedSize: 0,
+                            isValid: false
+                        )
+                    )
+                )
             }
         }
     }
 
     private func runDownload(instanceId: UUID, provider: ProviderDescriptor, modelId: String) -> Effect<Action> {
         .run { send in
-            let events = await workflowRuntime.run(
-                .stt(
-                    .downloadModel(
-                        .init(
+            await send(.runtimeEvent(.sttDownloadStarted(instanceId: instanceId)))
+            do {
+                var descriptor = provider
+                descriptor.credentials = nil
+
+                let session = try await workflowSessions.resolveSTT(
+                    WorkflowSTTSessionRequest(descriptor: descriptor)
+                )
+                let localURL = try await session.download(
+                    modelId,
+                    useBackgroundSession: false,
+                    onProgress: { fraction in
+                        Task {
+                            await send(
+                                .runtimeEvent(
+                                    .sttDownloadProgress(
+                                        instanceId: instanceId,
+                                        fraction: fraction
+                                    )
+                                )
+                            )
+                        }
+                    }
+                )
+
+                await workflowStorage.installables.edit(
+                    WorkflowInstallableEdit(
+                        capability: .stt,
+                        kind: provider.kind,
+                        resourceID: modelId,
+                        localPath: localURL
+                    )
+                )
+
+                let size = localURL.size()
+                await send(
+                    .runtimeEvent(
+                        .sttDownloadFinished(
                             instanceId: instanceId,
-                            provider: provider,
-                            modelId: modelId
+                            installedSize: size
                         )
                     )
                 )
-            )
-            for await event in events {
-                await send(.runtimeEvent(event))
+                await send(
+                    .runtimeEvent(
+                        .sttSelectionValidated(
+                            instanceId: instanceId,
+                            installedSize: size,
+                            isValid: size > 0
+                        )
+                    )
+                )
+            } catch is CancellationError {
+                await send(.runtimeEvent(.sttDownloadCancelled(instanceId: instanceId)))
+            } catch {
+                await send(
+                    .runtimeEvent(
+                        .error(
+                            instanceId: instanceId,
+                            message: error.localizedDescription
+                        )
+                    )
+                )
+                await send(.runtimeEvent(.sttDownloadCancelled(instanceId: instanceId)))
             }
         }
     }
 
     private func runDelete(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
         .run { send in
-            let events = await workflowRuntime.run(
-                .stt(
-                    .deleteModel(
-                        .init(
-                            instanceId: instanceId,
-                            providerKind: providerKind,
-                            modelId: modelId
-                        )
+            let removed = await workflowStorage.installables.delete(
+                WorkflowInstallableDelete(
+                    capability: .stt,
+                    kind: providerKind,
+                    resourceID: modelId
+                )
+            )
+
+            if removed {
+                await send(.runtimeEvent(.sttModelDeleted(instanceId: instanceId)))
+            }
+
+            await send(
+                .runtimeEvent(
+                    .sttSelectionValidated(
+                        instanceId: instanceId,
+                        installedSize: 0,
+                        isValid: false
                     )
                 )
             )
-            for await event in events {
-                await send(.runtimeEvent(event))
-            }
         }
     }
 }

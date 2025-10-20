@@ -13,6 +13,16 @@ struct RealtimeServerWorkflowClient: Sendable {
 }
 
 extension RealtimeServerWorkflowClient {
+    static func live(runner: RealtimeServerWorkflowRunner) -> Self {
+        Self(
+            run: { intent in
+                await runner.run(intent)
+            }
+        )
+    }
+}
+
+extension RealtimeServerWorkflowClient {
     static let unimplemented = Self(
         run: { _ in
             XCTFail("RealtimeServerWorkflowClient.run is unimplemented")
