@@ -21,6 +21,8 @@ struct ServerSetupView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
 
+    @State private var isServerEnabled = false
+    @State private var hasBootstrapped = false
     @State private var localPort: String = ""
     @State private var isShowingLocalTailscaleHelp = false
 
@@ -41,14 +43,26 @@ struct ServerSetupView: View {
             footer
         }
         .onAppear(perform: bootstrap)
+        .onChange(of: settings.isLocalRealtimeServerEnabled) { _, newValue in
+            isServerEnabled = newValue
+            refreshValidity()
+        }
         .onChange(of: realtimeConnection.status) { _, _ in
             refreshValidity()
+        }
+        .onChange(of: isServerEnabled) { _, newValue in
+            handleServerEnabledToggle(newValue)
         }
     }
 
     private var localForm: some View {
         Form {
             Section {
+                Toggle(isOn: $isServerEnabled) {
+                    Text("Run local server")
+                }
+                .toggleStyle(.switch)
+
                 LabeledContent {
                     HStack() {
                         TextField("", text: $localPort)
@@ -182,16 +196,17 @@ struct ServerSetupView: View {
 
     private var footer: some View {
         SetupFooterView {
-            SetupFooterText("\(AppEnvironment.shared.appName) will run the server locally.")
-            SetupFooterText("Choose a free port if \(defaultLocalPort) is taken.")
+            SetupFooterText("This Mac will host the local \(AppEnvironment.shared.appName) brain, so your iPhone or another Mac can talk to it directly — no cloud needed.")
         }
     }
 
     // MARK: - Lifecycle
     @MainActor
     private func bootstrap() {
+        isServerEnabled = settings.isLocalRealtimeServerEnabled
         localPort = String(settings.realtimeLocalServerPort)
         refreshValidity()
+        hasBootstrapped = true
     }
 
     private var canSubmitLocal: Bool {
@@ -226,10 +241,13 @@ struct ServerSetupView: View {
     }
 
     private var baseValidity: Bool {
+        guard isServerEnabled else { return true }
         return validateLocalPort() != nil && realtimeConnection.status == .connected
     }
 
     private var hasPendingChanges: Bool {
+        if settings.isLocalRealtimeServerEnabled != isServerEnabled { return true }
+        guard isServerEnabled else { return false }
         return hasPendingLocalChanges
     }
 
@@ -247,7 +265,24 @@ struct ServerSetupView: View {
     private func applyChanges() {
         let portToStore = storageLocalPortValue()
         persistLocalConfiguration(port: portToStore)
-        realtimeConnection.retry()
+        if isServerEnabled {
+            realtimeConnection.retry()
+        }
+        refreshValidity()
+    }
+
+    @MainActor
+    private func handleServerEnabledToggle(_ newValue: Bool) {
+        guard hasBootstrapped else { return }
+
+        if settings.isLocalRealtimeServerEnabled != newValue {
+            settings.isLocalRealtimeServerEnabled = newValue
+        }
+
+        if newValue {
+            realtimeConnection.retry()
+        }
+
         refreshValidity()
     }
 
@@ -316,7 +351,7 @@ struct ServerSetupView: View {
 
     @MainActor
     private func persistLocalConfiguration(port: Int) {
-        settings.isLocalRealtimeServerEnabled = true
+        settings.isLocalRealtimeServerEnabled = isServerEnabled
         settings.realtimeLocalServerPort = port
     }
 }
