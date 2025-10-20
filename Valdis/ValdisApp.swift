@@ -271,7 +271,7 @@ struct ValdisApp: App {
                 applyAppEnvironment(
                     SetupTabsView()
                 )
-                .frame(minWidth: 600, minHeight: 560)
+                .frame(minWidth: 600, minHeight: 520)
             }
         #else
             WindowGroup(appName, id: appIdentifier) {
