@@ -18,7 +18,7 @@ actor RealtimeServerWorkflowRunner {
         self.settings = settings
     }
 
-    func run(intent: ServerGraphIntent) async -> AsyncStream<RealtimeServerWorkflowEvent> {
+    func run(intent: ServerAppIntent) async -> AsyncStream<RealtimeServerWorkflowEvent> {
         switch intent {
         case let .reconfigure(payload):
             return await runReconfigure(payload)
