@@ -19,6 +19,7 @@ struct CapabilitySetupView: View {
     @State private var providerSnapshots: [ProviderSnapshot] = []
     @State private var selectedProviderId: UUID?
     @State private var resourceIsValid: Bool = false
+    @State private var pendingProviderId: UUID?
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
@@ -28,7 +29,7 @@ struct CapabilitySetupView: View {
     var body: some View {
         SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
             Form {
-                Section(header: Text("Provider")) {
+                Section {
                     providerSelectionSection
                 }
 
@@ -71,8 +72,6 @@ extension CapabilitySetupView {
         if providerSnapshots.isEmpty {
             Text("No providers configured")
                 .foregroundStyle(.secondary)
-        } else if providerSnapshots.count == 1, let snapshot = providerSnapshots.first {
-            providerSummary(snapshot: snapshot)
         } else {
             Picker("Provider", selection: providerBinding()) {
                 ForEach(providerSnapshots) { snapshot in
@@ -81,10 +80,10 @@ extension CapabilitySetupView {
                 }
             }
             .pickerStyle(.menu)
-
-            if let current = providerSnapshots.first(where: { $0.id == selectedProviderId }) {
-                providerSummary(snapshot: current)
-            }
+//
+//            if let current = providerSnapshots.first(where: { $0.id == selectedProviderId }) {
+//                providerSummary(snapshot: current)
+//            }
         }
     }
 
@@ -312,8 +311,13 @@ extension CapabilitySetupView {
         await MainActor.run {
             store.send(.hydrate(hydration))
             let current = currentProviderId(for: capability)
-            if selectedProviderId != current {
-                selectedProviderId = current
+            if let pending = pendingProviderId, pending == current {
+                pendingProviderId = nil
+            }
+
+            let target = pendingProviderId ?? current
+            if selectedProviderId != target {
+                selectedProviderId = target
             }
             let resourceValid = resourceValidity(for: capability)
             syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
@@ -328,8 +332,13 @@ extension CapabilitySetupView {
         await MainActor.run {
             providerSnapshots = snapshots
             let current = currentProviderId(for: capability)
-            if selectedProviderId != current {
-                selectedProviderId = current
+            if let pending = pendingProviderId, pending == current {
+                pendingProviderId = nil
+            }
+
+            let target = pendingProviderId ?? current
+            if selectedProviderId != target {
+                selectedProviderId = target
             }
         }
     }
@@ -339,6 +348,13 @@ extension CapabilitySetupView {
     ) async {
         guard let snapshot = providerSnapshots.first(where: { $0.id == instanceId }) else { return }
         guard currentProviderId(for: snapshot.capability) != instanceId else { return }
+
+        await MainActor.run {
+            pendingProviderId = instanceId
+            if selectedProviderId != instanceId {
+                selectedProviderId = instanceId
+            }
+        }
 
         await storage.applySelection(
             capability: snapshot.capability,
