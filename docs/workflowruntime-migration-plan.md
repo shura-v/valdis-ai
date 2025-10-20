@@ -167,6 +167,11 @@ single-writer semantics and capability orchestration intact. 【F:docs/architect
    other features (e.g. bootstrap) can react.
 3. Add reducer tests using the request/response helper to lock in the pattern.
 
+`WorkflowSettingsFeature` now implements this pilot by funnelling first-launch
+and setup-complete toggles through request/response actions, emitting delegate
+payloads back to `WorkflowRootFeature`, and covering the behaviour with focused
+unit tests. 【F:Valdis/Features/WorkflowRoot/WorkflowSettingsFeature.swift†L1-L140】【F:Valdis/Features/WorkflowRoot/WorkflowRootFeature.swift†L1-L132】【F:ValdisTests/WorkflowSettingsFeatureTests.swift†L1-L94】
+
 ### Phase 3 – Capability families
 Migrate one intent family at a time: LLM → TTS → STT (or whichever order matches
 current priorities).

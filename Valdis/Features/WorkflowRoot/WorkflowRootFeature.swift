@@ -13,6 +13,7 @@ struct WorkflowRootFeature {
     @ObservableState
     struct State: Equatable {
         var environment = WorkflowEnvironmentFeature.State()
+        var settings = WorkflowSettingsFeature.State()
         var llm = WorkflowLLMFeature.State()
         var tts = WorkflowTTSFeature.State()
         var stt = WorkflowSTTFeature.State()
@@ -23,6 +24,7 @@ struct WorkflowRootFeature {
     @CasePathable
     enum Action: Equatable {
         case environment(WorkflowEnvironmentFeature.Action)
+        case settings(WorkflowSettingsFeature.Action)
         case llm(WorkflowLLMFeature.Action)
         case tts(WorkflowTTSFeature.Action)
         case stt(WorkflowSTTFeature.Action)
@@ -34,6 +36,7 @@ struct WorkflowRootFeature {
     enum DelegateAction: Equatable, Sendable {
         case progress(WorkflowProgressEvent)
         case error(WorkflowErrorEvent)
+        case settings(WorkflowSettingsDelegateEvent)
         case llm(WorkflowLLMDelegateEvent)
         case tts(WorkflowTTSDelegateEvent)
         case stt(WorkflowSTTDelegateEvent)
@@ -42,6 +45,7 @@ struct WorkflowRootFeature {
 
     var body: some ReducerOf<Self> {
         Scope(state: \.environment, action: \.environment) { WorkflowEnvironmentFeature() }
+        Scope(state: \.settings, action: \.settings) { WorkflowSettingsFeature() }
         Scope(state: \.llm, action: \.llm) { WorkflowLLMFeature() }
         Scope(state: \.tts, action: \.tts) { WorkflowTTSFeature() }
         Scope(state: \.stt, action: \.stt) { WorkflowSTTFeature() }
@@ -63,6 +67,7 @@ struct WorkflowRootFeature {
             case let .delegate(.progress(progress)):
                 return .merge(
                     .send(.environment(.delegate(.progress(progress)))),
+                    .send(.settings(.delegate(.progress(progress)))),
                     .send(.llm(.delegate(.progress(progress)))),
                     .send(.tts(.delegate(.progress(progress)))),
                     .send(.stt(.delegate(.progress(progress)))),
@@ -72,11 +77,15 @@ struct WorkflowRootFeature {
             case let .delegate(.error(error)):
                 return .merge(
                     .send(.environment(.delegate(.error(error)))),
+                    .send(.settings(.delegate(.failed(error)))),
                     .send(.llm(.delegate(.error(error)))),
                     .send(.tts(.delegate(.error(error)))),
                     .send(.stt(.delegate(.error(error)))),
                     .send(.realtimeServer(.delegate(.error(error))))
                 )
+
+            case let .delegate(.settings(event)):
+                return .send(.settings(.delegate(event)))
 
             case let .delegate(.llm(event)):
                 return .send(.llm(.delegate(.event(event))))
@@ -106,6 +115,8 @@ struct WorkflowErrorEvent: Equatable, Sendable {
     var instanceId: UUID
     var message: String
 }
+
+extension WorkflowErrorEvent: Error {}
 
 @CasePathable
 enum WorkflowLLMDelegateEvent: Equatable, Sendable {
