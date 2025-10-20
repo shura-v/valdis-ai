@@ -19,10 +19,12 @@ private enum ServerDefaults {
 struct ServerSetupView: View {
     @Binding var isValid: Bool
     @EnvironmentObject private var settings: AppSettings
-    @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
 
     @State private var localPort: String = ""
     @State private var isShowingLocalTailscaleHelp = false
+    @State private var connectionStatus: RealtimeServerConnectionContext.Status = .idle
+    @State private var lastConnectionError: Error?
+    @State private var lastAttemptPort: Int?
 
     private var defaultLocalPort: Int { ServerDefaults.defaultPort }
     private var defaultLocalPortString: String { String(defaultLocalPort) }
@@ -41,9 +43,6 @@ struct ServerSetupView: View {
             footer
         }
         .onAppear(perform: bootstrap)
-        .onChange(of: realtimeConnection.status) { _, _ in
-            refreshValidity()
-        }
     }
 
     private var localForm: some View {
@@ -117,7 +116,7 @@ struct ServerSetupView: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canSubmitLocal)
                 }
-                .animation(.easeInOut(duration: 0.2), value: realtimeConnection.status)
+                .animation(.easeInOut(duration: 0.2), value: connectionStatus)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("We recommend Tailscale to access your \(AppEnvironment.shared.appName) server from iPhone, iPad or another Mac.")
@@ -137,7 +136,7 @@ struct ServerSetupView: View {
 
     @ViewBuilder
     private var localStatusIndicator: some View {
-        switch realtimeConnection.status {
+        switch connectionStatus {
         case .idle:
             Label("Server is stopped", systemImage: "pause.circle.fill")
                 .foregroundStyle(.secondary)
@@ -191,21 +190,21 @@ struct ServerSetupView: View {
     @MainActor
     private func bootstrap() {
         localPort = String(settings.realtimeLocalServerPort)
-        refreshValidity()
+        markConnectionReady(port: settings.realtimeLocalServerPort)
     }
 
     private var canSubmitLocal: Bool {
-        if realtimeConnection.status == .connecting || realtimeConnection.status == .disconnecting { return false }
-        return hasPendingLocalChanges || realtimeConnection.status == .error
+        if connectionStatus == .connecting || connectionStatus == .disconnecting { return false }
+        return hasPendingLocalChanges || connectionStatus == .error
     }
 
     private var localConnectionError: Error? {
-        realtimeConnection.status == .error ? realtimeConnection.lastError : nil
+        connectionStatus == .error ? lastConnectionError : nil
     }
 
     private var localPrimaryErrorText: String? {
         guard let error = localConnectionError else { return nil }
-        return userFacingLocalError(error, attemptedPort: realtimeConnection.lastAttemptPort)
+        return userFacingLocalError(error, attemptedPort: lastAttemptPort)
     }
 
     private var localDetailedErrorText: String? {
@@ -226,7 +225,7 @@ struct ServerSetupView: View {
     }
 
     private var baseValidity: Bool {
-        return validateLocalPort() != nil && realtimeConnection.status == .connected
+        return validateLocalPort() != nil && connectionStatus == .connected
     }
 
     private var hasPendingChanges: Bool {
@@ -247,8 +246,7 @@ struct ServerSetupView: View {
     private func applyChanges() {
         let portToStore = storageLocalPortValue()
         persistLocalConfiguration(port: portToStore)
-        realtimeConnection.retry()
-        refreshValidity()
+        simulateConnectionRestart(port: portToStore)
     }
 
     private func userFacingLocalError(_ error: Error, attemptedPort: Int?) -> String {
@@ -318,6 +316,33 @@ struct ServerSetupView: View {
     private func persistLocalConfiguration(port: Int) {
         settings.canUseLocalRealtimeServer = true
         settings.realtimeLocalServerPort = port
+    }
+}
+
+// MARK: - Placeholder connection handling
+
+private extension ServerSetupView {
+    @MainActor
+    func markConnectionReady(port: Int) {
+        connectionStatus = .connected
+        lastAttemptPort = port
+        lastConnectionError = nil
+        refreshValidity()
+    }
+
+    @MainActor
+    func simulateConnectionRestart(port: Int) {
+        connectionStatus = .connecting
+        lastAttemptPort = port
+        lastConnectionError = nil
+        refreshValidity()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            connectionStatus = .connected
+            lastAttemptPort = port
+            lastConnectionError = nil
+            refreshValidity()
+        }
     }
 }
 

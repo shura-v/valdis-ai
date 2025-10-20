@@ -1,3 +1,4 @@
+import Combine
 import SwiftData
 import SwiftUI
 
@@ -11,15 +12,14 @@ struct ChatInterfaceView: View {
     @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
-    @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
+
+    @State private var hasBootstrapped = false
 
     var body: some View {
         contentView
-            .onChange(of: realtimeConnection.status) { _, newStatus in
-                if newStatus == .connected {
-                    chatListService.loadConversationListIfNeeded()
-                    chatConversationService.requestHistoryForCurrentConversation(shouldFlush: true)
-                }
+            .onAppear(perform: bootstrapIfNeeded)
+            .onReceive(chatConversationService.$currentConversationId.removeDuplicates()) { _ in
+                chatConversationService.requestHistoryForCurrentConversation(shouldFlush: true)
             }
     }
 
@@ -84,6 +84,18 @@ struct ChatInterfaceView: View {
             .ignoresSafeArea(edges: .bottom)
     }
 
+}
+
+// MARK: - Private Helpers
+
+private extension ChatInterfaceView {
+    @MainActor
+    func bootstrapIfNeeded() {
+        guard hasBootstrapped == false else { return }
+        hasBootstrapped = true
+        chatListService.loadConversationListIfNeeded()
+        chatConversationService.requestHistoryForCurrentConversation(shouldFlush: true)
+    }
 }
 
 private struct ChatConversationDataView: View {
