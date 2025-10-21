@@ -75,6 +75,32 @@
 
 ## Migration Strategy
 
+## Phase 0 audit outcomes
+
+### Realtime and workflow event coverage
+- **Directory lifecycle** – `ChatListService` issues list, rename, and delete requests and tracks the in-flight identifier plus a manual timeout when the realtime agent is connected.【F:Valdis/Core/Services/Assistant/ChatListService.swift†L12-L145】
+- **Conversation orchestration** – `ChatConversationService` reacts to every `Conversation*` realtime event (created, updated, history response, message created/updated/ignored, deleted) and funnels list responses and errors back through the list service to keep both services synchronised.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L307-L446】
+- **Workflow submission path** – Outgoing messages are buffered until `flushBufferedMessages` can call `InferenceWorkflowManaging.submit`, preserving model/params from the active selection context while respecting the realtime connection gate.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L152-L199】【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L212-L383】
+
+### Persistence & side-effect inventory
+- `ChatConversationService` is the single writer for conversations/messages today: it creates placeholder conversations, upserts user messages, imports server DTOs, clears deletion flags, marks activity, and updates per-conversation state through `Storage` repositories.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L96-L520】
+- List retries rely on the service-level timeout task; migrating to TCA will require a clock-driven effect with cancel IDs consistent with our long-running effect policy in `docs/architecture.md` and `docs/codestyle.md`.【F:Valdis/Core/Services/Assistant/ChatListService.swift†L107-L145】【F:docs/architecture.md†L54-L121】【F:docs/codestyle.md†L61-L83】
+
+### UI integration surface
+- SwiftUI renders continue to source state from `ChatListService`/`ChatConversationService` via `@EnvironmentObject` in `ChatInterfaceView` and `ChatListView`; both views refresh realtime data on connection changes and send rename/delete actions directly to the services.【F:Valdis/Features/Chat/ChatInterfaceView.swift†L9-L134】【F:Valdis/Features/Chat/List/ChatListView.swift†L4-L177】
+- Sidebar selection changes immediately call into `ChatConversationService.setConversationId`, so the TCA composition must continue to drive selection in sync with SwiftData queries to avoid flicker when the active conversation disappears.【F:Valdis/Features/Chat/List/ChatListView.swift†L76-L120】【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L70-L150】
+
+### Test & tooling baseline
+- Existing `ValdisTests` targets workflow/setup reducers (for example `LLMSelectionFeatureTests` and `WorkflowRealtimeServerFeatureTests`) and does not exercise chat services, so Phase 3 must introduce fresh `TestStore` suites and an integration harness.【F:ValdisTests/LLMSelectionFeatureTests.swift†L1-L40】【F:ValdisTests/WorkflowRealtimeServerFeatureTests.swift†L1-L40】
+- Observe that realtime behaviour today is validated only through manual QA; capturing parity requires deterministic dependency clients that can replay the events enumerated above.
+
+### Regression hotspots to guard during migration
+- Conversation bootstrap relies on `awaitingConversationCreation` bookkeeping to keep buffered messages until the server echoes a `conversationCreated` event; a reducer-based version must preserve the same queue semantics before deleting placeholders or clearing buffers.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L96-L170】【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L337-L405】
+- History replay gating (`pendingHistoryRequest`, `shouldFlushBufferAfterHistory`) prevents duplicate fetches and ensures buffered messages flush after a backfill, so cancel IDs and effect routing need explicit tests once ported.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L172-L385】
+- Timeout-driven error presentation on the list should remain user-facing, including the retry button path currently wired through `reloadConversationList()` in the SwiftUI view.【F:Valdis/Core/Services/Assistant/ChatListService.swift†L33-L145】【F:Valdis/Features/Chat/List/ChatListView.swift†L36-L176】
+
+These findings complete Phase 0: the migration surface is mapped, dependencies to promote into clients are confirmed, and the absence of automated coverage has been recorded so Phase 3 can prioritise new TCA tests.
+
 ### Phased execution
 
 | Phase | Objective | Key workstreams | Primary modules |
