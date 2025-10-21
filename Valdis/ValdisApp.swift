@@ -24,6 +24,7 @@ struct ValdisApp: App {
     @StateObject private var composerStore: ChatConversationService.ComposerStore
     @StateObject private var chatListService: ChatListService
     @StateObject private var chatConversationService: ChatConversationService
+    @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
     @StateObject private var realtimeAgent: RealtimeAgentStub
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
@@ -178,6 +179,25 @@ struct ValdisApp: App {
             )
             _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
+            let chatRootStore = Store(
+                initialState: ChatRootFeature.State(
+                    conversation: .init(
+                        activeConversationId: settings.activeConversationId
+                    )
+                )
+            ) {
+                ChatRootFeature()
+            } withDependencies: {
+                $0.chatRealtime = .live(agent: realtimeAgent)
+                $0.chatClock = .live()
+                $0.conversations = .live(repo: storage.conversations)
+                $0.messages = .live(repo: storage.messages)
+                $0.chatSettings = .live(settings: settings)
+                $0.chatSelection = .live(selection: selection)
+                $0.chatWorkflow = .live(manager: workflowManager)
+            }
+            _chatRootStore = StateObject(wrappedValue: chatRootStore)
+
             let selectionBootstrapper = SelectionBootstrapper(storage: storage)
             let workflowSessionsClient = WorkflowSessionsClient.live(sessionFactory: sessionFactory)
             let workflowStorageClient = WorkflowStorageClient.live(storage: storage)
@@ -329,6 +349,7 @@ struct ValdisApp: App {
         .environmentObject(setupHealthCheckStore)
         .environmentObject(chatConversationService)
         .environmentObject(chatListService)
+        .environmentObject(chatRootStore)
         .environmentObject(composerStore)
         .environmentObject(selection)
         .environmentObject(capabilitySetupStores)

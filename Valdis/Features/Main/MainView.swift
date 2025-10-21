@@ -13,6 +13,8 @@ struct MainView: View {
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var healthCheckStore: StoreOf<SetupHealthCheckFeature>
+    @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
+    @EnvironmentObject private var featureFlags: FeatureFlags
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isSidebarPresented: Bool = false
@@ -175,7 +177,10 @@ struct MainView: View {
     // MARK: - Computed Properties
 
     private var hasActiveConversation: Bool {
-        chatConversationService.currentConversationId != nil
+        if featureFlags.isChatTCAEnabled {
+            return chatRootStore.conversation.activeConversationId != nil
+        }
+        return chatConversationService.currentConversationId != nil
     }
 
     // MARK: - Helper Methods
@@ -202,7 +207,11 @@ struct MainView: View {
     }
 
     private func startNewChat() {
-        chatConversationService.setConversationId(nil)
+        if featureFlags.isChatTCAEnabled {
+            chatRootStore.send(.conversation(.setActiveConversation(nil)))
+        } else {
+            chatConversationService.setConversationId(nil)
+        }
         #if os(iOS)
             if horizontalSizeClass == .compact {
                 setSidebarPresented(false)
