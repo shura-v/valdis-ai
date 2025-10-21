@@ -36,7 +36,7 @@ final class OllamaProvider: LLMProvider {
     }
 
     private func makeRequest(path: String) -> URLRequest? {
-        guard let url = URL(string: path, relativeTo: URL(string: baseURL)) else { return nil }
+        guard let url = Self.resolveURL(baseURL: baseURL, path: path) else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 5
         req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -65,7 +65,7 @@ final class OllamaProvider: LLMProvider {
         let _baseURL = self.baseURL
         let _bearer = self.bearer
         func _makeRequest(path: String) -> URLRequest? {
-            guard let url = URL(string: path, relativeTo: URL(string: _baseURL)) else { return nil }
+            guard let url = OllamaProvider.resolveURL(baseURL: _baseURL, path: path) else { return nil }
             var req = URLRequest(url: url)
             req.timeoutInterval = 5
             req.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -133,6 +133,32 @@ final class OllamaProvider: LLMProvider {
 }
 
 private struct InferenceTimeoutError: Error {}
+
+// MARK: - URL helpers
+
+private extension OllamaProvider {
+    static func resolveURL(baseURL: String, path: String) -> URL? {
+        guard var url = URL(string: baseURL) else { return nil }
+
+        let trimmedPath = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard trimmedPath.isEmpty == false else { return url }
+
+        let parts = trimmedPath.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let pathComponents = parts.first.map { $0.split(separator: "/").map(String.init) } ?? []
+
+        for component in pathComponents where component.isEmpty == false {
+            url.appendPathComponent(component)
+        }
+
+        guard parts.count == 2, let query = parts.last else {
+            return url
+        }
+
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.percentEncodedQuery = String(query)
+        return components?.url
+    }
+}
 
 extension OllamaProvider: InferenceWorkflowProvider {
     func runInference(
