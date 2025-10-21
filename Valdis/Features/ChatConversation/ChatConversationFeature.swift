@@ -451,16 +451,21 @@ struct ChatConversationFeature {
 
         case .conversationListResponse:
             guard let response = event as? ConversationListResponseEvent else { return .none }
-            return .send(
-                .delegate(
-                    .listResponse(
-                        .init(
-                            requestId: response.request_id,
-                            conversations: response.conversations
+            return .merge([
+                .run { _, _ in
+                    try? await conversations.importConversations(response.conversations)
+                },
+                .send(
+                    .delegate(
+                        .listResponse(
+                            .init(
+                                requestId: response.request_id,
+                                conversations: response.conversations
+                            )
                         )
                     )
                 )
-            )
+            ])
 
         case .conversationHistoryResponse:
             guard let response = event as? ConversationHistoryResponseEvent else { return .none }
