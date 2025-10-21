@@ -57,6 +57,10 @@ This document outlines the follow-up work required to migrate the chat history p
    - Provide tooling to backfill `updatedAt` for legacy rows if necessary.
    - Monitor sync logs to ensure devices converge after the new cursor rolls out.
 
+6. **User interface affordances**
+   - Add a `Sync` entry to the chat setup flow (`SetupStep.sync`) so advanced sync actions are discoverable.
+   - Expose a "Clear sync state" button within the new step that deletes the corresponding JSON cursor file, forcing a full resync on next launch.
+
 ## Open Questions
 
 - Should we version the JSON cursor file structure to support future metadata?
