@@ -10,8 +10,8 @@ import Foundation
 import XCTestDynamicOverlay
 
 struct ChatSettingsClient: Sendable {
-    var activeConversationId: @Sendable () async -> UUID?
-    var setActiveConversationId: @Sendable (_ id: UUID?) async -> Void
+    var activeConversationId: @Sendable () -> UUID?
+    var setActiveConversationId: @Sendable (_ id: UUID?) -> Void
 }
 
 extension ChatSettingsClient {
@@ -30,12 +30,10 @@ extension ChatSettingsClient {
     static func live(settings: AppSettings) -> Self {
         Self(
             activeConversationId: {
-                await MainActor.run { settings.activeConversationId }
+                settings.activeConversationId
             },
             setActiveConversationId: { id in
-                await MainActor.run {
-                    settings.activeConversationId = id
-                }
+                settings.activeConversationId = id
             }
         )
     }

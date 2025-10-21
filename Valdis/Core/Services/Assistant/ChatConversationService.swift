@@ -28,11 +28,9 @@ final class ChatConversationService: ObservableObject {
     @Published private(set) var currentConversationId: UUID? {
         didSet {
             let newValue = currentConversationId
-            Task { [settings] in
-                let stored = await settings.activeConversationId()
-                if stored != newValue {
-                    await settings.setActiveConversationId(newValue)
-                }
+            let stored = settings.activeConversationId()
+            if stored != newValue {
+                settings.setActiveConversationId(newValue)
             }
         }
     }
