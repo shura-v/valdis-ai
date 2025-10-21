@@ -127,7 +127,26 @@ These findings complete Phase 0: the migration surface is mapped, dependencies 
 3. **Implement feature logic incrementally (Phase 3):**
    - Port chat list flows (load/reload/rename/delete) into `ChatListFeature` using new clients while the feature flag keeps UI off. Cover cancellation paths with `TestStore` specs aligned to `docs/architecture.md` guidelines.
  - Port conversation logic (selection, history, buffering, workflow submission, event handling) into `ChatConversationFeature`. Reducers should resolve the active transport façade via the dependency introduced above (e.g. `chatProviderSessions`) so realtime, REST, and offline providers follow the same start/stop lifecycle and cancel IDs outlined in `docs/architecture.md`. Validate behaviour with integration harness while feature flag remains off, adding focused regression tests.
-  - Ensure both chat reducers reuse the façade’s cached sessions so list refreshes and message streams share subscriptions when supported by the provider. Where transports require independent channels, expose that detail from the façade explicitly (e.g. `providerSessions.makeDirectoryStream()` vs `providerSessions.conversationStream(conversationId:)`) so reducers can join without re-negotiating selection or capability leases.
+ - Ensure both chat reducers reuse the façade’s cached sessions so list refreshes and message streams share subscriptions when supported by the provider. Where transports require independent channels, expose that detail from the façade explicitly (e.g. `providerSessions.makeDirectoryStream()` vs `providerSessions.conversationStream(conversationId:)`) so reducers can join without re-negotiating selection or capability leases.
+
+#### Phase 3 breakdown (incremental landing strategy)
+
+To keep the migration reviewable and aligned with the cancellation/testing policies in `docs/architecture.md` and the reducer conventions in `docs/codestyle.md`, split Phase 3 into the following review-sized slices:
+
+- **Phase 3a – Chat list effects + state parity**
+  - Lift `ChatListService` behaviour into `ChatListFeature`, starting with `.onAppear`/`.load` → `.listResponse` wiring and the timeout watchdog. Mirror the existing `pendingConversationListRequestId` semantics by storing the ID in state and scheduling a `Clock`-driven effect cancellable with `CancelID.listRequest` and `CancelID.timeout(id)`.
+  - Port rename/delete intents into reducer actions so tests can assert fire-and-forget send semantics through `ChatWorkflowClient` (or the façade returned from `providerSessions`).
+  - Author `ChatListFeatureTests` that: (a) prove duplicate `.load` cancels the previous effect, (b) validate timeout cancellation on `.agent(.didClose)`/`.reload`, and (c) exercise realtime event reducers with deterministic stubs.
+
+- **Phase 3b – Conversation lifecycle & workflow submission**
+  - Move selection and history orchestration into `ChatConversationFeature`, introducing structured state for `pendingHistory`, `bufferedMessages`, and `awaitingCreation` that mirrors the service flags. Each async path must adopt explicit cancel IDs (`.history(conversationId)`, `.subscription(conversationId)`, `.flush(conversationId)`) to satisfy the lifecycle guarantees documented in `docs/architecture.md`.
+  - Replace direct storage mutations with `ConversationsClient` / `MessagesClient` calls, ensuring reducers keep persistence and workflow interactions testable. Route workflow submission exclusively through `ChatWorkflowClient.providerSessions()` so capability requirements continue to flow through the façade.
+  - Back the migration with `ChatConversationFeatureTests` that step through: conversation creation + acknowledgement, history replay gating, buffered message flush on success/failure, transport disconnect handling, and workflow retry paths.
+
+- **Phase 3c – Shared façade reuse & integration harness**
+  - Compose both reducers under `ChatRootFeature`, injecting shared façade dependencies resolved during Phase 2 so directory + transcript subscriptions reuse the same transport session (or intentionally request separate ones when required by the provider contract).
+  - Add a targeted integration harness in `ValdisTests/Chat/` that spins stores with in-memory dependency clients (clock, storage, realtime façade) and replays cross-feature scenarios: new conversation bootstrap, concurrent list refresh, workflow connectivity requirement updates.
+  - Capture regressions by asserting cancellation on provider change (selection update) and verifying the reducers cleanly tear down subscriptions via `.cancel(id:)` on feature disposal, matching the teardown policy in `docs/architecture.md`.
 
 ### After Phase 1: immediate next steps
 - [x] **Confirm façade availability.** `ChatWorkflowClient` now exposes a `providerSessions` façade that resolves `ChatWorkflowProviderSession` handles for any `InferenceWorkflowTransport`, giving upcoming reducers a single entry point for realtime, REST, or offline dispatching without bypassing the dependency client.【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L80】【F:Valdis/Core/Services/Assistant/WorkflowManager.swift†L4-L86】
