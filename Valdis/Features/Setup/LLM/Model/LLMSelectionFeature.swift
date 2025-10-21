@@ -43,6 +43,10 @@ struct LLMSelectionFeature {
     @Dependency(\.workflowSessions) var workflowSessions
     @Dependency(\.workflowStorage) var workflowStorage
 
+    enum CancelID: Hashable {
+        case llmList(UUID)
+    }
+
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case let .loadInitial(payload):
@@ -222,6 +226,8 @@ struct LLMSelectionFeature {
                     )
                 )
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+            } catch is CancellationError {
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
             } catch {
                 await send(
                     .runtimeEvent(
@@ -234,6 +240,7 @@ struct LLMSelectionFeature {
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
             }
         }
+        .cancellable(id: CancelID.llmList(instanceId), cancelInFlight: true)
     }
 
     private func runSelectModel(

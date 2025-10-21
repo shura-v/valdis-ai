@@ -37,7 +37,7 @@ struct WorkflowRealtimeServerFeature {
     private var realtimeServerWorkflow
 
     enum CancelID: Hashable {
-        case request(UUID)
+        case server(UUID)
     }
 
     var body: some ReducerOf<Self> {
@@ -129,6 +129,6 @@ struct WorkflowRealtimeServerFeature {
             }
             await send(.workflowFinished(instanceId))
         }
-        .cancellable(id: CancelID.request(instanceId), cancelInFlight: true)
+        .cancellable(id: CancelID.server(instanceId), cancelInFlight: true)
     }
 }

@@ -133,6 +133,10 @@ struct TTSSelectionFeature {
     @Dependency(\.workflowStorage) var workflowStorage
     @Dependency(\.appleTTSVoices) var appleTTSVoices
 
+    enum CancelID: Hashable {
+        case ttsVoices(UUID)
+    }
+
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case .loadInitial(let payload):
@@ -337,6 +341,8 @@ extension TTSSelectionFeature {
                     )
                 )
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+            } catch is CancellationError {
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
             } catch {
                 await send(
                     .runtimeEvent(
@@ -349,6 +355,7 @@ extension TTSSelectionFeature {
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
             }
         }
+        .cancellable(id: CancelID.ttsVoices(instanceId), cancelInFlight: true)
     }
 
     private func runSelectLanguage(

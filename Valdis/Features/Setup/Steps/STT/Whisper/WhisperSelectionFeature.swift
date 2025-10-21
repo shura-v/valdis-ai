@@ -60,6 +60,11 @@ struct WhisperSelectionFeature {
     @Dependency(\.workflowSessions) var workflowSessions
     @Dependency(\.workflowStorage) var workflowStorage
 
+    enum CancelID: Hashable {
+        case sttProbe(UUID)
+        case sttDownload(UUID, String)
+    }
+
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case .loadInitial(let payload):
@@ -290,6 +295,8 @@ struct WhisperSelectionFeature {
                     )
                 )
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+            } catch is CancellationError {
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
             } catch {
                 await send(
                     .runtimeEvent(
@@ -302,6 +309,7 @@ struct WhisperSelectionFeature {
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
             }
         }
+        .cancellable(id: CancelID.sttProbe(instanceId), cancelInFlight: true)
     }
 
     private func runApplySelection(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
@@ -428,6 +436,7 @@ struct WhisperSelectionFeature {
                 await send(.runtimeEvent(.sttDownloadCancelled(instanceId: instanceId)))
             }
         }
+        .cancellable(id: CancelID.sttDownload(instanceId, modelId), cancelInFlight: true)
     }
 
     private func runDelete(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
