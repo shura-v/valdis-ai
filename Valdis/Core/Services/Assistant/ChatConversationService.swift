@@ -27,22 +27,24 @@ final class ChatConversationService: ObservableObject {
     @Published private(set) var state: State = .idle
     @Published private(set) var currentConversationId: UUID? {
         didSet {
-            if settings.activeConversationId != currentConversationId {
-                settings.activeConversationId = currentConversationId
+            let newValue = currentConversationId
+            Task { [settings] in
+                let stored = await settings.activeConversationId()
+                if stored != newValue {
+                    await settings.setActiveConversationId(newValue)
+                }
             }
         }
     }
 
-    private let agent: any RealtimeAgentProtocol
-    private let storage: Storage
+    private let realtime: ChatRealtimeClient
+    private let conversations: ConversationsClient
+    private let messages: MessagesClient
     private let chatListService: ChatListService
-    private let selection: SelectionContext
-    private let settings: AppSettings
+    private let selection: ChatSelectionClient
+    private let settings: ChatSettingsClient
+    private let workflow: ChatWorkflowClient
     private let log: Logger
-    private let workflowManager: InferenceWorkflowManaging
-
-    private var conversationRepo: ConversationRepo { storage.conversations }
-    private var messageRepo: MessageRepo { storage.messages }
 
     private var hasRequestedPrimarySync = false
     private var pendingHistoryRequest: PendingHistoryRequest?
@@ -52,21 +54,45 @@ final class ChatConversationService: ObservableObject {
     private var awaitingConversationCreation: Set<UUID> = []
 
     init(
-        agent: any RealtimeAgentProtocol,
+        realtime: ChatRealtimeClient,
+        conversations: ConversationsClient,
+        messages: MessagesClient,
+        settings: ChatSettingsClient,
+        chatListService: ChatListService,
+        selection: ChatSelectionClient,
+        workflow: ChatWorkflowClient,
+        initialConversationId: UUID?,
+        logger: Logger = Logger(label: "ChatConversationService")
+    ) {
+        self.realtime = realtime
+        self.conversations = conversations
+        self.messages = messages
+        self.settings = settings
+        self.chatListService = chatListService
+        self.selection = selection
+        self.workflow = workflow
+        self.log = logger
+        self.currentConversationId = initialConversationId
+    }
+
+    convenience init(
+        agent: some RealtimeAgentProtocol,
         storage: Storage,
         settings: AppSettings,
         chatListService: ChatListService,
         selection: SelectionContext,
         workflowManager: InferenceWorkflowManaging
     ) {
-        self.agent = agent
-        self.storage = storage
-        self.settings = settings
-        self.chatListService = chatListService
-        self.selection = selection
-        self.log = Logger(label: "ChatConversationService")
-        self.currentConversationId = settings.activeConversationId
-        self.workflowManager = workflowManager
+        self.init(
+            realtime: .live(agent: agent),
+            conversations: .live(repo: storage.conversations),
+            messages: .live(repo: storage.messages),
+            settings: .live(settings: settings),
+            chatListService: chatListService,
+            selection: .live(selection: selection),
+            workflow: .live(manager: workflowManager),
+            initialConversationId: settings.activeConversationId
+        )
     }
 
     func setConversationId(_ id: UUID?) {
@@ -107,11 +133,11 @@ final class ChatConversationService: ObservableObject {
         if targetConversationId == nil {
             let newConversationId = UUID()
             do {
-                try await conversationRepo.create(
-                    id: newConversationId,
-                    title: nil,
-                    createdAt: now,
-                    state: .sending
+                try await conversations.createWithId(
+                    newConversationId,
+                    nil,
+                    now,
+                    .sending
                 )
                 currentConversationId = newConversationId
                 targetConversationId = newConversationId
@@ -137,7 +163,7 @@ final class ChatConversationService: ObservableObject {
         )
 
         do {
-            try await messageRepo.upsert(snapshot)
+            try await messages.upsert(snapshot)
         } catch {
             log.error("Failed to persist user message \(snapshot.id): \(String(describing: error))")
         }
@@ -153,8 +179,8 @@ final class ChatConversationService: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
 
-            let requiresConnection = await self.workflowManager.requiresConnection()
-            let isConnected = await MainActor.run { self.agent.connectionState == .connected }
+            let requiresConnection = await self.workflow.requiresConnection()
+            let isConnected = await MainActor.run { self.realtime.connectionState() == .connected }
 
             if requiresConnection && isConnected == false {
                 return
@@ -170,7 +196,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     func requestHistoryForCurrentConversation(shouldFlush: Bool) {
-        guard agent.connectionState == .connected else {
+        guard realtime.connectionState() == .connected else {
             if shouldFlush {
                 flushBufferedMessages()
             }
@@ -206,7 +232,7 @@ final class ChatConversationService: ObservableObject {
             conversation_id: conversationId,
             since_seq: seq
         )
-        agent.send(event: event)
+        realtime.send(event)
     }
 
     private func storeBufferedMessage(_ message: ProviderResponseCreateEvent.Message, conversationId: UUID) {
@@ -219,32 +245,33 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func sendConversationCreate(conversationId: UUID) {
-        guard agent.connectionState == .connected else { return }
+        guard realtime.connectionState() == .connected else { return }
         let event = ConversationCreateEvent(conversation_id: conversationId)
-        agent.send(event: event)
+        realtime.send(event)
     }
 
     private func flushBufferedMessages(forcingConversations forcedConversationIds: [UUID] = []) {
         Task { [weak self] in
             guard let self else { return }
 
-            let requiresConnection = await self.workflowManager.requiresConnection()
-            let isConnected = await MainActor.run { self.agent.connectionState == .connected }
+            let requiresConnection = await self.workflow.requiresConnection()
+            let isConnected = await MainActor.run { self.realtime.connectionState() == .connected }
 
             if requiresConnection && isConnected == false {
                 return
             }
 
-            let events: [ProviderResponseCreateEvent] = await MainActor.run { [self] in
+            let selectionSnapshot = await self.selection.llmSelection()
+
+            let events: [ProviderResponseCreateEvent] = await MainActor.run { [self, selectionSnapshot] in
                 var grouped = Dictionary(grouping: self.outgoingMessageBuffer.values, by: { $0.conversationId })
                 for conversationId in forcedConversationIds where grouped[conversationId] == nil {
                     grouped[conversationId] = []
                 }
 
                 var pendingEvents: [ProviderResponseCreateEvent] = []
-                let snapshot = self.selection.llm
-                let model = snapshot?.resourceID ?? ""
-                let params = snapshot?.params
+                let model = selectionSnapshot?.resourceID ?? ""
+                let params = selectionSnapshot?.params
 
                 for (conversationId, bufferedMessages) in grouped {
                     if self.awaitingConversationCreation.contains(conversationId) {
@@ -270,7 +297,7 @@ final class ChatConversationService: ObservableObject {
             }
 
             for event in events {
-                await self.workflowManager.submit(event: event)
+                await self.workflow.submit(event)
             }
         }
     }
@@ -294,9 +321,9 @@ final class ChatConversationService: ObservableObject {
                 .map { $0.payload.id }
         )
         do {
-            return try await messageRepo.highestAcknowledgedSequence(
-                conversationId: conversationId,
-                excluding: pendingIds
+            return try await messages.highestAcknowledgedSequence(
+                conversationId,
+                pendingIds
             )
         } catch {
             log.error("Failed to fetch highest acknowledged sequence for \(conversationId): \(String(describing: error))")
@@ -305,7 +332,7 @@ final class ChatConversationService: ObservableObject {
     }
 
     func handleAgentOpened() {
-        guard agent.connectionState == .connected else { return }
+        guard realtime.connectionState() == .connected else { return }
         for conversationId in awaitingConversationCreation {
             sendConversationCreate(conversationId: conversationId)
         }
@@ -331,7 +358,7 @@ final class ChatConversationService: ObservableObject {
             conversation_id: conversationId,
             after_seq: after
         )
-        agent.send(event: event)
+        realtime.send(event)
     }
 
     func handleAgentEvent(_ event: RealtimeEvent) {
@@ -459,7 +486,7 @@ final class ChatConversationService: ObservableObject {
         guard let conversationId = currentConversationId else { return }
 
         do {
-            if let isDeleted = try await conversationRepo.deletionState(for: conversationId) {
+            if let isDeleted = try await conversations.deletionState(conversationId) {
                 if isDeleted {
                     log.warning(
                         "Active conversation was deleted; clearing selection",
@@ -498,10 +525,9 @@ final class ChatConversationService: ObservableObject {
 
     private func persistConversations(_ dtos: [ConversationDTO]) {
         guard dtos.isEmpty == false else { return }
-        Task(priority: .utility) { [storage, log, dtos] in
-            let conversationRepo = storage.conversations
+        Task(priority: .utility) { [conversations, log, dtos] in
             do {
-                try await conversationRepo.importConversations(dtos)
+                try await conversations.importConversations(dtos)
             } catch {
                 log.error("Failed to import conversations: \(String(describing: error))")
             }
@@ -510,10 +536,9 @@ final class ChatConversationService: ObservableObject {
 
     private func persistMessages(_ dtos: [MessageDTO]) {
         guard dtos.isEmpty == false else { return }
-        Task(priority: .utility) { [storage, log, dtos] in
-            let messageRepo = storage.messages
+        Task(priority: .utility) { [messages, log, dtos] in
             do {
-                try await messageRepo.importMessages(dtos)
+                try await messages.importMessages(dtos)
             } catch {
                 log.error("Failed to import messages: \(String(describing: error))")
             }
@@ -521,10 +546,9 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func deleteConversationData(_ id: UUID) {
-        Task(priority: .utility) { [storage, log, id] in
-            let conversationRepo = storage.conversations
+        Task(priority: .utility) { [conversations, log, id] in
             do {
-                _ = try await conversationRepo.delete(id)
+                _ = try await conversations.delete(id)
             } catch {
                 log.error("Failed to soft-delete conversation \(id): \(String(describing: error))")
             }
@@ -533,10 +557,9 @@ final class ChatConversationService: ObservableObject {
 
     private func allowPersistence(for ids: [UUID]) {
         guard ids.isEmpty == false else { return }
-        Task(priority: .utility) { [storage, log, ids] in
-            let conversationRepo = storage.conversations
+        Task(priority: .utility) { [conversations, log, ids] in
             do {
-                try await conversationRepo.setDeletionState(false, for: ids)
+                try await conversations.setDeletionState(false, ids)
             } catch {
                 log.error("Failed to clear deletion state for conversations \(ids): \(String(describing: error))")
             }
@@ -544,10 +567,9 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func markActivity(conversationId: UUID, at date: Date) {
-        Task(priority: .utility) { [storage, log, conversationId, date] in
-            let conversationRepo = storage.conversations
+        Task(priority: .utility) { [conversations, log, conversationId, date] in
             do {
-                try await conversationRepo.markActivity(conversationId: conversationId, at: date)
+                try await conversations.markActivity(conversationId, date)
             } catch {
                 log.error("Failed to mark activity for conversation \(conversationId): \(String(describing: error))")
             }
@@ -555,10 +577,9 @@ final class ChatConversationService: ObservableObject {
     }
 
     private func updateConversationState(conversationId: UUID, state: ConversationState) {
-        Task(priority: .utility) { [storage, log, conversationId, state] in
-            let conversationRepo = storage.conversations
+        Task(priority: .utility) { [conversations, log, conversationId, state] in
             do {
-                try await conversationRepo.updateState(conversationId: conversationId, state: state)
+                try await conversations.updateState(conversationId, state)
             } catch {
                 log.error("Failed to update state for conversation \(conversationId): \(String(describing: error))")
             }
