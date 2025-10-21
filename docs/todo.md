@@ -29,9 +29,9 @@ guard let provider = try? makeLLMProvider(for: inst) else { return nil }
   - [ ] Extend `ChatConversationFeatureTests` to validate creation acknowledgement, history replay gating, buffered flush
         after history, disconnect recovery, and workflow retry semantics.
 - **Phase 3c – Shared façade reuse & integration harness**
-  - [ ] Compose `ChatRootFeature` to inject shared façade dependencies so list + conversation reducers reuse negotiated
+  - [x] Compose `ChatRootFeature` to inject shared façade dependencies so list + conversation reducers reuse negotiated
         sessions when possible.
-  - [ ] Build an integration harness in `ValdisTests/Chat/` with in-memory clients that replay bootstrap, concurrent refresh,
+  - [x] Build an integration harness in `ValdisTests/Chat/` with in-memory clients that replay bootstrap, concurrent refresh,
         and workflow connectivity scenarios.
-  - [ ] Assert provider-switch cancellation and teardown behaviour to enforce the lifecycle rules from `docs/architecture.md`.
+  - [x] Assert provider-switch cancellation and teardown behaviour to enforce the lifecycle rules from `docs/architecture.md`.
 
