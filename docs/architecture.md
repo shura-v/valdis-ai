@@ -51,6 +51,75 @@ connections, or download resources. Because the sessions are still actors, they
 preserve transport ordering and reuse while keeping TCA reducers free of transport
 state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
 
+## Long-running effects & CancelID policy
+
+The reducers that orchestrate providers and local processes routinely spin up
+async tasks that can overlap—model listings, download streams, realtime server
+subscriptions, and so on. Every long-running effect must therefore participate in
+an explicit cancellation policy so duplicate `.start` calls, repeated refreshes,
+or navigation-driven re-subscriptions do not leak work.
+
+- **Always provide a `CancelID`.** Tasks that can be triggered multiple times
+  must call `.cancellable(id:cancelInFlight:)` with a domain-scoped enum value and
+  `cancelInFlight: true` when the new run should replace the old one.
+- **Name by domain.** Use semantic cases like `.server`, `.ws`, `.llmList`,
+  `.ttsDownload(modelId)`, or `.sttProbe(providerId)` to describe both the area of
+  the app and why the work can overlap.
+- **Lifecycle mirroring.** Stream subscriptions started from `.onAppear`,
+  `.task(id:)`, or dedicated subscribe actions must be cancelled in the matching
+  `.onDisappear`, `.cancel`, or parameter-change branch.
+- **Singleton process guards.** Even when a feature only wants one active
+  subscription for the entire app, continue to use a `CancelID` and maintain an
+  `isSubscribed` flag (or similar) so the reducer can enforce the singleton
+  contract and still participate in cancellation testing.
+
+Template:
+
+```swift
+enum CancelID: Hashable {
+  case server, ws, llmList
+  case ttsDownload(ModelID)
+}
+
+case .start:
+  state.status = .connecting
+  return .run { send, deps in
+    try await deps.serverRunner.start()
+    for await event in deps.ws.events() {
+      await send(._wsEvent(event))
+    }
+  }
+  .cancellable(id: CancelID.ws, cancelInFlight: true)
+
+case .stop:
+  state.status = .idle
+  return .merge(
+    .cancel(id: CancelID.ws),
+    .run { _, deps in await deps.serverRunner.stop() }
+  )
+
+case .listRequested:
+  state.isLoading = true
+  return .run { send, deps in
+    let session = try await deps.sessions.llm()
+    await send(.listResponse(try await session.listModels()))
+  }
+  .cancellable(id: CancelID.llmList, cancelInFlight: true)
+```
+
+Anti-patterns:
+
+- ❌ Launching a subscription without a `CancelID`, which causes duplicate
+  listeners and leaks.
+- ❌ Accessing `state` from inside an effect; capture the necessary snapshot
+  before starting async work to avoid concurrent mutations.
+- ❌ Decorating IO-heavy dependencies with `@MainActor`. Restrict main actor work
+  to UI-facing code and coordinators.
+
+Tests should assert that re-issuing `.start` cancels the previous subscription,
+that `.stop` triggers `.cancel(id:)` and stops delivering events, and that
+parameter changes tear down the old `CancelID` before starting the new one.
+
 ## Realtime server lifecycle
 
 `RealtimeServerConnectorCoordinator` now depends on `RealtimeServerWorkflowClient`
