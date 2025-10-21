@@ -3,6 +3,8 @@ import Foundation
 protocol InferenceWorkflowManaging: Sendable {
     func submit(event: ProviderResponseCreateEvent) async
     func requiresConnection() async -> Bool
+    func session(for transport: InferenceWorkflowTransport) async -> ChatWorkflowProviderSession
+    func preferredTransport() async -> InferenceWorkflowTransport
 }
 
 enum InferenceWorkflowTransport: Equatable {
@@ -35,14 +37,14 @@ actor InferenceWorkflowManager: InferenceWorkflowManaging {
     }
 
     func submit(event: ProviderResponseCreateEvent) async {
-        let transport = await resolveTransport()
-        let dispatcher = dispatcher(for: transport)
+        let requestedTransport = await resolveTransport()
+        let (resolvedTransport, dispatcher) = dispatcher(for: requestedTransport)
 
-        if lastResolvedTransport != transport {
-            lastResolvedTransport = transport
+        if lastResolvedTransport != resolvedTransport {
+            lastResolvedTransport = resolvedTransport
             if let onTransportChange {
                 await MainActor.run {
-                    onTransportChange(transport)
+                    onTransportChange(resolvedTransport)
                 }
             }
         }
@@ -52,22 +54,37 @@ actor InferenceWorkflowManager: InferenceWorkflowManaging {
 
     func requiresConnection() async -> Bool {
         let transport = await resolveTransport()
-        let dispatcher = dispatcher(for: transport)
+        let (_, dispatcher) = dispatcher(for: transport)
         return dispatcher.requiresConnection
     }
 
-    private func dispatcher(for transport: InferenceWorkflowTransport) -> ProviderResponseDispatching {
+    func preferredTransport() async -> InferenceWorkflowTransport {
+        await resolveTransport()
+    }
+
+    func session(for transport: InferenceWorkflowTransport) async -> ChatWorkflowProviderSession {
+        let (resolvedTransport, dispatcher) = dispatcher(for: transport)
+        return ChatWorkflowProviderSession(
+            transport: resolvedTransport,
+            requiresConnection: dispatcher.requiresConnection,
+            submit: { event in
+                await dispatcher.submit(event: event)
+            }
+        )
+    }
+
+    private func dispatcher(for transport: InferenceWorkflowTransport) -> (InferenceWorkflowTransport, ProviderResponseDispatching) {
         switch transport {
         case .realtime:
             if let cachedRealtime {
-                return cachedRealtime
+                return (.realtime, cachedRealtime)
             }
             let dispatcher = realtimeFactory()
             cachedRealtime = dispatcher
-            return dispatcher
+            return (.realtime, dispatcher)
         case .local:
             if let cachedLocal {
-                return cachedLocal
+                return (.local, cachedLocal)
             }
             guard let localFactory else {
                 // Fallback to realtime if local factory is unavailable.
@@ -75,7 +92,7 @@ actor InferenceWorkflowManager: InferenceWorkflowManaging {
             }
             let dispatcher = localFactory()
             cachedLocal = dispatcher
-            return dispatcher
+            return (.local, dispatcher)
         }
     }
 

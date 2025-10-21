@@ -28,6 +28,7 @@ struct ValdisApp: App {
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
+    @StateObject private var featureFlags: FeatureFlags
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @StateObject private var llmSetupStore: StoreOf<CapabilitySetupFeature>
     @StateObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
@@ -192,6 +193,8 @@ struct ValdisApp: App {
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
 
+            _featureFlags = StateObject(wrappedValue: FeatureFlags())
+
             let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {
                 CapabilitySelectionFeature()
             } withDependencies: {
@@ -334,5 +337,6 @@ struct ValdisApp: App {
         .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)
         .environmentObject(setupPresentation)
+        .environmentObject(featureFlags)
     }
 }
