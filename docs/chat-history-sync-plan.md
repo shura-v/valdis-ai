@@ -1,0 +1,64 @@
+# Chat History Synchronization Plan
+
+This document outlines the follow-up work required to migrate the chat history pipeline away from the global `seq` counter and toward `updatedAt`-first ordering with a device-local sync cursor. The migration removes the need for resequencing logic while preserving deterministic ordering between user and assistant messages.
+
+## Goals
+
+- Replace `seq`-driven ordering with a primary sort on `updatedAt`, retaining `seq ∈ {0,1}` as a tie breaker for messages that share the same timestamp.
+- Persist a device-specific `lastSyncTimestamp` outside of SwiftData so offline edits do not advance the remote sync cursor.
+- Eliminate resequencing and gap-repair code paths that previously handled out-of-order `seq` values.
+
+## Key Decisions
+
+1. **Message ordering**
+   - Persist `seq` strictly as `0` for user messages and `1` for assistant messages.
+   - Sort fetch descriptors and UI collections by `updatedAt` ascending, then by `seq`.
+   - Ensure `updatedAt` is refreshed on every edit so SwiftData reflects the most recent mutation.
+
+2. **Sync cursor storage**
+   - Introduce a JSON payload under `Application Support/sync/conversations/<conversation-id>.json`.
+   - Store a single field `lastSyncTimestamp` representing the most recent server-confirmed update.
+   - Update the JSON file only after successful server syncs; never mutate it in response to offline edits.
+
+3. **Repository and service adjustments**
+   - Remove `nextSequence`, resequencing, and gap-detection helpers from `MessageRepo`.
+   - When inserting messages, derive `seq` from the role (`.user` → `0`, `.assistant` → `1`).
+   - Update `ChatConversationService` to request history using the persisted `lastSyncTimestamp` cursor and to refresh `updatedAt` timestamps on local edits.
+
+4. **Server contract review**
+   - Audit endpoints that currently expect `since_seq` and introduce `since_timestamp` or equivalent.
+   - Confirm that server responses are sorted by `updatedAt` and include the authoritative timestamp values.
+   - Define migration steps so both cursors can coexist during rollout, preventing clients that still use `seq` from regressing.
+
+## Work Breakdown
+
+1. **Data model adjustments**
+   - Clamp all message creation/update paths to write `seq` as `0` or `1`.
+   - Add tests that verify sorting stability when multiple messages share the same `updatedAt`.
+
+2. **Persistence layer**
+   - Refactor `MessageRepo` fetch descriptors to order by `updatedAt`, then `seq`.
+   - Delete resequencing logic and related unit tests.
+   - Ensure history export/import paths no longer assume globally increasing `seq` values.
+
+3. **Sync cursor persistence**
+   - Implement a small helper responsible for reading/writing the JSON cursor file per conversation.
+   - Integrate the helper into `ChatConversationService` so it updates the cursor only after syncing remote changes.
+   - Handle missing files by treating the cursor as `Date.distantPast`.
+
+4. **Service and networking updates**
+   - Update history-fetch requests to send the JSON cursor (`lastSyncTimestamp`).
+   - Translate server responses into local updates, refreshing `updatedAt` and writing the new cursor on success.
+   - Remove `seq` parameters from WebSocket subscriptions once the server accepts timestamp-based cursors.
+
+5. **Migration and rollout**
+   - Ship a phased migration that writes both `seq` and `updatedAt` for compatibility.
+   - Provide tooling to backfill `updatedAt` for legacy rows if necessary.
+   - Monitor sync logs to ensure devices converge after the new cursor rolls out.
+
+## Open Questions
+
+- Should we version the JSON cursor file structure to support future metadata?
+- Do we need a conflict-resolution policy when two devices edit the same message before syncing?
+- What telemetry is required to detect stalled cursors or repeated sync failures?
+
