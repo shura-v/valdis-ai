@@ -395,6 +395,11 @@ struct ChatConversationFeature {
             var effects: [Effect<Action>] = []
             if let dto = created.conversation {
                 effects.append(
+                    .run { _, _ in
+                        try? await conversations.importConversations([dto])
+                    }
+                )
+                effects.append(
                     .send(
                         .delegate(
                             .conversationEvent(.created(ChatListFeature.ConversationSummary(dto)))
@@ -428,11 +433,16 @@ struct ChatConversationFeature {
 
         case .conversationUpdated:
             guard let updated = event as? ConversationUpdatedEvent else { return .none }
-            return .send(
-                .delegate(
-                    .conversationEvent(.updated(ChatListFeature.ConversationSummary(updated.conversation)))
+            return .merge([
+                .run { _, _ in
+                    try? await conversations.importConversations([updated.conversation])
+                },
+                .send(
+                    .delegate(
+                        .conversationEvent(.updated(ChatListFeature.ConversationSummary(updated.conversation)))
+                    )
                 )
-            )
+            ])
 
         case .conversationDeleted:
             guard let deleted = event as? ConversationDeletedEvent else { return .none }
@@ -443,11 +453,17 @@ struct ChatConversationFeature {
                 state.mode = .idle
                 chatSettings.setActiveConversationId(nil)
             }
-            return .send(
-                .delegate(
-                    .conversationEvent(.deleted(deleted.conversation_id))
+            return .merge([
+                .run { _, _ in
+                    try? await conversations.setDeletionState(true, [deleted.conversation_id])
+                    try? await messages.deleteConversation(deleted.conversation_id)
+                },
+                .send(
+                    .delegate(
+                        .conversationEvent(.deleted(deleted.conversation_id))
+                    )
                 )
-            )
+            ])
 
         case .conversationListResponse:
             guard let response = event as? ConversationListResponseEvent else { return .none }
