@@ -17,8 +17,9 @@ This document outlines the follow-up work required to migrate the chat history p
    - Ensure `updatedAt` is refreshed on every edit so SwiftData reflects the most recent mutation for conversation recency.
 
 2. **Sync cursor storage**
-   - Introduce a single JSON payload under `Application Support/sync/state.json` with the shape `{ "version": <Int>, "sync": { "conversations": { <conversation-id>: { "lastSyncTimestamp": <ISO8601 string> } } } }`.
+   - Introduce a single JSON payload under `Application Support/sync/state.json` with the shape `{ "version": <Int>, "sync": { "conversations": { <conversation-id>: { "lastSyncTimestamp": <ISO8601 string>, "lastMessageID": <String> } } } }`.
    - Track each conversation's cursor inside the shared `conversations` map so all device-local sync metadata lives in one file.
+   - Advance the cursor using the lexicographically greatest `(updatedAt, messageID)` pair from the response so ties on `updatedAt` cannot drop later inserts that reuse the same timestamp.
    - Update the JSON file only after successful server syncs; never mutate it in response to offline edits.
 
 3. **Repository and service adjustments**
@@ -43,13 +44,14 @@ This document outlines the follow-up work required to migrate the chat history p
    - Ensure history export/import paths no longer assume globally increasing `seq` values.
 
 3. **Sync cursor persistence**
-   - Implement a helper that loads and saves the shared JSON cursor file, exposing typed accessors for `sync.conversations[conversationId].lastSyncTimestamp`.
+   - Implement a helper that loads and saves the shared JSON cursor file, exposing typed accessors for both `lastSyncTimestamp` and `lastMessageID` stored under `sync.conversations[conversationId]`.
    - Integrate the helper into `ChatConversationService` so it updates individual conversation entries only after syncing remote changes.
-   - Handle missing files or absent conversation keys by treating the cursor as `Date.distantPast` and creating the JSON structure on demand.
+   - Handle missing files or absent conversation keys by treating the cursor as `(Date.distantPast, messageID: nil)` and creating the JSON structure on demand.
 
 4. **Service and networking updates**
-   - Update history-fetch requests to send the JSON cursor (`lastSyncTimestamp`).
+   - Update history-fetch requests to send both `lastSyncTimestamp` and `lastMessageID` (or equivalent secondary key) so the server can resume from an exact `(timestamp, id)` cursor.
    - Translate server responses into local updates, refreshing `updatedAt` and writing the new cursor on success.
+   - When receiving messages, deduplicate items whose `(updatedAt, id)` precedes or matches the stored cursor to protect against duplicate deliveries.
    - Remove `seq` parameters from WebSocket subscriptions once the server accepts timestamp-based cursors.
 
 5. **Migration and rollout**
