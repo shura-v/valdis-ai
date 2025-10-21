@@ -152,3 +152,19 @@ services while conforming to TCA's dependency model. The live implementations
 bridge to `RealtimeAgentProtocol`, SwiftData repositories, `AppSettings`,
 `SelectionContext`, and `InferenceWorkflowManaging` so future reducers can share
 the same transport and persistence logic via `DependencyValues`. 【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
+
+### Provider session façade reuse
+
+`ChatRootFeature` resolves the active provider through `ChatSelectionClient` and
+then requests a transport-aware façade (for example,
+`ChatWorkflowClient.providerSessions(for:)`). The façade caches any session
+handles the provider exposes—such as realtime directory streams, conversation
+history channels, or offline polling contexts—so downstream reducers reuse the
+existing handshake rather than negotiating their own. Both `ChatListFeature` and
+`ChatConversationFeature` read the façade from dependencies, allowing them to
+share subscriptions while still observing the cancellation and lifecycle rules
+defined earlier in this document. When a transport demands separate channels,
+the façade should vend typed factory methods (e.g.
+`makeDirectoryStream()` / `conversationStream(conversationId:)`) while carrying
+the capability lease state needed to keep reconnect logic consistent with the
+rest of the capability-session guidance.
