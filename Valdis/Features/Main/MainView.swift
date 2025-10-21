@@ -178,7 +178,9 @@ struct MainView: View {
 
     private var hasActiveConversation: Bool {
         if featureFlags.isChatTCAEnabled {
-            return chatRootStore.conversation.activeConversationId != nil
+            return chatRootStore.withState { state in
+                state.conversation.activeConversationId != nil
+            }
         }
         return chatConversationService.currentConversationId != nil
     }

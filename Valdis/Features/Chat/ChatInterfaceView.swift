@@ -125,13 +125,15 @@ private struct ChatInterfaceTCARenderer: View {
 
     private var textInteractionView: some View {
         let conversationStore = store.scope(state: \.conversation, action: \.conversation)
+        let activeConversationId = conversationStore.withState(\.activeConversationId)
 
         return VStack(spacing: 0) {
-            if let conversationId = conversationStore.activeConversationId {
+            if let conversationId = activeConversationId {
+                let mode = conversationStore.withState(\.mode)
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
                         conversationId: conversationId,
-                        mode: conversationStore.mode,
+                        mode: mode,
                         availableWidth: geometry.size.width,
                         availableHeight: geometry.size.height,
                         onRetry: { conversationStore.send(.retryActiveInference) }
@@ -177,15 +179,22 @@ private struct ChatComposerTCARenderer: View {
 
     private var draftBinding: Binding<String> {
         Binding(
-            get: { composerStore.draft(for: store.activeConversationId) },
-            set: { composerStore.setDraft($0, for: store.activeConversationId) }
+            get: {
+                let activeConversationId = store.withState(\.activeConversationId)
+                return composerStore.draft(for: activeConversationId)
+            },
+            set: {
+                let activeConversationId = store.withState(\.activeConversationId)
+                composerStore.setDraft($0, for: activeConversationId)
+            }
         )
     }
 
     private func sendMessage() {
         let message = draftBinding.wrappedValue
         store.send(.sendText(message))
-        composerStore.clearDraft(for: store.activeConversationId)
+        let activeConversationId = store.withState(\.activeConversationId)
+        composerStore.clearDraft(for: activeConversationId)
     }
 }
 

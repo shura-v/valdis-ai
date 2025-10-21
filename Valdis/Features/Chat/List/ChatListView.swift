@@ -220,7 +220,7 @@ private struct ChatListTCARenderer: View {
 
         Group {
             if conversations.isEmpty {
-                loadingView(status: listStore.status, listStore: listStore)
+                loadingView(listStore: listStore)
             } else {
                 listView(
                     conversations: conversations,
@@ -254,9 +254,10 @@ private struct ChatListTCARenderer: View {
 
     @ViewBuilder
     private func loadingView(
-        status: ChatListFeature.State.Status,
         listStore: StoreOf<ChatListFeature>
     ) -> some View {
+        let status = listStore.withState(\.status)
+
         VStack(alignment: .center, spacing: 8) {
             switch status {
             case .loading:
@@ -277,6 +278,8 @@ private struct ChatListTCARenderer: View {
         listStore: StoreOf<ChatListFeature>,
         conversationStore: StoreOf<ChatConversationFeature>
     ) -> some View {
+        let status = listStore.withState(\.status)
+
         List(selection: $selection) {
             ForEach(conversations, id: \.id) { conversation in
                 ChatListRow(
@@ -306,10 +309,11 @@ private struct ChatListTCARenderer: View {
             .listStyle(.plain)
         #endif
             .onAppear {
-                selection = conversationStore.activeConversationId
+                selection = conversationStore.withState(\.activeConversationId)
             }
             .onChange(of: selection) { _, newValue in
-                guard newValue != conversationStore.activeConversationId else { return }
+                let activeConversationId = conversationStore.withState(\.activeConversationId)
+                guard newValue != activeConversationId else { return }
                 conversationStore.send(.setActiveConversation(newValue))
                 #if os(iOS)
                     if newValue != nil {
@@ -317,13 +321,17 @@ private struct ChatListTCARenderer: View {
                     }
                 #endif
             }
-            .onChange(of: conversationStore.activeConversationId) { _, newValue in
+            .onReceive(
+                conversationStore.publisher
+                    .map(\.activeConversationId)
+                    .removeDuplicates()
+            ) { newValue in
                 if selection != newValue {
                     selection = newValue
                 }
             }
             .overlay(alignment: .top) {
-                if shouldShowLoadingOverlay(status: listStore.status) {
+                if shouldShowLoadingOverlay(status: status) {
                     ProgressView()
                         .progressViewStyle(.circular)
                         .padding(.top, 8)
