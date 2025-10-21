@@ -323,6 +323,13 @@ struct ChatConversationFeature {
                 var effects: [Effect<Action>] = []
                 for (conversationId, messages) in groups {
                     guard state.awaitingConversationCreation.contains(conversationId) == false else { continue }
+                    if state.pendingHistory?.conversationId == conversationId {
+                        continue
+                    }
+                    if state.shouldFlushBufferAfterHistory,
+                       state.activeConversationId == conversationId {
+                        continue
+                    }
                     let sorted = messages.sorted(by: { $0.order < $1.order })
                     guard sorted.isEmpty == false else { continue }
                     effects.append(
