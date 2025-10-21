@@ -74,22 +74,41 @@
 - Use `@Reducer` annotations, align with `docs/codestyle.md` TCA conventions (scoped stores, `@ObservableState`, `@CasePathable`).
 
 ## Migration Strategy
-1. **Introduce dependency clients:**
+
+### Phased execution
+
+| Phase | Objective | Key workstreams | Primary modules |
+| --- | --- | --- | --- |
+| **Phase 0 – Planning & parity audit** | Validate scope, dependencies, and regression surface before coding. | Finalize this plan, confirm realtime event coverage, inventory existing tests to port. | `docs/chat-refactor-plan.md`, references in `docs/architecture.md`, `docs/codestyle.md` (no code changes yet). |
+| **Phase 1 – Dependency client foundation** | Carve TCA-friendly clients that express the imperative service APIs. | Introduce live/test clients for Realtime, Conversations, Messages, Settings, Selection, Workflow, Clock; register them in `DependencyValues`; ship shim initializers that legacy services can adopt. | `Valdis/Core/Dependencies/*`, `Valdis/Core/Services/Assistant/*` (adapters), `Valdis/Core/AppDependencies.swift`. |
+| **Phase 2 – Feature scaffolding behind flag** | Stand up empty reducers and wiring with a kill-switch. | Create `ChatRootFeature`, `ChatListFeature`, `ChatConversationFeature` reducers returning `.none`; expose the runtime feature flag in `ValdisApp`; keep SwiftUI views pointed at services. | `Valdis/Features/Chat/*`, `ValdisApp.swift`, `Valdis/Features/Shared/FeatureFlags.swift` (or equivalent). |
+| **Phase 3 – Feature logic migration** | Port behaviour domain-by-domain while still hidden. | Move chat list flows into `ChatListFeature`; migrate conversation handling into `ChatConversationFeature`; integrate dependency clients; add `TestStore` specs and in-memory integration harness. | `Valdis/Features/ChatList/*`, `Valdis/Features/ChatConversation/*`, `ValdisTests/Chat/*`. |
+| **Phase 4 – UI integration & shadow testing** | Allow runtime opt-in and exercise new reducers via UI. | Gate SwiftUI views (`ChatInterfaceView`, `ChatListView`) behind the feature flag, enable dual path rendering, run shadow sessions to compare telemetry with services. | `Valdis/Features/Chat/ChatInterfaceView.swift`, `Valdis/Features/Chat/List/ChatListView.swift`, `ValdisApp.swift`. |
+| **Phase 5 – Service retirement** | Remove legacy services once the feature path is default. | Flip feature flag default to `true`, delete `ChatListService`/`ChatConversationService`, drop bridge wiring, clean up deprecated dependencies/tests. | `Valdis/Core/Services/Assistant/*`, `Valdis/Features/Realtime/*` bridges, `ValdisApp.swift`, docs cleanup. |
+
+### Detailed steps
+1. **Introduce dependency clients (Phase 1):**
    - Define live + test implementations for Realtime, Conversations, Messages, Selection, Settings, Workflow inside `Valdis/Core/Dependencies`. Wire them into the global dependency tree and ensure existing services can be composed from them for parity.
-2. **Backfill feature scaffolding (behind feature flag):**
+   - Add lightweight adapters so `ChatListService` / `ChatConversationService` can consume the clients during the transition, keeping behaviour identical and reducing diff overlap later.
+2. **Backfill feature scaffolding (Phase 2):**
    - Add `ChatRootFeature`, `ChatListFeature`, `ChatConversationFeature` with reducers returning `.none`. Inject clients but keep SwiftUI views driven by legacy services. Toggle via a runtime flag in `ValdisApp` to select between old services and new store, defaulting to off.
-3. **Implement feature logic incrementally:**
-   - Port chat list flows (load/reload/rename/delete) into `ChatListFeature` using new clients while the feature flag keeps UI off.
-   - Port conversation logic (selection, history, buffering, workflow submission, event handling) into `ChatConversationFeature`. Validate behaviour with integration harness while feature flag remains off.
-4. **Integrate with SwiftUI views:**
-   - Update `ChatInterfaceView` and `ChatListView` to consume `StoreOf<ChatRootFeature>` / `StoreOf<ChatListFeature>` when the flag is on. Maintain legacy path for rollback.
-5. **Remove services and flag:**
+   - Create shared domain models (DTOs, list item structs) to avoid coupling features directly to service types when logic lands in Phase 3.
+3. **Implement feature logic incrementally (Phase 3):**
+   - Port chat list flows (load/reload/rename/delete) into `ChatListFeature` using new clients while the feature flag keeps UI off. Cover cancellation paths with `TestStore` specs aligned to `docs/architecture.md` guidelines.
+   - Port conversation logic (selection, history, buffering, workflow submission, event handling) into `ChatConversationFeature`. Validate behaviour with integration harness while feature flag remains off, adding focused regression tests.
+4. **Integrate with SwiftUI views (Phase 4):**
+   - Update `ChatInterfaceView` and `ChatListView` to consume `StoreOf<ChatRootFeature>` / `StoreOf<ChatListFeature>` when the flag is on. Maintain legacy path for rollback and capture user telemetry to compare parity.
+   - Shadow the new reducers in internal builds to confirm realtime, persistence, and workflow interactions under production load before fully enabling.
+5. **Remove services and flag (Phase 5):**
    - Once parity is confirmed, flip the flag on by default, remove `ChatListService` / `ChatConversationService` and their environment-object usage, delete bridge code.
+   - Clean up dependency shims, migrate documentation references, and freeze new tests as the canonical coverage.
 
 ### Module Impact (per step)
-- **Step 1:** `Valdis/Core/Dependencies/*` (new clients), `docs` updates, no feature modules yet.
-- **Step 2:** `Valdis/Features/ChatList`, `Valdis/Features/ChatConversation` (new reducers), `Valdis/Features/Chat/ChatInterfaceView.swift` (feature flag wiring).
-- **Step 3:** `Valdis/Features/Realtime/RealtimeAgentEventBridge.swift`, `Valdis/Core/Services/Assistant/*` (removal), `Valdis/ValdisApp.swift` (flag cleanup).
+- **Phase 1:** `Valdis/Core/Dependencies/*` (new clients), adapters in `Valdis/Core/Services/Assistant/*`, dependency registration docs.
+- **Phase 2:** `Valdis/Features/ChatList`, `Valdis/Features/ChatConversation` (new reducers), `Valdis/Features/Chat/ChatInterfaceView.swift` (feature flag wiring).
+- **Phase 3:** `Valdis/Features/ChatList/*`, `Valdis/Features/ChatConversation/*`, `ValdisTests/Chat/*` (new tests and harness).
+- **Phase 4:** `Valdis/Features/Chat/ChatInterfaceView.swift`, `Valdis/Features/Chat/List/ChatListView.swift`, telemetry toggles in `ValdisApp.swift`.
+- **Phase 5:** `Valdis/Features/Realtime/RealtimeAgentEventBridge.swift`, `Valdis/Core/Services/Assistant/*` (removal), `Valdis/ValdisApp.swift` (flag cleanup).
 
 ## Testing Plan (Step 2 Requirement)
 - **Unit / TCA Tests:**
