@@ -60,6 +60,9 @@ This document outlines the follow-up work required to migrate the chat history p
 ## Open Questions
 
 - Should we version the JSON cursor file structure to support future metadata?
+  - **Answer:** Yes. Add a top-level `version` field so we can extend the payload without breaking existing readers. Increment the version whenever the schema changes and gate new fields by version checks.
 - Do we need a conflict-resolution policy when two devices edit the same message before syncing?
+  - **Answer:** Apply "latest `updatedAt` wins" semantics. On sync, keep the message payload whose `updatedAt` is most recent, ensuring deterministic convergence without extra merge UI.
 - What telemetry is required to detect stalled cursors or repeated sync failures?
+  - **Answer:** Implement a minimal telemetry set: emit local events `sync_start`, `sync_success`, `sync_failure`, and `cursor_advanced`; track in-memory counters `lastSuccessAt`, `consecutiveFailures`, and `timeSinceLastSuccess`; trigger warnings when `consecutiveFailures ≥ 3` or `timeSinceLastSuccess > 30m`; persist the logs to `os_log(category: "sync")` and optionally append to `Application Support/Valdis/logs/sync.log`.
 
