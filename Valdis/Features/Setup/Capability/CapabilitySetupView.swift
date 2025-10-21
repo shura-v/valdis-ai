@@ -39,7 +39,7 @@ struct CapabilitySetupView: View {
                 }
 
                 if store.isProviderValid {
-                    Section(header: Text(resourceHeader(for: store.capability))) {
+                    Section(header: Text(resourceHeader(for: store.capability, providerKind: store.providerKind))) {
                         resourceSection()
                     }
                 }
@@ -82,10 +82,10 @@ extension CapabilitySetupView {
                 }
             }
             .pickerStyle(.menu)
-//
-//            if let current = providerSnapshots.first(where: { $0.id == selectedProviderId }) {
-//                providerSummary(snapshot: current)
-//            }
+            //
+            //            if let current = providerSnapshots.first(where: { $0.id == selectedProviderId }) {
+            //                providerSummary(snapshot: current)
+            //            }
         }
     }
 
@@ -210,9 +210,9 @@ extension CapabilitySetupView {
         case (.llm, _):
             return "Language model"
         case (.stt, _):
-            return "Speech recognition"
+            return "Teach it to listen"
         case (.tts, _):
-            return "Assistant voice"
+            return "Give it a voice"
         }
     }
 
@@ -240,14 +240,29 @@ extension CapabilitySetupView {
         }
     }
 
-    fileprivate func resourceHeader(for capability: Capability) -> String {
+    fileprivate func resourceHeader(for capability: Capability, providerKind: ProviderKind?) -> String {
         switch capability {
         case .llm:
-            return "Models"
+            switch providerKind {
+            case .ollama:
+                return "Summon your llama"
+            default:
+                return ""
+            }
         case .stt:
-            return "Model"
+            switch providerKind {
+            case .whisper:
+                return "Catch your whisper"
+            default:
+                return ""
+            }
         case .tts:
-            return "Voice"
+            switch providerKind {
+            case .apple:
+                return "Let it speak for you"
+            default:
+                return ""
+            }
         }
     }
 
@@ -537,7 +552,7 @@ private struct WhisperProviderSection: View {
 
     var body: some View {
         if isConfigured {
-            Text("Whisper is ready")
+            Text("On-device Whisper is ready")
         } else {
             Text("No Whisper provider found")
                 .foregroundStyle(.secondary)

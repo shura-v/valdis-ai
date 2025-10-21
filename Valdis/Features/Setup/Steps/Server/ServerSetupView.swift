@@ -38,7 +38,7 @@ struct ServerSetupView: View {
     }
 
     var body: some View {
-        SetupContainerView(title: "\(AppEnvironment.shared.appName) server") {
+        SetupContainerView(title: "Power up \(AppEnvironment.shared.appName)") {
             localForm
             footer
         }
@@ -59,7 +59,7 @@ struct ServerSetupView: View {
         Form {
             Section {
                 Toggle(isOn: $isServerEnabled) {
-                    Text("Run local server")
+                    Text("Run local server (optional)")
                 }
                 .toggleStyle(.switch)
 
