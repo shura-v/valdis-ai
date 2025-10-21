@@ -17,8 +17,8 @@ This document outlines the follow-up work required to migrate the chat history p
    - Ensure `updatedAt` is refreshed on every edit so SwiftData reflects the most recent mutation for conversation recency.
 
 2. **Sync cursor storage**
-   - Introduce a JSON payload under `Application Support/sync/conversations/<conversation-id>.json`.
-   - Store a single field `lastSyncTimestamp` representing the most recent server-confirmed update.
+   - Introduce a single JSON payload under `Application Support/sync/state.json` with the shape `{ "version": <Int>, "sync": { "conversations": { <conversation-id>: { "lastSyncTimestamp": <ISO8601 string> } } } }`.
+   - Track each conversation's cursor inside the shared `conversations` map so all device-local sync metadata lives in one file.
    - Update the JSON file only after successful server syncs; never mutate it in response to offline edits.
 
 3. **Repository and service adjustments**
@@ -43,9 +43,9 @@ This document outlines the follow-up work required to migrate the chat history p
    - Ensure history export/import paths no longer assume globally increasing `seq` values.
 
 3. **Sync cursor persistence**
-   - Implement a small helper responsible for reading/writing the JSON cursor file per conversation.
-   - Integrate the helper into `ChatConversationService` so it updates the cursor only after syncing remote changes.
-   - Handle missing files by treating the cursor as `Date.distantPast`.
+   - Implement a helper that loads and saves the shared JSON cursor file, exposing typed accessors for `sync.conversations[conversationId].lastSyncTimestamp`.
+   - Integrate the helper into `ChatConversationService` so it updates individual conversation entries only after syncing remote changes.
+   - Handle missing files or absent conversation keys by treating the cursor as `Date.distantPast` and creating the JSON structure on demand.
 
 4. **Service and networking updates**
    - Update history-fetch requests to send the JSON cursor (`lastSyncTimestamp`).
@@ -59,7 +59,7 @@ This document outlines the follow-up work required to migrate the chat history p
 
 6. **User interface affordances**
    - Add a `Sync` entry to the chat setup flow (`SetupStep.sync`) so advanced sync actions are discoverable.
-   - Expose a "Clear sync state" button within the new step that deletes the corresponding JSON cursor file, forcing a full resync on next launch.
+   - Expose a "Clear sync state" button within the new step that deletes the shared JSON cursor file, forcing a full resync on next launch.
 
 ## Open Questions
 
