@@ -21,9 +21,7 @@ struct ValdisApp: App {
     @StateObject private var rootStore: StoreOf<RootFeature>
     @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
     @StateObject private var setupPresentation = SetupPresentationController()
-    @StateObject private var composerStore: ChatConversationService.ComposerStore
-    @StateObject private var chatListService: ChatListService
-    @StateObject private var chatConversationService: ChatConversationService
+    @StateObject private var composerStore: ChatComposerDraftStore
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
     @StateObject private var realtimeAgent: RealtimeAgentStub
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
@@ -118,13 +116,8 @@ struct ValdisApp: App {
             }
             _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
 
-            let composerStore = ChatConversationService.ComposerStore()
+            let composerStore = ChatComposerDraftStore()
             _composerStore = StateObject(wrappedValue: composerStore)
-
-            let chatListService = ChatListService(
-                agent: realtimeAgent
-            )
-            _chatListService = StateObject(wrappedValue: chatListService)
 
             let socketStore = SocketStore()
             let clientHub = ClientHub()
@@ -168,16 +161,6 @@ struct ValdisApp: App {
                     )
                 }
             )
-
-            let chatConversationService = ChatConversationService(
-                agent: realtimeAgent,
-                storage: storage,
-                settings: settings,
-                chatListService: chatListService,
-                selection: selection,
-                workflowManager: workflowManager
-            )
-            _chatConversationService = StateObject(wrappedValue: chatConversationService)
 
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(
@@ -347,8 +330,6 @@ struct ValdisApp: App {
         .environmentObject(storage)
         .environmentObject(rootStore)
         .environmentObject(setupHealthCheckStore)
-        .environmentObject(chatConversationService)
-        .environmentObject(chatListService)
         .environmentObject(chatRootStore)
         .environmentObject(composerStore)
         .environmentObject(selection)

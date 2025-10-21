@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ChatConversationView: View {
     let messages: [MessageSnapshot]
-    let assistantState: ChatConversationService.State
+    let assistantMode: ChatConversationFeature.State.Mode
     let conversationState: ConversationState
     let availableWidth: CGFloat
     let availableHeight: CGFloat
@@ -34,7 +34,7 @@ struct ChatConversationView: View {
 
     var content: some View {
         Group {
-            switch assistantState {
+            switch assistantMode {
             case .idle:
                 conversations
             case .loading:

@@ -29,7 +29,7 @@ protocol LLMProvider: Sendable {
     /// > владеет не только сетевым клиентом, но и локальными репозиториями/
     /// > транспортом. Пока интерфейс остаётся минимальным; новые методы (напр.,
     /// > для подготовки бесед и публикации `conversation.message.create`) будут
-    /// > добавляться по мере выноса логики из `ChatConversationService`.
+    /// > добавляться по мере выноса логики из `ChatConversationFeature`.
     func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error>
     func handleProviderResponseCreate(
         _ event: ProviderResponseCreateEvent,
