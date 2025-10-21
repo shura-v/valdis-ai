@@ -3,6 +3,8 @@ import Foundation
 protocol InferenceWorkflowManaging: Sendable {
     func submit(event: ProviderResponseCreateEvent) async
     func requiresConnection() async -> Bool
+    func session(for transport: InferenceWorkflowTransport) async -> ChatWorkflowProviderSession
+    func preferredTransport() async -> InferenceWorkflowTransport
 }
 
 enum InferenceWorkflowTransport: Equatable {
@@ -54,6 +56,21 @@ actor InferenceWorkflowManager: InferenceWorkflowManaging {
         let transport = await resolveTransport()
         let dispatcher = dispatcher(for: transport)
         return dispatcher.requiresConnection
+    }
+
+    func preferredTransport() async -> InferenceWorkflowTransport {
+        await resolveTransport()
+    }
+
+    func session(for transport: InferenceWorkflowTransport) async -> ChatWorkflowProviderSession {
+        let dispatcher = dispatcher(for: transport)
+        return ChatWorkflowProviderSession(
+            transport: transport,
+            requiresConnection: dispatcher.requiresConnection,
+            submit: { event in
+                await dispatcher.submit(event: event)
+            }
+        )
     }
 
     private func dispatcher(for transport: InferenceWorkflowTransport) -> ProviderResponseDispatching {

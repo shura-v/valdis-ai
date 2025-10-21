@@ -12,6 +12,7 @@ struct ChatInterfaceView: View {
     @EnvironmentObject private var chatConversationService: ChatConversationService
     @EnvironmentObject private var chatListService: ChatListService
     @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
+    @EnvironmentObject private var featureFlags: FeatureFlags
 
     var body: some View {
         contentView
@@ -26,12 +27,21 @@ struct ChatInterfaceView: View {
     @ViewBuilder
     private var contentView: some View {
         Group {
-            switch interaction {
-            case .text:
-                textInteractionView
-            case .audio:
-                audioInteractionView
+            if featureFlags.isChatTCAEnabled {
+                legacyContentView
+            } else {
+                legacyContentView
             }
+        }
+    }
+
+    @ViewBuilder
+    private var legacyContentView: some View {
+        switch interaction {
+        case .text:
+            textInteractionView
+        case .audio:
+            audioInteractionView
         }
     }
 

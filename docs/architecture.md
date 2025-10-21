@@ -156,10 +156,11 @@ the same transport and persistence logic via `DependencyValues`. 【F:Valdis/Cor
 ### Provider session façade reuse
 
 `ChatRootFeature` resolves the active provider through `ChatSelectionClient` and
-then requests a transport-aware façade (for example,
-`ChatWorkflowClient.providerSessions(for:)`). The façade caches any session
-handles the provider exposes—such as realtime directory streams, conversation
-history channels, or offline polling contexts—so downstream reducers reuse the
+then requests a transport-aware façade (via
+`ChatWorkflowClient.providerSessions()`). The façade vends
+`ChatWorkflowProviderSession` handles for any
+`InferenceWorkflowTransport`, caching realtime directory streams, conversation
+history channels, or offline polling contexts so downstream reducers reuse the
 existing handshake rather than negotiating their own. Both `ChatListFeature` and
 `ChatConversationFeature` read the façade from dependencies, allowing them to
 share subscriptions while still observing the cancellation and lifecycle rules
