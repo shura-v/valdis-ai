@@ -71,7 +71,12 @@
 
 ### Composition / Parent Feature
 - Introduce a `ChatRootFeature` that owns both `ChatListFeature` and `ChatConversationFeature`, coordinates environment dependencies, and mirrors the existing SwiftUI composition (`Valdis/Features/Chat/ChatInterfaceView.swift`).
+- Resolve the active chat provider through `ChatSelectionClient`, then use a transport-aware façade on `ChatWorkflowClient` (or a dedicated `ChatProviderSessionsClient` if Phase 1 surfaces it) to vend the correct session API for realtime, REST, or offline transports before scoping the result to child features. The façade keeps the capability-session lifecycle identical to the `WorkflowSessionsClient` contract described in `docs/architecture.md`, so reducers participate in the same cancellation and teardown rules when providers change or become unavailable.【F:docs/architecture.md†L1-L121】
+- Wire `ChatRootFeature` to publish the resolved façade as reducer dependencies (e.g. `chatProviderSessions` or `workflowRealtimeSession`) so Phase 3 reducers can call a single dependency surface when they need to enqueue realtime events, poll REST endpoints, or trigger offline fallbacks. Naming the dependency up-front gives reducers a stable API regardless of how the underlying provider is obtained.
+- Share the resolved façade across chat surfaces that need the same transport session. When a provider exposes distinct handles for directory and transcript operations (e.g. realtime stream for list events and message acknowledgements), `ChatRootFeature` should cache them in a single dependency payload so both `ChatListFeature` and `ChatConversationFeature` reuse the existing handshake instead of reconnecting independently. The façade must carry enough context (such as session IDs or subscription tokens) for reducers to join their respective streams without duplicating work while still honouring cancellation requirements from `docs/architecture.md`.
 - Use `@Reducer` annotations, align with `docs/codestyle.md` TCA conventions (scoped stores, `@ObservableState`, `@CasePathable`).
+
+> **Phase alignment check.** These composition requirements remain part of the Phase 2 scaffolding even after landing the Phase 1 dependency clients because they only describe how the reducer tree resolves already-defined dependencies. Finishing Phase 1 simply makes the façade available—no additional transport logic is required until Phase 3 brings reducers online.
 
 ## Migration Strategy
 
@@ -115,13 +120,19 @@ These findings complete Phase 0: the migration surface is mapped, dependencies 
 ### Detailed steps
 1. **Introduce dependency clients (Phase 1):**
    - Define live + test implementations for Realtime, Conversations, Messages, Selection, Settings, Workflow inside `Valdis/Core/Dependencies`. Wire them into the global dependency tree and ensure existing services can be composed from them for parity.
-   - Add lightweight adapters so `ChatListService` / `ChatConversationService` can consume the clients during the transition, keeping behaviour identical and reducing diff overlap later.
+   - Add lightweight adapters so `ChatListService` / `ChatConversationService` can consume the clients during the transition, keeping behaviour identical and reducing diff overlap later. Introduce the transport façade API (e.g. `ChatWorkflowClient.session(for:)` or a new `ChatProviderSessionsClient`) that `ChatRootFeature` will depend on when resolving provider-specific sessions.
 2. **Backfill feature scaffolding (Phase 2):**
    - Add `ChatRootFeature`, `ChatListFeature`, `ChatConversationFeature` with reducers returning `.none`. Inject clients but keep SwiftUI views driven by legacy services. Toggle via a runtime flag in `ValdisApp` to select between old services and new store, defaulting to off.
    - Create shared domain models (DTOs, list item structs) to avoid coupling features directly to service types when logic lands in Phase 3.
 3. **Implement feature logic incrementally (Phase 3):**
    - Port chat list flows (load/reload/rename/delete) into `ChatListFeature` using new clients while the feature flag keeps UI off. Cover cancellation paths with `TestStore` specs aligned to `docs/architecture.md` guidelines.
-   - Port conversation logic (selection, history, buffering, workflow submission, event handling) into `ChatConversationFeature`. Validate behaviour with integration harness while feature flag remains off, adding focused regression tests.
+ - Port conversation logic (selection, history, buffering, workflow submission, event handling) into `ChatConversationFeature`. Reducers should resolve the active transport façade via the dependency introduced above (e.g. `chatProviderSessions`) so realtime, REST, and offline providers follow the same start/stop lifecycle and cancel IDs outlined in `docs/architecture.md`. Validate behaviour with integration harness while feature flag remains off, adding focused regression tests.
+  - Ensure both chat reducers reuse the façade’s cached sessions so list refreshes and message streams share subscriptions when supported by the provider. Where transports require independent channels, expose that detail from the façade explicitly (e.g. `providerSessions.makeDirectoryStream()` vs `providerSessions.conversationStream(conversationId:)`) so reducers can join without re-negotiating selection or capability leases.
+
+### After Phase 1: immediate next steps
+- **Confirm façade availability.** With Phase 1 merged, verify that `ChatWorkflowClient` (or the chosen provider-sessions client) surfaces `session(for:)` or equivalent entry points for realtime, REST, and offline usage so the upcoming reducers can depend on a single API.【F:docs/architecture.md†L1-L121】
+- **Start Phase 2 scaffolding.** Begin adding the empty `ChatRootFeature`, `ChatListFeature`, and `ChatConversationFeature` reducers plus the feature flag wiring. This work continues to consume the Phase 1 clients without adding new transport flows, keeping parity intact.
+- **Schedule Phase 3 migration tasks.** Prepare follow-up tickets to port list loading, conversation orchestration, and lifecycle cancellation into the new reducers. Each task should explicitly cite the cancel ID and lifecycle rules from `docs/architecture.md` to prevent regressions when providers change or disconnect.
 4. **Integrate with SwiftUI views (Phase 4):**
    - Update `ChatInterfaceView` and `ChatListView` to consume `StoreOf<ChatRootFeature>` / `StoreOf<ChatListFeature>` when the flag is on. Maintain legacy path for rollback and capture user telemetry to compare parity.
    - Shadow the new reducers in internal builds to confirm realtime, persistence, and workflow interactions under production load before fully enabling.

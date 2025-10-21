@@ -10,9 +10,11 @@ import Foundation
 
 @MainActor
 final class ChatListService: ObservableObject {
-    // NOTE: Сервис пока напрямую владеет RealtimeAgentProtocol. После появления ConversationDirectoryClient
-    // он станет зависеть от него, чтобы поддерживать альтернативные транспорты (iCloud, peer-to-peer, оффлайн).
-    private let agent: any RealtimeAgentProtocol
+    // NOTE: Сервис пока напрямую владеет RealtimeAgentProtocol через ChatRealtimeClient. После появления
+    // ConversationDirectoryClient он станет зависеть от него, чтобы поддерживать альтернативные транспорты
+    // (iCloud, peer-to-peer, оффлайн).
+    private let realtime: ChatRealtimeClient
+    private let clock: ChatClockClient
     private var pendingConversationListRequestId: UUID?
     private var shouldRequestConversationListOnConnect = false
     private var conversationListTimeoutTask: Task<Void, Never>?
@@ -20,8 +22,22 @@ final class ChatListService: ObservableObject {
 
     @Published private(set) var state: State = .idle
 
-    init(agent: any RealtimeAgentProtocol) {
-        self.agent = agent
+    init(
+        realtime: ChatRealtimeClient,
+        clock: ChatClockClient
+    ) {
+        self.realtime = realtime
+        self.clock = clock
+    }
+
+    convenience init(
+        agent: some RealtimeAgentProtocol,
+        clock: ChatClockClient = .live(clock: ContinuousClock())
+    ) {
+        self.init(
+            realtime: .live(agent: agent),
+            clock: clock
+        )
     }
 
     func loadConversationListIfNeeded() {
@@ -46,12 +62,12 @@ final class ChatListService: ObservableObject {
         }
 
         let event = ConversationRenameRequestEvent(conversation_id: conversationId, title: normalized)
-        agent.send(event: event)
+        realtime.send(event)
     }
 
     func deleteConversation(_ conversationId: UUID) {
         let event = ConversationDeleteRequestEvent(conversation_id: conversationId)
-        agent.send(event: event)
+        realtime.send(event)
     }
 
     func resetForDisconnect() {
@@ -63,7 +79,7 @@ final class ChatListService: ObservableObject {
     }
 
     func handleAgentOpened() {
-        guard agent.connectionState == .connected else { return }
+        guard realtime.connectionState() == .connected else { return }
         if pendingConversationListRequestId == nil,
            (hasLoadedConversationList == false || shouldRequestConversationListOnConnect) {
             requestConversationList()
@@ -105,7 +121,7 @@ final class ChatListService: ObservableObject {
     }
 
     private func requestConversationListOrDefer(forceLoadingState: Bool = false) {
-        guard agent.connectionState == .connected else {
+        guard realtime.connectionState() == .connected else {
             shouldRequestConversationListOnConnect = true
             if forceLoadingState || state == .idle {
                 state = .loading
@@ -122,13 +138,13 @@ final class ChatListService: ObservableObject {
         pendingConversationListRequestId = requestId
         scheduleConversationListTimeout(for: requestId)
         let event = ConversationListRequestEvent(request_id: requestId)
-        agent.send(event: event)
+        realtime.send(event)
     }
 
     private func scheduleConversationListTimeout(for requestId: UUID) {
         conversationListTimeoutTask?.cancel()
         conversationListTimeoutTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
+            try? await clock.sleep(.seconds(10))
             guard let self else { return }
             await MainActor.run {
                 guard self.pendingConversationListRequestId == requestId else { return }

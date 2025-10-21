@@ -1,0 +1,120 @@
+//
+//  ConversationsClient.swift
+//  Valdis
+//
+//  Created by ChatGPT on 2025-11-21.
+//
+
+import ComposableArchitecture
+import Foundation
+import XCTestDynamicOverlay
+
+struct ConversationsClient: Sendable {
+    var importConversation: @Sendable (_ dto: ConversationDTO) async throws -> Void
+    var importConversations: @Sendable (_ dtos: [ConversationDTO]) async throws -> Void
+    var create: @Sendable (
+        _ title: String?,
+        _ createdAt: Date,
+        _ state: ConversationState
+    ) async throws -> UUID
+    var createWithId: @Sendable (
+        _ id: UUID,
+        _ title: String?,
+        _ createdAt: Date,
+        _ state: ConversationState
+    ) async throws -> Void
+    var upsert: @Sendable (_ conversation: Conversation) async throws -> Void
+    var rename: @Sendable (_ id: UUID, _ title: String?) async throws -> ConversationSnapshot?
+    var delete: @Sendable (_ id: UUID) async throws -> ConversationSnapshot?
+    var markActivity: @Sendable (_ conversationId: UUID, _ date: Date) async throws -> Void
+    var updateState: @Sendable (_ conversationId: UUID, _ state: ConversationState) async throws -> Void
+    var setDeletionState: @Sendable (_ isDeleted: Bool, _ ids: [UUID]) async throws -> Void
+    var deletionState: @Sendable (_ id: UUID) async throws -> Bool?
+    var snapshot: @Sendable (_ id: UUID) async throws -> ConversationSnapshot?
+    var listOrderedByActivity: @Sendable () async throws -> [ConversationSnapshot]
+}
+
+extension ConversationsClient {
+    static let unimplemented = Self(
+        importConversation: { _ in
+            XCTFail("ConversationsClient.importConversation is unimplemented")
+        },
+        importConversations: { _ in
+            XCTFail("ConversationsClient.importConversations is unimplemented")
+        },
+        create: { _, _, _ in
+            XCTFail("ConversationsClient.create is unimplemented")
+            return UUID()
+        },
+        createWithId: { _, _, _, _ in
+            XCTFail("ConversationsClient.createWithId is unimplemented")
+        },
+        upsert: { _ in
+            XCTFail("ConversationsClient.upsert is unimplemented")
+        },
+        rename: { _, _ in
+            XCTFail("ConversationsClient.rename is unimplemented")
+            return nil
+        },
+        delete: { _ in
+            XCTFail("ConversationsClient.delete is unimplemented")
+            return nil
+        },
+        markActivity: { _, _ in
+            XCTFail("ConversationsClient.markActivity is unimplemented")
+        },
+        updateState: { _, _ in
+            XCTFail("ConversationsClient.updateState is unimplemented")
+        },
+        setDeletionState: { _, _ in
+            XCTFail("ConversationsClient.setDeletionState is unimplemented")
+        },
+        deletionState: { _ in
+            XCTFail("ConversationsClient.deletionState is unimplemented")
+            return nil
+        },
+        snapshot: { _ in
+            XCTFail("ConversationsClient.snapshot is unimplemented")
+            return nil
+        },
+        listOrderedByActivity: {
+            XCTFail("ConversationsClient.listOrderedByActivity is unimplemented")
+            return []
+        }
+    )
+}
+
+extension ConversationsClient {
+    static func live(repo: ConversationRepo) -> Self {
+        Self(
+            importConversation: { dto in try await repo.importConversation(dto) },
+            importConversations: { dtos in try await repo.importConversations(dtos) },
+            create: { title, createdAt, state in
+                try await repo.create(title: title, createdAt: createdAt, state: state)
+            },
+            createWithId: { id, title, createdAt, state in
+                try await repo.create(id: id, title: title, createdAt: createdAt, state: state)
+            },
+            upsert: { conversation in try await repo.upsert(conversation) },
+            rename: { id, title in try await repo.rename(id, title: title) },
+            delete: { id in try await repo.delete(id) },
+            markActivity: { id, date in try await repo.markActivity(conversationId: id, at: date) },
+            updateState: { id, state in try await repo.updateState(conversationId: id, state: state) },
+            setDeletionState: { isDeleted, ids in try await repo.setDeletionState(isDeleted, for: ids) },
+            deletionState: { id in try await repo.deletionState(for: id) },
+            snapshot: { id in try await repo.snapshot(id) },
+            listOrderedByActivity: { try await repo.listOrderedByActivity() }
+        )
+    }
+}
+
+private enum ConversationsClientKey: DependencyKey {
+    static let liveValue = ConversationsClient.unimplemented
+}
+
+extension DependencyValues {
+    var conversations: ConversationsClient {
+        get { self[ConversationsClientKey.self] }
+        set { self[ConversationsClientKey.self] = newValue }
+    }
+}
