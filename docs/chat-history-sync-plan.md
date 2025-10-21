@@ -1,19 +1,20 @@
 # Chat History Synchronization Plan
 
-This document outlines the follow-up work required to migrate the chat history pipeline away from the global `seq` counter and toward `updatedAt`-first ordering with a device-local sync cursor. The migration removes the need for resequencing logic while preserving deterministic ordering between user and assistant messages.
+This document outlines the follow-up work required to migrate the chat history pipeline away from the global `seq` counter and toward timestamp-first ordering with a device-local sync cursor. The migration removes the need for resequencing logic while preserving deterministic ordering between user and assistant messages.
 
 ## Goals
 
-- Replace `seq`-driven ordering with a primary sort on `updatedAt`, retaining `seq ∈ {0,1}` as a tie breaker for messages that share the same timestamp.
+- Replace `seq`-driven ordering with timestamp-based sorts: conversations order by `updatedAt` descending while individual messages order by `createdAt` ascending, retaining `seq ∈ {0,1}` as a tie breaker for messages that share the same creation timestamp.
 - Persist a device-specific `lastSyncTimestamp` outside of SwiftData so offline edits do not advance the remote sync cursor.
 - Eliminate resequencing and gap-repair code paths that previously handled out-of-order `seq` values.
 
 ## Key Decisions
 
-1. **Message ordering**
+1. **Conversation and message ordering**
    - Persist `seq` strictly as `0` for user messages and `1` for assistant messages.
-   - Sort fetch descriptors and UI collections by `updatedAt` ascending, then by `seq`.
-   - Ensure `updatedAt` is refreshed on every edit so SwiftData reflects the most recent mutation.
+   - Sort conversations by `updatedAt` descending so the most recently active thread surfaces first without resorting edited messages.
+   - Sort fetch descriptors and UI collections for messages by `createdAt` ascending, then by `seq`, ensuring edited messages stay anchored to their original position while still using `seq` as a deterministic tie breaker.
+   - Ensure `updatedAt` is refreshed on every edit so SwiftData reflects the most recent mutation for conversation recency.
 
 2. **Sync cursor storage**
    - Introduce a JSON payload under `Application Support/sync/conversations/<conversation-id>.json`.
@@ -37,7 +38,7 @@ This document outlines the follow-up work required to migrate the chat history p
    - Add tests that verify sorting stability when multiple messages share the same `updatedAt`.
 
 2. **Persistence layer**
-   - Refactor `MessageRepo` fetch descriptors to order by `updatedAt`, then `seq`.
+   - Refactor `MessageRepo` fetch descriptors to order by `createdAt`, then `seq`.
    - Delete resequencing logic and related unit tests.
    - Ensure history export/import paths no longer assume globally increasing `seq` values.
 
