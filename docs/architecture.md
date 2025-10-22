@@ -26,6 +26,10 @@ single-writer guarantees described in the earlier runtime design.
 - **Environment bootstrap** – `SelectionContextProvider` now invokes
   `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
   without routing through a global runtime. 【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
+- **Settings persistence** – `AppSettingsFeature` owns persisted launch and realtime
+  server preferences via `DefaultsService`. The reducer exposes read/write actions,
+  and its store is injected through TCA dependencies so that view hierarchies scope
+  it directly instead of relying on `@EnvironmentObject`-backed singletons.
 
 ## Intent flow today
 
@@ -149,8 +153,8 @@ concrete storage or realtime types. `ChatRealtimeClient`, `ChatClockClient`,
 `ConversationsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`,
 and `ChatWorkflowClient` expose the exact behaviours required by the existing
 services while conforming to TCA's dependency model. The live implementations
-bridge to `RealtimeAgentProtocol`, SwiftData repositories, `AppSettings`,
-`SelectionContext`, and `InferenceWorkflowManaging` so future reducers can share
+bridge to `RealtimeAgentProtocol`, SwiftData repositories, the `AppSettingsFeature`
+store, `SelectionContext`, and `InferenceWorkflowManaging` so future reducers can share
 the same transport and persistence logic via `DependencyValues`. 【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
 
 ### Provider session façade reuse

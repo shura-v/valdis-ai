@@ -1,3 +1,4 @@
+import Combine
 import ComposableArchitecture
 
 @Reducer
@@ -20,11 +21,10 @@ struct RootFeature {
             self.isInitialSetupComplete = isInitialSetupComplete
         }
 
-        @MainActor
-        static func make(from settings: AppSettings) -> Self {
+        static func make(from state: AppSettingsFeature.State) -> Self {
             Self(
-                isFirstLaunch: settings.isFirstLaunch,
-                isInitialSetupComplete: settings.isInitialSetupComplete
+                isFirstLaunch: state.isFirstLaunch,
+                isInitialSetupComplete: state.isInitialSetupComplete
             )
         }
     }
@@ -33,11 +33,6 @@ struct RootFeature {
         case welcome
         case setup
         case main
-
-        @MainActor
-        static func resolve(from settings: AppSettings) -> Self {
-            resolve(from: SettingsSnapshot.make(from: settings))
-        }
 
         static func resolve(from snapshot: SettingsSnapshot) -> Self {
             if snapshot.isInitialSetupComplete { return .main }
@@ -68,10 +63,11 @@ struct RootFeature {
             switch action {
             case .observeSettings:
                 return .run { [appSettings] send in
-                    let settings = await appSettings()
+                    let store = await appSettings()
+                    let publisher = await MainActor.run { store.$state.eraseToAnyPublisher() }
                     var previous: SettingsSnapshot?
-                    let stream = await RootFeature.settingsStream(from: settings)
-                    for await snapshot in stream {
+                    for await state in AsyncPublisher(publisher) {
+                        let snapshot = SettingsSnapshot.make(from: state)
                         if snapshot != previous {
                             previous = snapshot
                             await send(.settingsChanged(snapshot))
@@ -114,34 +110,3 @@ struct RootFeature {
     }
 }
 
-extension RootFeature {
-    @MainActor
-    fileprivate static func settingsStream(from settings: AppSettings) -> AsyncStream<SettingsSnapshot> {
-        let initialSnapshot = SettingsSnapshot.make(from: settings)
-
-        return AsyncStream { continuation in
-            _ = continuation.yield(initialSnapshot)
-
-            let yieldSnapshot: @Sendable @MainActor () -> Void = {
-                _ = continuation.yield(SettingsSnapshot.make(from: settings))
-            }
-
-            let observers: [Task<Void, Never>] = [
-                Task { @MainActor in
-                    for await _ in settings.$isFirstLaunch.values {
-                        yieldSnapshot()
-                    }
-                },
-                Task { @MainActor in
-                    for await _ in settings.$isInitialSetupComplete.values {
-                        yieldSnapshot()
-                    }
-                }
-            ]
-
-            continuation.onTermination = { _ in
-                observers.forEach { $0.cancel() }
-            }
-        }
-    }
-}

@@ -16,7 +16,7 @@ struct ValdisApp: App {
     private let appName: String
     private let appIdentifier: String
 
-    @StateObject private var settings: AppSettings
+    @StateObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @StateObject private var storage: Storage
     @StateObject private var rootStore: StoreOf<RootFeature>
     @StateObject private var setupHealthCheckStore: StoreOf<SetupHealthCheckFeature>
@@ -49,8 +49,9 @@ struct ValdisApp: App {
         self.appName = appName
         self.appIdentifier = appName.lowercased()
 
+        let defaults = UserDefaultsService()
         if CommandLine.arguments.contains("--reset-settings") {
-            AppSettings.reset()
+            AppSettingsFeature.reset(defaults: defaults)
         }
 
         let schema = Schema([
@@ -77,8 +78,12 @@ struct ValdisApp: App {
                 ValdisApp.reset(context: ctx, historyOnly: true)
             }
 
-            let settings = AppSettings.shared
-            _settings = StateObject(wrappedValue: settings)
+            let initialSettingsState = AppSettingsFeature.State.defaultsSnapshot(from: defaults)
+            let appSettingsStore = Store(initialState: initialSettingsState) {
+                AppSettingsFeature(defaults: defaults)
+            }
+            _appSettingsStore = StateObject(wrappedValue: appSettingsStore)
+            Task { await appSettingsStore.send(.task) }
 
             let storage = Storage(container: modelContainer)
             _storage = StateObject(wrappedValue: storage)
@@ -89,12 +94,12 @@ struct ValdisApp: App {
             let connectionContext = RealtimeServerConnectionContext()
             _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
-            let initialRoute = RootFeature.Route.resolve(from: settings)
+            let initialRoute = RootFeature.Route.resolve(from: initialSettingsState)
             let rootStore = Store(initialState: RootFeature.State(route: initialRoute)) {
                 RootFeature()
             } withDependencies: {
-                $0.appSettings = .live(settings: settings)
-                $0.appSettingsClient = .live(settings: settings)
+                $0.appSettings = .live(store: appSettingsStore)
+                $0.appSettingsClient = .live(store: appSettingsStore)
             }
             _rootStore = StateObject(wrappedValue: rootStore)
 
@@ -104,7 +109,7 @@ struct ValdisApp: App {
             let sessionFactory = SessionFactory(storage: storage)
             let healthRunner = SetupHealthWorkflowRunner(
                 storage: storage,
-                settings: settings,
+                settingsStore: appSettingsStore,
                 selection: selection,
                 sessionFactory: sessionFactory
             )
@@ -123,7 +128,7 @@ struct ValdisApp: App {
             let clientHub = ClientHub()
             let inferenceStore = InferenceContextStore()
             let graphRunner = GraphRunner(storage: storage, selection: selection)
-            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settings: settings)
+            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settingsStore: appSettingsStore)
             let realtimeContext = LLMProviderRealtimeContext(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
@@ -143,12 +148,12 @@ struct ValdisApp: App {
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerWorkflowRunner(
                 serverManager: realtimeServerManager,
-                settings: settings
+                settingsStore: appSettingsStore
             )
             let inferenceWorkflowRunner = InferenceWorkflowRunner()
 
             let workflowManager = InferenceWorkflowManager(
-                settings: settings,
+                settingsStore: appSettingsStore,
                 realtimeFactory: { ServerBackedInferenceEntryPoint(sender: realtimeAgent) },
                 localFactory: {
                     LocalInferenceEntryPoint(
@@ -165,7 +170,7 @@ struct ValdisApp: App {
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(
                     conversation: .init(
-                        activeConversationId: settings.activeConversationId
+                        activeConversationId: initialSettingsState.activeConversationId
                     )
                 )
             ) {
@@ -175,7 +180,7 @@ struct ValdisApp: App {
                 $0.chatClock = .live()
                 $0.conversations = .live(repo: storage.conversations)
                 $0.messages = .live(repo: storage.messages)
-                $0.chatSettings = .live(settings: settings)
+                $0.chatSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(selection: selection)
                 $0.chatWorkflow = .live(manager: workflowManager)
             }
@@ -209,7 +214,7 @@ struct ValdisApp: App {
 
             let initialSetupStore = Store(
                 initialState: InitialSetupFeature.State(
-                    isLocalRealtimeServerEnabled: settings.isLocalRealtimeServerEnabled
+                    isLocalRealtimeServerEnabled: initialSettingsState.isLocalRealtimeServerEnabled
                 )
             ) {
                 InitialSetupFeature()
@@ -282,24 +287,24 @@ struct ValdisApp: App {
         #if os(macOS)
             Window(appName, id: appIdentifier) {
                 applyAppEnvironment(
-                    RootView()
+                    RootView(appSettingsStore: appSettingsStore)
                         .frame(minWidth: 600, minHeight: 400)
                 )
             }
             Settings {
                 applyAppEnvironment(
-                    SetupTabsView()
+                    SetupTabsView(appSettingsStore: appSettingsStore)
                 )
                 .frame(minWidth: 600, minHeight: 520)
             }
         #else
             WindowGroup(appName, id: appIdentifier) {
                 applyAppEnvironment(
-                    RootView()
+                    RootView(appSettingsStore: appSettingsStore)
                         .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
                             NavigationStack {
                                 applyAppEnvironment(
-                                    SetupTabsView()
+                                    SetupTabsView(appSettingsStore: appSettingsStore)
                                         .presentationDetents([.medium, .large])
                                 )
                                 .navigationTitle("Assemble the squad")
@@ -318,7 +323,7 @@ struct ValdisApp: App {
 
     @ViewBuilder
     private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
-        RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer) {
+        RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer, settingsStore: appSettingsStore) {
             SelectionContextProvider(runInitEnvironment: {
                 await selectionBootstrapper.bootstrapSelectionsIfNeeded()
             }) {
@@ -326,7 +331,6 @@ struct ValdisApp: App {
             }
         }
         .modelContainer(modelContainer)
-        .environmentObject(settings)
         .environmentObject(storage)
         .environmentObject(rootStore)
         .environmentObject(setupHealthCheckStore)

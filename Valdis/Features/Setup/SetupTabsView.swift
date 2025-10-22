@@ -5,17 +5,21 @@
 //  Created by Alexander Vlasov on 20. 8. 2025..
 //
 
-import SwiftUI
 import ComposableArchitecture
+import SwiftUI
 
 struct SetupTabsView: View {
     @State private var selected: SetupStep = .server
     @EnvironmentObject private var setupPresentation: SetupPresentationController
-    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
+    @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     private var availableSteps: [SetupStep] {
         SetupStep.ordered()
+    }
+
+    init(appSettingsStore: StoreOf<AppSettingsFeature>) {
+        self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
     }
 
     var body: some View {
@@ -39,7 +43,7 @@ struct SetupTabsView: View {
         .onAppear {
             syncSelection()
         }
-        .onChange(of: settings.isLocalRealtimeServerEnabled) { _, _ in
+        .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, _ in
             syncSelection()
         }
     }
@@ -66,7 +70,7 @@ extension SetupTabsView {
     private func tab(for step: SetupStep) -> some View {
         switch step {
         case .server:
-            ServerSetupView()
+            ServerSetupView(settingsStore: appSettingsStore)
                 .tabItem { Label("Server", systemImage: "macmini.fill") }
                 .setupTitle()
         case .llm:

@@ -5,6 +5,7 @@
 //  Created by OpenAI Assistant on 2025-10-??.
 //
 
+import ComposableArchitecture
 import Foundation
 import SwiftUI
 
@@ -18,7 +19,7 @@ private enum ServerDefaults {
 
 struct ServerSetupView: View {
     @Binding var isValid: Bool
-    @EnvironmentObject private var settings: AppSettings
+    @ObservedObject private var settingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
 
     @State private var isServerEnabled = false
@@ -28,12 +29,14 @@ struct ServerSetupView: View {
 
     private var defaultLocalPort: Int { ServerDefaults.defaultPort }
     private var defaultLocalPortString: String { String(defaultLocalPort) }
-    private var appliedServerPort: Int {
-        settings.realtimeLocalServerPort
-    }
+    private var appliedServerPort: Int { settingsStore.realtimeLocalServerPort }
     private var remoteHelpCommand: String { ServerDefaults.remoteHelpCommand(port: appliedServerPort) }
 
-    init(isValid: Binding<Bool> = .constant(true)) {
+    init(
+        settingsStore: StoreOf<AppSettingsFeature>,
+        isValid: Binding<Bool> = .constant(true)
+    ) {
+        self._settingsStore = ObservedObject(wrappedValue: settingsStore)
         self._isValid = isValid
     }
 
@@ -43,7 +46,7 @@ struct ServerSetupView: View {
             footer
         }
         .onAppear(perform: bootstrap)
-        .onChange(of: settings.isLocalRealtimeServerEnabled) { _, newValue in
+        .onChange(of: settingsStore.isLocalRealtimeServerEnabled) { _, newValue in
             isServerEnabled = newValue
             refreshValidity()
         }
@@ -203,8 +206,8 @@ struct ServerSetupView: View {
     // MARK: - Lifecycle
     @MainActor
     private func bootstrap() {
-        isServerEnabled = settings.isLocalRealtimeServerEnabled
-        localPort = String(settings.realtimeLocalServerPort)
+        isServerEnabled = settingsStore.isLocalRealtimeServerEnabled
+        localPort = String(settingsStore.realtimeLocalServerPort)
         refreshValidity()
         hasBootstrapped = true
     }
@@ -246,14 +249,14 @@ struct ServerSetupView: View {
     }
 
     private var hasPendingChanges: Bool {
-        if settings.isLocalRealtimeServerEnabled != isServerEnabled { return true }
+        if settingsStore.isLocalRealtimeServerEnabled != isServerEnabled { return true }
         guard isServerEnabled else { return false }
         return hasPendingLocalChanges
     }
 
     private var hasPendingLocalChanges: Bool {
         guard let port = validateLocalPort() else { return true }
-        return settings.realtimeLocalServerPort != port
+        return settingsStore.realtimeLocalServerPort != port
     }
 
     @MainActor
@@ -275,8 +278,10 @@ struct ServerSetupView: View {
     private func handleServerEnabledToggle(_ newValue: Bool) {
         guard hasBootstrapped else { return }
 
-        if settings.isLocalRealtimeServerEnabled != newValue {
-            settings.isLocalRealtimeServerEnabled = newValue
+        if settingsStore.isLocalRealtimeServerEnabled != newValue {
+            Task { @MainActor in
+                await settingsStore.send(.setLocalRealtimeServerEnabled(newValue))
+            }
         }
 
         if newValue {
@@ -291,7 +296,7 @@ struct ServerSetupView: View {
         let currentPort: Int =
             attemptedPort
             ?? Int(localPort)
-            ?? settings.realtimeLocalServerPort
+            ?? settingsStore.realtimeLocalServerPort
 
         if let desc = (error as? LocalizedError)?.errorDescription, !desc.isEmpty {
             return desc
@@ -351,8 +356,10 @@ struct ServerSetupView: View {
 
     @MainActor
     private func persistLocalConfiguration(port: Int) {
-        settings.isLocalRealtimeServerEnabled = isServerEnabled
-        settings.realtimeLocalServerPort = port
+        Task { @MainActor in
+            await settingsStore.send(.setLocalRealtimeServerEnabled(isServerEnabled))
+            await settingsStore.send(.setRealtimeLocalServerPort(port))
+        }
     }
 }
 
