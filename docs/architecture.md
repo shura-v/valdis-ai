@@ -111,8 +111,8 @@ idempotent work.
    session.
 2. The session picks the proper transport for the descriptor and executes the
    request.
-3. Any server confirms work and pushes events (`created`, `delta`, `completed`,
-   etc.).
+3. Any server confirms work and pushes events (`message.created`,
+   `response.created`, `response.completed` / `failed` / `cancelled`).
 4. Clients observe events from `events()` to persist history through `storage`
    (single-writer) and update UI state.
 
@@ -148,8 +148,9 @@ Sessions encapsulate reconnection and retry logic based on the descriptor:
 
 Each session publishes a single stream of events that begins with connection
 status changes (`connected`/`disconnected`) and continues with domain payloads
-(`created`/`delta`/`completed`/…). Features remain oblivious to transport
-mechanics—they react to events and issue commands through their clients.
+(`message.created`, `response.created`, `response.completed` / `failed` /
+`cancelled`). Features remain oblivious to transport mechanics—they react to
+events and issue commands through their clients.
 
 ### Storage model
 
@@ -173,26 +174,33 @@ runs locally, over REST, or via WebSocket.
 - **Reducers** – orchestrate flows as effects (start/cancel/retry), maintain UI
   state, and assign `CancelID`s.
 - **`LlmSession`** – executes commands according to `connectionType` and emits
-  domain events (`connected`, `response.created`, `response.delta`,
+  domain events (`connected`, `message.created`, `response.created`,
   `response.completed` / `failed` / `cancelled`).
 - **`WorkflowStorageClient`** – stays the single writer that persists history
   and reconciles optimistic records.
 
 ### Optimistic persistence
 
-- Use `TempMessage` (LLM-only) in a local, non-iCloud SwiftData store.
-- Create `TempMessage(.user)` when the user sends input and
-  `TempMessage(.assistant)` when inference starts.
-- Reconcile against engine/server events, promote to durable `Message`, and
-  delete the temp record.
+- Use `TempConversation` and `TempMessage` in a local, non-iCloud SwiftData
+  configuration that never syncs to iCloud (exclude it from backups if
+  necessary).
+- Generate client-side identifiers (`UUIDv7`/`ULID`) for every temp record.
+  `TempConversation.id == Conversation.id` and `TempMessage.id == Message.id` so
+  promotion keeps the identifier stable.
+- Create `TempConversation` as soon as a new conversation starts and
+  `TempMessage(.user)` when the user sends input. Kick off
+  `TempMessage(.assistant)` when inference begins.
+- Reconcile against engine/server events, promote to durable `Conversation` or
+  `Message` records with the same ID, and delete the temp objects in the same
+  transaction.
 - Survives app restarts and enables deterministic retry after engine failures.
 
 ### Transport-agnostic event contract
 
 - `connected` / `disconnected(error?)`
-- `message.created` (optional if the client already authored the user message)
-- `response.created` → `response.delta` (0…n) → `response.completed`
-- `response.failed` / `response.cancelled`
+- `message.created`
+- `response.created`
+- `response.completed` / `response.failed` / `response.cancelled`
 - Sessions guarantee ordering per conversation and support resuming after
   reconnect.
 
@@ -209,14 +217,19 @@ runs locally, over REST, or via WebSocket.
 
 ### Algorithm placement
 
-The flow remains implemented in TCA: reducers and their effects orchestrate the
-entire inference lifecycle.
+The entire flow lives in TCA: reducers plus their effects orchestrate every
+step, sessions execute the work, and `WorkflowStorageClient` remains the single
+writer.
 
-1. Create a `TempMessage(.user)` and dispatch a command to `LlmSession`.
+1. Create `TempConversation` (when needed) and `TempMessage(.user)` with
+   client-generated IDs, then dispatch a command to `LlmSession`.
 2. Subscribe to `events()` with a `CancelID`.
-3. On `response.created` / `delta` / `completed`, update UI state and persist via
-   `WorkflowStorageClient`.
-4. Reconcile temps, handle `failed` / `cancelled`, and expose retry affordances.
+3. React to `message.created`, `response.created`, and
+   `response.completed` / `failed` / `cancelled` to persist via
+   `WorkflowStorageClient` and update UI-facing state in the reducer.
+4. Reconcile temps by promoting permanent records with the same IDs and deleting
+   the temps in the same transactional effect, handle cancellations, and surface
+   retry affordances.
 
 `LlmSession` stays UI-agnostic—it only executes commands and reports progress.
 `SessionRegistry` manages lifecycle and sharing so features never touch
@@ -224,8 +237,44 @@ transports directly.
 
 ### Scope
 
-`TempMessage` applies to LLM inference only. STT/TTS domains follow their own
-flows and do not rely on this optimistic layer.
+`TempConversation` and `TempMessage` apply to LLM inference only. STT/TTS domains
+follow their own flows and do not rely on this optimistic layer.
+
+### Rendering data in SwiftUI
+
+- Source UI directly from SwiftData using `@Query`. TCA stores hold UI state,
+  flags, and selection only—never arrays of messages or conversations.
+- Maintain two configurations: one for durable models (eligible for iCloud) and
+  a local configuration for temps so temporary data never syncs accidentally.
+- In views:
+  - Query `Conversation` and `TempConversation` separately with identical
+    filters/sort order (e.g. by `conversationId`, ordered by `(createdAt, id)`).
+  - Query `Message` and `TempMessage` in the same fashion.
+  - Merge in memory: build a `Set` of durable IDs, append temps whose IDs are not
+    present, then sort by `(createdAt, id)` to get a stable timeline.
+  - Promote temps inside a single transaction (`WorkflowStorageClient`): create
+    the durable record with the same ID and delete the temp so intermediate UI
+    frames deduplicate correctly. Even if SwiftUI renders during the transition,
+    ID-based deduplication prevents duplicates.
+- `@Query` operates on one model type at a time. Using two queries and merging
+  them in a computed property is the intended approach and keeps reducers free of
+  persistence concerns.
+- If the view needs a unified render type, map both models into a lightweight
+  `MessageRenderable` struct while leaving the queries type-specific.
+- Keep temps and durable records as separate model types rather than a shared
+  schema with a flag—otherwise accidental configuration mistakes can sync temp
+  data to iCloud. Distinct models in distinct configurations make the split
+  explicit.
+
+### Implementation checklist
+
+- Add `TempConversation` and `TempMessage` to the local SwiftData configuration.
+- Generate client-side IDs (`UUIDv7`/`ULID`) when creating temp records.
+- Implement a promotion effect that writes the durable model with the same ID
+  and deletes the temp in one call through `WorkflowStorageClient`.
+- Render conversations and messages by merging durable and temp query results in
+  memory with ID deduplication and `(createdAt, id)` sorting.
+- Keep TCA stores focused on UI state, leaving data fetching to `@Query`.
 
 ## Long-running effects & CancelID policy
 
