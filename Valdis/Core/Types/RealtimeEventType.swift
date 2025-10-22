@@ -254,9 +254,21 @@ struct ModelInfo: Codable, Equatable {
 }
 
 struct MessageDTO: Codable, Equatable, Sendable {
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case conversation_id
+        case seq
+        case is_deleted
+        case role
+        case text
+        case created_at
+        case updated_at
+    }
+
     let id: UUID
     let conversation_id: UUID
     let seq: Int
+    let is_deleted: Bool
     let role: MessageRole
     let text: String
     let created_at: Date
@@ -266,6 +278,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
         id: UUID,
         conversation_id: UUID,
         seq: Int,
+        is_deleted: Bool = false,
         role: MessageRole,
         text: String,
         created_at: Date,
@@ -274,10 +287,35 @@ struct MessageDTO: Codable, Equatable, Sendable {
         self.id = id
         self.conversation_id = conversation_id
         self.seq = seq
+        self.is_deleted = is_deleted
         self.role = role
         self.text = text
         self.created_at = created_at
         self.updated_at = updated_at
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.conversation_id = try container.decode(UUID.self, forKey: .conversation_id)
+        self.seq = try container.decode(Int.self, forKey: .seq)
+        self.is_deleted = try container.decodeIfPresent(Bool.self, forKey: .is_deleted) ?? false
+        self.role = try container.decode(MessageRole.self, forKey: .role)
+        self.text = try container.decode(String.self, forKey: .text)
+        self.created_at = try container.decode(Date.self, forKey: .created_at)
+        self.updated_at = try container.decode(Date.self, forKey: .updated_at)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(conversation_id, forKey: .conversation_id)
+        try container.encode(seq, forKey: .seq)
+        try container.encode(is_deleted, forKey: .is_deleted)
+        try container.encode(role, forKey: .role)
+        try container.encode(text, forKey: .text)
+        try container.encode(created_at, forKey: .created_at)
+        try container.encode(updated_at, forKey: .updated_at)
     }
 
     init(snapshot: MessageSnapshot) {
@@ -285,6 +323,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
             id: snapshot.id,
             conversation_id: snapshot.conversationId,
             seq: snapshot.seq,
+            is_deleted: snapshot.isDeleted,
             role: snapshot.role,
             text: snapshot.text,
             created_at: snapshot.createdAt,
@@ -297,6 +336,7 @@ struct MessageDTO: Codable, Equatable, Sendable {
             id: id,
             conversationId: conversation_id,
             seq: seq,
+            isDeleted: is_deleted,
             role: role,
             text: text,
             createdAt: created_at,
@@ -306,24 +346,56 @@ struct MessageDTO: Codable, Equatable, Sendable {
 }
 
 struct ConversationDTO: Codable, Equatable, Sendable {
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case created_at
+        case last_activity_at
+        case state
+        case is_deleted
+    }
+
     let id: UUID
     let title: String?
     let created_at: Date
     let last_activity_at: Date
     let state: ConversationState
+    let is_deleted: Bool
 
     init(
         id: UUID,
         title: String?,
         created_at: Date,
         last_activity_at: Date,
-        state: ConversationState
+        state: ConversationState,
+        is_deleted: Bool = false
     ) {
         self.id = id
         self.title = title
         self.created_at = created_at
         self.last_activity_at = last_activity_at
         self.state = state
+        self.is_deleted = is_deleted
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(UUID.self, forKey: .id)
+        self.title = try container.decodeIfPresent(String.self, forKey: .title)
+        self.created_at = try container.decode(Date.self, forKey: .created_at)
+        self.last_activity_at = try container.decode(Date.self, forKey: .last_activity_at)
+        self.state = try container.decode(ConversationState.self, forKey: .state)
+        self.is_deleted = try container.decodeIfPresent(Bool.self, forKey: .is_deleted) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(title, forKey: .title)
+        try container.encode(created_at, forKey: .created_at)
+        try container.encode(last_activity_at, forKey: .last_activity_at)
+        try container.encode(state, forKey: .state)
+        try container.encode(is_deleted, forKey: .is_deleted)
     }
 
     init(snapshot: ConversationSnapshot) {
@@ -332,7 +404,8 @@ struct ConversationDTO: Codable, Equatable, Sendable {
             title: snapshot.title,
             created_at: snapshot.createdAt,
             last_activity_at: snapshot.lastActivityAt,
-            state: snapshot.state
+            state: snapshot.state,
+            is_deleted: snapshot.isDeleted
         )
     }
 }

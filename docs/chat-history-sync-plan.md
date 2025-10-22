@@ -33,12 +33,15 @@ This document outlines the follow-up work required to migrate the chat history p
 4. **Server contract review**
    - Audit endpoints that currently expect `since_seq` and introduce `since_timestamp` or equivalent.
    - Confirm that server responses are sorted by `updatedAt` and include the authoritative timestamp values.
+   - Emit a consistent payload shape for every mutation: each record arrives with a fresh `updatedAt` and an `isDeleted` flag (`true` only when the row should be soft-deleted).
+   - Treat remote mutations as upserts on the client—update payload fields, preserve the original `createdAt`, and keep `seq` derived from the role (`0` for user, `1` for assistant).
    - Define migration steps so both cursors can coexist during rollout, preventing clients that still use `seq` from regressing.
 
 ## Work Breakdown
 
 1. **Data model adjustments**
    - Clamp all message creation/update paths to write `seq` as `0` or `1`.
+   - Introduce an `isDeleted` flag on `Conversation` and `Message`, defaulting to `false`, so soft deletions flow consistently through sync.
    - Add tests that verify sorting stability when multiple messages share the same `updatedAt`.
 
 2. **Persistence layer**
