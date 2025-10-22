@@ -18,6 +18,9 @@
       semantics instead of raw providers.
 - [ ] Ensure all exposed payloads leverage the typed v2 events and codec
       structures—no legacy DTOs.
+- [ ] Add a single adapter-level `switch` per capability that routes provisioning
+      by `StorageKind` and lifecycle logic by `ConnectionType`, throwing a typed
+      `.unsupportedCombination` for unsupported permutations.
 
 ## 3. Session actors
 - [ ] Create `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
@@ -58,4 +61,5 @@
 - [ ] Conversation create/delete commands route through the facet for
       `.serverBacked` providers while client-led ones stay local.
 - [ ] Tests cover registry reference counting, facet calls, and the
-      `StorageKind` helper flow (progress propagation, idempotent local ensures).
+      `StorageKind` helper flow (progress propagation, idempotent local ensures,
+      `.unsupportedCombination` coverage).

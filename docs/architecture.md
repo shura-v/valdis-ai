@@ -128,6 +128,15 @@ idempotent work.
     assets are either shipped in the app bundle or streamed by the server.
   These helpers live on capability-specific v2 interfaces so reducers can switch
   on `StorageKind` without branching on provider identity.
+  A tiny `switch` lives at the adapter boundary (e.g. inside the LLM v2 adapter)
+  and routes each `StorageKind` to the matching helper. Keeping the routing in a
+  single place buys compiler-enforced exhaustiveness: when a new case joins the
+  enum the adapter stops compiling until the switch is updated. Unknown
+  combinations throw a typed `.unsupportedCombination(StorageKind,
+  ConnectionType)` error that we log before surfacing it to reducers.
+  Reducers never see the branching—they receive a uniform `ProvisionEvent`
+  stream (`started` / `progress` / `completed` / `failed` / `cancelled`) so UI
+  code stays declarative regardless of the provisioning route.
 - **Conversation authority** – Some transports own server-side history while
   others rely entirely on the client. `ProviderDescriptor` therefore derives a
   computed `conversationAuthority`:
@@ -147,6 +156,11 @@ idempotent work.
   reducer code path stays identical regardless of transport. The facet never
   writes to SwiftData directly—it issues commands, while `HistoryProvider` +
   `WorkflowStorageClient` remain responsible for applying events.
+  The same adapter-level `switch` pattern applies here: we branch once on
+  `connectionType` when wiring the session to provider facades. `.serverBacked`
+  descriptors resolve the real facet, whereas `.http` / `.onDevice` return a
+  no-op implementation. Adding a new connection mode forces the compiler to
+  revisit this switch, preventing silent fallthroughs.
 
 These facets ship alongside the capability protocols defined for Phase 3 of the
 session migration plan (see
