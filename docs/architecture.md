@@ -60,6 +60,53 @@ connections, or download resources. Because the sessions are still actors, they
 preserve transport ordering and reuse while keeping TCA reducers free of transport
 state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
 
+## Next-generation session topology
+
+The migration to pure TCA highlighted the need for reusable transport plumbing
+that survives feature boundaries and adapts to new providers. The next iteration
+of the architecture introduces a layered design that separates provider
+descriptors, session lifecycle management, and concrete transports. The key
+components are:
+
+- **`ProviderDescriptor`** – a lightweight passport that captures the provider
+  kind, base URL, authentication, and `connectionType`. The descriptor also
+  reserves slots for retry/backoff and endpoint scoping so transports can evolve
+  without changing feature surfaces. `connectionType` should describe the
+  concrete transport choice—`webSocket`, `rest`, or `local`—so session adapters
+  can pick the right connection strategy without extra metadata objects.
+- **`SessionRegistry`** – an `actor` that hands out domain sessions keyed by
+  capability plus descriptor attributes. The registry reference-counts active
+  sessions, performs eager teardown when the last client releases a handle, and
+  serialises connection attempts so every feature observes consistent behaviour.
+- **Domain sessions** – `LlmSession`, `SttSession`, and `TtsSession` actors. Each
+  session owns the transport selected for the descriptor, performs reconnects
+  with shared backoff policy, exposes a single `AsyncStream` of domain events,
+  and accepts strongly typed commands (`Sendable` & `Equatable`).
+- **Transport layer** – concrete connection actors that hide protocol quirks:
+  `WebSocketConnection` maintains long-lived WS links with ping/pong and
+  liveness tracking, `RestConnection` drives stateless HTTP/S and optional
+  polling or SSE, and `LocalExecutor` executes in-process requests for on-device
+  providers.
+- **Session adapters** – factories that map a `ProviderDescriptor` to the
+  appropriate domain session. Adapters read the descriptor's `connectionType`
+  to pick the transport (REST, WebSocket, or local execution), apply retry
+  policy overrides, and encapsulate provider-specific defaults while keeping
+  the registry generic.
+
+This structure keeps TCA features unaware of connection minutiae. Reducers talk
+to thin capability-specific clients (`llm`, `stt`, `tts`) that acquire sessions
+from the registry, subscribe to events using cancellable IDs, and release the
+handle when deactivated. Parent domains such as `ChatShellFeature` own the
+provider selection state and manage attachment/reattachment when users switch
+providers, while child views (`ChatListFeature`, `ChatConversationFeature`) focus
+solely on presenting UI and issuing commands through their clients.
+
+Policies (timeouts, backoff, keep-alive) stem from the descriptor and can later
+factor in endpoint scopes without breaking consumers. Centralised logging and
+metrics will sit beside the registry to trace connection churn, retries, and
+transport errors, giving observability to the new infrastructure while retaining
+the single-writer guarantees established elsewhere in the system.
+
 ## Long-running effects & CancelID policy
 
 The reducers that orchestrate providers and local processes routinely spin up
