@@ -2,6 +2,9 @@
 
 This document outlines the follow-up work required to migrate the chat history pipeline away from the global `seq` counter and toward timestamp-first ordering with a device-local sync cursor. The migration removes the need for resequencing logic while preserving deterministic ordering between user and assistant messages.
 
+> For how these responsibilities slot into the upcoming session stack, see the
+> parallel rollout plan in [`docs/session-migration-plan.md`](session-migration-plan.md).
+
 ## Goals
 
 - Replace `seq`-driven ordering with timestamp-based sorts: conversations order by `updatedAt` descending while individual messages order by `createdAt` ascending, retaining `seq ∈ {0,1}` as a tie breaker for messages that share the same creation timestamp.
@@ -71,4 +74,25 @@ This document outlines the follow-up work required to migrate the chat history p
   - **Answer:** Apply "latest `updatedAt` wins" semantics. On sync, keep the message payload whose `updatedAt` is most recent, ensuring deterministic convergence without extra merge UI.
 - What telemetry is required to detect stalled cursors or repeated sync failures?
   - **Answer:** Implement a minimal telemetry set: emit local events `sync_start`, `sync_success`, `sync_failure`, and `cursor_advanced`; track in-memory counters `lastSuccessAt`, `consecutiveFailures`, and `timeSinceLastSuccess`; trigger warnings when `consecutiveFailures ≥ 3` or `timeSinceLastSuccess > 30m`; persist the logs to `os_log(category: "sync")` and optionally append to `Application Support/Valdis/logs/sync.log`.
+
+## Integration with the v2 session stack
+
+- **HistoryProvider** – Implement the sync logic as a dependency injected into
+  features. The default `ServerBackedHistoryProvider` consumes events from the
+  new v2 sessions, performs `hydrate(since:)` backfills, and yields a single
+  `AsyncStream<HistorySyncEvent>`. `LocalHistoryProvider` mirrors the same API
+  for profiles without a remote server.
+- **HistorySyncStateClient** – Store `(lastSyncTimestamp, lastMessageID)` in
+  `Application Support/sync/state.json` via an actor that lives alongside other
+  v2 clients. It never touches SwiftData, preserving the single-writer boundary.
+- **Attach sequence** – `ChatShellFeature` reads the cursor, hydrates via the
+  provider, subscribes to its stream with `CancelID.history`, and only then sends
+  new commands. Server-driven events advance the cursor; local edits leave it
+  untouched.
+- **Cursor propagation** – REST calls and websocket handshakes include the cursor
+  pair. Providers deduplicate inbound updates by `(updatedAt, id)` before
+  forwarding mutations to `WorkflowStorageClient`.
+- **Temp promotion** – Providers promote `TempConversation` / `TempMessage`
+  records using the shared storage client so IDs remain stable and UI merges via
+  `@Query` stay flicker-free.
 

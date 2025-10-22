@@ -98,6 +98,52 @@
      requests (durable + temp), deduplicate by ULID/UUIDv7, and sort by
      `(createdAt, id)` before rendering.
 
+## Phase 4b — History synchronisation hookup
+
+> Detailed cursor semantics and ordering live in
+> [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md). This phase wires
+> those rules into the new session stack without regressing the legacy UI.
+
+1. **Introduce a dedicated provider**
+   - Add `v2/HistoryProvider` protocols plus `ServerBackedHistoryProvider` and
+     `LocalHistoryProvider` implementations. Both expose
+     `hydrate(since:) -> [HistorySyncEvent]` and `events() -> AsyncStream<HistorySyncEvent>`.
+   - Keep transports hidden behind the provider; it consumes session events and
+     translates them into storage edits via `WorkflowStorageClient`.
+
+2. **Persist sync cursors outside SwiftData**
+   - Implement `HistorySyncStateClient` (an actor under `v2` dependencies) that
+     stores `{ lastSyncTimestamp, lastMessageID }` in
+     `Application Support/sync/state.json`.
+   - Expose load/save APIs so reducers can read the cursor before attach and
+     advance it only after confirmed server updates.
+
+3. **Attach before sending commands**
+   - Update the `ChatShell` prototype to read the cursor, call
+     `HistoryProvider.hydrate(since:)`, and subscribe with `CancelID.history`
+     before issuing new session commands.
+   - Ensure cursor advancement happens exclusively on server-driven events; local
+     edits leave the JSON untouched.
+
+4. **Align ordering and promotion**
+   - Keep conversation ordering by `updatedAt` descending and messages by
+     `(createdAt ascending, seq)` when hydrating.
+   - Promote `TempConversation` / `TempMessage` records with matching IDs inside
+     a single storage transaction, deleting the temp rows immediately after the
+     durable write.
+
+5. **Cover transport nuances**
+   - Pass `(sinceTimestamp, lastMessageID)` pairs to REST requests and websocket
+     handshakes.
+   - Deduplicate inbound history by `(updatedAt, id)` before writing; local-only
+     providers echo existing data without moving the cursor.
+
+6. **Testability**
+   - Reducer tests assert the attach order, `CancelID.history` cancellation, and
+     cursor advancement rules.
+   - Integration tests for `HistoryProvider` + `WorkflowStorageClient` validate
+     deduplication, promotion, and merged `@Query` rendering.
+
 ## Phase 5 — Feature migration (deferred)
 
 1. Wire new dependency clients (`llm`, `stt`, `tts`) to resolve sessions through
