@@ -12,14 +12,17 @@ struct SetupTabsView: View {
     @State private var selected: SetupStep = .server
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
-    @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    private let appSettingsStore: StoreOf<AppSettingsFeature>
+
+    @AppStorage(DefaultsKey<Bool>.isLocalRealtimeServerEnabled.rawValue)
+    private var isLocalRealtimeServerEnabled = false
 
     private var availableSteps: [SetupStep] {
         SetupStep.ordered()
     }
 
     init(appSettingsStore: StoreOf<AppSettingsFeature>) {
-        self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
+        self.appSettingsStore = appSettingsStore
     }
 
     var body: some View {
@@ -43,7 +46,7 @@ struct SetupTabsView: View {
         .onAppear {
             syncSelection()
         }
-        .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, _ in
+        .onChange(of: isLocalRealtimeServerEnabled) { _, _ in
             syncSelection()
         }
     }

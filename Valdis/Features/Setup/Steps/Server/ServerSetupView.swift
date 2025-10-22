@@ -19,8 +19,14 @@ private enum ServerDefaults {
 
 struct ServerSetupView: View {
     @Binding var isValid: Bool
-    @ObservedObject private var settingsStore: StoreOf<AppSettingsFeature>
+    private let settingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
+
+    @AppStorage(DefaultsKey<Bool>.isLocalRealtimeServerEnabled.rawValue)
+    private var storedIsServerEnabled = false
+
+    @AppStorage(DefaultsKey<Int>.realtimeLocalServerPort.rawValue)
+    private var storedLocalServerPort = ServerDefaults.defaultPort
 
     @State private var isServerEnabled = false
     @State private var hasBootstrapped = false
@@ -29,14 +35,14 @@ struct ServerSetupView: View {
 
     private var defaultLocalPort: Int { ServerDefaults.defaultPort }
     private var defaultLocalPortString: String { String(defaultLocalPort) }
-    private var appliedServerPort: Int { settingsStore.realtimeLocalServerPort }
+    private var appliedServerPort: Int { storedLocalServerPort }
     private var remoteHelpCommand: String { ServerDefaults.remoteHelpCommand(port: appliedServerPort) }
 
     init(
         settingsStore: StoreOf<AppSettingsFeature>,
         isValid: Binding<Bool> = .constant(true)
     ) {
-        self._settingsStore = ObservedObject(wrappedValue: settingsStore)
+        self.settingsStore = settingsStore
         self._isValid = isValid
     }
 
@@ -46,8 +52,13 @@ struct ServerSetupView: View {
             footer
         }
         .onAppear(perform: bootstrap)
-        .onChange(of: settingsStore.isLocalRealtimeServerEnabled) { _, newValue in
+        .onChange(of: storedIsServerEnabled) { _, newValue in
             isServerEnabled = newValue
+            refreshValidity()
+        }
+        .onChange(of: storedLocalServerPort) { _, newValue in
+            guard hasBootstrapped else { return }
+            localPort = String(newValue)
             refreshValidity()
         }
         .onChange(of: realtimeConnection.status) { _, _ in
@@ -206,8 +217,8 @@ struct ServerSetupView: View {
     // MARK: - Lifecycle
     @MainActor
     private func bootstrap() {
-        isServerEnabled = settingsStore.isLocalRealtimeServerEnabled
-        localPort = String(settingsStore.realtimeLocalServerPort)
+        isServerEnabled = storedIsServerEnabled
+        localPort = String(storedLocalServerPort)
         refreshValidity()
         hasBootstrapped = true
     }
@@ -249,14 +260,14 @@ struct ServerSetupView: View {
     }
 
     private var hasPendingChanges: Bool {
-        if settingsStore.isLocalRealtimeServerEnabled != isServerEnabled { return true }
+        if storedIsServerEnabled != isServerEnabled { return true }
         guard isServerEnabled else { return false }
         return hasPendingLocalChanges
     }
 
     private var hasPendingLocalChanges: Bool {
         guard let port = validateLocalPort() else { return true }
-        return settingsStore.realtimeLocalServerPort != port
+        return storedLocalServerPort != port
     }
 
     @MainActor
@@ -271,14 +282,14 @@ struct ServerSetupView: View {
         if isServerEnabled {
             realtimeConnection.retry()
         }
-        refreshValidity()
     }
 
     @MainActor
     private func handleServerEnabledToggle(_ newValue: Bool) {
         guard hasBootstrapped else { return }
 
-        if settingsStore.isLocalRealtimeServerEnabled != newValue {
+        if storedIsServerEnabled != newValue {
+            storedIsServerEnabled = newValue
             Task { @MainActor in
                 await settingsStore.send(.setLocalRealtimeServerEnabled(newValue))
             }
@@ -296,7 +307,7 @@ struct ServerSetupView: View {
         let currentPort: Int =
             attemptedPort
             ?? Int(localPort)
-            ?? settingsStore.realtimeLocalServerPort
+            ?? storedLocalServerPort
 
         if let desc = (error as? LocalizedError)?.errorDescription, !desc.isEmpty {
             return desc
@@ -357,8 +368,11 @@ struct ServerSetupView: View {
     @MainActor
     private func persistLocalConfiguration(port: Int) {
         Task { @MainActor in
+            storedIsServerEnabled = isServerEnabled
+            storedLocalServerPort = port
             await settingsStore.send(.setLocalRealtimeServerEnabled(isServerEnabled))
             await settingsStore.send(.setRealtimeLocalServerPort(port))
+            refreshValidity()
         }
     }
 }

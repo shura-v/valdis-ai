@@ -5,7 +5,10 @@ struct InitialSetupView: View {
     @EnvironmentObject private var rootStore: StoreOf<RootFeature>
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
     @EnvironmentObject private var initialSetupStore: StoreOf<InitialSetupFeature>
-    @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    private let appSettingsStore: StoreOf<AppSettingsFeature>
+
+    @AppStorage(DefaultsKey<Bool>.isLocalRealtimeServerEnabled.rawValue)
+    private var isLocalRealtimeServerEnabled = false
 
     private var stepTransition: AnyTransition {
         switch initialSetupStore.navDirection {
@@ -23,7 +26,7 @@ struct InitialSetupView: View {
     }
 
     init(appSettingsStore: StoreOf<AppSettingsFeature>) {
-        self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
+        self.appSettingsStore = appSettingsStore
     }
 
     var body: some View {
@@ -52,10 +55,10 @@ struct InitialSetupView: View {
         #endif
         .onAppear {
             initialSetupStore.send(
-                .configureSteps(isLocalRealtimeServerEnabled: appSettingsStore.isLocalRealtimeServerEnabled)
+                .configureSteps(isLocalRealtimeServerEnabled: isLocalRealtimeServerEnabled)
             )
         }
-        .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
+        .onChange(of: isLocalRealtimeServerEnabled) { _, newValue in
             initialSetupStore.send(.configureSteps(isLocalRealtimeServerEnabled: newValue))
         }
     }
