@@ -80,5 +80,6 @@ We are standardizing on [The Composable Architecture (TCA)](https://github.com/p
 - **Prepare view payloads on the main actor.** If you need to create initial state snapshots for `.task(id:)`, collect them on the main actor before sending them into the store.
 - **Adopt modern SwiftUI change handlers.** Use the two-argument `.onChange(of:_:)` closure to access the new value directly instead of re-reading state.
 - **Avoid unnecessary main-actor hops for read-only state.** You can safely read observable object properties such as IDs on the current actor when no mutation occurs.
+- **Bridge settings with `@AppStorage`.** When SwiftUI needs direct access to `AppSettingsFeature` values, bind to `@AppStorage(DefaultsKey<...>.rawValue)` for reads and continue to send mutations through the reducer so `DefaultsService` remains the single writer. Treat optional/custom types by bridging through `String` or other primitives that `UserDefaults` supports—`DefaultsService` already serializes `UUID` values accordingly. 【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L378】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L14-L42】【F:Valdis/Core/Persistence/Stores/DefaultsService.swift†L1-L137】
 
 Document any additional migration findings here so we can prevent regressions in future TCA work.

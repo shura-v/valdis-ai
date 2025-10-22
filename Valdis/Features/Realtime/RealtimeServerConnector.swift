@@ -12,24 +12,28 @@ import Logging
 
 
 struct RealtimeServerConnector<Content: View>: View {
-    @ObservedObject private var settingsStore: StoreOf<AppSettingsFeature>
     @ObservedObject private var coordinator: RealtimeServerConnectorCoordinator
+
+    @AppStorage(DefaultsKey<Bool>.isLocalRealtimeServerEnabled.rawValue)
+    private var isLocalRealtimeServerEnabled = false
+
+    @AppStorage(DefaultsKey<Int>.realtimeLocalServerPort.rawValue)
+    private var realtimeLocalServerPort = ProviderDefaults.LLM.ServerBacked.defaultPort
+
     private let content: () -> Content
 
     init(
         coordinator: RealtimeServerConnectorCoordinator,
-        settingsStore: StoreOf<AppSettingsFeature>,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self._coordinator = ObservedObject(wrappedValue: coordinator)
-        self._settingsStore = ObservedObject(wrappedValue: settingsStore)
         self.content = content
     }
 
     var body: some View {
         content()
-            .task(id: coordinator.taskKey(using: settingsStore.withState { $0 })) {
-                let snapshot = await MainActor.run { settingsStore.withState { $0 } }
+            .task(id: coordinator.taskKey(using: settingsSnapshot)) {
+                let snapshot = await MainActor.run { settingsSnapshot }
                 await coordinator.connectIfNeeded(settings: snapshot)
             }
             .onAppear {
@@ -38,6 +42,16 @@ struct RealtimeServerConnector<Content: View>: View {
             .onDisappear {
                 coordinator.onDisappear()
             }
+    }
+}
+
+private extension RealtimeServerConnector {
+    @MainActor
+    var settingsSnapshot: AppSettingsFeature.State {
+        AppSettingsFeature.State(
+            isLocalRealtimeServerEnabled: isLocalRealtimeServerEnabled,
+            realtimeLocalServerPort: realtimeLocalServerPort
+        )
     }
 }
 

@@ -28,8 +28,11 @@ single-writer guarantees described in the earlier runtime design.
   without routing through a global runtime. 【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
 - **Settings persistence** – `AppSettingsFeature` owns persisted launch and realtime
   server preferences via `DefaultsService`. The reducer exposes read/write actions,
-  and its store is injected through TCA dependencies so that view hierarchies scope
-  it directly instead of relying on `@EnvironmentObject`-backed singletons.
+  and SwiftUI surfaces now observe those values via `@AppStorage` wrappers keyed
+  with the matching `DefaultsKey` raw values. Initial setup and realtime surfaces
+  bind to the `isLocalRealtimeServerEnabled` flag and the
+  `realtimeLocalServerPort` directly, while still delegating mutations back through
+  the reducer so persistence stays centralized. 【F:Valdis/Features/InitialSetup/Setup/InitialSetupView.swift†L8-L76】【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L378】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L14-L42】【F:Valdis/Features/Setup/SetupTabsView.swift†L9-L82】
 
 ## Intent flow today
 

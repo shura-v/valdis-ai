@@ -323,7 +323,7 @@ struct ValdisApp: App {
 
     @ViewBuilder
     private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
-        RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer, settingsStore: appSettingsStore) {
+        RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer) {
             SelectionContextProvider(runInitEnvironment: {
                 await selectionBootstrapper.bootstrapSelectionsIfNeeded()
             }) {
