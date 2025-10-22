@@ -99,17 +99,59 @@ parts and how they collaborate without leaking transport rules into features.
 
 `ProviderDescriptor` remains the passport for a provider: kind, base URL,
 credentials, `connectionType`, and now an optional `endpointScope`. The
-connection type is explicit (`webSocket`, `rest`, or `local`), letting adapters
-choose transports and reconnection logic without further metadata. The endpoint
-scope lives on `ProviderInstance` (defaulting to `.unknown`) and is threaded
-unchanged into the descriptor so future policy work can distinguish fully local
-and remote runtimes without breaking storage. Features can ignore the value
-until we start applying scoped retry or keep-alive rules.
+connection type is explicit—today the runtime enum ships as
+`.onDevice`/`.http`/`.serverBacked` (mirroring `local`/`rest`/`webSocket` in the
+docs)—so adapters can choose transports and reconnection logic without additional
+metadata. The endpoint scope lives on `ProviderInstance` (defaulting to
+`.unknown`) and is threaded unchanged into the descriptor so future policy work
+can distinguish fully local and remote runtimes without breaking storage.
+Features can ignore the value until we start applying scoped retry or keep-alive
+rules.
 
 Policy objects (`policy(for:)`) derive timeouts, backoff windows, and keep-alive
 behaviour from the descriptor. `webSocket` sessions, for example, can opt into
 aggressive liveness probing, while `rest` sessions restrict retries to
 idempotent work.
+
+### Capability facets and storage responsibilities
+
+- **Model storage API** – Providers already declare a `StorageKind` for each
+  resource. v2 adapters will expose storage-facing helpers that reflect those
+  semantics instead of forcing features to infer behaviour:
+  - `.appSupport` → `downloadModel()` returns the on-disk location while also
+    yielding a progress stream.
+  - `.system` → `ensureModelAvailable()` checks or installs the system resource
+    without exposing file paths.
+  - `.providerLocal` → `pullModel()` negotiates with the third-party runtime
+    (e.g. Ollama) and surfaces both size and progress when available.
+  - `.bundled` / `.remote` → read-only; no download helpers surface because the
+    assets are either shipped in the app bundle or streamed by the server.
+  These helpers live on capability-specific v2 interfaces so reducers can switch
+  on `StorageKind` without branching on provider identity.
+- **Conversation authority** – Some transports own server-side history while
+  others rely entirely on the client. `ProviderDescriptor` therefore derives a
+  computed `conversationAuthority`:
+
+  ```swift
+  enum ConversationAuthority { case client, server }
+  extension ProviderDescriptor {
+      var conversationAuthority: ConversationAuthority {
+          connectionType == .serverBacked ? .server : .client
+      }
+  }
+  ```
+
+- **LLM conversation facet** – Providers whose authority is `.server` implement
+  an optional `LlmConversationsFacet` (`createConversation(id:title:)` /
+  `deleteConversation(id:)`). Client-led providers supply a no-op facet so the
+  reducer code path stays identical regardless of transport. The facet never
+  writes to SwiftData directly—it issues commands, while `HistoryProvider` +
+  `WorkflowStorageClient` remain responsible for applying events.
+
+These facets ship alongside the capability protocols defined for Phase 3 of the
+session migration plan (see
+[`docs/session-migration-plan.md`](./session-migration-plan.md)), keeping UI code
+ignorant of provider-specific quirks.
 
 ### Lifecycle
 
@@ -256,13 +298,17 @@ writer.
 
 1. Create `TempConversation` (when needed) and `TempMessage(.user)` with
    client-generated IDs, then dispatch a command to `LlmSession`.
-2. Subscribe to `events()` with a `CancelID`.
-3. React to `message.created`, `response.created`, and
+2. If the provider advertises an `LlmConversationsFacet` with server authority,
+   fire `createConversation(id:title:)` alongside the local temp write. Providers
+   without the facet simply skip the command.
+3. Subscribe to `events()` with a `CancelID`.
+4. React to `message.created`, `response.created`, and
    `response.completed` / `failed` / `cancelled` to persist via
    `WorkflowStorageClient` and update UI-facing state in the reducer.
-4. Reconcile temps by promoting permanent records with the same IDs and deleting
+5. Reconcile temps by promoting permanent records with the same IDs and deleting
    the temps in the same transactional effect, handle cancellations, and surface
-   retry affordances.
+   retry affordances. Soft-deletes (`isDeleted == true`) follow the same
+   promotion path so UI merges continue to deduplicate by ID.
 
 `LlmSession` stays UI-agnostic—it only executes commands and reports progress.
 `SessionRegistry` manages lifecycle and sharing so features never touch
