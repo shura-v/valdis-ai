@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class ChatConversationFeatureTests: XCTestCase {
-    func testConversationCreationAndFlush() async {
+    func testConversationCreationAndFlush() async throws {
         let conversationId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
         let messageId = UUID(uuidString: "20000000-0000-0000-0000-000000000000")!
         var uuidValues = [conversationId, messageId].makeIterator()
@@ -74,7 +74,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             conversation: nil
         )
 
-        await store.send(.realtimeEvent(AnyRealtimeEvent(createdEvent))) {
+        let createdEnvelope = try RealtimeEventEnvelope(createdEvent)
+
+        await store.send(.realtimeEvent(createdEnvelope)) {
             $0.awaitingConversationCreation = []
             $0.mode = .idle
         }
@@ -96,7 +98,7 @@ final class ChatConversationFeatureTests: XCTestCase {
     }
 }
 
-    func testHistorySequenceResponseSkipsDuplicateRequest() async {
+    func testHistorySequenceResponseSkipsDuplicateRequest() async throws {
         let conversationId = UUID(uuidString: "40000000-0000-0000-0000-000000000000")!
         let pendingId = UUID(uuidString: "50000000-0000-0000-0000-000000000000")!
         var sentEvents: [RealtimeEvent] = []
@@ -200,7 +202,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             )
         )
 
-        await store.send(.realtimeEvent(AnyRealtimeEvent(errorEvent))) {
+        let errorEnvelope = try RealtimeEventEnvelope(errorEvent)
+
+        await store.send(.realtimeEvent(errorEnvelope)) {
             $0.pendingHistory = nil
             $0.mode = .error("History failed.")
             $0.shouldFlushBufferAfterHistory = false

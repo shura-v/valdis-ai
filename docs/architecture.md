@@ -169,3 +169,12 @@ the façade should vend typed factory methods (e.g.
 `makeDirectoryStream()` / `conversationStream(conversationId:)`) while carrying
 the capability lease state needed to keep reconnect logic consistent with the
 rest of the capability-session guidance.
+
+Incoming websocket messages now surface through `RealtimeEventEnvelope`, a tiny
+type-erased container that records the event's `RealtimeEventType` alongside the
+JSON payload used to decode strongly typed models inside the feature reducers.
+By storing the raw payload data the reducers keep their actions equatable while
+still working with domain-specific structs when handling each case. The codec
+also wraps outbound events in the same `{ "type": ..., "payload": ... }`
+envelope, so both the client and the embedded Vapor server exchange a consistent
+shape that is trivial to extend without breaking existing decoders.
