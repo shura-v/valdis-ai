@@ -5,9 +5,12 @@
 
 ## 1. Session registry actor
 - [ ] Implement `SessionRegistry` under `Valdis/Core/v2/Sessions/SessionRegistry.swift`.
-- [ ] Key lookups by `(capability, providerID, baseURL, connectionType)`.
+- [ ] Key lookups by `(capability, providerID, baseURL, connectionType)` using a
+      dedicated `SessionKey` type.
 - [ ] Maintain reference counts and tear sessions down when the last client
       releases them.
+- [ ] Add unit tests that cover key hashing/equality, ref-count increments,
+      teardown on release, and CancelID reuse cancelling previous subscriptions.
 
 ## 2. Capability protocols
 - [ ] Define `LlmCapability`, `SttCapability`, and `TtsCapability` protocols under
@@ -21,6 +24,11 @@
 - [ ] Add a single adapter-level `switch` per capability that routes provisioning
       by `StorageKind` and lifecycle logic by `ConnectionType`, throwing a typed
       `.unsupportedCombination` for unsupported permutations.
+- [ ] Keep capability protocols modular through optional “facets” such as
+      `ModelProvisioning` and `LlmConversationsFacet`, avoiding monolithic
+      inheritance trees.
+- [ ] Guarantee every public payload/enum is `Sendable & Equatable`; reserve
+      `@MainActor` for UI-facing helpers only.
 
 ## 3. Session actors
 - [ ] Create `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
@@ -29,14 +37,20 @@
       dependencies.
 - [ ] Wrap `AsyncStream` lifecycles in cancellable helpers so TCA reducers can
       subscribe with `CancelID`s.
+- [ ] Accept `SessionPolicy` (timeouts, backoff, keep-alive) alongside each
+      capability so features stay branch-free.
+- [ ] Document and implement stream behaviour: deliver a single `.error` then
+      finish on failure/cancel, and configure buffering (e.g. `droppingOldest`).
 
 ## 4. Conversation authority + facet
 - [ ] Extend `ProviderDescriptor` with `conversationAuthority` (server when
-      `connectionType == .serverBacked`, otherwise client).
+      `connectionType == .webSocket`, otherwise client).
 - [ ] Introduce optional `LlmConversationsFacet` for providers that manage
       conversations remotely.
 - [ ] Implement real create/delete logic for server-backed providers; supply
       no-op implementations elsewhere.
+- [ ] Ensure facet calls are idempotent so retries or reconnects do not duplicate
+      conversations; other connection types remain no-op.
 
 ## 5. Transport adapters
 - [ ] Define `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
@@ -45,6 +59,10 @@
       leverage `ServerBackedCodec` for JSON interop.
 - [ ] Provide stub implementations (or fakes) so Phase 3 tests can run without
       hitting the network.
+- [ ] Surface provisioning progress via a uniform `ProvisionEvent` stream; inside
+      transports you may branch, but reducers receive the single enum.
+- [ ] Log and throw `ProviderError.unsupportedCombination(StorageKind,
+      ConnectionType)` whenever a transport cannot honour the requested pairing.
 
 ## 6. Bridging (follow-up)
 - [ ] After the new interfaces stabilise, add adapters that wrap the existing
@@ -59,7 +77,8 @@
 - [ ] Capability protocols drive the session actors and expose typed event
       streams.
 - [ ] Conversation create/delete commands route through the facet for
-      `.serverBacked` providers while client-led ones stay local.
-- [ ] Tests cover registry reference counting, facet calls, and the
-      `StorageKind` helper flow (progress propagation, idempotent local ensures,
-      `.unsupportedCombination` coverage).
+      `.webSocket` providers while client-led ones stay local.
+- [ ] Tests cover registry reference counting, CancelID reuse, facet idempotence,
+      standardised stream termination, and the `StorageKind` helper flow
+      (progress propagation, idempotent local ensures, `.unsupportedCombination`
+      coverage).

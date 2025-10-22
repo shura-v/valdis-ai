@@ -82,6 +82,10 @@
      `(capability, providerID, baseURL, connectionType)`.
    - Maintain reference counts and perform teardown once the last subscriber
      releases a session.
+   - Introduce a dedicated `SessionKey` struct for the lookup tuple and cover its
+     hashing/equality behaviour with unit tests.
+   - Ensure cancelling with the same `CancelID` tears down the previous
+     subscription without leaking streams.
 
 2. **Design first-class capability interfaces**
    - Define Swift protocols under `Valdis/Core/v2/...` for each capability
@@ -96,7 +100,13 @@
      storage helpers fan out on `StorageKind`, lifecycle helpers fan out on
      `ConnectionType`. Unknown permutations throw
      `.unsupportedCombination(StorageKind, ConnectionType)` so the compiler (and
-     tests) enforce exhaustiveness.
+     tests) enforce exhaustiveness. Log these errors at warn level so unsupported
+     combinations surface during QA.
+   - Keep capability protocols modular via optional facets (`ModelProvisioning`,
+     `LlmConversationsFacet`, etc.) resolved by factories instead of using
+     downcasts in reducers.
+   - Require exposed payloads and enums to conform to `Sendable & Equatable`,
+     reserving `@MainActor` for view-facing adapters only.
 
 3. **Session actors built on the new interfaces**
    - Implement `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
@@ -106,22 +116,33 @@
      - `webSocket`: persistent link with liveness pings and backoff.
      - `rest`: stateless requests with idempotent retries only.
      - `local`: immediate execution with process-scoped errors only.
+   - Accept a `SessionPolicy` (timeouts, backoff, keep-alive) from the session
+     factory so features stay branch-free.
+   - Standardise stream behaviour: configure `AsyncStream` with a dropping-oldest
+     buffer, emit one terminal `.error` before finishing on cancellation or
+     unrecoverable failure, and expose deterministic teardown points for tests.
 
 4. **Conversation authority and facets**
    - Derive `conversationAuthority` from the descriptor (`.server` for
-     `.serverBacked`, `.client` otherwise).
+     `.webSocket`, `.client` otherwise).
    - Introduce an optional `LlmConversationsFacet` with
      `createConversation(id:title:)` / `deleteConversation(id:)` for server-led
      providers. Client-led providers expose no-op facets so reducers can call the
      same code regardless of authority.
    - The facet only issues commands; promotion and deletion still funnel through
      `HistoryProvider` + `WorkflowStorageClient` once events arrive.
+   - Guarantee facet commands are idempotent so retries or reconnects do not
+     duplicate work.
 
 5. **Transport adapters**
    - Implement `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
      protocols that expose unified APIs (`send`, `events`, `cancel`).
    - Ensure WebSocket codec integration happens entirely inside the transport
      layer so sessions observe `ServerBackedSessionEvent` only.
+   - Surface provisioning progress via a single `ProvisionEvent` enum even if the
+     underlying transport performs different actions.
+   - Throw `ProviderError.unsupportedCombination(StorageKind, ConnectionType)`
+     for unsupported permutations and log the failure path.
 
 6. **Legacy bridging deferred**
    - After the new interfaces and sessions stabilise, add thin adapters that wrap
@@ -205,4 +226,7 @@
 - [ ] UI renders messages via `@Query` merge (no arrays cached in TCA stores).
 - [ ] Existing UI continues to compile and run against legacy clients until the
       migration toggles over to the new stack.
+- [ ] Automated tests cover registry ref-counting, CancelID reuse, facet
+      idempotence, stream termination semantics, and the
+      `.unsupportedCombination` failure path.
 
