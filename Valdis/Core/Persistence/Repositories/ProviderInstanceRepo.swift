@@ -45,6 +45,7 @@ actor ProviderInstanceRepo {
         capability: Capability,
         providerKind: ProviderKind,
         storageKind: StorageKind = .remote,
+        connectionType: ConnectionType = .http,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
@@ -56,6 +57,7 @@ actor ProviderInstanceRepo {
             capability: capability,
             providerKind: providerKind,
             storageKind: storageKind,
+            connectionType: connectionType,
             label: label,
             baseURL: baseURL,
             keychainRef: keychainRef,
@@ -85,6 +87,7 @@ actor ProviderInstanceRepo {
             capability: instance.capability,
             providerKind: instance.providerKind,
             storageKind: instance.storageKind,
+            connectionType: instance.connectionType,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef
         )
@@ -105,6 +108,7 @@ actor ProviderInstanceRepo {
         newLabel: String? = nil,
         baseURL: String? = nil,
         storageKind: StorageKind? = nil,
+        connectionType: ConnectionType? = nil,
         secret: String? = nil,
         secretSynchronizable: Bool? = nil
     ) -> UUID? {
@@ -113,6 +117,7 @@ actor ProviderInstanceRepo {
         if let v = newLabel { inst.label = v }
         if let v = baseURL { inst.baseURL = v }
         if let v = storageKind { inst.storageKind = v }
+        if let v = connectionType { inst.connectionType = v }
 
         if let s = secret {
             if s.isEmpty {
@@ -137,6 +142,7 @@ struct ProviderInstanceSnapshot: Equatable, Sendable {
     var capability: Capability
     var providerKind: ProviderKind
     var storageKind: StorageKind
+    var connectionType: ConnectionType
     var baseURL: String
     var keychainRef: String
 }
