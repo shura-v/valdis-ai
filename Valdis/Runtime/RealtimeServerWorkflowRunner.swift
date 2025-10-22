@@ -5,17 +5,18 @@
 //  Created by OpenAI on 2025-10-27.
 //
 
+import ComposableArchitecture
 import Foundation
 import Logging
 
 actor RealtimeServerWorkflowRunner {
     private let serverManager: RealtimeServerManager
-    private let settings: AppSettings
+    private let settingsStore: StoreOf<AppSettingsFeature>
     private let log = Logger(label: "RealtimeServerWorkflowRunner")
 
-    init(serverManager: RealtimeServerManager, settings: AppSettings) {
+    init(serverManager: RealtimeServerManager, settingsStore: StoreOf<AppSettingsFeature>) {
         self.serverManager = serverManager
-        self.settings = settings
+        self.settingsStore = settingsStore
     }
 
     func run(intent: ServerAppIntent) async -> AsyncStream<RealtimeServerWorkflowEvent> {
@@ -36,22 +37,12 @@ actor RealtimeServerWorkflowRunner {
                     switch payload.configuration {
                     case let .local(port):
                         log.info("Reconfiguring realtime server for local mode", metadata: ["port": .stringConvertible(port)])
-                        await MainActor.run { [settings] in
-                            if settings.isLocalRealtimeServerEnabled == false {
-                                settings.isLocalRealtimeServerEnabled = true
-                            }
-                            if settings.realtimeLocalServerPort != port {
-                                settings.realtimeLocalServerPort = port
-                            }
-                        }
+                        await settingsStore.send(.setLocalRealtimeServerEnabled(true))
+                        await settingsStore.send(.setRealtimeLocalServerPort(port))
                         continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
                     case .disabled:
                         log.info("Reconfiguring realtime server for disabled mode")
-                        await MainActor.run { [settings] in
-                            if settings.isLocalRealtimeServerEnabled == true {
-                                settings.isLocalRealtimeServerEnabled = false
-                            }
-                        }
+                        await settingsStore.send(.setLocalRealtimeServerEnabled(false))
                         continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
                     }
                 }
@@ -72,14 +63,8 @@ actor RealtimeServerWorkflowRunner {
 
                 continuation.yield(.status(instanceId: payload.instanceId, status: .starting(port: port)))
 
-                await MainActor.run { [settings] in
-                    if settings.isLocalRealtimeServerEnabled == false {
-                        settings.isLocalRealtimeServerEnabled = true
-                    }
-                    if settings.realtimeLocalServerPort != port {
-                        settings.realtimeLocalServerPort = port
-                    }
-                }
+                await settingsStore.send(.setLocalRealtimeServerEnabled(true))
+                await settingsStore.send(.setRealtimeLocalServerPort(port))
 
                 do {
                     try Task.checkCancellation()
@@ -109,7 +94,9 @@ actor RealtimeServerWorkflowRunner {
     private func runStopLocal(_ payload: RealtimeServerStopIntent) async -> AsyncStream<RealtimeServerWorkflowEvent> {
         AsyncStream { continuation in
             let task = Task {
-                let currentPort = await MainActor.run { [settings] in settings.realtimeLocalServerPort }
+                let currentPort = await MainActor.run {
+                    settingsStore.withState(\.realtimeLocalServerPort)
+                }
                 log.info(
                     "Stopping realtime server",
                     metadata: [

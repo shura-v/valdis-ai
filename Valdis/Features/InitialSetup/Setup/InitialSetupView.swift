@@ -2,10 +2,10 @@ import ComposableArchitecture
 import SwiftUI
 
 struct InitialSetupView: View {
-    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var rootStore: StoreOf<RootFeature>
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
     @EnvironmentObject private var initialSetupStore: StoreOf<InitialSetupFeature>
+    @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
     private var stepTransition: AnyTransition {
         switch initialSetupStore.navDirection {
@@ -20,6 +20,10 @@ struct InitialSetupView: View {
                 removal: .move(edge: .trailing).combined(with: .opacity)
             )
         }
+    }
+
+    init(appSettingsStore: StoreOf<AppSettingsFeature>) {
+        self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
     }
 
     var body: some View {
@@ -48,10 +52,10 @@ struct InitialSetupView: View {
         #endif
         .onAppear {
             initialSetupStore.send(
-                .configureSteps(isLocalRealtimeServerEnabled: settings.isLocalRealtimeServerEnabled)
+                .configureSteps(isLocalRealtimeServerEnabled: appSettingsStore.isLocalRealtimeServerEnabled)
             )
         }
-        .onChange(of: settings.isLocalRealtimeServerEnabled) { _, newValue in
+        .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
             initialSetupStore.send(.configureSteps(isLocalRealtimeServerEnabled: newValue))
         }
     }
@@ -60,7 +64,7 @@ struct InitialSetupView: View {
     private func stepView(for step: SetupStep) -> some View {
         switch step {
         case .server:
-            ServerSetupView(isValid: validityBinding(for: step))
+            ServerSetupView(settingsStore: appSettingsStore, isValid: validityBinding(for: step))
         case .llm:
             CapabilitySetupView(store: capabilitySetupStores.llm, isValid: validityBinding(for: step))
         case .stt:

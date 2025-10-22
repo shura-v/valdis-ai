@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import Foundation
 
 protocol InferenceWorkflowManaging: Sendable {
@@ -15,7 +16,7 @@ enum InferenceWorkflowTransport: Equatable {
 actor InferenceWorkflowManager: InferenceWorkflowManaging {
     typealias DispatcherFactory = @Sendable () -> ProviderResponseDispatching
 
-    private let settings: AppSettings
+    private let settingsStore: StoreOf<AppSettingsFeature>
     private let realtimeFactory: DispatcherFactory
     private let localFactory: DispatcherFactory?
     private let onTransportChange: (@Sendable (InferenceWorkflowTransport) -> Void)?
@@ -25,12 +26,12 @@ actor InferenceWorkflowManager: InferenceWorkflowManaging {
     private var lastResolvedTransport: InferenceWorkflowTransport?
 
     init(
-        settings: AppSettings,
+        settingsStore: StoreOf<AppSettingsFeature>,
         realtimeFactory: @escaping DispatcherFactory,
         localFactory: DispatcherFactory?,
         onTransportChange: (@Sendable (InferenceWorkflowTransport) -> Void)? = nil
     ) {
-        self.settings = settings
+        self.settingsStore = settingsStore
         self.realtimeFactory = realtimeFactory
         self.localFactory = localFactory
         self.onTransportChange = onTransportChange
@@ -97,7 +98,9 @@ actor InferenceWorkflowManager: InferenceWorkflowManaging {
     }
 
     private func resolveTransport() async -> InferenceWorkflowTransport {
-        let wantsLocal = await MainActor.run { settings.isLocalRealtimeServerEnabled }
+        let wantsLocal = await MainActor.run {
+            settingsStore.withState(\.isLocalRealtimeServerEnabled)
+        }
         if wantsLocal, localFactory != nil {
             return .local
         }
