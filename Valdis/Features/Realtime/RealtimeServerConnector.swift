@@ -5,28 +5,32 @@
 //  Created by OpenAI Assistant on 2024-03-31.
 //
 
+import ComposableArchitecture
 import Foundation
 import SwiftUI
 import Logging
 
 
 struct RealtimeServerConnector<Content: View>: View {
-    @EnvironmentObject private var settings: AppSettings
+    @ObservedObject private var settingsStore: StoreOf<AppSettingsFeature>
     @ObservedObject private var coordinator: RealtimeServerConnectorCoordinator
     private let content: () -> Content
 
     init(
         coordinator: RealtimeServerConnectorCoordinator,
+        settingsStore: StoreOf<AppSettingsFeature>,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self._coordinator = ObservedObject(wrappedValue: coordinator)
+        self._settingsStore = ObservedObject(wrappedValue: settingsStore)
         self.content = content
     }
 
     var body: some View {
         content()
-            .task(id: coordinator.taskKey(using: settings)) {
-                await coordinator.connectIfNeeded(settings: settings)
+            .task(id: coordinator.taskKey(using: settingsStore.withState { $0 })) {
+                let snapshot = await MainActor.run { settingsStore.withState { $0 } }
+                await coordinator.connectIfNeeded(settings: snapshot)
             }
             .onAppear {
                 coordinator.onAppear()
@@ -59,7 +63,7 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
         self.context = context
     }
 
-    func taskKey(using settings: AppSettings) -> String {
+    func taskKey(using settings: AppSettingsFeature.State) -> String {
         let snapshot = SettingsSnapshot(settings: settings)
         return snapshot.key + "-\(taskNonce)"
     }
@@ -77,7 +81,7 @@ final class RealtimeServerConnectorCoordinator: ObservableObject {
         }
     }
 
-    func connectIfNeeded(settings: AppSettings) async {
+    func connectIfNeeded(settings: AppSettingsFeature.State) async {
         let snapshot = SettingsSnapshot(settings: settings)
 
         guard subscriberCount > 0 else {
@@ -310,7 +314,7 @@ extension RealtimeServerConnectorCoordinator {
         let isLocalServerEnabled: Bool
         let localPort: Int
 
-        init(settings: AppSettings) {
+        init(settings: AppSettingsFeature.State) {
             self.isLocalServerEnabled = settings.isLocalRealtimeServerEnabled
             self.localPort = settings.realtimeLocalServerPort
         }

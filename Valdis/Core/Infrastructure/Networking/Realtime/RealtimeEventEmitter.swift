@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import Foundation
 import Logging
 import Vapor
@@ -32,12 +33,12 @@ protocol RealtimeEventEmitting: Sendable {
 
 final class RealtimeEventEmitter: RealtimeEventEmitting {
     private let socketStore: SocketStore
-    private let settings: AppSettings
+    private let settingsStore: StoreOf<AppSettingsFeature>
     private let logger = Logger(label: "RealtimeEventEmitter")
 
-    init(socketStore: SocketStore, settings: AppSettings) {
+    init(socketStore: SocketStore, settingsStore: StoreOf<AppSettingsFeature>) {
         self.socketStore = socketStore
-        self.settings = settings
+        self.settingsStore = settingsStore
     }
 
     func sendConversationMessageIgnored(id: UUID, connectionId: UUID) async {
@@ -189,7 +190,9 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
     // MARK: - Private helpers
 
     private func shouldEmit() async -> Bool {
-        await MainActor.run { settings.isLocalRealtimeServerEnabled }
+        await MainActor.run {
+            settingsStore.withState(\.isLocalRealtimeServerEnabled)
+        }
     }
 
     private func send(event: RealtimeEvent, to initiating: UUID?) async throws {

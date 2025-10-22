@@ -5,6 +5,7 @@
 //  Created by OpenAI's ChatGPT on 2025-09-24.
 //
 
+import ComposableArchitecture
 import Foundation
 import Logging
 
@@ -18,19 +19,19 @@ final class SetupHealthWorkflowRunner {
     private let storage: Storage
     private let selection: SelectionContext
     private let sessionFactory: SessionFactory
-    private let settings: AppSettings
+    private let settingsStore: StoreOf<AppSettingsFeature>
     private let logger = Logger(label: "SetupHealthWorkflowRunner")
 
     init(
         storage: Storage,
-        settings: AppSettings,
+        settingsStore: StoreOf<AppSettingsFeature>,
         selection: SelectionContext,
         sessionFactory: SessionFactory
     ) {
         self.storage = storage
-        self.settings = settings
         self.selection = selection
         self.sessionFactory = sessionFactory
+        self.settingsStore = settingsStore
     }
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
@@ -119,7 +120,7 @@ final class SetupHealthWorkflowRunner {
     private func makeItems() -> [SetupHealthItemDescriptor] {
         var items: [SetupHealthItemDescriptor] = []
 
-        if settings.isLocalRealtimeServerEnabled {
+        if settingsStore.isLocalRealtimeServerEnabled {
             items.append(
                 SetupHealthItemDescriptor(
                     kind: .server,
@@ -183,8 +184,8 @@ final class SetupHealthWorkflowRunner {
     }
 
     private func checkServer() async -> Result<Void, Error> {
-        if settings.isLocalRealtimeServerEnabled {
-            let port = settings.realtimeLocalServerPort
+        if settingsStore.isLocalRealtimeServerEnabled {
+            let port = settingsStore.realtimeLocalServerPort
             guard (1...65535).contains(port) else {
                 return .failure(RunnerError(message: "Invalid local port"))
             }

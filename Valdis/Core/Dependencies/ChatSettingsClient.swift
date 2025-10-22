@@ -27,13 +27,13 @@ extension ChatSettingsClient {
 }
 
 extension ChatSettingsClient {
-    static func live(settings: AppSettings) -> Self {
+    static func live(store: StoreOf<AppSettingsFeature>) -> Self {
         Self(
             activeConversationId: {
-                settings.activeConversationId
+                store.withState(\.activeConversationId)
             },
             setActiveConversationId: { id in
-                settings.activeConversationId = id
+                Task { await store.send(.setActiveConversationId(id)) }
             }
         )
     }

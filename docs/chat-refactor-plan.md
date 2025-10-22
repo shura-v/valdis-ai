@@ -16,7 +16,7 @@
   - Implicit reliance on SwiftData through downstream services (list refresh triggers persistence elsewhere).
 
 ### Legacy ChatConversationService Responsibilities
-- Maintained active conversation selection (synced with `AppSettings`) and orchestrated conversation history/stream subscriptions.
+- Maintained active conversation selection (synced with `AppSettingsFeature`) and orchestrated conversation history/stream subscriptions.
 - Buffered outgoing user messages until realtime acknowledgement, including conversation bootstrap flows.
 - Persisted conversations/messages, managed deletion flags, and updated activity timestamps via `Storage` repositories (`ConversationRepo`, `MessageRepo`).
 - Coordinated with `InferenceWorkflowManaging` to submit provider events and respect connectivity requirements.
@@ -24,7 +24,7 @@
 - **Legacy dependencies:**
   - `agent: any RealtimeAgentProtocol` (transport)
   - `storage: Storage` (SwiftData repositories)
-  - `settings: AppSettings` (persisted active conversation)
+  - `settingsStore: StoreOf<AppSettingsFeature>` (persisted active conversation)
   - `chatListService: ChatListService` (cross-service coupling)
   - `selection: SelectionContext` (LLM selection for inference payloads)
   - `workflowManager: InferenceWorkflowManaging` (provider request coordinator)
