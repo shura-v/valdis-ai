@@ -40,7 +40,7 @@ final class ServerBackedPhase1Tests: XCTestCase {
             enum Action: Equatable {
                 case start
                 case stop
-                case received(ServerBackedSessionEvent)
+                case received(LlmSessionEvent)
             }
 
             @Dependency(\.v2LlmSession) var session
@@ -89,5 +89,75 @@ final class ServerBackedPhase1Tests: XCTestCase {
 
         let cancellations = await recorder.value()
         XCTAssertEqual(cancellations, 1)
+    }
+
+    func testLlmSessionEventCoversServerBackedEvents() {
+        let disconnection = ServerBackedSessionDisconnection(reason: "bye", willRetry: false)
+        let failure = ServerBackedSessionFailure(error: ServerBackedErrorEvent(message: "boom"))
+        let providerModels = ServerBackedProviderModelListResponseEvent(
+            requestID: "req",
+            models: [.init(id: "gpt")]
+        )
+        let message = ServerBackedLLMMessageCreatedEvent(
+            conversationID: UUID(),
+            messageID: UUID(),
+            seq: 0,
+            role: .user,
+            text: "hello",
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        let responseCreated = ServerBackedLLMResponseCreatedEvent(
+            conversationID: message.conversationID,
+            responseID: UUID(),
+            createdAt: Date(),
+            model: "gpt"
+        )
+        let responseCompleted = ServerBackedLLMResponseCompletedEvent(
+            conversationID: message.conversationID,
+            responseID: responseCreated.responseID,
+            updatedAt: Date()
+        )
+        let responseFailed = ServerBackedLLMResponseFailedEvent(
+            conversationID: message.conversationID,
+            responseID: responseCreated.responseID,
+            error: ServerBackedErrorEvent(message: "nope"),
+            updatedAt: Date()
+        )
+        let responseCancelled = ServerBackedLLMResponseCancelledEvent(
+            conversationID: message.conversationID,
+            responseID: responseCreated.responseID,
+            updatedAt: Date()
+        )
+        let unknown = ServerBackedUnknownEvent(kind: "future", payload: Data())
+
+        let samples: [ServerBackedSessionEvent] = [
+            .connected,
+            .disconnected(disconnection),
+            .failure(failure),
+            .message(.error(failure.error)),
+            .message(.providerModelListResponse(providerModels)),
+            .message(.llm(.messageCreated(message))),
+            .message(.llm(.responseCreated(responseCreated))),
+            .message(.llm(.responseCompleted(responseCompleted))),
+            .message(.llm(.responseFailed(responseFailed))),
+            .message(.llm(.responseCancelled(responseCancelled))),
+            .message(.unknown(unknown))
+        ]
+
+        let mapped = samples.map(LlmSessionEvent.init(sessionEvent:))
+
+        XCTAssertEqual(mapped.count, samples.count)
+        XCTAssertEqual(mapped[0], .connected)
+        XCTAssertEqual(mapped[1], .disconnected(disconnection))
+        XCTAssertEqual(mapped[2], .error(failure.error))
+        XCTAssertEqual(mapped[3], .error(failure.error))
+        XCTAssertEqual(mapped[4], .providerModelListResponse(providerModels))
+        XCTAssertEqual(mapped[5], .messageCreated(message))
+        XCTAssertEqual(mapped[6], .responseCreated(responseCreated))
+        XCTAssertEqual(mapped[7], .responseCompleted(responseCompleted))
+        XCTAssertEqual(mapped[8], .responseFailed(responseFailed))
+        XCTAssertEqual(mapped[9], .responseCancelled(responseCancelled))
+        XCTAssertEqual(mapped[10], .unknown(unknown))
     }
 }
