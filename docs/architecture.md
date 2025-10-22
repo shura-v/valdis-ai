@@ -60,6 +60,11 @@ connections, or download resources. Because the sessions are still actors, they
 preserve transport ordering and reuse while keeping TCA reducers free of transport
 state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
 
+> **Migration note:** the incremental rollout of the next-generation session stack
+> is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
+> plan keeps the new transports and codecs in a parallel pipeline until the UI can
+> switch over without regressions.
+
 ## Next-generation session topology
 
 The pure-TCA migration exposed a cleaner division of responsibilities for the
