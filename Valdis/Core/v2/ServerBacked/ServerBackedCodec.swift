@@ -1,0 +1,184 @@
+import Foundation
+import Logging
+
+public struct ServerBackedCodec: Sendable {
+    private let logger: Logger
+
+    public init(logger: Logger = Logger(label: "Valdis.v2.ServerBackedCodec")) {
+        self.logger = logger
+    }
+
+    // MARK: - Decode
+
+    public func decodeEvent(from data: Data) -> Result<ServerBackedEvent, ServerBackedCodecError> {
+        do {
+            let envelope = try ServerBackedJSON.makeDecoder().decode(ServerBackedEnvelope.self, from: data)
+            return .success(decodeEvent(from: envelope))
+        } catch {
+            logger.error("Failed to decode envelope", metadata: ["error": "\(error)"])
+            return .failure(.envelopeDecodingFailed(String(describing: error)))
+        }
+    }
+
+    public func decodeEvent(from envelope: ServerBackedEnvelope) -> ServerBackedEvent {
+        let decoder = ServerBackedJSON.makeDecoder()
+        let payload = envelope.payload
+        switch envelope.kind {
+        case .error:
+            do {
+                return .error(try decoder.decode(ServerBackedErrorEvent.self, from: payload))
+            } catch {
+                logger.warning("Failed to decode error payload", metadata: ["error": "\(error)"])
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case .providerModelListResponse:
+            do {
+                return .providerModelListResponse(
+                    try decoder.decode(ServerBackedProviderModelListResponseEvent.self, from: payload)
+                )
+            } catch {
+                logger.warning(
+                    "Failed to decode provider model list response",
+                    metadata: ["error": "\(error)"]
+                )
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case .llmMessageCreated:
+            do {
+                return .llm(
+                    .messageCreated(try decoder.decode(ServerBackedLLMMessageCreatedEvent.self, from: payload))
+                )
+            } catch {
+                logger.warning("Failed to decode llm.message.created", metadata: ["error": "\(error)"])
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case .llmResponseCreated:
+            do {
+                return .llm(
+                    .responseCreated(try decoder.decode(ServerBackedLLMResponseCreatedEvent.self, from: payload))
+                )
+            } catch {
+                logger.warning("Failed to decode llm.response.created", metadata: ["error": "\(error)"])
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case .llmResponseCompleted:
+            do {
+                return .llm(
+                    .responseCompleted(try decoder.decode(ServerBackedLLMResponseCompletedEvent.self, from: payload))
+                )
+            } catch {
+                logger.warning("Failed to decode llm.response.completed", metadata: ["error": "\(error)"])
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case .llmResponseFailed:
+            do {
+                return .llm(
+                    .responseFailed(try decoder.decode(ServerBackedLLMResponseFailedEvent.self, from: payload))
+                )
+            } catch {
+                logger.warning("Failed to decode llm.response.failed", metadata: ["error": "\(error)"])
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case .llmResponseCancelled:
+            do {
+                return .llm(
+                    .responseCancelled(try decoder.decode(ServerBackedLLMResponseCancelledEvent.self, from: payload))
+                )
+            } catch {
+                logger.warning("Failed to decode llm.response.cancelled", metadata: ["error": "\(error)"])
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case let .custom(rawKind):
+            logger.notice("Unknown server-backed kind", metadata: ["kind": "\(rawKind)"])
+            return .unknown(.init(kind: rawKind, payload: payload))
+        }
+    }
+
+    // MARK: - Encode
+
+    public func encodeEvent(_ event: ServerBackedEvent) -> Result<Data, ServerBackedCodecError> {
+        do {
+            let envelope = try makeEnvelope(from: event)
+            let data = try ServerBackedJSON.makeEncoder().encode(envelope)
+            return .success(data)
+        } catch let error as ServerBackedCodecError {
+            return .failure(error)
+        } catch {
+            return .failure(.eventEncodingFailed(String(describing: error)))
+        }
+    }
+
+    public func makeEnvelope(from event: ServerBackedEvent) throws -> ServerBackedEnvelope {
+        let encoder = ServerBackedJSON.makeEncoder()
+        switch event {
+        case let .error(payload):
+            return .init(kind: .error, payload: try encoder.encode(payload))
+
+        case let .providerModelListResponse(payload):
+            return .init(kind: .providerModelListResponse, payload: try encoder.encode(payload))
+
+        case let .llm(payload):
+            return .init(kind: payload.kind, payload: try payload.encode(with: encoder))
+
+        case let .unknown(payload):
+            return .init(kind: .custom(payload.kind), payload: payload.payload)
+        }
+    }
+}
+
+// MARK: - Helpers
+
+extension ServerBackedLLMEvent {
+    fileprivate var kind: ServerBackedKind {
+        switch self {
+        case .messageCreated:
+            return .llmMessageCreated
+        case .responseCreated:
+            return .llmResponseCreated
+        case .responseCompleted:
+            return .llmResponseCompleted
+        case .responseFailed:
+            return .llmResponseFailed
+        case .responseCancelled:
+            return .llmResponseCancelled
+        }
+    }
+
+    fileprivate func encode(with encoder: JSONEncoder) throws -> Data {
+        switch self {
+        case let .messageCreated(event):
+            return try encoder.encode(event)
+        case let .responseCreated(event):
+            return try encoder.encode(event)
+        case let .responseCompleted(event):
+            return try encoder.encode(event)
+        case let .responseFailed(event):
+            return try encoder.encode(event)
+        case let .responseCancelled(event):
+            return try encoder.encode(event)
+        }
+    }
+}
+
+public enum ServerBackedCodecError: Error, Sendable, Equatable {
+    case envelopeDecodingFailed(String)
+    case eventEncodingFailed(String)
+}
+
+extension ServerBackedCodecError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case let .envelopeDecodingFailed(message):
+            return "Failed to decode server envelope: \(message)"
+        case let .eventEncodingFailed(message):
+            return "Failed to encode server event: \(message)"
+        }
+    }
+}

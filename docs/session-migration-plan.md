@@ -45,6 +45,9 @@
    - Update WebSocket session prototypes to surface
      `AsyncStream<ServerBackedSessionEvent>` from their `events()` API.
 
+> Tracking task: [`docs/tasks/v2-phase1.md`](tasks/v2-phase1.md) captures the
+> concrete checklist for this phase and will be updated as deliverables land.
+
 ## Phase 2 — Domain event facades
 
 1. **LLM session contract**
