@@ -47,24 +47,40 @@ struct AppSettingsFeature {
         case setLocalRealtimeServerEnabled(Bool)
         case setRealtimeLocalServerPort(Int)
         case setActiveConversationId(UUID?)
+        case defaultsFirstLaunchChanged(Bool?)
+        case defaultsInitialSetupChanged(Bool?)
+        case defaultsLocalRealtimeServerEnabledChanged(Bool?)
+        case defaultsRealtimeLocalServerPortChanged(Int?)
+        case defaultsActiveConversationChanged(UUID?)
     }
 
-    private let defaults: any DefaultsService
     private let logger = Logger(label: "Valdis.AppSettingsFeature")
 
-    init(defaults: any DefaultsService = UserDefaultsService()) {
-        self.defaults = defaults
-    }
+    @Dependency(\.defaults) private var defaults
+
+    private enum CancelID { case observers }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                return .run { [defaults, logger] send in
+                return .merge(
+                    .run { [defaults, logger] send in
                     logger.debug("Loading settings from defaults")
-                    let snapshot = State.defaultsSnapshot(from: defaults)
+                    let snapshot = State(
+                        isFirstLaunch: defaults.getBool(.isFirstLaunch) ?? true,
+                        isInitialSetupComplete: defaults.getBool(.isInitialSetupComplete) ?? false,
+                        isLocalRealtimeServerEnabled: defaults
+                            .getBool(.isLocalRealtimeServerEnabled) ?? false,
+                        realtimeLocalServerPort: defaults
+                            .getInt(.realtimeLocalServerPort)
+                            ?? ProviderDefaults.LLM.ServerBacked.defaultPort,
+                        activeConversationId: defaults.getUUID(.activeConversationId)
+                    )
                     await send(.didLoad(snapshot))
-                }
+                },
+                    observeDefaults()
+                )
 
             case let .didLoad(snapshot):
                 state = snapshot
@@ -73,43 +89,73 @@ struct AppSettingsFeature {
             case let .setFirstLaunch(value):
                 guard state.isFirstLaunch != value else { return .none }
                 state.isFirstLaunch = value
-                return persist { [defaults] in
-                    defaults.set(value, forKey: .isFirstLaunch)
+                return .run { [defaults] _ in
+                    defaults.setBool(value, .isFirstLaunch)
                 }
 
             case let .setInitialSetupComplete(value):
                 guard state.isInitialSetupComplete != value else { return .none }
                 state.isInitialSetupComplete = value
-                return persist { [defaults] in
-                    defaults.set(value, forKey: .isInitialSetupComplete)
+                return .run { [defaults] _ in
+                    defaults.setBool(value, .isInitialSetupComplete)
                 }
 
             case let .setLocalRealtimeServerEnabled(value):
                 guard state.isLocalRealtimeServerEnabled != value else { return .none }
                 state.isLocalRealtimeServerEnabled = value
-                return persist { [defaults] in
-                    defaults.set(value, forKey: .isLocalRealtimeServerEnabled)
+                return .run { [defaults] _ in
+                    defaults.setBool(value, .isLocalRealtimeServerEnabled)
                 }
 
             case let .setRealtimeLocalServerPort(port):
                 guard state.realtimeLocalServerPort != port else { return .none }
                 state.realtimeLocalServerPort = port
-                return persist { [defaults] in
-                    defaults.set(port, forKey: .realtimeLocalServerPort)
+                return .run { [defaults] _ in
+                    defaults.setInt(port, .realtimeLocalServerPort)
                 }
 
             case let .setActiveConversationId(id):
                 guard state.activeConversationId != id else { return .none }
                 state.activeConversationId = id
-                return persist { [defaults] in
-                    defaults.set(id, forKey: .activeConversationId)
+                return .run { [defaults] _ in
+                    defaults.setUUID(id, .activeConversationId)
                 }
+
+            case let .defaultsFirstLaunchChanged(value):
+                let resolved = value ?? true
+                if state.isFirstLaunch != resolved {
+                    state.isFirstLaunch = resolved
+                }
+                return .none
+
+            case let .defaultsInitialSetupChanged(value):
+                let resolved = value ?? false
+                if state.isInitialSetupComplete != resolved {
+                    state.isInitialSetupComplete = resolved
+                }
+                return .none
+
+            case let .defaultsLocalRealtimeServerEnabledChanged(value):
+                let resolved = value ?? false
+                if state.isLocalRealtimeServerEnabled != resolved {
+                    state.isLocalRealtimeServerEnabled = resolved
+                }
+                return .none
+
+            case let .defaultsRealtimeLocalServerPortChanged(value):
+                let resolved = value ?? ProviderDefaults.LLM.ServerBacked.defaultPort
+                if state.realtimeLocalServerPort != resolved {
+                    state.realtimeLocalServerPort = resolved
+                }
+                return .none
+
+            case let .defaultsActiveConversationChanged(value):
+                if state.activeConversationId != value {
+                    state.activeConversationId = value
+                }
+                return .none
             }
         }
-    }
-
-    private func persist(_ operation: @escaping @Sendable () -> Void) -> Effect<Action> {
-        .run { _ in operation() }
     }
 }
 
@@ -120,5 +166,38 @@ extension AppSettingsFeature {
         defaults.remove(.isLocalRealtimeServerEnabled)
         defaults.remove(.realtimeLocalServerPort)
         defaults.remove(.activeConversationId)
+    }
+}
+
+private extension AppSettingsFeature {
+    func observeDefaults() -> Effect<Action> {
+        .merge(
+            .run { [defaults] send in
+                for await value in defaults.observeBool(.isFirstLaunch) {
+                    await send(.defaultsFirstLaunchChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeBool(.isInitialSetupComplete) {
+                    await send(.defaultsInitialSetupChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeBool(.isLocalRealtimeServerEnabled) {
+                    await send(.defaultsLocalRealtimeServerEnabledChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeInt(.realtimeLocalServerPort) {
+                    await send(.defaultsRealtimeLocalServerPortChanged(value))
+                }
+            },
+            .run { [defaults] send in
+                for await value in defaults.observeUUID(.activeConversationId) {
+                    await send(.defaultsActiveConversationChanged(value))
+                }
+            }
+        )
+        .cancellable(id: CancelID.observers, cancelInFlight: true)
     }
 }
