@@ -15,6 +15,11 @@ struct CapabilitySetupFeature {
         var capability: Capability
         var providerKind: ProviderKind?
         var mode: ModeReducer.State = .idle
+        var providerSnapshots: [ProviderSnapshot] = []
+        var selectedProviderId: UUID?
+        var pendingProviderId: UUID?
+        var currentProviderId: UUID?
+        var lastHydration: ProviderHydration?
 
         var isProviderValid: Bool {
             switch mode {
@@ -40,15 +45,104 @@ struct CapabilitySetupFeature {
         case whisper(UUID?)
     }
 
+    struct TaskPayload: Equatable {
+        var capability: Capability
+        var currentProviderId: UUID?
+        var hydration: ProviderHydration
+    }
+
     @CasePathable
     enum Action: Equatable {
+        case task(TaskPayload)
+        case providerSnapshotsResponse([ProviderSnapshot])
+        case selectProvider(UUID?)
         case hydrate(ProviderHydration)
         case mode(ModeReducer.Action)
     }
 
+    @Dependency(\.workflowStorage) private var workflowStorage
+
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
+            case let .task(payload):
+                state.currentProviderId = payload.currentProviderId
+                if state.pendingProviderId == payload.currentProviderId {
+                    state.pendingProviderId = nil
+                }
+
+                let target = state.pendingProviderId ?? payload.currentProviderId
+                if state.selectedProviderId != target {
+                    state.selectedProviderId = target
+                }
+
+                var effects: [Effect<Action>] = []
+
+                if state.lastHydration != payload.hydration {
+                    state.lastHydration = payload.hydration
+                    effects.append(.send(.hydrate(payload.hydration)))
+                }
+
+                let capability = payload.capability
+                let storage = workflowStorage
+
+                effects.append(
+                    .run { [capability, storage] send in
+                        let snapshots = await storage.providerInstances.list(capability)
+                            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+                        await send(.providerSnapshotsResponse(snapshots))
+                    }
+                )
+
+                return .merge(effects)
+
+            case let .providerSnapshotsResponse(snapshots):
+                state.providerSnapshots = snapshots
+
+                let target = state.pendingProviderId ?? state.currentProviderId
+                if let target, snapshots.contains(where: { $0.id == target }) {
+                    if state.selectedProviderId != target {
+                        state.selectedProviderId = target
+                    }
+                } else {
+                    if state.selectedProviderId != state.pendingProviderId ?? state.currentProviderId {
+                        state.selectedProviderId = state.pendingProviderId ?? state.currentProviderId
+                    }
+                }
+                return .none
+
+            case let .selectProvider(selection):
+                guard let instanceId = selection else { return .none }
+
+                if state.currentProviderId == instanceId {
+                    state.pendingProviderId = nil
+                    state.selectedProviderId = instanceId
+                    return .none
+                }
+
+                guard let snapshot = state.providerSnapshots.first(where: { $0.id == instanceId }) else {
+                    state.selectedProviderId = state.pendingProviderId ?? state.currentProviderId
+                    return .none
+                }
+
+                state.pendingProviderId = instanceId
+                state.selectedProviderId = instanceId
+
+                let capability = state.capability
+                let storage = workflowStorage
+                return .run { [capability, storage] _ in
+                    await storage.selections.apply(
+                        .init(
+                            capability: capability,
+                            providerKind: snapshot.kind,
+                            instanceId: instanceId,
+                            resourceID: "",
+                            params: .none,
+                            clearParams: true
+                        )
+                    )
+                }
+
             case let .hydrate(payload):
                 switch payload {
                 case .none:

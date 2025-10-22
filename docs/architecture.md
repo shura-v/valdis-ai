@@ -147,6 +147,10 @@ payloads that the features immediately wrap in their action enums, so downstream
 components did not need to change. The tests for these
 reducers can substitute deterministic clients in place of live sessions or storage
 writes, enabling fine-grained assertions on previously opaque behaviour.
+`CapabilitySetupFeature` now sources provider lists via
+`WorkflowProviderInstancesClient.list` and applies selection mutations with
+`WorkflowSelectionClient.apply`, eliminating the view layer's dependency on the
+global `Storage` container while keeping IO isolated inside reducer effects.
 
 Always refer to `docs/codestyle.md` when evolving reducers or dependency surfaces.
 
