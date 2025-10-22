@@ -99,10 +99,9 @@ parts and how they collaborate without leaking transport rules into features.
 
 `ProviderDescriptor` remains the passport for a provider: kind, base URL,
 credentials, `connectionType`, and now an optional `endpointScope`. The
-connection type is explicit—today the runtime enum ships as
-`.onDevice`/`.http`/`.serverBacked` (mirroring `local`/`rest`/`webSocket` in the
-docs)—so adapters can choose transports and reconnection logic without additional
-metadata. The endpoint scope lives on `ProviderInstance` (defaulting to
+connection type is explicit (`.local` / `.rest` / `.webSocket`) so adapters can
+choose transports and reconnection logic without additional metadata. The
+endpoint scope lives on `ProviderInstance` (defaulting to
 `.unknown`) and is threaded unchanged into the descriptor so future policy work
 can distinguish fully local and remote runtimes without breaking storage.
 Features can ignore the value until we start applying scoped retry or keep-alive
@@ -132,11 +131,12 @@ idempotent work.
   and routes each `StorageKind` to the matching helper. Keeping the routing in a
   single place buys compiler-enforced exhaustiveness: when a new case joins the
   enum the adapter stops compiling until the switch is updated. Unknown
-  combinations throw a typed `.unsupportedCombination(StorageKind,
-  ConnectionType)` error that we log before surfacing it to reducers.
-  Reducers never see the branching—they receive a uniform `ProvisionEvent`
-  stream (`started` / `progress` / `completed` / `failed` / `cancelled`) so UI
-  code stays declarative regardless of the provisioning route.
+  combinations throw a typed
+  `.unsupportedCombination(StorageKind, ConnectionType)` error that we log at
+  warn level before surfacing it to reducers. Reducers never see the
+  branching—they receive a uniform `ProvisionEvent` stream (`started` /
+  `progress` / `completed` / `failed` / `cancelled`) so UI code stays declarative
+  regardless of the provisioning route.
 - **Conversation authority** – Some transports own server-side history while
   others rely entirely on the client. `ProviderDescriptor` therefore derives a
   computed `conversationAuthority`:
@@ -145,7 +145,7 @@ idempotent work.
   enum ConversationAuthority { case client, server }
   extension ProviderDescriptor {
       var conversationAuthority: ConversationAuthority {
-          connectionType == .serverBacked ? .server : .client
+          connectionType == .webSocket ? .server : .client
       }
   }
   ```
@@ -155,12 +155,34 @@ idempotent work.
   `deleteConversation(id:)`). Client-led providers supply a no-op facet so the
   reducer code path stays identical regardless of transport. The facet never
   writes to SwiftData directly—it issues commands, while `HistoryProvider` +
-  `WorkflowStorageClient` remain responsible for applying events.
+  `WorkflowStorageClient` remain responsible for applying events. Factories hand
+  reducers the correct facet implementation; reducers never downcast with
+  `as?`. Facet calls must be idempotent so retries or reconnects remain safe.
   The same adapter-level `switch` pattern applies here: we branch once on
-  `connectionType` when wiring the session to provider facades. `.serverBacked`
-  descriptors resolve the real facet, whereas `.http` / `.onDevice` return a
-  no-op implementation. Adding a new connection mode forces the compiler to
-  revisit this switch, preventing silent fallthroughs.
+  `connectionType` when wiring the session to provider facades. `.webSocket`
+  descriptors resolve the real facet, whereas `.rest` / `.local` return a no-op
+  implementation. Adding a new connection mode forces the compiler to revisit
+  this switch, preventing silent fallthroughs.
+
+- **Session policy injection** – Sessions are constructed with a `SessionPolicy`
+  (timeouts, backoff, keep-alive) provided by the factory so features never
+  branch on descriptor details. Policies determine reconnect cadence and stream
+  buffering without leaking transport heuristics to reducers.
+
+- **Stream semantics** – Each session exposes an `AsyncStream` configured with a
+  `droppingOldest` buffer. On cancellation or fatal errors, sessions emit a
+  single `.error` event and finish the stream so reducers can perform consistent
+  teardown logic.
+
+- **Sendable + Equatable payloads** – Capability protocols and the enums they
+  surface must conform to both traits so reducers can use them inside TCA state
+  and unit tests without additional wrappers. UI adapters remain the only
+  `@MainActor` entry points.
+
+- **Session registry keys** – The registry indexes sessions by a dedicated
+  `SessionKey` struct composed of capability, provider ID, base URL, and
+  `connectionType`. Unit tests assert hash stability and collision-free lookups
+  so ref-counting remains deterministic.
 
 These facets ship alongside the capability protocols defined for Phase 3 of the
 session migration plan (see
