@@ -64,7 +64,7 @@ struct RootFeature {
             case .observeSettings:
                 return .run { [appSettings] send in
                     let store = await appSettings()
-                    let publisher = await MainActor.run { store.$state.eraseToAnyPublisher() }
+                    let publisher = await MainActor.run { store.publisher }
                     var previous: SettingsSnapshot?
                     for await state in AsyncPublisher(publisher) {
                         let snapshot = SettingsSnapshot.make(from: state)
