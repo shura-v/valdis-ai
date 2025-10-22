@@ -5,7 +5,7 @@ import Foundation
 final class FeatureFlags: ObservableObject {
     @Published var isChatTCAEnabled: Bool
 
-    init(isChatTCAEnabled: Bool = false) {
+    init(isChatTCAEnabled: Bool = true) {
         self.isChatTCAEnabled = isChatTCAEnabled
     }
 }

@@ -25,7 +25,7 @@ This document outlines the follow-up work required to migrate the chat history p
 3. **Repository and service adjustments**
    - Remove `nextSequence`, resequencing, and gap-detection helpers from `MessageRepo`.
    - When inserting messages, derive `seq` from the role (`.user` → `0`, `.assistant` → `1`).
-   - Update `ChatConversationService` to request history using the persisted `lastSyncTimestamp` cursor and to refresh `updatedAt` timestamps on local edits.
+   - Update `ChatConversationFeature` to request history using the persisted `lastSyncTimestamp` cursor and to refresh `updatedAt` timestamps on local edits.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L220-L486】
 
 4. **Server contract review**
    - Audit endpoints that currently expect `since_seq` and introduce `since_timestamp` or equivalent.
@@ -45,7 +45,7 @@ This document outlines the follow-up work required to migrate the chat history p
 
 3. **Sync cursor persistence**
    - Implement a helper that loads and saves the shared JSON cursor file, exposing typed accessors for both `lastSyncTimestamp` and `lastMessageID` stored under `sync.conversations[conversationId]`.
-   - Integrate the helper into `ChatConversationService` so it updates individual conversation entries only after syncing remote changes.
+   - Integrate the helper into `ChatConversationFeature` so it updates individual conversation entries only after syncing remote changes.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L466-L505】
    - Handle missing files or absent conversation keys by treating the cursor as `(Date.distantPast, messageID: nil)` and creating the JSON structure on demand.
 
 4. **Service and networking updates**

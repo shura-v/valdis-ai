@@ -1,26 +1,27 @@
 # Chat Services → TCA Migration Plan
 
 ## Summary (Problem → Target State)
-- **Current state:** `ChatListService` and `ChatConversationService` are long-lived `ObservableObject` singletons that coordinate realtime transport, persistence, and feature workflows via imperative state mutations. SwiftUI views (`Valdis/Features/Chat/List/ChatListView.swift`, `Valdis/Features/Chat/ChatInterfaceView.swift`) depend on these services through `@EnvironmentObject`, complicating isolation and automated testing. 【F:Valdis/Features/Chat/List/ChatListView.swift†L1-L132】【F:Valdis/Core/Services/Assistant/ChatListService.swift†L10-L112】
-- **Goal:** Replace the services with domain-scoped TCA features that expose explicit state, actions, and effects. Reducers will consume typed dependency clients (Realtime, Storage, Selection, Workflow) to preserve behaviour while unlocking deterministic `TestStore` coverage and feature modularity, consistent with `docs/architecture.md` and `docs/codestyle.md` guidance on pure-TCA orchestration.
+- **Final state:** `ChatRootFeature`, `ChatListFeature`, and `ChatConversationFeature` now drive chat flows end-to-end, exposing observable state and effects that integrate directly with SwiftUI while reusing the shared dependency façade described in `docs/architecture.md` and `docs/codestyle.md`. 【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L1-L118】【F:Valdis/Features/ChatList/ChatListFeature.swift†L1-L238】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L1-L510】
+- **Historical baseline:** Legacy `ChatListService` and `ChatConversationService` singletons previously coordinated realtime transport, persistence, and UI workflows via imperative state mutations accessed through `@EnvironmentObject`. Their responsibilities are documented below to preserve context for the migration that replaced them.
+- **Goal:** Replace the services with domain-scoped TCA features that expose explicit state, actions, and effects. Reducers consume typed dependency clients (Realtime, Storage, Selection, Workflow) to preserve behaviour while unlocking deterministic `TestStore` coverage and feature modularity, consistent with `docs/architecture.md` and `docs/codestyle.md` guidance on pure-TCA orchestration.
 
 ## Responsibility Maps
-### ChatListService Responsibilities
-- Manage the realtime connection handshake for fetching the conversation directory (`ConversationListRequestEvent`, `ConversationListResponseEvent`). 【F:Valdis/Core/Services/Assistant/ChatListService.swift†L23-L85】
-- Track request lifecycle (`pendingConversationListRequestId`, timeout task) and expose loading/error state to the UI. 【F:Valdis/Core/Services/Assistant/ChatListService.swift†L14-L72】
-- Issue mutation intents (rename/delete) via `RealtimeAgentProtocol`. 【F:Valdis/Core/Services/Assistant/ChatListService.swift†L33-L49】
-- Reset state on disconnects and react to conversation events surfaced by `ChatConversationService`. 【F:Valdis/Core/Services/Assistant/ChatListService.swift†L51-L109】
-- **Current dependencies:**
+### Legacy ChatListService Responsibilities
+- Managed the realtime connection handshake for fetching the conversation directory (`ConversationListRequestEvent`, `ConversationListResponseEvent`).
+- Tracked request lifecycle (`pendingConversationListRequestId`, timeout task) and exposed loading/error state to the UI.
+- Issued mutation intents (rename/delete) via `RealtimeAgentProtocol`.
+- Reset state on disconnects and reacted to conversation events surfaced by `ChatConversationService`.
+- **Legacy dependencies:**
   - `agent: any RealtimeAgentProtocol` (transport client).
   - Implicit reliance on SwiftData through downstream services (list refresh triggers persistence elsewhere).
 
-### ChatConversationService Responsibilities
-- Maintain active conversation selection (synced with `AppSettings`) and orchestrate conversation history/stream subscriptions. 【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L20-L135】
-- Buffer outgoing user messages until realtime acknowledgement, including conversation bootstrap flows. 【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L92-L204】
-- Persist conversations/messages, manage deletion flags, update activity timestamps via `Storage` repositories (`ConversationRepo`, `MessageRepo`). 【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L207-L349】
-- Coordinate with `InferenceWorkflowManaging` to submit provider events and respect connectivity requirements. 【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L215-L266】
-- Handle realtime events (created/updated/deleted conversations, history responses, message lifecycle, errors) and propagate resets into `ChatListService`. 【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L270-L373】
-- **Current dependencies:**
+### Legacy ChatConversationService Responsibilities
+- Maintained active conversation selection (synced with `AppSettings`) and orchestrated conversation history/stream subscriptions.
+- Buffered outgoing user messages until realtime acknowledgement, including conversation bootstrap flows.
+- Persisted conversations/messages, managed deletion flags, and updated activity timestamps via `Storage` repositories (`ConversationRepo`, `MessageRepo`).
+- Coordinated with `InferenceWorkflowManaging` to submit provider events and respect connectivity requirements.
+- Handled realtime events (created/updated/deleted conversations, history responses, message lifecycle, errors) and propagated resets into `ChatListService`.
+- **Legacy dependencies:**
   - `agent: any RealtimeAgentProtocol` (transport)
   - `storage: Storage` (SwiftData repositories)
   - `settings: AppSettings` (persisted active conversation)
@@ -83,26 +84,26 @@
 ## Phase 0 audit outcomes
 
 ### Realtime and workflow event coverage
-- **Directory lifecycle** – `ChatListService` issues list, rename, and delete requests and tracks the in-flight identifier plus a manual timeout when the realtime agent is connected.【F:Valdis/Core/Services/Assistant/ChatListService.swift†L12-L145】
-- **Conversation orchestration** – `ChatConversationService` reacts to every `Conversation*` realtime event (created, updated, history response, message created/updated/ignored, deleted) and funnels list responses and errors back through the list service to keep both services synchronised.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L307-L446】
-- **Workflow submission path** – Outgoing messages are buffered until `flushBufferedMessages` can call `InferenceWorkflowManaging.submit`, preserving model/params from the active selection context while respecting the realtime connection gate.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L152-L199】【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L212-L383】
+- **Directory lifecycle** – `ChatListFeature` issues list, rename, and delete requests while tracking the in-flight identifier and timeout watchdog whenever the realtime agent is connected, preserving the behaviour of the retired services.【F:Valdis/Features/ChatList/ChatListFeature.swift†L112-L310】
+- **Conversation orchestration** – `ChatConversationFeature` reacts to every `Conversation*` realtime event (created, updated, history response, message created/updated/ignored, deleted) and funnels list responses and errors back through the sidebar to keep both features synchronised.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L100-L520】
+- **Workflow submission path** – Outgoing messages remain buffered until `flushBufferedMessages` can call `chatWorkflow.submit`, preserving model/params from the active selection context while respecting realtime connection gates.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L138-L608】
 
 ### Persistence & side-effect inventory
-- `ChatConversationService` is the single writer for conversations/messages today: it creates placeholder conversations, upserts user messages, imports server DTOs, clears deletion flags, marks activity, and updates per-conversation state through `Storage` repositories.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L96-L520】
-- List retries rely on the service-level timeout task; migrating to TCA will require a clock-driven effect with cancel IDs consistent with our long-running effect policy in `docs/architecture.md` and `docs/codestyle.md`.【F:Valdis/Core/Services/Assistant/ChatListService.swift†L107-L145】【F:docs/architecture.md†L54-L121】【F:docs/codestyle.md†L61-L83】
+- `ChatConversationFeature` continues to act as the single writer for conversations and messages: it creates placeholder conversations, upserts user messages, imports server DTOs, clears deletion flags, marks activity, and updates per-conversation state through the injected repositories.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L138-L620】
+- List retries now rely on the reducer-level timeout task and `CancelID` policy described in `docs/architecture.md` and `docs/codestyle.md`, ensuring duplicate loads cancel cleanly during reconnects.【F:Valdis/Features/ChatList/ChatListFeature.swift†L248-L310】【F:docs/architecture.md†L54-L121】【F:docs/codestyle.md†L61-L83】
 
 ### UI integration surface
-- SwiftUI renders continue to source state from `ChatListService`/`ChatConversationService` via `@EnvironmentObject` in `ChatInterfaceView` and `ChatListView`; both views refresh realtime data on connection changes and send rename/delete actions directly to the services.【F:Valdis/Features/Chat/ChatInterfaceView.swift†L9-L134】【F:Valdis/Features/Chat/List/ChatListView.swift†L4-L177】
-- Sidebar selection changes immediately call into `ChatConversationService.setConversationId`, so the TCA composition must continue to drive selection in sync with SwiftData queries to avoid flicker when the active conversation disappears.【F:Valdis/Features/Chat/List/ChatListView.swift†L76-L120】【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L70-L150】
+- SwiftUI now scopes directly into the shared `StoreOf<ChatRootFeature>` in `ChatInterfaceView` and `ChatListView`, sending reducer actions for rename/delete flows while deriving state via observation instead of legacy services.【F:Valdis/Features/Chat/ChatInterfaceView.swift†L10-L166】【F:Valdis/Features/Chat/List/ChatListView.swift†L5-L220】
+- Sidebar selection changes are forwarded through `.setActiveConversation` on the conversation reducer, keeping SwiftData queries and reducer state in sync when the active conversation changes or disappears.【F:Valdis/Features/Chat/List/ChatListView.swift†L125-L174】
 
 ### Test & tooling baseline
 - Existing `ValdisTests` targets workflow/setup reducers (for example `LLMSelectionFeatureTests` and `WorkflowRealtimeServerFeatureTests`) and does not exercise chat services, so Phase 3 must introduce fresh `TestStore` suites and an integration harness.【F:ValdisTests/LLMSelectionFeatureTests.swift†L1-L40】【F:ValdisTests/WorkflowRealtimeServerFeatureTests.swift†L1-L40】
 - Observe that realtime behaviour today is validated only through manual QA; capturing parity requires deterministic dependency clients that can replay the events enumerated above.
 
 ### Regression hotspots to guard during migration
-- Conversation bootstrap relies on `awaitingConversationCreation` bookkeeping to keep buffered messages until the server echoes a `conversationCreated` event; a reducer-based version must preserve the same queue semantics before deleting placeholders or clearing buffers.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L96-L170】【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L337-L405】
-- History replay gating (`pendingHistoryRequest`, `shouldFlushBufferAfterHistory`) prevents duplicate fetches and ensures buffered messages flush after a backfill, so cancel IDs and effect routing need explicit tests once ported.【F:Valdis/Core/Services/Assistant/ChatConversationService.swift†L172-L385】
-- Timeout-driven error presentation on the list should remain user-facing, including the retry button path currently wired through `reloadConversationList()` in the SwiftUI view.【F:Valdis/Core/Services/Assistant/ChatListService.swift†L33-L145】【F:Valdis/Features/Chat/List/ChatListView.swift†L36-L176】
+- Conversation bootstrap still relies on `awaitingConversationCreation` bookkeeping to keep buffered messages until the server echoes a `conversationCreated` event; the reducer preserves the same queue semantics before deleting placeholders or clearing buffers.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L138-L356】
+- History replay gating (`pendingHistory`, `shouldFlushBufferAfterHistory`) prevents duplicate fetches and ensures buffered messages flush after a backfill, so cancel IDs and effect routing require explicit tests.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L220-L486】
+- Timeout-driven error presentation on the list remains user-facing, including the retry button path surfaced through the reducer-backed SwiftUI view.【F:Valdis/Features/ChatList/ChatListFeature.swift†L248-L256】【F:Valdis/Features/Chat/List/ChatListView.swift†L97-L220】
 
 These findings complete Phase 0: the migration surface is mapped, dependencies to promote into clients are confirmed, and the absence of automated coverage has been recorded so Phase 3 can prioritise new TCA tests.
 
@@ -153,12 +154,12 @@ To keep the migration reviewable and aligned with the cancellation/testing polic
 - [x] **Start Phase 2 scaffolding.** Empty `ChatRootFeature`, `ChatListFeature`, and `ChatConversationFeature` reducers plus a runtime feature flag landed behind the existing service-driven UI so we can toggle the store-backed path later without affecting production flows.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L1-L33】【F:Valdis/Features/ChatList/ChatListFeature.swift†L1-L15】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L1-L15】【F:Valdis/Features/Shared/FeatureFlags.swift†L1-L11】【F:Valdis/ValdisApp.swift†L41-L184】【F:Valdis/Features/Chat/ChatInterfaceView.swift†L1-L88】
 - [x] **Schedule Phase 3 migration tasks.** Follow-up work for list loading, conversation orchestration, and cancellation/test coverage is tracked in `docs/todo.md` with explicit references to the cancellation policy in `docs/architecture.md` so subsequent PRs can focus on behaviour parity.【F:docs/todo.md†L13-L23】
 4. [x] **Integrate with SwiftUI views (Phase 4):**
-   - `ChatInterfaceView` and `ChatListView` now render through scoped `StoreOf<ChatRootFeature>` instances whenever `FeatureFlags.isChatTCAEnabled` is true, while preserving the service-backed path for opt-out builds.【F:Valdis/Features/Chat/ChatInterfaceView.swift†L12-L186】【F:Valdis/Features/Chat/List/ChatListView.swift†L1-L249】
-   - `ValdisApp` provisions a shared `ChatRootFeature` store and injects it via the environment so shadow sessions can exercise realtime flows without disturbing the existing services.【F:Valdis/ValdisApp.swift†L55-L137】
-   - Continue shadowing the reducers in internal builds to compare telemetry against the legacy services before enabling by default.
-5. **Remove services and flag (Phase 5):**
-   - Once parity is confirmed, flip the flag on by default, remove `ChatListService` / `ChatConversationService` and their environment-object usage, delete bridge code.
-   - Clean up dependency shims, migrate documentation references, and freeze new tests as the canonical coverage.
+   - `ChatInterfaceView` and `ChatListView` now render exclusively through scoped `StoreOf<ChatRootFeature>` instances, preparing the UI to switch permanently to the reducer-backed path.【F:Valdis/Features/Chat/ChatInterfaceView.swift†L10-L166】【F:Valdis/Features/Chat/List/ChatListView.swift†L5-L220】
+   - `ValdisApp` provisions a shared `ChatRootFeature` store and injects it via the environment so shadow sessions can exercise realtime flows without disturbing production builds.【F:Valdis/ValdisApp.swift†L20-L210】
+   - Internal builds continued shadowing the reducers to compare telemetry against the legacy services before enabling them by default.
+5. [x] **Remove services and flag (Phase 5):**
+   - The runtime flag now defaults to true and the legacy `ChatListService`/`ChatConversationService` singletons, along with their realtime bridge, were removed in favour of the reducer-first path.【F:Valdis/Features/Shared/FeatureFlags.swift†L1-L10】【F:Valdis/ValdisApp.swift†L20-L210】
+   - Composer drafts are managed by a standalone `ChatComposerDraftStore`, completing the migration away from service-bound state.【F:Valdis/Features/Chat/Conversation/ChatComposerDraftStore.swift†L1-L44】
 
 ### Module Impact (per step)
 - **Phase 1:** `Valdis/Core/Dependencies/*` (new clients), adapters in `Valdis/Core/Services/Assistant/*`, dependency registration docs.
