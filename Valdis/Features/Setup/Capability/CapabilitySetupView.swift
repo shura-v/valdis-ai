@@ -13,14 +13,9 @@ struct CapabilitySetupView: View {
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var selection: SelectionContext
-    @EnvironmentObject private var storage: Storage
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
 
-    @State private var providerSnapshots: [ProviderSnapshot] = []
-    @State private var selectedProviderId: UUID?
     @State private var resourceIsValid: Bool = false
-    @State private var pendingProviderId: UUID?
-    @State private var lastHydration: CapabilitySetupFeature.ProviderHydration?
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
@@ -49,13 +44,7 @@ struct CapabilitySetupView: View {
             footer(for: store.capability, providerKind: store.providerKind)
         }
         .task(id: selectionIdentity(for: store.capability)) {
-            await syncSelection(for: store.capability)
-        }
-        .onChange(of: selectedProviderId) { previous, newValue in
-            guard let newValue, newValue != previous else { return }
-            Task {
-                await applyProviderSelection(instanceId: newValue)
-            }
+            await handleTask(for: store.capability)
         }
         .onAppear {
             syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
@@ -71,12 +60,12 @@ struct CapabilitySetupView: View {
 extension CapabilitySetupView {
     @ViewBuilder
     fileprivate var providerSelectionSection: some View {
-        if providerSnapshots.isEmpty {
+        if store.providerSnapshots.isEmpty {
             Text("No providers configured")
                 .foregroundStyle(.secondary)
         } else {
             Picker("Provider", selection: providerBinding()) {
-                ForEach(providerSnapshots) { snapshot in
+                ForEach(store.providerSnapshots) { snapshot in
                     Text(snapshot.displayName)
                         .tag(Optional(snapshot.id))
                 }
@@ -101,9 +90,9 @@ extension CapabilitySetupView {
 
     fileprivate func providerBinding() -> Binding<UUID?> {
         Binding(
-            get: { selectedProviderId },
+            get: { store.selectedProviderId },
             set: { newValue in
-                selectedProviderId = newValue
+                store.send(.selectProvider(newValue))
             }
         )
     }
@@ -324,68 +313,21 @@ extension CapabilitySetupView {
         return stored?.isEmpty == false
     }
 
-    fileprivate func syncSelection(for capability: Capability) async {
+    fileprivate func handleTask(for capability: Capability) async {
         let hydration = await providerHydration(for: capability)
-        await MainActor.run {
-            if lastHydration != hydration {
-                store.send(.hydrate(hydration))
-                lastHydration = hydration
-            }
-            let current = currentProviderId(for: capability)
-            if let pending = pendingProviderId, pending == current {
-                pendingProviderId = nil
-            }
+        let currentId = await MainActor.run { currentProviderId(for: capability) }
 
-            let target = pendingProviderId ?? current
-            if selectedProviderId != target {
-                selectedProviderId = target
-            }
+        let payload = CapabilitySetupFeature.TaskPayload(
+            capability: capability,
+            currentProviderId: currentId,
+            hydration: hydration
+        )
+
+        await MainActor.run {
+            store.send(.task(payload))
             let resourceValid = resourceValidity(for: capability)
             syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
         }
-        await loadProviderSnapshots(for: capability)
-    }
-
-    fileprivate func loadProviderSnapshots(for capability: Capability) async {
-        let snapshots = await storage.providerInstances.list(capability: capability)
-            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-
-        await MainActor.run {
-            providerSnapshots = snapshots
-            let current = currentProviderId(for: capability)
-            if let pending = pendingProviderId, pending == current {
-                pendingProviderId = nil
-            }
-
-            let target = pendingProviderId ?? current
-            if selectedProviderId != target {
-                selectedProviderId = target
-            }
-        }
-    }
-
-    fileprivate func applyProviderSelection(
-        instanceId: UUID
-    ) async {
-        guard let snapshot = providerSnapshots.first(where: { $0.id == instanceId }) else { return }
-        guard currentProviderId(for: snapshot.capability) != instanceId else { return }
-
-        await MainActor.run {
-            pendingProviderId = instanceId
-            if selectedProviderId != instanceId {
-                selectedProviderId = instanceId
-            }
-        }
-
-        await storage.applySelection(
-            capability: snapshot.capability,
-            providerKind: snapshot.kind,
-            instanceId: instanceId,
-            resourceID: "",
-            clearParams: true
-        )
-
-        await syncSelection(for: snapshot.capability)
     }
 
     fileprivate var ollamaFooter: some View {

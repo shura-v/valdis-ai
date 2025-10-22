@@ -34,6 +34,7 @@ enum WorkflowSelectionParams: Equatable, Sendable {
 }
 
 struct WorkflowProviderInstancesClient: Sendable {
+    var list: @Sendable (_ capability: Capability) async -> [ProviderSnapshot]
     var edit: @Sendable (WorkflowProviderInstanceEdit) async -> UUID?
     var snapshot: @Sendable (UUID) async -> ProviderInstanceSnapshot?
     var kind: @Sendable (UUID) async -> ProviderKind?
@@ -104,6 +105,9 @@ private extension WorkflowSelectionClient {
 private extension WorkflowProviderInstancesClient {
     static func live(storage: Storage) -> Self {
         Self(
+            list: { capability in
+                await storage.providerInstances.list(capability: capability)
+            },
             edit: { edit in
                 await storage.providerInstances.edit(
                     id: edit.id,
@@ -168,6 +172,10 @@ extension WorkflowSelectionClient {
 
 extension WorkflowProviderInstancesClient {
     static let unimplemented = Self(
+        list: { _ in
+            XCTFail("WorkflowProviderInstancesClient.list is unimplemented")
+            return []
+        },
         edit: { _ in
             XCTFail("WorkflowProviderInstancesClient.edit is unimplemented")
             return nil
