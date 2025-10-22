@@ -161,6 +161,72 @@ The net effect is clear separation: features choreograph the *intent*, sessions
 execute and report *progress*, the registry manages *lifecycle*, and transports
 provide the plumbing.
 
+## LLM inference (high-level)
+
+The LLM stack keeps features in charge of orchestration while sessions execute
+the work and `WorkflowStorageClient` remains the single writer. Transport
+details never leak into reducers, preserving a consistent API whether inference
+runs locally, over REST, or via WebSocket.
+
+### Ownership
+
+- **Reducers** – orchestrate flows as effects (start/cancel/retry), maintain UI
+  state, and assign `CancelID`s.
+- **`LlmSession`** – executes commands according to `connectionType` and emits
+  domain events (`connected`, `response.created`, `response.delta`,
+  `response.completed` / `failed` / `cancelled`).
+- **`WorkflowStorageClient`** – stays the single writer that persists history
+  and reconciles optimistic records.
+
+### Optimistic persistence
+
+- Use `TempMessage` (LLM-only) in a local, non-iCloud SwiftData store.
+- Create `TempMessage(.user)` when the user sends input and
+  `TempMessage(.assistant)` when inference starts.
+- Reconcile against engine/server events, promote to durable `Message`, and
+  delete the temp record.
+- Survives app restarts and enables deterministic retry after engine failures.
+
+### Transport-agnostic event contract
+
+- `connected` / `disconnected(error?)`
+- `message.created` (optional if the client already authored the user message)
+- `response.created` → `response.delta` (0…n) → `response.completed`
+- `response.failed` / `response.cancelled`
+- Sessions guarantee ordering per conversation and support resuming after
+  reconnect.
+
+### Cancellation & retries
+
+- Reducers launch long-running effects with `CancelID`s so reissuing `start`
+  automatically cancels the previous run.
+- Sessions encapsulate retry policy per transport:
+  - **WebSocket** – reconnect with backoff while keeping features unaware of
+    transport churn.
+  - **REST** – retry only idempotent calls.
+  - **Local** – no network retries; `TempMessage` makes crash recovery
+    deterministic.
+
+### Algorithm placement
+
+The flow remains implemented in TCA: reducers and their effects orchestrate the
+entire inference lifecycle.
+
+1. Create a `TempMessage(.user)` and dispatch a command to `LlmSession`.
+2. Subscribe to `events()` with a `CancelID`.
+3. On `response.created` / `delta` / `completed`, update UI state and persist via
+   `WorkflowStorageClient`.
+4. Reconcile temps, handle `failed` / `cancelled`, and expose retry affordances.
+
+`LlmSession` stays UI-agnostic—it only executes commands and reports progress.
+`SessionRegistry` manages lifecycle and sharing so features never touch
+transports directly.
+
+### Scope
+
+`TempMessage` applies to LLM inference only. STT/TTS domains follow their own
+flows and do not rely on this optimistic layer.
+
 ## Long-running effects & CancelID policy
 
 The reducers that orchestrate providers and local processes routinely spin up
