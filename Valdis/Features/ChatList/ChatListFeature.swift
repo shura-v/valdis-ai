@@ -1,7 +1,6 @@
 import ComposableArchitecture
 import Foundation
 
-@MainActor
 @Reducer
 struct ChatListFeature {
     @ObservableState
@@ -17,19 +16,22 @@ struct ChatListFeature {
         var pendingRequestId: UUID?
         var shouldRequestOnConnect: Bool
         var hasLoadedConversationList: Bool
+        var isAgentConnected: Bool
 
         init(
             status: Status = .idle,
             conversations: IdentifiedArrayOf<ConversationSummary> = [],
             pendingRequestId: UUID? = nil,
             shouldRequestOnConnect: Bool = false,
-            hasLoadedConversationList: Bool = false
+            hasLoadedConversationList: Bool = false,
+            isAgentConnected: Bool = false
         ) {
             self.status = status
             self.conversations = conversations
             self.pendingRequestId = pendingRequestId
             self.shouldRequestOnConnect = shouldRequestOnConnect
             self.hasLoadedConversationList = hasLoadedConversationList
+            self.isAgentConnected = isAgentConnected
         }
     }
 
@@ -138,6 +140,7 @@ struct ChatListFeature {
                 )
 
             case .agent(.didOpen):
+                state.isAgentConnected = true
                 guard state.pendingRequestId == nil,
                       (state.shouldRequestOnConnect || state.hasLoadedConversationList == false)
                 else {
@@ -149,6 +152,7 @@ struct ChatListFeature {
                 )
 
             case .agent(.didClose):
+                state.isAgentConnected = false
                 let pending = state.pendingRequestId
                 state.pendingRequestId = nil
                 state.shouldRequestOnConnect = false
@@ -261,8 +265,7 @@ struct ChatListFeature {
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
-        let connectionState = chatRealtime.connectionState()
-        if connectionState != .connected {
+        if state.isAgentConnected == false {
             state.shouldRequestOnConnect = true
             if forceLoadingState || state.status == .idle {
                 state.status = .loading

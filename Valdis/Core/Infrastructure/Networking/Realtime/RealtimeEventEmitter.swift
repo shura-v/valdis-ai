@@ -20,7 +20,7 @@ protocol RealtimeEventEmitting: Sendable {
         excluding: UUID?
     ) async
     func broadcastToAllConnections(
-        _ event: RealtimeEvent,
+        _ event: any RealtimeEvent,
         excluding: UUID?
     ) async
     func sendError(
@@ -107,7 +107,7 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
     }
 
     func broadcastToAllConnections(
-        _ event: RealtimeEvent,
+        _ event: any RealtimeEvent,
         excluding: UUID?
     ) async {
         guard await shouldEmit() else { return }
@@ -195,7 +195,7 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
         }
     }
 
-    private func send(event: RealtimeEvent, to initiating: UUID?) async throws {
+    private func send(event: any RealtimeEvent, to initiating: UUID?) async throws {
         let payload = try RealtimeEventCodec.encodeString(event)
         if let initiating, let ws = await socketStore.socket(for: initiating) {
             logger.debug(
@@ -230,7 +230,7 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
         await broadcastPayload(payload, excluding: initiating)
     }
 
-    private func broadcast(event: RealtimeEvent, excluding: UUID?) async {
+    private func broadcast(event: any RealtimeEvent, excluding: UUID?) async {
         guard let payload = try? RealtimeEventCodec.encodeString(event) else { return }
         await broadcastPayload(payload, excluding: excluding)
     }

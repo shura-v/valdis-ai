@@ -18,25 +18,25 @@ enum RealtimeAgentConnectionState: Equatable {
 /// Protocol describing the realtime transport surface that the rest of the
 /// application depends on.
 @MainActor
-protocol RealtimeAgentProtocol: NSObject, ObservableObject, Sendable {
+protocol RealtimeAgentProtocol: ObservableObject, Sendable {
     var connectionState: RealtimeAgentConnectionState { get }
 
-    func events() -> AsyncStream<RealtimeEvent>
+    func events() -> AsyncStream<any RealtimeEvent>
     func opened() -> AsyncStream<Void>
     func closed() -> AsyncStream<Void>
 
     func connect(url: URL)
     func disconnect()
-    func send(event: RealtimeEvent)
+    func send(event: any RealtimeEvent)
 
     func waitUntilConnected(timeout seconds: Double) async -> Bool
 
     func emitWithAck(
-        request: RealtimeEvent,
+        request: any RealtimeEvent,
         timeout seconds: Double,
-        match: @escaping (RealtimeEvent) -> Bool,
-        mapError: @escaping (RealtimeEvent) -> Error?
-    ) async throws -> RealtimeEvent
+        match: @escaping @Sendable (any RealtimeEvent) -> Bool,
+        mapError: @escaping @Sendable (any RealtimeEvent) -> Error?
+    ) async throws -> any RealtimeEvent
 }
 
 /// No-op implementation that always remains disconnected. Useful for tests or
@@ -45,7 +45,7 @@ protocol RealtimeAgentProtocol: NSObject, ObservableObject, Sendable {
 final class RealtimeAgentStub: NSObject, RealtimeAgentProtocol {
     @Published private(set) var connectionState: RealtimeAgentConnectionState = .disconnected
 
-    func events() -> AsyncStream<RealtimeEvent> {
+    func events() -> AsyncStream<any RealtimeEvent> {
         AsyncStream { continuation in
             continuation.finish()
         }
@@ -67,16 +67,16 @@ final class RealtimeAgentStub: NSObject, RealtimeAgentProtocol {
 
     func disconnect() {}
 
-    func send(event: RealtimeEvent) {}
+    func send(event: any RealtimeEvent) {}
 
     func waitUntilConnected(timeout seconds: Double = 5) async -> Bool { false }
 
     func emitWithAck(
-        request: RealtimeEvent,
+        request: any RealtimeEvent,
         timeout seconds: Double = 5,
-        match: @escaping (RealtimeEvent) -> Bool,
-        mapError: @escaping (RealtimeEvent) -> Error?
-    ) async throws -> RealtimeEvent {
+        match: @Sendable (any RealtimeEvent) -> Bool,
+        mapError: @Sendable (any RealtimeEvent) -> Error?
+    ) async throws -> any RealtimeEvent {
         request
     }
 }

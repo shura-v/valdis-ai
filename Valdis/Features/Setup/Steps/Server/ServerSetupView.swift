@@ -287,7 +287,7 @@ struct ServerSetupView: View {
 
         if settingsStore.isLocalRealtimeServerEnabled != newValue {
             Task { @MainActor in
-                await settingsStore.send(.setLocalRealtimeServerEnabled(newValue))
+                settingsStore.send(.setLocalRealtimeServerEnabled(newValue))
             }
         }
 
@@ -364,8 +364,8 @@ struct ServerSetupView: View {
     @MainActor
     private func persistLocalConfiguration(port: Int) {
         Task { @MainActor in
-            await settingsStore.send(.setLocalRealtimeServerEnabled(isServerEnabled))
-            await settingsStore.send(.setRealtimeLocalServerPort(port))
+            settingsStore.send(.setLocalRealtimeServerEnabled(isServerEnabled))
+            settingsStore.send(.setRealtimeLocalServerPort(port))
             refreshValidity()
         }
     }

@@ -2,6 +2,10 @@ import ComposableArchitecture
 import Foundation
 import XCTestDynamicOverlay
 
+private struct _SendableObserver: @unchecked Sendable {
+    let token: NSObjectProtocol
+}
+
 struct DefaultsClient: Sendable {
     var getBool: @Sendable (DefaultsKey<Bool>) -> Bool?
     var setBool: @Sendable (Bool?, DefaultsKey<Bool>) -> Void
@@ -32,33 +36,15 @@ extension DefaultsClient {
 
 private enum DefaultsClientKey: DependencyKey {
     static let liveValue: DefaultsClient = {
-        let suite = UserDefaults(suiteName: UserDefaultsService.appGroupSuiteName) ?? .standard
-        let center = NotificationCenter.default
-
-        func observe<Value>(
-            _ key: DefaultsKey<Value>,
-            read: @escaping @Sendable () -> Value?
-        ) -> AsyncStream<Value?> {
-            AsyncStream { continuation in
-                continuation.yield(read())
-                let token = center.addObserver(
-                    forName: UserDefaults.didChangeNotification,
-                    object: suite,
-                    queue: .main
-                ) { _ in
-                    continuation.yield(read())
-                }
-                continuation.onTermination = { _ in
-                    center.removeObserver(token)
-                }
-            }
-        }
+        let suiteName = UserDefaultsService.appGroupSuiteName
 
         return DefaultsClient(
             getBool: { key in
-                suite.object(forKey: key.rawValue) != nil ? suite.bool(forKey: key.rawValue) : nil
+                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                return suite.object(forKey: key.rawValue) != nil ? suite.bool(forKey: key.rawValue) : nil
             },
             setBool: { value, key in
+                let suite = UserDefaults(suiteName: suiteName) ?? .standard
                 if let value {
                     suite.set(value, forKey: key.rawValue)
                 } else {
@@ -66,14 +52,32 @@ private enum DefaultsClientKey: DependencyKey {
                 }
             },
             observeBool: { key in
-                observe(key) {
-                    suite.object(forKey: key.rawValue) != nil ? suite.bool(forKey: key.rawValue) : nil
+                let rawKey = key.rawValue
+                return AsyncStream { continuation in
+                    let read: @Sendable () -> Bool? = {
+                        let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                        return suite.object(forKey: rawKey) != nil ? suite.bool(forKey: rawKey) : nil
+                    }
+                    continuation.yield(read())
+                    let token = NotificationCenter.default.addObserver(
+                        forName: UserDefaults.didChangeNotification,
+                        object: nil,
+                        queue: .main
+                    ) { _ in
+                        continuation.yield(read())
+                    }
+                    let obs = _SendableObserver(token: token)
+                    continuation.onTermination = { _ in
+                        NotificationCenter.default.removeObserver(obs.token)
+                    }
                 }
             },
             getInt: { key in
-                suite.object(forKey: key.rawValue) != nil ? suite.integer(forKey: key.rawValue) : nil
+                let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                return suite.object(forKey: key.rawValue) != nil ? suite.integer(forKey: key.rawValue) : nil
             },
             setInt: { value, key in
+                let suite = UserDefaults(suiteName: suiteName) ?? .standard
                 if let value {
                     suite.set(value, forKey: key.rawValue)
                 } else {
@@ -81,15 +85,33 @@ private enum DefaultsClientKey: DependencyKey {
                 }
             },
             observeInt: { key in
-                observe(key) {
-                    suite.object(forKey: key.rawValue) != nil ? suite.integer(forKey: key.rawValue) : nil
+                let rawKey = key.rawValue
+                return AsyncStream { continuation in
+                    let read: @Sendable () -> Int? = {
+                        let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                        return suite.object(forKey: rawKey) != nil ? suite.integer(forKey: rawKey) : nil
+                    }
+                    continuation.yield(read())
+                    let token = NotificationCenter.default.addObserver(
+                        forName: UserDefaults.didChangeNotification,
+                        object: nil,
+                        queue: .main
+                    ) { _ in
+                        continuation.yield(read())
+                    }
+                    let obs = _SendableObserver(token: token)
+                    continuation.onTermination = { _ in
+                        NotificationCenter.default.removeObserver(obs.token)
+                    }
                 }
             },
             getUUID: { key in
+                let suite = UserDefaults(suiteName: suiteName) ?? .standard
                 guard let string = suite.string(forKey: key.rawValue) else { return nil }
                 return UUID(uuidString: string)
             },
             setUUID: { value, key in
+                let suite = UserDefaults(suiteName: suiteName) ?? .standard
                 if let value {
                     suite.set(value.uuidString, forKey: key.rawValue)
                 } else {
@@ -97,9 +119,25 @@ private enum DefaultsClientKey: DependencyKey {
                 }
             },
             observeUUID: { key in
-                observe(key) {
-                    guard let string = suite.string(forKey: key.rawValue) else { return nil }
-                    return UUID(uuidString: string)
+                let rawKey = key.rawValue
+                return AsyncStream { continuation in
+                    let read: @Sendable () -> UUID? = {
+                        let suite = UserDefaults(suiteName: suiteName) ?? .standard
+                        guard let string = suite.string(forKey: rawKey) else { return nil }
+                        return UUID(uuidString: string)
+                    }
+                    continuation.yield(read())
+                    let token = NotificationCenter.default.addObserver(
+                        forName: UserDefaults.didChangeNotification,
+                        object: nil,
+                        queue: .main
+                    ) { _ in
+                        continuation.yield(read())
+                    }
+                    let obs = _SendableObserver(token: token)
+                    continuation.onTermination = { _ in
+                        NotificationCenter.default.removeObserver(obs.token)
+                    }
                 }
             }
         )
