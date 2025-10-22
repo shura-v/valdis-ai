@@ -83,7 +83,7 @@ struct ValdisApp: App {
                 AppSettingsFeature(defaults: defaults)
             }
             _appSettingsStore = StateObject(wrappedValue: appSettingsStore)
-            Task { await appSettingsStore.send(.task) }
+            Task { appSettingsStore.send(.task) }
 
             let storage = Storage(container: modelContainer)
             _storage = StateObject(wrappedValue: storage)
