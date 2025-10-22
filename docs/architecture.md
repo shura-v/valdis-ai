@@ -152,6 +152,13 @@ writes, enabling fine-grained assertions on previously opaque behaviour.
 `WorkflowSelectionClient.apply`, eliminating the view layer's dependency on the
 global `Storage` container while keeping IO isolated inside reducer effects.
 
+`ProviderInstance` records the transport topology through `connectionType`, letting
+setup flows distinguish between on-device providers, generic HTTP endpoints, and
+the server-backed WebSocket runner without introducing capability-specific
+conditionals. The enum keeps the vocabulary intentionally small (`onDevice`, `http`,
+`serverBacked`) so retry logic and UI affordances can branch on transport
+expectations while still sharing the same persistence surface.
+
 Always refer to `docs/codestyle.md` when evolving reducers or dependency surfaces.
 
 ## Chat dependency clients
