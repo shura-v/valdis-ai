@@ -74,36 +74,55 @@
 
 ## Phase 3 — Parallel session stack
 
+> Tracking task: [`docs/tasks/v2-phase3.md`](tasks/v2-phase3.md) captures the
+> concrete checklist for this phase and will evolve alongside the rollout.
+
 1. **Session registry prototype**
    - Build `SessionRegistry` actor keyed by
      `(capability, providerID, baseURL, connectionType)`.
    - Maintain reference counts and perform teardown once the last subscriber
      releases a session.
 
-2. **Capability sessions**
-   - Stand up `LlmSession`, `SttSession`, and `TtsSession` actors that accept
-     a `ProviderDescriptor` and lazily acquire transports via a factory.
+2. **Design first-class capability interfaces**
+   - Define Swift protocols under `Valdis/Core/v2/...` for each capability
+     (LLM, STT, TTS). They describe the full API surface we want—not the legacy
+     ones—including typed requests, strongly typed event streams, and
+     `StorageKind`-aware helpers (`downloadModel`, `ensureModelAvailable`,
+     `pullModel`).
+   - Keep the protocols free of legacy DTOs. They work directly with the new
+     event enums and codec payloads so reducers never bridge back to `Realtime`
+     types.
+
+3. **Session actors built on the new interfaces**
+   - Implement `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
+     the capability protocols above. Each session asks a factory for the correct
+     capability implementation given a `ProviderDescriptor`.
    - Encapsulate reconnection logic per `connectionType`:
      - `webSocket`: persistent link with liveness pings and backoff.
      - `rest`: stateless requests with idempotent retries only.
      - `local`: immediate execution with process-scoped errors only.
 
-   > **How Phase 3 relates to existing providers**: the first increment keeps the
-   > legacy providers (`ServerBackedProvider`, `OllamaProvider`,
-   > `AppleTTSProvider`, `WhisperProvider`) untouched. Instead we introduce thin
-   > v2 adapters that depend on the same *interfaces* those actors already use
-   > (model listing, inference APIs, etc.). The adapters live under
-   > `Valdis/Core/v2/...` and are resolved through new dependency clients so the
-   > registry can spin them up without touching the legacy DI graph. This lets us
-   > reuse the production-ready transport glue while proving the new lifecycle
-   > logic. Once the adapters exercise the entire flow we can decide whether to
-   > retire the legacy actors or keep them as fallbacks.
+4. **Conversation authority and facets**
+   - Derive `conversationAuthority` from the descriptor (`.server` for
+     `.serverBacked`, `.client` otherwise).
+   - Introduce an optional `LlmConversationsFacet` with
+     `createConversation(id:title:)` / `deleteConversation(id:)` for server-led
+     providers. Client-led providers expose no-op facets so reducers can call the
+     same code regardless of authority.
+   - The facet only issues commands; promotion and deletion still funnel through
+     `HistoryProvider` + `WorkflowStorageClient` once events arrive.
 
-3. **Transport adapters**
+5. **Transport adapters**
    - Implement `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
      protocols that expose unified APIs (`send`, `events`, `cancel`).
    - Ensure WebSocket codec integration happens entirely inside the transport
      layer so sessions observe `ServerBackedSessionEvent` only.
+
+6. **Legacy bridging deferred**
+   - After the new interfaces and sessions stabilise, add thin adapters that wrap
+     existing providers (`ServerBackedProvider`, `OllamaProvider`,
+     `AppleTTSProvider`, `WhisperProvider`). Keeping this as a follow-up lets us
+     perfect the v2 API without prematurely mirroring legacy design decisions.
 
 ## Phase 4 — Storage alignment
 
