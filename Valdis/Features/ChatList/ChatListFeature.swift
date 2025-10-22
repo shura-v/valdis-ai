@@ -261,10 +261,12 @@ struct ChatListFeature {
         }
     }
 
+    @MainActor
     private func requestConversationList(
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
+        state.isAgentConnected = chatRealtime.connectionState() == .connected
         if state.isAgentConnected == false {
             state.shouldRequestOnConnect = true
             if forceLoadingState || state.status == .idle {
