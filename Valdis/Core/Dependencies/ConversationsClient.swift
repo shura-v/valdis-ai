@@ -95,7 +95,7 @@ extension ConversationsClient {
             createWithId: { id, title, createdAt, state in
                 try await repo.create(id: id, title: title, createdAt: createdAt, state: state)
             },
-            upsert: { conversation in try await repo.upsert(conversation) },
+            upsert: { conversation in try await repo.upsert(conversation.toSnapshot()) },
             rename: { id, title in try await repo.rename(id, title: title) },
             delete: { id in try await repo.delete(id) },
             markActivity: { id, date in try await repo.markActivity(conversationId: id, at: date) },
