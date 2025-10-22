@@ -88,6 +88,17 @@
      - `rest`: stateless requests with idempotent retries only.
      - `local`: immediate execution with process-scoped errors only.
 
+   > **How Phase 3 relates to existing providers**: the first increment keeps the
+   > legacy providers (`ServerBackedProvider`, `OllamaProvider`,
+   > `AppleTTSProvider`, `WhisperProvider`) untouched. Instead we introduce thin
+   > v2 adapters that depend on the same *interfaces* those actors already use
+   > (model listing, inference APIs, etc.). The adapters live under
+   > `Valdis/Core/v2/...` and are resolved through new dependency clients so the
+   > registry can spin them up without touching the legacy DI graph. This lets us
+   > reuse the production-ready transport glue while proving the new lifecycle
+   > logic. Once the adapters exercise the entire flow we can decide whether to
+   > retire the legacy actors or keep them as fallbacks.
+
 3. **Transport adapters**
    - Implement `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
      protocols that expose unified APIs (`send`, `events`, `cancel`).

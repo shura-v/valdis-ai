@@ -68,7 +68,9 @@ state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】�
 > plan keeps the new transports and codecs in a parallel pipeline until the UI can
 > switch over without regressions. All experimental types live under a dedicated
 > `v2` folder hierarchy so legacy implementations remain untouched during the
-> migration.
+> migration. Phase 3 of that plan explicitly builds new session adapters on top of
+> the existing provider interfaces (ServerBacked, Ollama, Apple TTS, Whisper) so we
+> can prove the registry lifecycle without rewiring production actors on day one.
 
 ## Next-generation session topology
 
