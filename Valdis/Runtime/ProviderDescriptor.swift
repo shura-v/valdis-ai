@@ -39,7 +39,8 @@ extension ProviderDescriptor {
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef,
             credentials: nil,
-            connectionType: provider.connectionType
+            connectionType: provider.connectionType,
+            endpointScope: provider.endpointScope
         )
     }
 

@@ -86,10 +86,13 @@ parts and how they collaborate without leaking transport rules into features.
 ### Provider descriptor & policies
 
 `ProviderDescriptor` remains the passport for a provider: kind, base URL,
-credentials, and `connectionType`. The connection type is explicit (`webSocket`,
-`rest`, or `local`), letting adapters choose transports and reconnection logic
-without further metadata. Future retry, keep-alive, or endpoint-scoping fields
-fit alongside the descriptor so the rest of the topology stays stable.
+credentials, `connectionType`, and now `endpointScope`. The connection type is
+explicit (`webSocket`, `rest`, or `local`), letting adapters choose transports
+and reconnection logic without further metadata. The endpoint scope is persisted
+on `ProviderInstance` (defaulting to `.unknown`) so registries can start
+distinguishing in-app, on-device, or remote runtimes as the transports evolve.
+Future retry or keep-alive fields can still land in the descriptor without
+disturbing the rest of the topology.
 
 Policy objects (`policy(for:)`) derive timeouts, backoff windows, and keep-alive
 behaviour from the descriptor. WebSocket sessions, for example, can opt into
