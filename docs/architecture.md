@@ -311,6 +311,10 @@ fits directly into the parallel session stack and its `v2` namespace:
   `message.created → response.created → response.completed | response.failed |
   response.cancelled`, and promotions remove temp rows inside the same
   transaction.
+- **Server payload contract** – Every history mutation from the backend carries a
+  refreshed `updatedAt` plus an `isDeleted` flag (`true` only for soft deletes),
+  letting clients treat all deliveries as idempotent upserts that preserve
+  `createdAt` and keep `seq` tied to message role (`0` user, `1` assistant).
 - **Temp bridge** – `TempConversation` / `TempMessage` remain the optimistic
   layer. IDs are generated on the client (`UUIDv7`/`ULID`) and reused when
   promoting so `@Query` merges deduplicate by ID without UI flicker.

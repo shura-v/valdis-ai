@@ -132,6 +132,23 @@ public struct ConversationSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let createdAt: Date
     public let lastActivityAt: Date
     public let state: ConversationState
+    public let isDeleted: Bool
+
+    public init(
+        id: UUID,
+        title: String?,
+        createdAt: Date,
+        lastActivityAt: Date,
+        state: ConversationState,
+        isDeleted: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.lastActivityAt = lastActivityAt
+        self.state = state
+        self.isDeleted = isDeleted
+    }
 }
 
 public extension Conversation {
@@ -141,7 +158,8 @@ public extension Conversation {
             title: self.title,
             createdAt: self.createdAt,
             lastActivityAt: self.lastActivityAt,
-            state: self.state
+            state: self.state,
+            isDeleted: self.isDeleted
         )
     }
 }
