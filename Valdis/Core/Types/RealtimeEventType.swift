@@ -63,7 +63,7 @@ struct ErrorEvent: RealtimeEvent {
     let error: RealtimeErrorPayload
 }
 
-protocol RealtimeEvent: Codable, Sendable {
+protocol RealtimeEvent: Codable, Equatable, Sendable {
     static var eventType: RealtimeEventType { get }
     static func fromJSON(_ data: Data) throws -> Self
     func toJSON() throws -> Data
@@ -249,7 +249,7 @@ struct ProviderModelListResponseEvent: RealtimeEvent {
     let data: [ModelInfo]
 }
 
-struct ModelInfo: Codable {
+struct ModelInfo: Codable, Equatable {
     let id: String
 }
 

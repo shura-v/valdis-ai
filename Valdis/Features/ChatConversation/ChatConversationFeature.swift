@@ -74,7 +74,7 @@ struct ChatConversationFeature {
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
         case agent(AgentAction)
-        case realtimeEvent(RealtimeEvent)
+        case realtimeEvent(any RealtimeEvent)
         case historySequenceResponse(conversationId: UUID, sequence: Int?)
         case flushBufferedMessages
         case delegate(DelegateAction)
@@ -122,7 +122,7 @@ struct ChatConversationFeature {
                 } else {
                     state.mode = .idle
                     effects.append(
-                        .run { _, _ in
+                        .run { _ in
                             await chatRealtime.send(
                                 ConversationSubscribeEvent(
                                     conversation_id: nil,
@@ -175,7 +175,7 @@ struct ChatConversationFeature {
                     updatedAt: now
                 )
 
-                return .run { send, _ in
+                return .run { send in
                     if let createdConversationId {
                         do {
                             try await conversations.createWithId(
@@ -207,7 +207,7 @@ struct ChatConversationFeature {
 
             case .retryActiveInference:
                 guard let conversationId = state.activeConversationId else { return .none }
-                return .run { send, _ in
+                return .run { send in
                     let requiresConnection = await chatWorkflow.requiresConnection()
                     let isConnected = await MainActor.run { chatRealtime.connectionState() == .connected }
                     if requiresConnection && isConnected == false {
@@ -237,7 +237,7 @@ struct ChatConversationFeature {
                         .filter { $0.conversationId == conversationId }
                         .map(\.id)
                 )
-                return .run { send, _ in
+                return .run { send in
                     let sequence: Int?
                     do {
                         sequence = try await messages.highestAcknowledgedSequence(
@@ -254,10 +254,10 @@ struct ChatConversationFeature {
                 }
                 .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
 
-            case let .agent(.didOpen):
+            case .agent(.didOpen):
                 guard chatRealtime.connectionState() == .connected else { return .none }
                 var effects: [Effect<Action>] = state.awaitingConversationCreation.map { conversationId in
-                    .run { _, _ in
+                    .run { _in
                         await chatRealtime.send(
                             ConversationCreateEvent(conversation_id: conversationId)
                         )
@@ -358,7 +358,7 @@ struct ChatConversationFeature {
     }
 
     private func subscribeEffect(conversationId: UUID, after: Int?) -> Effect<Action> {
-        .run { _, _ in
+        .run { _ in
             await chatRealtime.send(
                 ConversationSubscribeEvent(
                     conversation_id: conversationId,
@@ -374,7 +374,7 @@ struct ChatConversationFeature {
         requestId: UUID,
         sequence: Int?
     ) -> Effect<Action> {
-        .run { _, _ in
+        .run { _ in
             await chatRealtime.send(
                 ConversationHistoryRequestEvent(
                     request_id: requestId,
@@ -386,7 +386,7 @@ struct ChatConversationFeature {
         .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
     }
 
-    private func handleRealtime(event: RealtimeEvent, state: inout State) -> Effect<Action> {
+    private func handleRealtime(event: any RealtimeEvent, state: inout State) -> Effect<Action> {
         switch type(of: event).eventType {
         case .conversationCreated:
             guard let created = event as? ConversationCreatedEvent else { return .none }
@@ -395,7 +395,7 @@ struct ChatConversationFeature {
             var effects: [Effect<Action>] = []
             if let dto = created.conversation {
                 effects.append(
-                    .run { _, _ in
+                    .run { _ in
                         try? await conversations.importConversations([dto])
                     }
                 )
@@ -434,7 +434,7 @@ struct ChatConversationFeature {
         case .conversationUpdated:
             guard let updated = event as? ConversationUpdatedEvent else { return .none }
             return .merge([
-                .run { _, _ in
+                .run { _ in
                     try? await conversations.importConversations([updated.conversation])
                 },
                 .send(
@@ -454,7 +454,7 @@ struct ChatConversationFeature {
                 chatSettings.setActiveConversationId(nil)
             }
             return .merge([
-                .run { _, _ in
+                .run { _ in
                     try? await conversations.setDeletionState(true, [deleted.conversation_id])
                     try? await messages.deleteConversation(deleted.conversation_id)
                 },
@@ -468,7 +468,7 @@ struct ChatConversationFeature {
         case .conversationListResponse:
             guard let response = event as? ConversationListResponseEvent else { return .none }
             return .merge([
-                .run { _, _ in
+                .run { _ in
                     try? await conversations.importConversations(response.conversations)
                 },
                 .send(
@@ -495,7 +495,7 @@ struct ChatConversationFeature {
                 state.bufferedMessages = state.bufferedMessages.filter { deliveredIds.contains($0.key) == false }
             }
 
-            let persistEffect = Effect<Action>.run { _, _ in
+            let persistEffect = Effect<Action>.run { _ in
                 try? await messages.importMessages(response.messages)
             }
 
@@ -512,10 +512,10 @@ struct ChatConversationFeature {
             guard let created = event as? ConversationMessageCreatedEvent else { return .none }
             state.bufferedMessages.removeValue(forKey: created.message.id)
             return .merge([
-                .run { _, _ in
+                .run { _ in
                     try? await messages.importMessages([created.message])
                 },
-                .run { _, _ in
+                .run { _ in
                     await markActivity(
                         conversationId: created.conversation_id,
                         at: created.message.updated_at
@@ -526,10 +526,10 @@ struct ChatConversationFeature {
         case .conversationMessageUpdated:
             guard let updated = event as? ConversationMessageUpdatedEvent else { return .none }
             return .merge([
-                .run { _, _ in
+                .run { _ in
                     try? await messages.importMessages([updated.message])
                 },
-                .run { _, _ in
+                .run { _ in
                     await markActivity(
                         conversationId: updated.conversation_id,
                         at: updated.message.updated_at
@@ -609,7 +609,7 @@ struct ChatConversationFeature {
         messages: [ProviderResponseCreateEvent.Message]
     ) -> Effect<Action> {
         guard messages.isEmpty == false else { return .none }
-        return .run { _, _ in
+        return .run { _ in
             let requiresConnection = await chatWorkflow.requiresConnection()
             let isConnected = await MainActor.run { chatRealtime.connectionState() == .connected }
             if requiresConnection && isConnected == false {

@@ -25,7 +25,7 @@ struct ChatRootFeature {
         case onDisappear
         case realtimeOpened
         case realtimeClosed
-        case realtimeEvent(RealtimeEvent)
+        case realtimeEvent(any RealtimeEvent)
         case list(ChatListFeature.Action)
         case conversation(ChatConversationFeature.Action)
     }

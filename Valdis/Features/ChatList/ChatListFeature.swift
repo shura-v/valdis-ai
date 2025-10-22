@@ -257,6 +257,7 @@ struct ChatListFeature {
         }
     }
 
+    @MainActor
     private func requestConversationList(
         state: inout State,
         forceLoadingState: Bool
