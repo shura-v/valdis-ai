@@ -92,6 +92,11 @@
    - Keep the protocols free of legacy DTOs. They work directly with the new
      event enums and codec payloads so reducers never bridge back to `Realtime`
      types.
+   - Centralise routing in a single adapter-level `switch` per capability: the
+     storage helpers fan out on `StorageKind`, lifecycle helpers fan out on
+     `ConnectionType`. Unknown permutations throw
+     `.unsupportedCombination(StorageKind, ConnectionType)` so the compiler (and
+     tests) enforce exhaustiveness.
 
 3. **Session actors built on the new interfaces**
    - Implement `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
