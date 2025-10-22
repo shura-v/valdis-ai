@@ -63,7 +63,9 @@ state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】�
 > **Migration note:** the incremental rollout of the next-generation session stack
 > is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
 > plan keeps the new transports and codecs in a parallel pipeline until the UI can
-> switch over without regressions.
+> switch over without regressions. All experimental types live under a dedicated
+> `v2` folder hierarchy so legacy implementations remain untouched during the
+> migration.
 
 ## Next-generation session topology
 

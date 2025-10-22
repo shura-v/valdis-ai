@@ -17,6 +17,9 @@
   and sessions can share codecs without leaking JSON glue into TCA domains.
 - Continue using `WorkflowStorageClient` as the single writer. Even during the
   migration, only storage clients may persist or promote records.
+- House every new parallel implementation type under a dedicated `v2`
+  namespace (e.g. `Valdis/Core/v2/...`) so legacy and experimental stacks stay
+  decoupled while we iterate.
 
 ## Phase 1 — Transport-agnostic event layer
 
