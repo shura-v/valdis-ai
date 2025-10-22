@@ -52,20 +52,25 @@
 
 ## Phase 2 — Domain event facades
 
+> Tracking task: [`docs/tasks/v2-phase2.md`](tasks/v2-phase2.md) captures the
+> concrete checklist for this phase and is updated as work lands.
+
 1. **LLM session contract**
-   - Model `LlmSessionEvent: Equatable, Sendable` with cases such as
-     `.error(ErrorEvent)`, `.providerModelListResponse(...)`, and
-     `.serverEvent(ServerBackedLLMEvent)` to surface strongly typed payloads.
+   - Model `LlmSessionEvent: Equatable, Sendable` with explicit cases for
+     connection status, errors, provider model responses, and each LLM payload
+     (`message.created`, `response.created`, `response.completed`,
+     `response.failed`, `response.cancelled`, plus `.unknown`).
+   - Provide an adapter from `AsyncStream<ServerBackedSessionEvent>` to
+     `AsyncStream<LlmSessionEvent>` so reducers never downcast envelopes.
    - Guarantee the canonical event order: `message.created → response.created →
-     response.completed | response.failed | response.cancelled`.
-   - Connect optimistic persistence: keep `TempMessage` / `Message` promotion in
-     storage; reducers emit commands and subscribe using cancellable IDs only.
+     response.completed | response.failed | response.cancelled` and keep
+     optimistic persistence (temps + promotions) driven by session events.
 
 2. **STT/TTS placeholders**
-   - Sketch analogous enums (`SttSessionEvent`, `TtsSessionEvent`) but keep the
-     implementation minimal until LLM flow hardens.
-   - Document required payload structs so transports can reuse shared codec
-     infrastructure.
+   - Introduce `SttSessionEvent` and `TtsSessionEvent` enums that at least expose
+     connection and error cases, leaving room for transcription/synthesis payloads.
+   - Document the eventual payload needs alongside the LLM facade so transports
+     can reuse the codec infrastructure when those events materialise.
 
 ## Phase 3 — Parallel session stack
 

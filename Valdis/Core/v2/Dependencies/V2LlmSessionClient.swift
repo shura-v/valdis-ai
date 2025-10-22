@@ -2,9 +2,9 @@ import Dependencies
 import Foundation
 
 struct V2LlmSessionClient: Sendable {
-    var events: @Sendable (_ descriptor: ProviderDescriptor) -> AsyncStream<ServerBackedSessionEvent>
+    var events: @Sendable (_ descriptor: ProviderDescriptor) -> AsyncStream<LlmSessionEvent>
 
-    init(events: @escaping @Sendable (_ descriptor: ProviderDescriptor) -> AsyncStream<ServerBackedSessionEvent>) {
+    init(events: @escaping @Sendable (_ descriptor: ProviderDescriptor) -> AsyncStream<LlmSessionEvent>) {
         self.events = events
     }
 }

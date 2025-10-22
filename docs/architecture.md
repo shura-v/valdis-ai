@@ -225,6 +225,16 @@ runs locally (`local`), over `rest`, or via the `webSocket` transport.
 - Sessions guarantee ordering per conversation and support resuming after
   reconnect.
 
+The `v2` stack wraps these primitives in domain-specific enums so reducers only
+handle typed payloads:
+
+- `LlmSessionEvent` surfaces connection changes, provider model responses, and
+  every LLM event (`message.created`, `response.*`) as dedicated cases while
+  still exposing `.unknown` for forward-compatible payloads.
+- `SttSessionEvent` and `TtsSessionEvent` mirror the same shape (connected /
+  disconnected / error plus domain payload placeholders) so future codec work
+  can plug into transports without rewriting TCA surfaces.
+
 ### Cancellation & retries
 
 - Reducers launch long-running effects with `CancelID`s so reissuing `start`
