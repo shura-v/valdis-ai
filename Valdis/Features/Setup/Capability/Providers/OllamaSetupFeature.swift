@@ -216,6 +216,7 @@ struct OllamaSetupFeature {
                             id: instanceId,
                             baseURL: normalizedBaseURL,
                             storageKind: nil,
+                            connectionType: .http,
                             secret: secretArgument,
                             secretSynchronizable: nil
                         )

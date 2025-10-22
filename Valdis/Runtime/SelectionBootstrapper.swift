@@ -46,10 +46,18 @@ actor SelectionBootstrapper {
             providerKind = .serverBacked
         #endif
 
+        let connectionType: ConnectionType
+        #if os(macOS)
+            connectionType = .http
+        #else
+            connectionType = .serverBacked
+        #endif
+
         let llmId = await storage.providerInstances.create(
             capability: .llm,
             providerKind: providerKind,
             storageKind: storageKind,
+            connectionType: connectionType,
             baseURL: baseURL
         )
         await storage.applySelection(
@@ -73,7 +81,8 @@ actor SelectionBootstrapper {
         let sttId = await storage.providerInstances.create(
             capability: .stt,
             providerKind: .whisper,
-            storageKind: .appSupport
+            storageKind: .appSupport,
+            connectionType: .onDevice
         )
         await storage.applySelection(
             capability: .stt,
@@ -96,7 +105,8 @@ actor SelectionBootstrapper {
         let ttsId = await storage.providerInstances.create(
             capability: .tts,
             providerKind: .apple,
-            storageKind: .system
+            storageKind: .system,
+            connectionType: .onDevice
         )
         await storage.applySelection(
             capability: .tts,
