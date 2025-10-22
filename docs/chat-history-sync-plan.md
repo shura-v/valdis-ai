@@ -89,11 +89,11 @@ This document outlines the follow-up work required to migrate the chat history p
   `Application Support/sync/state.json` via an actor that lives alongside other
   v2 clients. It never touches SwiftData, preserving the single-writer boundary.
 - **Conversation authority** – When `ProviderDescriptor.conversationAuthority`
-  is `.server`, LLM sessions call into an `LlmConversationsFacet` so create/delete
-  commands reach the backend before history sync promotes temps. `.client`
-  providers skip the facet and rely entirely on local temp promotion. Either way
-  the history provider stays the source of truth that actually writes
-  `Conversation` records.
+  is `.server` (today that maps to `providerKind == .serverBacked`), LLM sessions
+  call into an `LlmConversationsFacet` so create/delete commands reach the
+  backend before history sync promotes temps. `.client` providers skip the facet
+  and rely entirely on local temp promotion. Either way the history provider
+  stays the source of truth that actually writes `Conversation` records.
 - **Attach sequence** – `ChatShellFeature` reads the cursor, hydrates via the
   provider, subscribes to its stream with `CancelID.history`, and only then sends
   new commands. Server-driven events advance the cursor; local edits leave it
