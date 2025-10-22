@@ -100,7 +100,8 @@ struct OllamaSetupFeature {
                     var descriptor = ProviderDescriptor(
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
-                        keychainRef: payload.keychainRef
+                        keychainRef: payload.keychainRef,
+                        connectionType: .http
                     )
                     descriptor.credentials = nil
 
@@ -192,7 +193,8 @@ struct OllamaSetupFeature {
                     var descriptor = ProviderDescriptor(
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
-                        keychainRef: keychainRef
+                        keychainRef: keychainRef,
+                        connectionType: .http
                     )
                     descriptor.credentials = nil
 
