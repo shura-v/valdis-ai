@@ -12,7 +12,7 @@ import Foundation
 enum RealtimeEventCodec {
     private static let encoder = JSONEncoder()
 
-    static func decode(_ data: Data) throws -> RealtimeEvent {
+    static func decode(_ data: Data) throws -> any RealtimeEvent {
         guard
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             let typeRaw = object["type"] as? String,
@@ -52,7 +52,7 @@ enum RealtimeEventCodec {
         }
     }
 
-    static func encode(_ event: RealtimeEvent) throws -> Data {
+    static func encode(_ event: any RealtimeEvent) throws -> Data {
         let payload = try event.toJSON()
         guard let payloadObject = try JSONSerialization.jsonObject(with: payload) as? [String: Any] else {
             throw NSError(
@@ -68,7 +68,7 @@ enum RealtimeEventCodec {
         return try JSONSerialization.data(withJSONObject: envelope, options: [])
     }
 
-    static func encodeString(_ event: RealtimeEvent) throws -> String {
+    static func encodeString(_ event: any RealtimeEvent) throws -> String {
         let data = try encode(event)
         return String(data: data, encoding: .utf8) ?? "{}"
     }

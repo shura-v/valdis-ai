@@ -86,7 +86,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    private func handleInbound(event: RealtimeEvent, ws: WebSocket, connectionId: UUID) async throws {
+    private func handleInbound(event: any RealtimeEvent, ws: WebSocket, connectionId: UUID) async throws {
         switch type(of: event).eventType {
         case .conversationCreate:
             guard let ev = event as? ConversationCreateEvent else { return }
@@ -120,7 +120,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    private func legacyHandle(event: RealtimeEvent, ws: WebSocket) async throws {
+    private func legacyHandle(event: any RealtimeEvent, ws: WebSocket) async throws {
         switch type(of: event).eventType {
         case .providerProbeRequest:
             guard let req = event as? ProviderProbeRequestEvent else { return }

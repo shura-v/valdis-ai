@@ -16,19 +16,22 @@ struct ChatListFeature {
         var pendingRequestId: UUID?
         var shouldRequestOnConnect: Bool
         var hasLoadedConversationList: Bool
+        var isAgentConnected: Bool
 
         init(
             status: Status = .idle,
             conversations: IdentifiedArrayOf<ConversationSummary> = [],
             pendingRequestId: UUID? = nil,
             shouldRequestOnConnect: Bool = false,
-            hasLoadedConversationList: Bool = false
+            hasLoadedConversationList: Bool = false,
+            isAgentConnected: Bool = false
         ) {
             self.status = status
             self.conversations = conversations
             self.pendingRequestId = pendingRequestId
             self.shouldRequestOnConnect = shouldRequestOnConnect
             self.hasLoadedConversationList = hasLoadedConversationList
+            self.isAgentConnected = isAgentConnected
         }
     }
 
@@ -98,10 +101,7 @@ struct ChatListFeature {
         case renameConfirmed(id: UUID, title: String?)
         case deleteConfirmed(id: UUID)
         case timeout(UUID)
-        case _connectionStateEvaluated(
-            RealtimeAgentConnectionState,
-            forceLoadingState: Bool
-        )
+        case _startListRequest(forceLoadingState: Bool, isAgentConnected: Bool)
     }
 
     @Dependency(\.chatRealtime) var chatRealtime
@@ -141,6 +141,7 @@ struct ChatListFeature {
                 )
 
             case .agent(.didOpen):
+                state.isAgentConnected = true
                 guard state.pendingRequestId == nil,
                       (state.shouldRequestOnConnect || state.hasLoadedConversationList == false)
                 else {
@@ -152,6 +153,7 @@ struct ChatListFeature {
                 )
 
             case .agent(.didClose):
+                state.isAgentConnected = false
                 let pending = state.pendingRequestId
                 state.pendingRequestId = nil
                 state.shouldRequestOnConnect = false
@@ -257,8 +259,9 @@ struct ChatListFeature {
                 state.status = .error("Failed to load chats. Please try again.")
                 return .cancel(id: CancelID.listRequest)
 
-            case let ._connectionStateEvaluated(connectionState, forceLoadingState):
-                guard connectionState == .connected else {
+            case let ._startListRequest(forceLoadingState, isAgentConnected):
+                state.isAgentConnected = isAgentConnected
+                if state.isAgentConnected == false {
                     state.shouldRequestOnConnect = true
                     if forceLoadingState || state.status == .idle {
                         state.status = .loading
@@ -311,11 +314,14 @@ struct ChatListFeature {
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
-        return .run { send in
-            let connectionState = await MainActor.run {
-                chatRealtime.connectionState()
-            }
-            await send(._connectionStateEvaluated(connectionState, forceLoadingState: forceLoadingState))
+        .run { send in
+            let connectionState = await MainActor.run { chatRealtime.connectionState() }
+            await send(
+                ._startListRequest(
+                    forceLoadingState: forceLoadingState,
+                    isAgentConnected: connectionState == .connected
+                )
+            )
         }
     }
 

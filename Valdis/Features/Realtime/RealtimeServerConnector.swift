@@ -13,20 +13,16 @@ import Logging
 
 struct RealtimeServerConnector<Content: View>: View {
     @ObservedObject private var coordinator: RealtimeServerConnectorCoordinator
-
-    @AppStorage(DefaultsKey<Bool>.isLocalRealtimeServerEnabled.rawValue)
-    private var isLocalRealtimeServerEnabled = false
-
-    @AppStorage(DefaultsKey<Int>.realtimeLocalServerPort.rawValue)
-    private var realtimeLocalServerPort = ProviderDefaults.LLM.ServerBacked.defaultPort
-
+    @ObservedObject private var settingsStore: StoreOf<AppSettingsFeature>
     private let content: () -> Content
 
     init(
         coordinator: RealtimeServerConnectorCoordinator,
+        settingsStore: StoreOf<AppSettingsFeature>,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self._coordinator = ObservedObject(wrappedValue: coordinator)
+        self._settingsStore = ObservedObject(wrappedValue: settingsStore)
         self.content = content
     }
 
@@ -48,10 +44,7 @@ struct RealtimeServerConnector<Content: View>: View {
 private extension RealtimeServerConnector {
     @MainActor
     var settingsSnapshot: AppSettingsFeature.State {
-        AppSettingsFeature.State(
-            isLocalRealtimeServerEnabled: isLocalRealtimeServerEnabled,
-            realtimeLocalServerPort: realtimeLocalServerPort
-        )
+        settingsStore.state
     }
 }
 

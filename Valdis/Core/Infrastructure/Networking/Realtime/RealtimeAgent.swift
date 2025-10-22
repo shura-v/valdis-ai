@@ -34,7 +34,7 @@ final class RealtimeAgent: NSObject, RealtimeAgentProtocol {
     private var hasSeenInitialPathUpdate = false
     private var lastForegroundReconnectAt: Date?
 
-    private var eventContinuations: [UUID: AsyncStream<RealtimeEvent>.Continuation] = [:]
+    private var eventContinuations: [UUID: AsyncStream<any RealtimeEvent>.Continuation] = [:]
     private var openContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var closeContinuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
@@ -42,9 +42,9 @@ final class RealtimeAgent: NSObject, RealtimeAgentProtocol {
 
     private struct AckWaiter {
         let id: UUID
-        let match: (RealtimeEvent) -> Bool
-        let mapError: (RealtimeEvent) -> Error?
-        let cont: CheckedContinuation<RealtimeEvent, Error>
+        let match: @Sendable (any RealtimeEvent) -> Bool
+        let mapError: @Sendable (any RealtimeEvent) -> Error?
+        let cont: CheckedContinuation<any RealtimeEvent, Error>
     }
     private var ackWaiters: [UUID: AckWaiter] = [:]
 
@@ -66,7 +66,7 @@ final class RealtimeAgent: NSObject, RealtimeAgentProtocol {
         closeContinuations.values.forEach { $0.finish() }
     }
 
-    func events() -> AsyncStream<RealtimeEvent> {
+    func events() -> AsyncStream<any RealtimeEvent> {
         AsyncStream { continuation in
             let id = UUID()
             continuation.onTermination = { [weak self] _ in
@@ -102,7 +102,7 @@ final class RealtimeAgent: NSObject, RealtimeAgentProtocol {
         }
     }
 
-    func send(event: RealtimeEvent) {
+    func send(event: any RealtimeEvent) {
         do {
             let eventType = eventTypeName(for: event)
             let text = try RealtimeEventCodec.encodeString(event)
@@ -181,11 +181,11 @@ final class RealtimeAgent: NSObject, RealtimeAgentProtocol {
     ///   - mapError: if the inbound event represents an error, return an Error; otherwise return nil
     /// - Returns: the inbound event that satisfied `match` and did not map to an error
     func emitWithAck(
-        request: RealtimeEvent,
+        request: any RealtimeEvent,
         timeout seconds: Double = 5,
-        match: @escaping (RealtimeEvent) -> Bool,
-        mapError: @escaping (RealtimeEvent) -> Error?
-    ) async throws -> RealtimeEvent {
+        match: @escaping @Sendable (any RealtimeEvent) -> Bool,
+        mapError: @escaping @Sendable (any RealtimeEvent) -> Error?
+    ) async throws -> any RealtimeEvent {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<RealtimeEvent, Error>) in
             let waiterId = UUID()
             // Register waiter *before* sending to avoid race with fast servers
@@ -344,7 +344,7 @@ final class RealtimeAgent: NSObject, RealtimeAgentProtocol {
         }
     }
 
-    private func eventTypeName(for event: RealtimeEvent) -> String {
+    private func eventTypeName(for event: any RealtimeEvent) -> String {
         type(of: event).eventType.rawValue
     }
 
@@ -478,7 +478,7 @@ final class RealtimeAgent: NSObject, RealtimeAgentProtocol {
         }
     }
 
-    private func dispatch(event: RealtimeEvent) {
+    private func dispatch(event: any RealtimeEvent) {
         for continuation in eventContinuations.values {
             _ = continuation.yield(event)
         }

@@ -34,17 +34,33 @@ actor ConversationRepo: Sendable {
     }
 
     public func upsert(_ value: Conversation) async throws {
+        try await upsert(value.toSnapshot())
+    }
+
+    public func upsert(_ value: ConversationSnapshot) async throws {
         let targetId = value.id
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate { $0.id == targetId && $0.isDeleted == false }
         )
         if let existing = try modelContext.fetch(fetch).first {
             existing.title = value.title
+            existing.createdAt = value.createdAt
             existing.lastActivityAt = value.lastActivityAt
             existing.state = value.state
+            if existing.isDeleted {
+                existing.isDeleted = false
+            }
             try modelContext.save()
         } else {
-            modelContext.insert(value)
+            let conversation = Conversation(
+                id: value.id,
+                title: value.title,
+                createdAt: value.createdAt,
+                lastActivityAt: value.lastActivityAt,
+                state: value.state,
+                isDeleted: false
+            )
+            modelContext.insert(conversation)
             try modelContext.save()
         }
     }
