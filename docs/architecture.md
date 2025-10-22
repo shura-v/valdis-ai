@@ -286,6 +286,47 @@ follow their own flows and do not rely on this optimistic layer.
   memory with ID deduplication and `(createdAt, id)` sorting.
 - Keep TCA stores focused on UI state, leaving data fetching to `@Query`.
 
+## History synchronisation integration
+
+The chat history sync plan in [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md)
+fits directly into the parallel session stack and its `v2` namespace:
+
+- **Dedicated provider** – History IO flows through a `HistoryProvider`
+  dependency injected into features. The default implementation,
+  `ServerBackedHistoryProvider`, streams remote updates while
+  `LocalHistoryProvider` mirrors the same interface for offline-only profiles.
+  Both live in `v2` alongside the new sessions and expose `hydrate(since:)` plus
+  a single `AsyncStream<HistorySyncEvent>`.
+- **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID)` via a
+  dedicated `HistorySyncStateClient` actor that owns
+  `Application Support/sync/state.json`. It never touches SwiftData, so
+  `WorkflowStorageClient` remains the single writer for the database.
+- **Attach order** – `ChatShellFeature` first loads the cursor, calls
+  `HistoryProvider.hydrate(since:)`, then subscribes with `CancelID.history`
+  before any commands run. Only confirmed server updates advance the cursor;
+  local edits leave it unchanged.
+- **Storage ordering** – SwiftData repositories keep the exact ordering rules
+  from the sync plan: conversations by `updatedAt` descending, messages by
+  `(createdAt ascending, seq)`. Sessions still emit
+  `message.created → response.created → response.completed | response.failed |
+  response.cancelled`, and promotions remove temp rows inside the same
+  transaction.
+- **Temp bridge** – `TempConversation` / `TempMessage` remain the optimistic
+  layer. IDs are generated on the client (`UUIDv7`/`ULID`) and reused when
+  promoting so `@Query` merges deduplicate by ID without UI flicker.
+- **Transport nuances** – `ServerBackedHistoryProvider` passes the cursor pair
+  to REST queries and websocket handshakes, deduplicating responses by
+  `(updatedAt, id)` before writing. `LocalHistoryProvider` simply republishes
+  local changes and never advances the cursor.
+- **Testing focus** – Reducer tests concentrate on the attach/reattach flow,
+  `CancelID.history`, and cursor advancement based on server events. Storage
+  integration tests cover promotions and the merged `@Query` rendering.
+
+Linking the architecture and sync plans keeps responsibilities crisp: sessions
+emit typed events, the history provider translates them into database edits, and
+`WorkflowStorageClient` preserves the single-writer guarantee while SwiftUI views
+render from merged queries.
+
 ## Long-running effects & CancelID policy
 
 The reducers that orchestrate providers and local processes routinely spin up
