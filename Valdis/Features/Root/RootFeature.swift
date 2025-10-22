@@ -64,15 +64,7 @@ struct RootFeature {
             case .observeSettings:
                 return .run { [appSettings] send in
                     let store = await appSettings()
-                    let publisher = await MainActor.run { store.$state.eraseToAnyPublisher() }
-                    var previous: SettingsSnapshot?
-                    for await state in AsyncPublisher(publisher) {
-                        let snapshot = SettingsSnapshot.make(from: state)
-                        if snapshot != previous {
-                            previous = snapshot
-                            await send(.settingsChanged(snapshot))
-                        }
-                    }
+                    await Self.observeSettings(store: store, send: send)
                 }
                 .cancellable(id: CancelID.settings, cancelInFlight: true)
 
@@ -105,6 +97,23 @@ struct RootFeature {
             case let .settingsChanged(snapshot):
                 state.route = Route.resolve(from: snapshot)
                 return .none
+            }
+        }
+    }
+}
+
+extension RootFeature {
+    @MainActor
+    private static func observeSettings(
+        store: StoreOf<AppSettingsFeature>,
+        send: Send<Action>
+    ) async {
+        var previous: SettingsSnapshot?
+        for await state in AsyncPublisher(store.publisher) {
+            let snapshot = SettingsSnapshot.make(from: state)
+            if snapshot != previous {
+                previous = snapshot
+                await send(.settingsChanged(snapshot))
             }
         }
     }
