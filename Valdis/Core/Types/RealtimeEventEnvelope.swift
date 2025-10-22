@@ -5,7 +5,7 @@ struct RealtimeEventEnvelope: Equatable, Sendable {
     private let payloadData: Data
 
     init<Event: RealtimeEvent>(_ event: Event) throws {
-        self.type = type(of: event).eventType
+        self.type = Swift.type(of: event).eventType
         self.payloadData = try event.toJSON()
     }
 

@@ -1,7 +1,6 @@
 import ComposableArchitecture
 import Foundation
 
-@MainActor
 @Reducer
 struct ChatListFeature {
     @ObservableState
