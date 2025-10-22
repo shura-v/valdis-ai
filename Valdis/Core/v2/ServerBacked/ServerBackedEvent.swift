@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ServerBackedEvent: Equatable, Sendable {
+enum ServerBackedEvent: Equatable, Sendable {
     case error(ServerBackedErrorEvent)
     case providerModelListResponse(ServerBackedProviderModelListResponseEvent)
     case llm(ServerBackedLLMEvent)
@@ -9,11 +9,11 @@ public enum ServerBackedEvent: Equatable, Sendable {
 
 // MARK: - Error payload
 
-public struct ServerBackedErrorEvent: Codable, Equatable, Sendable {
-    public var message: String
-    public var details: [String: String]
+struct ServerBackedErrorEvent: Codable, Equatable, Sendable {
+    var message: String
+    var details: [String: String]
 
-    public init(message: String, details: [String: String] = [:]) {
+    init(message: String, details: [String: String] = [:]) {
         self.message = message
         self.details = details
     }
@@ -21,19 +21,19 @@ public struct ServerBackedErrorEvent: Codable, Equatable, Sendable {
 
 // MARK: - Provider model list response
 
-public struct ServerBackedProviderModelListResponseEvent: Codable, Equatable, Sendable {
-    public struct Model: Codable, Equatable, Sendable {
-        public var id: String
+struct ServerBackedProviderModelListResponseEvent: Codable, Equatable, Sendable {
+    struct Model: Codable, Equatable, Sendable {
+        var id: String
 
-        public init(id: String) {
+        init(id: String) {
             self.id = id
         }
     }
 
-    public var requestID: String
-    public var models: [Model]
+    var requestID: String
+    var models: [Model]
 
-    public init(requestID: String, models: [Model]) {
+    init(requestID: String, models: [Model]) {
         self.requestID = requestID
         self.models = models
     }
@@ -46,11 +46,11 @@ public struct ServerBackedProviderModelListResponseEvent: Codable, Equatable, Se
 
 // MARK: - Unknown payload
 
-public struct ServerBackedUnknownEvent: Equatable, Sendable {
-    public var kind: String
-    public var payload: Data
+struct ServerBackedUnknownEvent: Equatable, Sendable {
+    var kind: String
+    var payload: Data
 
-    public init(kind: String, payload: Data) {
+    init(kind: String, payload: Data) {
         self.kind = kind
         self.payload = payload
     }
@@ -58,7 +58,7 @@ public struct ServerBackedUnknownEvent: Equatable, Sendable {
 
 // MARK: - LLM events
 
-public enum ServerBackedLLMEvent: Equatable, Sendable {
+enum ServerBackedLLMEvent: Equatable, Sendable {
     case messageCreated(ServerBackedLLMMessageCreatedEvent)
     case responseCreated(ServerBackedLLMResponseCreatedEvent)
     case responseCompleted(ServerBackedLLMResponseCompletedEvent)
@@ -66,16 +66,16 @@ public enum ServerBackedLLMEvent: Equatable, Sendable {
     case responseCancelled(ServerBackedLLMResponseCancelledEvent)
 }
 
-public struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
-    public var conversationID: UUID
-    public var messageID: UUID
-    public var seq: Int
-    public var role: MessageRole
-    public var text: String
-    public var createdAt: Date
-    public var updatedAt: Date
+struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
+    var conversationID: UUID
+    var messageID: UUID
+    var seq: Int
+    var role: MessageRole
+    var text: String
+    var createdAt: Date
+    var updatedAt: Date
 
-    public init(
+    init(
         conversationID: UUID,
         messageID: UUID,
         seq: Int,
@@ -104,13 +104,13 @@ public struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
     }
 }
 
-public struct ServerBackedLLMResponseCreatedEvent: Codable, Equatable, Sendable {
-    public var conversationID: UUID
-    public var responseID: UUID
-    public var createdAt: Date
-    public var model: String
+struct ServerBackedLLMResponseCreatedEvent: Codable, Equatable, Sendable {
+    var conversationID: UUID
+    var responseID: UUID
+    var createdAt: Date
+    var model: String
 
-    public init(
+    init(
         conversationID: UUID,
         responseID: UUID,
         createdAt: Date,
@@ -130,12 +130,12 @@ public struct ServerBackedLLMResponseCreatedEvent: Codable, Equatable, Sendable 
     }
 }
 
-public struct ServerBackedLLMResponseCompletedEvent: Codable, Equatable, Sendable {
-    public var conversationID: UUID
-    public var responseID: UUID
-    public var updatedAt: Date
+struct ServerBackedLLMResponseCompletedEvent: Codable, Equatable, Sendable {
+    var conversationID: UUID
+    var responseID: UUID
+    var updatedAt: Date
 
-    public init(conversationID: UUID, responseID: UUID, updatedAt: Date) {
+    init(conversationID: UUID, responseID: UUID, updatedAt: Date) {
         self.conversationID = conversationID
         self.responseID = responseID
         self.updatedAt = updatedAt
@@ -148,13 +148,13 @@ public struct ServerBackedLLMResponseCompletedEvent: Codable, Equatable, Sendabl
     }
 }
 
-public struct ServerBackedLLMResponseFailedEvent: Codable, Equatable, Sendable {
-    public var conversationID: UUID
-    public var responseID: UUID
-    public var error: ServerBackedErrorEvent
-    public var updatedAt: Date
+struct ServerBackedLLMResponseFailedEvent: Codable, Equatable, Sendable {
+    var conversationID: UUID
+    var responseID: UUID
+    var error: ServerBackedErrorEvent
+    var updatedAt: Date
 
-    public init(
+    init(
         conversationID: UUID,
         responseID: UUID,
         error: ServerBackedErrorEvent,
@@ -174,12 +174,12 @@ public struct ServerBackedLLMResponseFailedEvent: Codable, Equatable, Sendable {
     }
 }
 
-public struct ServerBackedLLMResponseCancelledEvent: Codable, Equatable, Sendable {
-    public var conversationID: UUID
-    public var responseID: UUID
-    public var updatedAt: Date
+struct ServerBackedLLMResponseCancelledEvent: Codable, Equatable, Sendable {
+    var conversationID: UUID
+    var responseID: UUID
+    var updatedAt: Date
 
-    public init(conversationID: UUID, responseID: UUID, updatedAt: Date) {
+    init(conversationID: UUID, responseID: UUID, updatedAt: Date) {
         self.conversationID = conversationID
         self.responseID = responseID
         self.updatedAt = updatedAt

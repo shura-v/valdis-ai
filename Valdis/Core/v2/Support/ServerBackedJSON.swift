@@ -7,7 +7,7 @@ enum ServerBackedJSON {
             var container = encoder.singleValueContainer()
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            container.encode(formatter.string(from: date))
+            try container.encode(formatter.string(from: date))
         }
         return encoder
     }

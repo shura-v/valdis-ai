@@ -7,6 +7,11 @@ This Markdown file is the canonical source of our style guidance. Keep `docs/Cod
 ### Swift 6 as the baseline
 We target **Swift 6** across the entire codebase. This unlocks strict `Sendable` checking, actor isolation, and the rest of the modern concurrency safety model. Stick with Swift 6 language features and concurrency semantics when implementing new code so that we do not regress on compiler-enforced safety.
 
+### Access control
+- Avoid `public` and `open` modifiers in application code. Everything should default to internal access so refactors remain safe.
+- If tests need to exercise internals, rely on `@testable import` instead of widening visibility.
+- When you truly need an exported API (for example, in a future module or library), call it out explicitly in code review before adding an access modifier.
+
 ### Platform minimums
 Ship features against **macOS 15** and **iOS 17** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
 

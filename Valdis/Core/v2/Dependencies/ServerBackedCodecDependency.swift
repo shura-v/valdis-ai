@@ -7,7 +7,7 @@ private enum ServerBackedCodecKey: DependencyKey {
     static let previewValue = ServerBackedCodec()
 }
 
-public extension DependencyValues {
+extension DependencyValues {
     var serverBackedCodec: ServerBackedCodec {
         get { self[ServerBackedCodecKey.self] }
         set { self[ServerBackedCodecKey.self] = newValue }

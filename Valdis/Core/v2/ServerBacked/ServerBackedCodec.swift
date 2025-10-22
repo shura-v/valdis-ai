@@ -1,16 +1,16 @@
 import Foundation
 import Logging
 
-public struct ServerBackedCodec: Sendable {
+struct ServerBackedCodec: Sendable {
     private let logger: Logger
 
-    public init(logger: Logger = Logger(label: "Valdis.v2.ServerBackedCodec")) {
+    init(logger: Logger = Logger(label: "Valdis.v2.ServerBackedCodec")) {
         self.logger = logger
     }
 
     // MARK: - Decode
 
-    public func decodeEvent(from data: Data) -> Result<ServerBackedEvent, ServerBackedCodecError> {
+    func decodeEvent(from data: Data) -> Result<ServerBackedEvent, ServerBackedCodecError> {
         do {
             let envelope = try ServerBackedJSON.makeDecoder().decode(ServerBackedEnvelope.self, from: data)
             return .success(decodeEvent(from: envelope))
@@ -20,7 +20,7 @@ public struct ServerBackedCodec: Sendable {
         }
     }
 
-    public func decodeEvent(from envelope: ServerBackedEnvelope) -> ServerBackedEvent {
+    func decodeEvent(from envelope: ServerBackedEnvelope) -> ServerBackedEvent {
         let decoder = ServerBackedJSON.makeDecoder()
         let payload = envelope.payload
         switch envelope.kind {
@@ -103,7 +103,7 @@ public struct ServerBackedCodec: Sendable {
 
     // MARK: - Encode
 
-    public func encodeEvent(_ event: ServerBackedEvent) -> Result<Data, ServerBackedCodecError> {
+    func encodeEvent(_ event: ServerBackedEvent) -> Result<Data, ServerBackedCodecError> {
         do {
             let envelope = try makeEnvelope(from: event)
             let data = try ServerBackedJSON.makeEncoder().encode(envelope)
@@ -115,7 +115,7 @@ public struct ServerBackedCodec: Sendable {
         }
     }
 
-    public func makeEnvelope(from event: ServerBackedEvent) throws -> ServerBackedEnvelope {
+    func makeEnvelope(from event: ServerBackedEvent) throws -> ServerBackedEnvelope {
         let encoder = ServerBackedJSON.makeEncoder()
         switch event {
         case let .error(payload):
@@ -167,13 +167,13 @@ extension ServerBackedLLMEvent {
     }
 }
 
-public enum ServerBackedCodecError: Error, Sendable, Equatable {
+enum ServerBackedCodecError: Error, Sendable, Equatable {
     case envelopeDecodingFailed(String)
     case eventEncodingFailed(String)
 }
 
 extension ServerBackedCodecError: LocalizedError {
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
         case let .envelopeDecodingFailed(message):
             return "Failed to decode server envelope: \(message)"

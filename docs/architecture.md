@@ -6,6 +6,9 @@ provider IO, persist selections, and coordinate embedded services. The result is
 pure-TCA architecture that keeps side effects explicit while preserving the
 single-writer guarantees described in the earlier runtime design.
 
+For code-level conventions referenced throughout this guide, see
+[`docs/codestyle.md`](./codestyle.md).
+
 ## Responsibilities
 
 - **Single writer** – `WorkflowStorageClient` owns every mutation to SwiftData

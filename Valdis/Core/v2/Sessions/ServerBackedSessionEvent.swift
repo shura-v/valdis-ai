@@ -1,26 +1,26 @@
 import Foundation
 
-public enum ServerBackedSessionEvent: Equatable, Sendable {
+enum ServerBackedSessionEvent: Equatable, Sendable {
     case connected
     case disconnected(ServerBackedSessionDisconnection)
     case message(ServerBackedEvent)
     case failure(ServerBackedSessionFailure)
 }
 
-public struct ServerBackedSessionDisconnection: Equatable, Sendable {
-    public var reason: String?
-    public var willRetry: Bool
+struct ServerBackedSessionDisconnection: Equatable, Sendable {
+    var reason: String?
+    var willRetry: Bool
 
-    public init(reason: String? = nil, willRetry: Bool) {
+    init(reason: String? = nil, willRetry: Bool) {
         self.reason = reason
         self.willRetry = willRetry
     }
 }
 
-public struct ServerBackedSessionFailure: Equatable, Sendable {
-    public var error: ServerBackedErrorEvent
+struct ServerBackedSessionFailure: Equatable, Sendable {
+    var error: ServerBackedErrorEvent
 
-    public init(error: ServerBackedErrorEvent) {
+    init(error: ServerBackedErrorEvent) {
         self.error = error
     }
 }
