@@ -3,10 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct ChatListView: View {
-    @EnvironmentObject private var chatConversationService: ChatConversationService
-    @EnvironmentObject private var chatListService: ChatListService
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
-    @EnvironmentObject private var featureFlags: FeatureFlags
     private static let sortDescriptors: [SortDescriptor<Conversation>] = [
         SortDescriptor(\Conversation.lastActivityAt, order: .reverse),
         SortDescriptor(\Conversation.createdAt, order: .reverse)
@@ -29,165 +26,10 @@ struct ChatListView: View {
     }
 
     var body: some View {
-        if featureFlags.isChatTCAEnabled {
-            ChatListTCARenderer(
-                store: chatRootStore,
-                onSidebarClose: onSidebarClose
-            )
-        } else {
-            legacyBody
-        }
-    }
-
-    @ViewBuilder
-    private var legacyBody: some View {
-        Group {
-            if conversations.isEmpty {
-                legacyLoadingView
-            } else {
-                legacyListView
-            }
-        }
-        .task {
-            chatListService.loadConversationListIfNeeded()
-        }
-        .sheet(item: $renamingConversation, onDismiss: { renamingConversation = nil }) { presentation in
-            RenameConversationSheet(initialTitle: presentation.title ?? "") { newTitle in
-                chatListService.renameConversation(presentation.id, title: newTitle)
-            }
-        }
-        .confirmationDialog(
-            "Delete chat?",
-            isPresented: Binding(
-                get: { deletingConversation != nil },
-                set: { if !$0 { deletingConversation = nil } }
-            ),
-            presenting: deletingConversation
-        ) { presentation in
-            Button("Delete Chat", role: .destructive) {
-                chatListService.deleteConversation(presentation.id)
-                deletingConversation = nil
-            }
-        } message: { _ in
-            Text("This will remove the chat and its messages.")
-        }
-    }
-
-    private var legacyLoadingView: some View {
-        VStack(alignment: .center, spacing: 8) {
-            switch chatListService.state {
-            case .loading:
-                loadingState
-            case .error(let message):
-                errorState(message: message)
-            case .idle:
-                emptyState
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 24)
-    }
-
-    private var legacyListView: some View {
-        List(selection: $selection) {
-            ForEach(conversations, id: \.id) { conversation in
-                ChatListRow(
-                    conversation: conversation,
-                    onRename: {
-                        renamingConversation = ConversationPresentation(
-                            id: conversation.id,
-                            title: conversation.title
-                        )
-                    },
-                    onDelete: {
-                        deletingConversation = ConversationPresentation(
-                            id: conversation.id,
-                            title: conversation.title
-                        )
-                    }
-                )
-                .listRowSeparator(.hidden, edges: .all)
-                .tag(conversation.id)
-                .id(conversation.id)
-                .contentShape(Rectangle())
-                .cornerRadius(8)
-            }
-        }
-        .scrollContentBackground(.hidden)
-        #if os(iOS)
-        .listStyle(.plain)
-        #endif
-        .onAppear {
-            // Keep List selection in sync with current conversation
-            selection = chatConversationService.currentConversationId
-        }
-        .onChange(of: selection) { _, newValue in
-            guard let id = newValue, id != chatConversationService.currentConversationId else { return }
-            chatConversationService.setConversationId(id)
-            #if os(iOS)
-            onSidebarClose?()
-            #endif
-        }
-        .onChange(of: chatConversationService.currentConversationId) { _, newValue in
-            if selection != newValue {
-                selection = newValue
-            }
-        }
-        .overlay(alignment: .top) {
-            if shouldShowLoadingOverlay {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .padding(.top, 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.ultraThinMaterial)
-            }
-        }
-    }
-
-    private var shouldShowLoadingOverlay: Bool {
-        if case .loading = chatListService.state,
-            conversations.isEmpty == false
-        {
-            return true
-        }
-        return false
-    }
-
-    private var emptyState: some View {
-        Group {
-            Text("No chats yet")
-                .font(.subheadline)
-                .foregroundStyle(Color.secondary)
-
-            Text("Start a conversation to see it here")
-                .multilineTextAlignment(.center)
-                .font(.footnote)
-                .foregroundStyle(Color.secondary.opacity(0.8))
-        }
-    }
-
-    private var loadingState: some View {
-        Group {
-            ProgressView()
-                .progressViewStyle(.circular)
-            Text("Loading conversations…")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func errorState(message: String) -> some View {
-        Group {
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.center)
-
-            Button("Retry") {
-                chatListService.reloadConversationList()
-            }
-            .buttonStyle(.borderedProminent)
-        }
+        ChatListTCARenderer(
+            store: chatRootStore,
+            onSidebarClose: onSidebarClose
+        )
     }
 }
 
