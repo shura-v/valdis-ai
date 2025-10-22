@@ -3,6 +3,13 @@
 > Track progress here while building the v2 session/runtime skeleton. Keep the
 > legacy UI untouched until the entire checklist flips green.
 
+> ### Reminder — run this mini pre-flight before coding
+> - [ ] `SessionKey` lives as a dedicated type with hash/equality unit tests.
+> - [ ] `ProviderError.unsupportedCombination(StorageKind, ConnectionType)` logs
+>       at warn level and surfaces unsupported pairings.
+> - [ ] Session streams emit a single `.error` before finishing, use a
+>       dropping-oldest buffer, and wire cancellation through `CancelID`.
+
 ## 1. Session registry actor
 - [ ] Implement `SessionRegistry` under `Valdis/Core/v2/Sessions/SessionRegistry.swift`.
 - [ ] Key lookups by `(capability, providerID, baseURL, connectionType)` using a

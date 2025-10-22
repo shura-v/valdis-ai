@@ -190,6 +190,12 @@ idempotent work.
   `connectionType`. Unit tests assert hash stability and collision-free lookups
   so ref-counting remains deterministic.
 
+> ℹ️  Before starting Phase 3 implementation work, run the mini pre-flight in the
+> migration plan to confirm `SessionKey` coverage, `ProviderError` logging, and
+> stream termination rules are all in place. See the
+> [`Phase 3` section](./session-migration-plan.md#phase-3--parallel-session-stack)
+> for the checklist.
+
 These facets ship alongside the capability protocols defined for Phase 3 of the
 session migration plan (see
 [`docs/session-migration-plan.md`](./session-migration-plan.md)), keeping UI code
