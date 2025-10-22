@@ -15,8 +15,10 @@
   reducers must never downcast payloads or deal with untyped envelopes.
 - Centralise serialization logic so transports (REST, `webSocket`, `local`)
   and sessions can share codecs without leaking JSON glue into TCA domains.
-- Continue using `WorkflowStorageClient` as the single writer. Even during the
-  migration, only storage clients may persist or promote records.
+- Continue using `WorkflowStorageClient` as the single writer. The `Workflow*`
+  prefix reflects the legacy storage/session surface we already ship; during
+  the migration, those clients remain the sole code paths that persist or
+  promote records.
 - House every new parallel implementation type under a dedicated `v2`
   namespace (e.g. `Valdis/Core/v2/...`) so legacy and experimental stacks stay
   decoupled while we iterate.
@@ -53,7 +55,7 @@
 1. **LLM session contract**
    - Model `LlmSessionEvent: Equatable, Sendable` with cases such as
      `.error(ErrorEvent)`, `.providerModelListResponse(...)`, and
-     `.workflow(ServerBackedSessionEvent.Workflow)`.
+     `.serverEvent(ServerBackedLLMEvent)` to surface strongly typed payloads.
    - Guarantee the canonical event order: `message.created → response.created →
      response.completed | response.failed | response.cancelled`.
    - Connect optimistic persistence: keep `TempMessage` / `Message` promotion in
