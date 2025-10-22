@@ -177,9 +177,8 @@ struct ChatConversationFeature {
                     updatedAt: now
                 )
 
-                let conversationId = conversationId
                 let conversationCreationId = createdConversationId
-                return .run { send in
+                return .run { [conversationId, conversationCreationId = createdConversationId, now, snapshot] send in
                     if let conversationCreationId {
                         do {
                             try await conversations.createWithId(
