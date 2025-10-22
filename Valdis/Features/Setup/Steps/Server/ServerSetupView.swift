@@ -22,10 +22,16 @@ struct ServerSetupView: View {
     private let settingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var realtimeConnection: RealtimeServerConnectionContext
 
-    @AppStorage(DefaultsKey<Bool>.isLocalRealtimeServerEnabled.rawValue)
+    @AppStorage(
+        DefaultsKey<Bool>.isLocalRealtimeServerEnabled.rawValue,
+        store: .appSettings
+    )
     private var storedIsServerEnabled = false
 
-    @AppStorage(DefaultsKey<Int>.realtimeLocalServerPort.rawValue)
+    @AppStorage(
+        DefaultsKey<Int>.realtimeLocalServerPort.rawValue,
+        store: .appSettings
+    )
     private var storedLocalServerPort = ServerDefaults.defaultPort
 
     @State private var isServerEnabled = false

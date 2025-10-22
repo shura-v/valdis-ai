@@ -44,6 +44,12 @@ extension DefaultsService {
     }
 }
 
+extension UserDefaults {
+    static let appSettings: UserDefaults = {
+        UserDefaults(suiteName: UserDefaultsService.appGroupSuiteName) ?? .standard
+    }()
+}
+
 // MARK: - Protocol
 public protocol DefaultsService: Sendable {
     func get<Value: Codable>(_ type: Value.Type, forKey key: DefaultsKey<Value>) -> Value?
