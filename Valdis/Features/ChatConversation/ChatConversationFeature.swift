@@ -74,7 +74,7 @@ struct ChatConversationFeature {
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
         case agent(AgentAction)
-        case realtimeEvent(any RealtimeEvent)
+        case realtimeEvent(AnyRealtimeEvent)
         case historySequenceResponse(conversationId: UUID, sequence: Int?)
         case flushBufferedMessages
         case delegate(DelegateAction)
@@ -386,10 +386,10 @@ struct ChatConversationFeature {
         .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
     }
 
-    private func handleRealtime(event: any RealtimeEvent, state: inout State) -> Effect<Action> {
-        switch type(of: event).eventType {
+    private func handleRealtime(event: AnyRealtimeEvent, state: inout State) -> Effect<Action> {
+        switch event.eventType {
         case .conversationCreated:
-            guard let created = event as? ConversationCreatedEvent else { return .none }
+            guard let created = event.cast(to: ConversationCreatedEvent.self) else { return .none }
             state.awaitingConversationCreation.remove(created.conversation_id)
 
             var effects: [Effect<Action>] = []
@@ -432,7 +432,7 @@ struct ChatConversationFeature {
             return .merge(effects)
 
         case .conversationUpdated:
-            guard let updated = event as? ConversationUpdatedEvent else { return .none }
+            guard let updated = event.cast(to: ConversationUpdatedEvent.self) else { return .none }
             return .merge([
                 .run { _ in
                     try? await conversations.importConversations([updated.conversation])
@@ -445,7 +445,7 @@ struct ChatConversationFeature {
             ])
 
         case .conversationDeleted:
-            guard let deleted = event as? ConversationDeletedEvent else { return .none }
+            guard let deleted = event.cast(to: ConversationDeletedEvent.self) else { return .none }
             state.awaitingConversationCreation.remove(deleted.conversation_id)
             state.bufferedMessages = state.bufferedMessages.filter { $0.value.conversationId != deleted.conversation_id }
             if state.activeConversationId == deleted.conversation_id {
@@ -466,7 +466,7 @@ struct ChatConversationFeature {
             ])
 
         case .conversationListResponse:
-            guard let response = event as? ConversationListResponseEvent else { return .none }
+            guard let response = event.cast(to: ConversationListResponseEvent.self) else { return .none }
             return .merge([
                 .run { _ in
                     try? await conversations.importConversations(response.conversations)
@@ -484,7 +484,7 @@ struct ChatConversationFeature {
             ])
 
         case .conversationHistoryResponse:
-            guard let response = event as? ConversationHistoryResponseEvent else { return .none }
+            guard let response = event.cast(to: ConversationHistoryResponseEvent.self) else { return .none }
             guard let pending = state.pendingHistory, pending.id == response.request_id else { return .none }
             state.pendingHistory = nil
             if response.conversation_id == state.activeConversationId {
@@ -509,7 +509,7 @@ struct ChatConversationFeature {
             return persistEffect
 
         case .conversationMessageCreated:
-            guard let created = event as? ConversationMessageCreatedEvent else { return .none }
+            guard let created = event.cast(to: ConversationMessageCreatedEvent.self) else { return .none }
             state.bufferedMessages.removeValue(forKey: created.message.id)
             return .merge([
                 .run { _ in
@@ -524,7 +524,7 @@ struct ChatConversationFeature {
             ])
 
         case .conversationMessageUpdated:
-            guard let updated = event as? ConversationMessageUpdatedEvent else { return .none }
+            guard let updated = event.cast(to: ConversationMessageUpdatedEvent.self) else { return .none }
             return .merge([
                 .run { _ in
                     try? await messages.importMessages([updated.message])
@@ -538,12 +538,12 @@ struct ChatConversationFeature {
             ])
 
         case .conversationMessageIgnored:
-            guard let ignored = event as? ConversationMessageIgnoredEvent else { return .none }
+            guard let ignored = event.cast(to: ConversationMessageIgnoredEvent.self) else { return .none }
             state.bufferedMessages.removeValue(forKey: ignored.message_id)
             return .send(.flushBufferedMessages)
 
         case .error:
-            guard let errorEvent = event as? ErrorEvent else { return .none }
+            guard let errorEvent = event.cast(to: ErrorEvent.self) else { return .none }
             return handleError(errorEvent, state: &state)
 
         default:

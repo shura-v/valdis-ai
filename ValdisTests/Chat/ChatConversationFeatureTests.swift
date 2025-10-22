@@ -74,7 +74,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             conversation: nil
         )
 
-        await store.send(.realtimeEvent(createdEvent)) {
+        await store.send(.realtimeEvent(AnyRealtimeEvent(createdEvent))) {
             $0.awaitingConversationCreation = []
             $0.mode = .idle
         }
@@ -200,7 +200,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             )
         )
 
-        await store.send(.realtimeEvent(errorEvent)) {
+        await store.send(.realtimeEvent(AnyRealtimeEvent(errorEvent))) {
             $0.pendingHistory = nil
             $0.mode = .error("History failed.")
             $0.shouldFlushBufferAfterHistory = false

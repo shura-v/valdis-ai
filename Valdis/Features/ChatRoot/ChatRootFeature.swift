@@ -25,7 +25,7 @@ struct ChatRootFeature {
         case onDisappear
         case realtimeOpened
         case realtimeClosed
-        case realtimeEvent(any RealtimeEvent)
+        case realtimeEvent(AnyRealtimeEvent)
         case list(ChatListFeature.Action)
         case conversation(ChatConversationFeature.Action)
     }
@@ -79,7 +79,7 @@ struct ChatRootFeature {
                             await withTaskCancellationHandler {
                                 let events = await MainActor.run { chatRealtime.events() }
                                 for await event in events {
-                                    await send(.realtimeEvent(event))
+                                    await send(.realtimeEvent(AnyRealtimeEvent(event)))
                                 }
                             } onCancel: {}
                         }
