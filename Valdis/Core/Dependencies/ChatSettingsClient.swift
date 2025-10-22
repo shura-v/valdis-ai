@@ -10,7 +10,7 @@ import Foundation
 import XCTestDynamicOverlay
 
 struct ChatSettingsClient: Sendable {
-    var activeConversationId: @Sendable () -> UUID?
+    var activeConversationId: @Sendable () async -> UUID?
     var setActiveConversationId: @Sendable (_ id: UUID?) -> Void
 }
 
@@ -30,7 +30,7 @@ extension ChatSettingsClient {
     static func live(store: StoreOf<AppSettingsFeature>) -> Self {
         Self(
             activeConversationId: {
-                store.withState(\.activeConversationId)
+                await store.withState(\.activeConversationId)
             },
             setActiveConversationId: { id in
                 Task { await store.send(.setActiveConversationId(id)) }
