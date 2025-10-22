@@ -21,7 +21,7 @@ final class ChatListFeatureTests: XCTestCase {
             defer { requestIndex += 1 }
             return requestIds[requestIndex]
         }
-        store.dependencies.chatRealtime.connectionState = { .connected }
+        store.dependencies.chatRealtime.connectionState = { @MainActor in .connected }
         store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
         store.dependencies.chatClock.sleep = { _ in
             try await withTaskCancellationHandler {
@@ -31,7 +31,8 @@ final class ChatListFeatureTests: XCTestCase {
             }
         }
 
-        await store.send(.load) {
+        await store.send(.load)
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: false)) {
             $0.status = .loading
             $0.pendingRequestId = requestIds[0]
             $0.shouldRequestOnConnect = false
@@ -40,7 +41,8 @@ final class ChatListFeatureTests: XCTestCase {
         XCTAssertEqual(sentEvents.count, 1)
         XCTAssertTrue(sentEvents[0] is ConversationListRequestEvent)
 
-        await store.send(.load) {
+        await store.send(.load)
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: false)) {
             $0.pendingRequestId = requestIds[1]
         }
 
@@ -75,7 +77,7 @@ final class ChatListFeatureTests: XCTestCase {
             defer { requestIndex += 1 }
             return requestIds[requestIndex]
         }
-        store.dependencies.chatRealtime.connectionState = { .connected }
+        store.dependencies.chatRealtime.connectionState = { @MainActor in .connected }
         store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
         store.dependencies.chatClock.sleep = { _ in
             try await withTaskCancellationHandler {
@@ -85,13 +87,15 @@ final class ChatListFeatureTests: XCTestCase {
             }
         }
 
-        await store.send(.load) {
+        await store.send(.load)
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: false)) {
             $0.status = .loading
             $0.pendingRequestId = requestIds[0]
             $0.shouldRequestOnConnect = false
         }
 
-        await store.send(.reload) {
+        await store.send(.reload)
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: true)) {
             $0.hasLoadedConversationList = false
             $0.status = .loading
             $0.pendingRequestId = requestIds[1]
@@ -123,11 +127,12 @@ final class ChatListFeatureTests: XCTestCase {
             defer { requestIndex += 1 }
             return requestId
         }
-        store.dependencies.chatRealtime.connectionState = { .connected }
+        store.dependencies.chatRealtime.connectionState = { @MainActor in .connected }
         store.dependencies.chatRealtime.send = { _ in }
         store.dependencies.chatClock.sleep = { _ in }
 
-        await store.send(.load) {
+        await store.send(.load)
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: false)) {
             $0.status = .loading
             $0.pendingRequestId = requestId
             $0.shouldRequestOnConnect = false
@@ -172,11 +177,12 @@ final class ChatListFeatureTests: XCTestCase {
             defer { requestIndex += 1 }
             return requestId
         }
-        store.dependencies.chatRealtime.connectionState = { .connected }
+        store.dependencies.chatRealtime.connectionState = { @MainActor in .connected }
         store.dependencies.chatRealtime.send = { _ in }
         store.dependencies.chatClock.sleep = { _ in }
 
-        await store.send(.load) {
+        await store.send(.load)
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: false)) {
             $0.status = .loading
             $0.pendingRequestId = requestId
             $0.shouldRequestOnConnect = false
@@ -214,11 +220,12 @@ final class ChatListFeatureTests: XCTestCase {
             defer { requestIndex += 1 }
             return requestIds[requestIndex]
         }
-        store.dependencies.chatRealtime.connectionState = { connectionState }
+        store.dependencies.chatRealtime.connectionState = { @MainActor in connectionState }
         store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
         store.dependencies.chatClock.sleep = { _ in }
 
-        await store.send(.load) {
+        await store.send(.load)
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: false)) {
             $0.status = .loading
             $0.pendingRequestId = requestIds[0]
             $0.shouldRequestOnConnect = false
@@ -234,6 +241,8 @@ final class ChatListFeatureTests: XCTestCase {
 
         await store.send(.conversationEvent(.created(nil))) {
             $0.hasLoadedConversationList = false
+        }
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: true)) {
             $0.pendingRequestId = requestIds[1]
             $0.status = .loading
         }
@@ -255,7 +264,7 @@ final class ChatListFeatureTests: XCTestCase {
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
-        store.dependencies.chatRealtime.connectionState = { .connected }
+        store.dependencies.chatRealtime.connectionState = { @MainActor in .connected }
         store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
         store.dependencies.chatClock.sleep = { _ in }
 
@@ -298,11 +307,12 @@ final class ChatListFeatureTests: XCTestCase {
             defer { requestIndex += 1 }
             return requestIds[requestIndex]
         }
-        store.dependencies.chatRealtime.connectionState = { connectionState }
+        store.dependencies.chatRealtime.connectionState = { @MainActor in connectionState }
         store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
         store.dependencies.chatClock.sleep = { _ in }
 
-        await store.send(.load) {
+        await store.send(.load)
+        await store.receive(._connectionStateEvaluated(.disconnected, forceLoadingState: false)) {
             $0.status = .loading
             $0.shouldRequestOnConnect = true
         }
@@ -311,7 +321,8 @@ final class ChatListFeatureTests: XCTestCase {
 
         connectionState = .connected
 
-        await store.send(.agent(.didOpen)) {
+        await store.send(.agent(.didOpen))
+        await store.receive(._connectionStateEvaluated(.connected, forceLoadingState: false)) {
             $0.pendingRequestId = requestIds[0]
             $0.status = .loading
             $0.shouldRequestOnConnect = false
