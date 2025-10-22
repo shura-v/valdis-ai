@@ -62,50 +62,104 @@ state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】�
 
 ## Next-generation session topology
 
-The migration to pure TCA highlighted the need for reusable transport plumbing
-that survives feature boundaries and adapts to new providers. The next iteration
-of the architecture introduces a layered design that separates provider
-descriptors, session lifecycle management, and concrete transports. The key
-components are:
+The pure-TCA migration exposed a cleaner division of responsibilities for the
+next iteration of provider orchestration. The plan below captures the moving
+parts and how they collaborate without leaking transport rules into features.
 
-- **`ProviderDescriptor`** – a lightweight passport that captures the provider
-  kind, base URL, authentication, and `connectionType`. The descriptor also
-  reserves slots for retry/backoff and endpoint scoping so transports can evolve
-  without changing feature surfaces. `connectionType` should describe the
-  concrete transport choice—`webSocket`, `rest`, or `local`—so session adapters
-  can pick the right connection strategy without extra metadata objects.
-- **`SessionRegistry`** – an `actor` that hands out domain sessions keyed by
-  capability plus descriptor attributes. The registry reference-counts active
-  sessions, performs eager teardown when the last client releases a handle, and
-  serialises connection attempts so every feature observes consistent behaviour.
-- **Domain sessions** – `LlmSession`, `SttSession`, and `TtsSession` actors. Each
-  session owns the transport selected for the descriptor, performs reconnects
-  with shared backoff policy, exposes a single `AsyncStream` of domain events,
-  and accepts strongly typed commands (`Sendable` & `Equatable`).
-- **Transport layer** – concrete connection actors that hide protocol quirks:
-  `WebSocketConnection` maintains long-lived WS links with ping/pong and
-  liveness tracking, `RestConnection` drives stateless HTTP/S and optional
-  polling or SSE, and `LocalExecutor` executes in-process requests for on-device
-  providers.
-- **Session adapters** – factories that map a `ProviderDescriptor` to the
-  appropriate domain session. Adapters read the descriptor's `connectionType`
-  to pick the transport (REST, WebSocket, or local execution), apply retry
-  policy overrides, and encapsulate provider-specific defaults while keeping
-  the registry generic.
+### Participants
 
-This structure keeps TCA features unaware of connection minutiae. Reducers talk
-to thin capability-specific clients (`llm`, `stt`, `tts`) that acquire sessions
-from the registry, subscribe to events using cancellable IDs, and release the
-handle when deactivated. Parent domains such as `ChatShellFeature` own the
-provider selection state and manage attachment/reattachment when users switch
-providers, while child views (`ChatListFeature`, `ChatConversationFeature`) focus
-solely on presenting UI and issuing commands through their clients.
+- **Features (TCA domains)** – `ChatShellFeature` owns provider selection and
+  attachment, while children such as `ChatListFeature`, `ChatConversationFeature`,
+  `VoiceInputFeature`, and `TtsPlaybackFeature` render UI and dispatch commands.
+- **Dependency clients** – thin wrappers (`llm`, `stt`, `tts`, `storage`,
+  `defaults`) that features call to acquire sessions, persist history, or observe
+  shared state.
+- **`SessionRegistry`** – an `actor` that shares capability sessions by
+  descriptor, reference-counts consumers, and tears down idle sessions.
+- **Domain sessions** – `LlmSession`, `SttSession`, and `TtsSession` actors that
+  execute commands and emit domain events.
+- **Transport/execution layer** – `WebSocketConnection`, `RestConnection`, and
+  `LocalExecutor` implementations that hide protocol details.
+- **Server (optional)** – responds to commands, records its own history, and
+  streams events to clients over the active transport.
 
-Policies (timeouts, backoff, keep-alive) stem from the descriptor and can later
-factor in endpoint scopes without breaking consumers. Centralised logging and
-metrics will sit beside the registry to trace connection churn, retries, and
-transport errors, giving observability to the new infrastructure while retaining
-the single-writer guarantees established elsewhere in the system.
+### Provider descriptor & policies
+
+`ProviderDescriptor` remains the passport for a provider: kind, base URL,
+credentials, and `connectionType`. The connection type is explicit (`webSocket`,
+`rest`, or `local`), letting adapters choose transports and reconnection logic
+without further metadata. Future retry, keep-alive, or endpoint-scoping fields
+fit alongside the descriptor so the rest of the topology stays stable.
+
+Policy objects (`policy(for:)`) derive timeouts, backoff windows, and keep-alive
+behaviour from the descriptor. WebSocket sessions, for example, can opt into
+aggressive liveness probing, while REST sessions restrict retries to
+idempotent work.
+
+### Lifecycle
+
+- **Attach (`ChatShellFeature.onAppear`)** – the shell selects active providers
+  and asks the registry for each required session. It subscribes to the session
+  `events()` streams using cancellable IDs.
+- **Detach (`ChatShellFeature.onDisappear`)** – the shell cancels subscriptions
+  and releases each session. Once reference counts drop to zero the registry
+  tears the session down.
+
+### Command path
+
+1. A feature sends a command through its dependency client into the matching
+   session.
+2. The session picks the proper transport for the descriptor and executes the
+   request.
+3. Any server confirms work and pushes events (`created`, `delta`, `completed`,
+   etc.).
+4. Clients observe events from `events()` to persist history through `storage`
+   (single-writer) and update UI state.
+
+### Provider switching
+
+When the shell selects a new provider it performs a *reattach*: cancel existing
+subscriptions (freeing previous cancellable IDs), request new sessions from the
+registry, and subscribe to their `events()` streams.
+
+### Retries & reconnection
+
+Sessions encapsulate reconnection and retry logic based on the descriptor:
+
+- **`webSocket`** – maintains a single shared link, monitors liveness, performs
+  backoff reconnects, and keeps the feature surface unaware of transport churn.
+- **`rest`** – performs discrete HTTP/S calls without long-lived links; retries
+  only idempotent requests.
+- **`local`** – executes on-device without networking, surfacing only local
+  failures or cancellations.
+
+### Errors, cancellation, and backgrounding
+
+- Features launch long-lived effects with cancellable IDs so repeated actions
+  automatically stop previous work.
+- User cancellations flow through the session and transport, mirroring the
+  original request.
+- Errors arrive as events that features map onto UI state and persistence.
+- When a feature/background transition occurs, subscriptions are cancelled and
+  re-created on return. If a connection must stay alive globally the shell owns
+  that responsibility rather than child features.
+
+### Unified event contract
+
+Each session publishes a single stream of events that begins with connection
+status changes (`connected`/`disconnected`) and continues with domain payloads
+(`created`/`delta`/`completed`/…). Features remain oblivious to transport
+mechanics—they react to events and issue commands through their clients.
+
+### Storage model
+
+Servers record their own history when applicable. Clients persist local history
+exclusively by reacting to session events (with optimistic coalescing when
+needed) through the storage client, preserving the single-writer rule.
+
+The net effect is clear separation: features choreograph the *intent*, sessions
+execute and report *progress*, the registry manages *lifecycle*, and transports
+provide the plumbing.
 
 ## Long-running effects & CancelID policy
 
@@ -199,15 +253,12 @@ writes, enabling fine-grained assertions on previously opaque behaviour.
 `WorkflowSelectionClient.apply`, eliminating the view layer's dependency on the
 global `Storage` container while keeping IO isolated inside reducer effects.
 
-`ProviderInstance` records the transport topology through `connectionType`, letting
-setup flows distinguish between on-device providers, generic HTTP endpoints, and
-the server-backed WebSocket runner without introducing capability-specific
-conditionals. The enum keeps the vocabulary intentionally small (`onDevice`, `http`,
-`serverBacked`) so retry logic and UI affordances can branch on transport
-expectations while still sharing the same persistence surface. Runtime requests now
-propagate this data via `ProviderDescriptor.connectionType`, and the descriptor also
-exposes an optional `endpointScope` hint (`inApp` / `onDevice` / `remote`) so
-callers can surface UI affordances without hard-coding transport heuristics.
+`ProviderDescriptor.connectionType` is the single source of truth for the transport
+topology. Setup flows can branch on explicit values (`local`, `rest`, `webSocket`)
+to decide whether to probe liveness, present WebSocket-only affordances, or fall
+back to offline UX without introducing capability-specific conditionals. Future
+descriptor fields (retry policies, endpoint scopes) can extend the vocabulary while
+keeping the rest of the codebase insulated from transport heuristics.
 
 Always refer to `docs/codestyle.md` when evolving reducers or dependency surfaces.
 
