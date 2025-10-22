@@ -257,7 +257,7 @@ struct ChatConversationFeature {
             case .agent(.didOpen):
                 guard chatRealtime.connectionState() == .connected else { return .none }
                 var effects: [Effect<Action>] = state.awaitingConversationCreation.map { conversationId in
-                    .run { _in
+                    .run { _ in
                         await chatRealtime.send(
                             ConversationCreateEvent(conversation_id: conversationId)
                         )
