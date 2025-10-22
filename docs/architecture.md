@@ -26,15 +26,15 @@ single-writer guarantees described in the earlier runtime design.
 - **Environment bootstrap** – `SelectionContextProvider` now invokes
   `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
   without routing through a global runtime. 【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
-- **Settings persistence** – `AppSettingsFeature` owns persisted launch and realtime
-  server preferences via `DefaultsService`. User defaults resolve against the shared
-  app group suite `group.app.valdis` so the settings stay consistent across
-  extensions. The reducer exposes read/write actions,
-  and SwiftUI surfaces now observe those values via `@AppStorage` wrappers keyed
-  with the matching `DefaultsKey` raw values. Initial setup and realtime surfaces
-  bind to the `isLocalRealtimeServerEnabled` flag and the
-  `realtimeLocalServerPort` directly, while still delegating mutations back through
-  the reducer so persistence stays centralized. 【F:Valdis/Features/InitialSetup/Setup/InitialSetupView.swift†L8-L76】【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L378】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L14-L42】【F:Valdis/Features/Setup/SetupTabsView.swift†L9-L82】
+- **Settings persistence** – `AppSettingsFeature` now depends on a lightweight
+  `DefaultsClient` for `UserDefaults` IO. The client exposes synchronous getters,
+  mutation closures, and `AsyncStream` observers so the reducer remains the
+  single source of truth while reacting to changes written from other processes
+  in the shared app-group suite. SwiftUI views bind directly to the
+  `StoreOf<AppSettingsFeature>`, eliminating `@AppStorage` wrappers and keeping
+  persistence side effects inside the reducer. Initial setup flows and the
+  realtime connector derive their bindings from the store while dispatching
+  mutations back through reducer actions. 【F:Valdis/Core/Dependencies/DefaultsClient.swift†L1-L116】【F:Valdis/Features/Settings/AppSettingsFeature.swift†L1-L194】【F:Valdis/Features/InitialSetup/Setup/InitialSetupView.swift†L5-L106】【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L220】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L1-L120】【F:Valdis/Features/Setup/SetupTabsView.swift†L9-L96】
 
 ## Intent flow today
 

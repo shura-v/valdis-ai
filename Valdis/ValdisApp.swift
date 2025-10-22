@@ -80,7 +80,7 @@ struct ValdisApp: App {
 
             let initialSettingsState = AppSettingsFeature.State.defaultsSnapshot(from: defaults)
             let appSettingsStore = Store(initialState: initialSettingsState) {
-                AppSettingsFeature(defaults: defaults)
+                AppSettingsFeature()
             }
             _appSettingsStore = StateObject(wrappedValue: appSettingsStore)
             Task { appSettingsStore.send(.task) }
@@ -324,7 +324,10 @@ struct ValdisApp: App {
 
     @ViewBuilder
     private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
-        RealtimeServerConnector(coordinator: environmentCoordinator.realtimeServer) {
+        RealtimeServerConnector(
+            coordinator: environmentCoordinator.realtimeServer,
+            settingsStore: appSettingsStore
+        ) {
             SelectionContextProvider(runInitEnvironment: {
                 await selectionBootstrapper.bootstrapSelectionsIfNeeded()
             }) {

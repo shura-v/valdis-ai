@@ -62,8 +62,8 @@ struct RootFeature {
         Reduce { state, action in
             switch action {
             case .observeSettings:
-                return .run { [appSettings] send in
-                    let store = await appSettings()
+                return .run { @MainActor [appSettings] send in
+                    let store = appSettings()
                     await Self.observeSettings(store: store, send: send)
                 }
                 .cancellable(id: CancelID.settings, cancelInFlight: true)
@@ -113,9 +113,8 @@ extension RootFeature {
             let snapshot = SettingsSnapshot.make(from: state)
             if snapshot != previous {
                 previous = snapshot
-                await send(.settingsChanged(snapshot))
+                send(.settingsChanged(snapshot))
             }
         }
     }
 }
-

@@ -21,8 +21,8 @@ struct ChatRealtimeClient: Sendable {
     var emitWithAck: @Sendable (
         _ request: any RealtimeEvent,
         _ timeout: TimeInterval,
-        _ match: @escaping (any RealtimeEvent) -> Bool,
-        _ mapError: @escaping (any RealtimeEvent) -> Error?
+        _ match: @escaping @Sendable (any RealtimeEvent) -> Bool,
+        _ mapError: @escaping @Sendable (any RealtimeEvent) -> Error?
     ) async throws -> any RealtimeEvent
 }
 

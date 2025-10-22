@@ -108,9 +108,11 @@ struct ChatConversationFeature {
                 state.activeConversationId = id
                 state.pendingHistory = nil
                 state.shouldFlushBufferAfterHistory = false
-                chatSettings.setActiveConversationId(id)
-
                 var effects: [Effect<Action>] = []
+                effects.append(.run { _ in
+                    await chatSettings.setActiveConversationId(id)
+                })
+
                 if let previous {
                     effects.append(.cancel(id: CancelID.history(previous)))
                     effects.append(.cancel(id: CancelID.subscription(previous)))
@@ -151,7 +153,7 @@ struct ChatConversationFeature {
                     state.shouldFlushBufferAfterHistory = false
                     state.awaitingConversationCreation.insert(newId)
                     createdConversationId = newId
-                    chatSettings.setActiveConversationId(newId)
+                    // Removed synchronous call to chatSettings.setActiveConversationId(newId)
                 }
 
                 guard let conversationId else { return .none }
@@ -179,6 +181,7 @@ struct ChatConversationFeature {
 
                 return .run { [conversationId, conversationCreationId = createdConversationId, now, snapshot] send in
                     if let conversationCreationId {
+                        await chatSettings.setActiveConversationId(conversationCreationId)
                         do {
                             try await conversations.createWithId(
                                 conversationCreationId,
@@ -373,7 +376,9 @@ struct ChatConversationFeature {
                 if state.activeConversationId == conversationId {
                     state.activeConversationId = nil
                     state.mode = .error(message)
-                    chatSettings.setActiveConversationId(nil)
+                    return .run { _ in
+                        await chatSettings.setActiveConversationId(nil)
+                    }
                 }
                 return .none
             }
@@ -436,7 +441,9 @@ struct ChatConversationFeature {
             let buffered = state.bufferedMessages.values.filter { $0.conversationId == created.conversation_id }
             if state.activeConversationId == nil {
                 state.activeConversationId = created.conversation_id
-                chatSettings.setActiveConversationId(created.conversation_id)
+                effects.append(.run { _ in
+                    await chatSettings.setActiveConversationId(created.conversation_id)
+                })
                 state.mode = buffered.isEmpty ? .loading : .idle
                 effects.append(subscribeEffect(conversationId: created.conversation_id, after: nil))
                 effects.append(.send(.requestHistory(shouldFlush: false)))
@@ -474,7 +481,20 @@ struct ChatConversationFeature {
             if state.activeConversationId == deleted.conversation_id {
                 state.activeConversationId = nil
                 state.mode = .idle
-                chatSettings.setActiveConversationId(nil)
+                return .merge([
+                    .run { _ in
+                        try? await conversations.setDeletionState(true, [deleted.conversation_id])
+                        try? await messages.deleteConversation(deleted.conversation_id)
+                    },
+                    .send(
+                        .delegate(
+                            .conversationEvent(.deleted(deleted.conversation_id))
+                        )
+                    ),
+                    .run { _ in
+                        await chatSettings.setActiveConversationId(nil)
+                    }
+                ])
             }
             return .merge([
                 .run { _ in
@@ -616,7 +636,9 @@ struct ChatConversationFeature {
             if state.activeConversationId == conversationId {
                 state.activeConversationId = nil
                 state.mode = .error(error.error.humanMessage())
-                chatSettings.setActiveConversationId(nil)
+                return .run { _ in
+                    await chatSettings.setActiveConversationId(nil)
+                }
             }
             return .none
         }
