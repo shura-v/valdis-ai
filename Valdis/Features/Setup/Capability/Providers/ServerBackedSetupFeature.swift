@@ -273,7 +273,8 @@ struct ServerBackedSetupFeature {
                     let descriptor = ProviderDescriptor(
                         kind: snapshot.providerKind,
                         baseURL: snapshot.baseURL,
-                        keychainRef: snapshot.keychainRef
+                        keychainRef: snapshot.keychainRef,
+                        connectionType: snapshot.connectionType
                     )
 
                     let session = try await workflowSessions.resolveLLM(

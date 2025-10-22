@@ -12,17 +12,23 @@ struct ProviderDescriptor: Equatable, Sendable {
     var baseURL: String
     var keychainRef: String
     var credentials: String?
+    var connectionType: ConnectionType
+    var endpointScope: EndpointScope?
 
     init(
         kind: ProviderKind,
         baseURL: String = "",
         keychainRef: String = "",
-        credentials: String? = nil
+        credentials: String? = nil,
+        connectionType: ConnectionType = .http,
+        endpointScope: EndpointScope? = nil
     ) {
         self.kind = kind
         self.baseURL = baseURL
         self.keychainRef = keychainRef
         self.credentials = credentials
+        self.connectionType = connectionType
+        self.endpointScope = endpointScope
     }
 }
 
@@ -31,7 +37,9 @@ extension ProviderDescriptor {
         self.init(
             kind: provider.providerKind,
             baseURL: provider.baseURL,
-            keychainRef: provider.keychainRef
+            keychainRef: provider.keychainRef,
+            credentials: nil,
+            connectionType: provider.connectionType
         )
     }
 

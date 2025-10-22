@@ -41,7 +41,8 @@ final class Storage: ObservableObject, @unchecked Sendable {
         let descriptor = ProviderDescriptor(
             kind: instance.providerKind,
             baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef
+            keychainRef: instance.keychainRef,
+            connectionType: instance.connectionType
         )
         return try ProviderFactory.makeLLM(descriptor: descriptor)
     }
