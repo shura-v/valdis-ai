@@ -58,12 +58,14 @@ public protocol DefaultsService: Sendable {
 
 // MARK: - Implementation
 public final class UserDefaultsService: DefaultsService, @unchecked Sendable {
+    public static let appGroupSuiteName = "group.app.valdis"
+
     private let defaults: UserDefaults
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private let center = NotificationCenter.default
 
-    public init(suiteName: String? = nil) {
+    public init(suiteName: String? = UserDefaultsService.appGroupSuiteName) {
         if let name = suiteName, let ud = UserDefaults(suiteName: name) {
             self.defaults = ud
         } else {

@@ -27,7 +27,9 @@ single-writer guarantees described in the earlier runtime design.
   `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
   without routing through a global runtime. 【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
 - **Settings persistence** – `AppSettingsFeature` owns persisted launch and realtime
-  server preferences via `DefaultsService`. The reducer exposes read/write actions,
+  server preferences via `DefaultsService`. User defaults resolve against the shared
+  app group suite `group.app.valdis` so the settings stay consistent across
+  extensions. The reducer exposes read/write actions,
   and SwiftUI surfaces now observe those values via `@AppStorage` wrappers keyed
   with the matching `DefaultsKey` raw values. Initial setup and realtime surfaces
   bind to the `isLocalRealtimeServerEnabled` flag and the
