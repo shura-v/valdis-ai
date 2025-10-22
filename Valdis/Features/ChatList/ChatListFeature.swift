@@ -137,8 +137,7 @@ struct ChatListFeature {
                 )
 
             case .agent(.didOpen):
-                guard chatRealtime.connectionState() == .connected,
-                      state.pendingRequestId == nil,
+                guard state.pendingRequestId == nil,
                       (state.shouldRequestOnConnect || state.hasLoadedConversationList == false)
                 else {
                     return .none

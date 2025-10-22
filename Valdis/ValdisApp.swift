@@ -94,7 +94,8 @@ struct ValdisApp: App {
             let connectionContext = RealtimeServerConnectionContext()
             _realtimeConnection = StateObject(wrappedValue: connectionContext)
 
-            let initialRoute = RootFeature.Route.resolve(from: initialSettingsState)
+            let initialSettingsSnapshot = RootFeature.SettingsSnapshot.make(from: initialSettingsState)
+            let initialRoute = RootFeature.Route.resolve(from: initialSettingsSnapshot)
             let rootStore = Store(initialState: RootFeature.State(route: initialRoute)) {
                 RootFeature()
             } withDependencies: {

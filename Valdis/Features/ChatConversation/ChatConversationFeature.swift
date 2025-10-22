@@ -79,6 +79,8 @@ struct ChatConversationFeature {
         case flushBufferedMessages
         case delegate(DelegateAction)
         case _conversationCreationFailed(UUID, String)
+        case _beginHistoryRequest(conversationId: UUID, shouldFlush: Bool)
+        case _didOpenReady
     }
 
     @Dependency(\.chatRealtime) var chatRealtime
@@ -175,24 +177,26 @@ struct ChatConversationFeature {
                     updatedAt: now
                 )
 
+                let conversationId = conversationId
+                let conversationCreationId = createdConversationId
                 return .run { send in
-                    if let createdConversationId {
+                    if let conversationCreationId {
                         do {
                             try await conversations.createWithId(
-                                createdConversationId,
+                                conversationCreationId,
                                 nil,
                                 now,
                                 .sending
                             )
                         } catch {
                             await send(._conversationCreationFailed(
-                                createdConversationId,
+                                conversationCreationId,
                                 String(describing: error)
                             ))
                             return
                         }
                         await chatRealtime.send(
-                            ConversationCreateEvent(conversation_id: createdConversationId)
+                            ConversationCreateEvent(conversation_id: conversationCreationId)
                         )
                     }
 
@@ -218,58 +222,37 @@ struct ChatConversationFeature {
                 }
 
             case let .requestHistory(shouldFlush):
-                guard chatRealtime.connectionState() == .connected else {
-                    if shouldFlush {
-                        return .send(.flushBufferedMessages)
-                    }
-                    return .none
-                }
                 guard let conversationId = state.activeConversationId else {
                     if shouldFlush {
                         return .send(.flushBufferedMessages)
                     }
                     return .none
                 }
-                state.shouldFlushBufferAfterHistory = shouldFlush
-                let pendingIds = Set(
-                    state.bufferedMessages
-                        .values
-                        .filter { $0.conversationId == conversationId }
-                        .map(\.id)
-                )
                 return .run { send in
-                    let sequence: Int?
-                    do {
-                        sequence = try await messages.highestAcknowledgedSequence(
-                            conversationId,
-                            pendingIds
-                        )
-                    } catch {
-                        sequence = nil
+                    let isConnected = await MainActor.run {
+                        chatRealtime.connectionState() == .connected
                     }
-                    await send(.historySequenceResponse(
+                    guard isConnected else {
+                        if shouldFlush {
+                            await send(.flushBufferedMessages)
+                        }
+                        return
+                    }
+                    await send(._beginHistoryRequest(
                         conversationId: conversationId,
-                        sequence: sequence
+                        shouldFlush: shouldFlush
                     ))
                 }
                 .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
 
             case .agent(.didOpen):
-                guard chatRealtime.connectionState() == .connected else { return .none }
-                var effects: [Effect<Action>] = state.awaitingConversationCreation.map { conversationId in
-                    .run { _ in
-                        await chatRealtime.send(
-                            ConversationCreateEvent(conversation_id: conversationId)
-                        )
+                return .run { send in
+                    let isConnected = await MainActor.run {
+                        chatRealtime.connectionState() == .connected
                     }
+                    guard isConnected else { return }
+                    await send(._didOpenReady)
                 }
-                if state.hasRequestedPrimarySync == false {
-                    state.hasRequestedPrimarySync = true
-                    effects.append(.send(.delegate(.requestPrimarySync)))
-                }
-                effects.append(.send(.requestHistory(shouldFlush: true)))
-                effects.append(.send(.flushBufferedMessages))
-                return .merge(effects)
 
             case .agent(.didClose):
                 if let active = state.activeConversationId {
@@ -317,6 +300,48 @@ struct ChatConversationFeature {
                         sequence: sequence
                     )
                 ])
+
+            case let ._beginHistoryRequest(conversationId, shouldFlush):
+                guard state.activeConversationId == conversationId else { return .none }
+                state.shouldFlushBufferAfterHistory = shouldFlush
+                let pendingIds = Set(
+                    state.bufferedMessages
+                        .values
+                        .filter { $0.conversationId == conversationId }
+                        .map(\.id)
+                )
+                return .run { send in
+                    let sequence: Int?
+                    do {
+                        sequence = try await messages.highestAcknowledgedSequence(
+                            conversationId,
+                            pendingIds
+                        )
+                    } catch {
+                        sequence = nil
+                    }
+                    await send(.historySequenceResponse(
+                        conversationId: conversationId,
+                        sequence: sequence
+                    ))
+                }
+                .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
+
+            case ._didOpenReady:
+                var effects: [Effect<Action>] = state.awaitingConversationCreation.map { conversationId in
+                    .run { _ in
+                        await chatRealtime.send(
+                            ConversationCreateEvent(conversation_id: conversationId)
+                        )
+                    }
+                }
+                if state.hasRequestedPrimarySync == false {
+                    state.hasRequestedPrimarySync = true
+                    effects.append(.send(.delegate(.requestPrimarySync)))
+                }
+                effects.append(.send(.requestHistory(shouldFlush: true)))
+                effects.append(.send(.flushBufferedMessages))
+                return .merge(effects)
 
             case .flushBufferedMessages:
                 let groups = Dictionary(grouping: state.bufferedMessages.values, by: \.conversationId)
