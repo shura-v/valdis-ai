@@ -77,6 +77,33 @@
 > Tracking task: [`docs/tasks/v2-phase3.md`](tasks/v2-phase3.md) captures the
 > concrete checklist for this phase and will evolve alongside the rollout.
 
+> **Mini pre-flight (run before touching code)**
+>
+> 1. Confirm `SessionKey` exists as its own type with unit coverage for hashing
+>    and equality semantics.
+> 2. Ensure `ProviderError.unsupportedCombination(StorageKind, ConnectionType)`
+>    is defined and logged at warn level so unsupported pairings are visible
+>    during development.
+> 3. Double-check the session stream contract: a single terminal `.error`
+>    followed by `finish()`, `AsyncStream` configured with a
+>    `bufferingPolicy: .bufferingOldest(…)`, and cancellation wired through
+>    `CancelID` helpers.
+
+> **Go / No-Go gate**
+>
+> - ✅ Go once the registry skeleton, `LlmSession` scaffolding, `StorageKind` /
+>   `providerKind` routers, and the server-backed conversation facet are ready.
+> - 🚫 No-Go only if public payloads/enums lose their `Sendable` / `Equatable`
+>   guarantees—fix those before proceeding.
+
+> **Marching order**
+>
+> 1. Implement `SessionRegistry` and its tests (reference counting, teardown,
+>    `SessionKey` stability).
+> 2. Define capability protocols plus the small routing switches.
+> 3. Bring up `LlmSession` with `AsyncStream<LlmSessionEvent>` honouring the
+>    termination contract above.
+
 1. **Session registry prototype**
    - Build `SessionRegistry` actor keyed by
      `(capability, providerID, baseURL, connectionType)`.
