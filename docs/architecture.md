@@ -86,17 +86,17 @@ parts and how they collaborate without leaking transport rules into features.
 ### Provider descriptor & policies
 
 `ProviderDescriptor` remains the passport for a provider: kind, base URL,
-credentials, `connectionType`, and now `endpointScope`. The connection type is
-explicit (`webSocket`, `rest`, or `local`), letting adapters choose transports
-and reconnection logic without further metadata. The endpoint scope is persisted
-on `ProviderInstance` (defaulting to `.unknown`) so registries can start
-distinguishing in-app, on-device, or remote runtimes as the transports evolve.
-Future retry or keep-alive fields can still land in the descriptor without
-disturbing the rest of the topology.
+credentials, `connectionType`, and now an optional `endpointScope`. The
+connection type is explicit (`webSocket`, `rest`, or `local`), letting adapters
+choose transports and reconnection logic without further metadata. The endpoint
+scope lives on `ProviderInstance` (defaulting to `.unknown`) and is threaded
+unchanged into the descriptor so future policy work can distinguish fully local
+and remote runtimes without breaking storage. Features can ignore the value
+until we start applying scoped retry or keep-alive rules.
 
 Policy objects (`policy(for:)`) derive timeouts, backoff windows, and keep-alive
-behaviour from the descriptor. WebSocket sessions, for example, can opt into
-aggressive liveness probing, while REST sessions restrict retries to
+behaviour from the descriptor. `webSocket` sessions, for example, can opt into
+aggressive liveness probing, while `rest` sessions restrict retries to
 idempotent work.
 
 ### Lifecycle
@@ -170,7 +170,7 @@ provide the plumbing.
 The LLM stack keeps features in charge of orchestration while sessions execute
 the work and `WorkflowStorageClient` remains the single writer. Transport
 details never leak into reducers, preserving a consistent API whether inference
-runs locally, over REST, or via WebSocket.
+runs locally (`local`), over `rest`, or via the `webSocket` transport.
 
 ### Ownership
 
@@ -212,10 +212,10 @@ runs locally, over REST, or via WebSocket.
 - Reducers launch long-running effects with `CancelID`s so reissuing `start`
   automatically cancels the previous run.
 - Sessions encapsulate retry policy per transport:
-  - **WebSocket** – reconnect with backoff while keeping features unaware of
+  - **`webSocket`** – reconnect with backoff while keeping features unaware of
     transport churn.
-  - **REST** – retry only idempotent calls.
-  - **Local** – no network retries; `TempMessage` makes crash recovery
+  - **`rest`** – retry only idempotent calls.
+  - **`local`** – no network retries; `TempMessage` makes crash recovery
     deterministic.
 
 ### Algorithm placement
@@ -373,7 +373,7 @@ global `Storage` container while keeping IO isolated inside reducer effects.
 
 `ProviderDescriptor.connectionType` is the single source of truth for the transport
 topology. Setup flows can branch on explicit values (`local`, `rest`, `webSocket`)
-to decide whether to probe liveness, present WebSocket-only affordances, or fall
+to decide whether to probe liveness, present `webSocket`-only affordances, or fall
 back to offline UX without introducing capability-specific conditionals. Future
 descriptor fields (retry policies, endpoint scopes) can extend the vocabulary while
 keeping the rest of the codebase insulated from transport heuristics.
