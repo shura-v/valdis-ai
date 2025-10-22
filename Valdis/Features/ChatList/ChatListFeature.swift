@@ -101,6 +101,7 @@ struct ChatListFeature {
         case renameConfirmed(id: UUID, title: String?)
         case deleteConfirmed(id: UUID)
         case timeout(UUID)
+        case _startListRequest(forceLoadingState: Bool, isAgentConnected: Bool)
     }
 
     @Dependency(\.chatRealtime) var chatRealtime
@@ -257,61 +258,71 @@ struct ChatListFeature {
                 state.hasLoadedConversationList = false
                 state.status = .error("Failed to load chats. Please try again.")
                 return .cancel(id: CancelID.listRequest)
+
+            case let ._startListRequest(forceLoadingState, isAgentConnected):
+                state.isAgentConnected = isAgentConnected
+                if state.isAgentConnected == false {
+                    state.shouldRequestOnConnect = true
+                    if forceLoadingState || state.status == .idle {
+                        state.status = .loading
+                    }
+                    if let pending = state.pendingRequestId {
+                        state.pendingRequestId = nil
+                        state.hasLoadedConversationList = false
+                        return .merge([
+                            .cancel(id: CancelID.timeout(pending)),
+                            .cancel(id: CancelID.listRequest)
+                        ])
+                    }
+                    return .cancel(id: CancelID.listRequest)
+                }
+
+                let previousPending = state.pendingRequestId
+                let requestId = uuid()
+                state.pendingRequestId = requestId
+                state.shouldRequestOnConnect = false
+                state.status = .loading
+
+                var effects: [Effect<Action>] = []
+                if let previousPending {
+                    effects.append(.cancel(id: CancelID.timeout(previousPending)))
+                }
+
+                effects.append(
+                    .run { _ in
+                        await chatRealtime.send(
+                            ConversationListRequestEvent(request_id: requestId)
+                        )
+                    }
+                    .cancellable(id: CancelID.listRequest, cancelInFlight: true)
+                )
+
+                effects.append(
+                    .run { send in
+                        try await chatClock.sleep(.seconds(10))
+                        await send(.timeout(requestId))
+                    }
+                    .cancellable(id: CancelID.timeout(requestId))
+                )
+
+                return .merge(effects)
             }
         }
     }
 
-    @MainActor
     private func requestConversationList(
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
-        state.isAgentConnected = chatRealtime.connectionState() == .connected
-        if state.isAgentConnected == false {
-            state.shouldRequestOnConnect = true
-            if forceLoadingState || state.status == .idle {
-                state.status = .loading
-            }
-            if let pending = state.pendingRequestId {
-                state.pendingRequestId = nil
-                state.hasLoadedConversationList = false
-                return .merge([
-                    .cancel(id: CancelID.timeout(pending)),
-                    .cancel(id: CancelID.listRequest)
-                ])
-            }
-            return .cancel(id: CancelID.listRequest)
-        }
-
-        let previousPending = state.pendingRequestId
-        let requestId = uuid()
-        state.pendingRequestId = requestId
-        state.shouldRequestOnConnect = false
-        state.status = .loading
-
-        var effects: [Effect<Action>] = []
-        if let previousPending {
-            effects.append(.cancel(id: CancelID.timeout(previousPending)))
-        }
-
-        effects.append(
-            .run { _ in
-                await chatRealtime.send(
-                    ConversationListRequestEvent(request_id: requestId)
+        .run { send in
+            let connectionState = await MainActor.run { chatRealtime.connectionState() }
+            await send(
+                ._startListRequest(
+                    forceLoadingState: forceLoadingState,
+                    isAgentConnected: connectionState == .connected
                 )
-            }
-            .cancellable(id: CancelID.listRequest, cancelInFlight: true)
-        )
-
-        effects.append(
-            .run { send in
-                try await chatClock.sleep(.seconds(10))
-                await send(.timeout(requestId))
-            }
-            .cancellable(id: CancelID.timeout(requestId))
-        )
-
-        return .merge(effects)
+            )
+        }
     }
 
     private func upsertConversation(
