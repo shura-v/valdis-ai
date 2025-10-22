@@ -13,17 +13,17 @@ struct ChatRealtimeClient: Sendable {
     var connectionState: @Sendable @MainActor () -> RealtimeAgentConnectionState
     var connect: @Sendable @MainActor (_ url: URL) -> Void
     var disconnect: @Sendable @MainActor () -> Void
-    var send: @Sendable @MainActor (_ event: RealtimeEvent) -> Void
-    var events: @Sendable @MainActor () -> AsyncStream<RealtimeEvent>
+    var send: @Sendable @MainActor (_ event: any RealtimeEvent) -> Void
+    var events: @Sendable @MainActor () -> AsyncStream<any RealtimeEvent>
     var opened: @Sendable @MainActor () -> AsyncStream<Void>
     var closed: @Sendable @MainActor () -> AsyncStream<Void>
     var waitUntilConnected: @Sendable (_ timeout: TimeInterval) async -> Bool
     var emitWithAck: @Sendable (
-        _ request: RealtimeEvent,
+        _ request: any RealtimeEvent,
         _ timeout: TimeInterval,
-        _ match: @escaping (RealtimeEvent) -> Bool,
-        _ mapError: @escaping (RealtimeEvent) -> Error?
-    ) async throws -> RealtimeEvent
+        _ match: @escaping (any RealtimeEvent) -> Bool,
+        _ mapError: @escaping (any RealtimeEvent) -> Error?
+    ) async throws -> any RealtimeEvent
 }
 
 extension ChatRealtimeClient {
