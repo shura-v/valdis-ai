@@ -216,7 +216,8 @@ final class SetupHealthWorkflowRunner {
         let descriptor = ProviderDescriptor(
             kind: provider.providerKind,
             baseURL: provider.baseURL,
-            keychainRef: provider.keychainRef
+            keychainRef: provider.keychainRef,
+            connectionType: provider.connectionType
         )
         let session = try await resolveLLMSession(descriptor: descriptor)
         return try await session.listModels()

@@ -122,7 +122,8 @@ actor SessionFactory {
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,
-            credentials: nil
+            credentials: nil,
+            connectionType: instance.connectionType
         )
 
         guard let provider: T = instantiate(
