@@ -123,16 +123,18 @@
      unrecoverable failure, and expose deterministic teardown points for tests.
 
 4. **Conversation authority and facets**
-   - Derive `conversationAuthority` from the descriptor (`.server` for
-     `.webSocket`, `.client` otherwise).
+   - Derive `conversationAuthority` from the descriptor (`.server` when
+     `providerKind == .serverBacked`, `.client` otherwise) so adapters can branch
+     without inspecting transport internals.
    - Introduce an optional `LlmConversationsFacet` with
-     `createConversation(id:title:)` / `deleteConversation(id:)` for server-led
-     providers. Client-led providers expose no-op facets so reducers can call the
-     same code regardless of authority.
+     `createConversation(id:title:)` / `deleteConversation(id:)` for
+     server-backed providers. Client-led providers expose no-op facets so
+     reducers can call the same code regardless of authority.
    - The facet only issues commands; promotion and deletion still funnel through
      `HistoryProvider` + `WorkflowStorageClient` once events arrive.
-   - Guarantee facet commands are idempotent so retries or reconnects do not
-     duplicate work.
+   - Queue conversation operations (`ConversationOp.create/delete`) for
+     server-backed providers to guarantee retries after reconnect. Commands must
+     remain idempotent so repeated sends or offline replays never duplicate work.
 
 5. **Transport adapters**
    - Implement `WebSocketConnection`, `RestConnection`, and `LocalExecutor`

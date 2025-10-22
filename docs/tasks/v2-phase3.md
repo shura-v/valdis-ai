@@ -44,13 +44,15 @@
 
 ## 4. Conversation authority + facet
 - [ ] Extend `ProviderDescriptor` with `conversationAuthority` (server when
-      `connectionType == .webSocket`, otherwise client).
+      `providerKind == .serverBacked`, otherwise client).
 - [ ] Introduce optional `LlmConversationsFacet` for providers that manage
       conversations remotely.
 - [ ] Implement real create/delete logic for server-backed providers; supply
-      no-op implementations elsewhere.
-- [ ] Ensure facet calls are idempotent so retries or reconnects do not duplicate
-      conversations; other connection types remain no-op.
+      no-op implementations elsewhere and keep routing inside a single
+      adapter-level `switch` on `providerKind`.
+- [ ] Ensure facet calls are idempotent so retries or reconnects do not
+      duplicate conversations and queue `ConversationOp` values for replay after
+      reconnect; other provider kinds remain no-op.
 
 ## 5. Transport adapters
 - [ ] Define `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
@@ -77,8 +79,9 @@
 - [ ] Capability protocols drive the session actors and expose typed event
       streams.
 - [ ] Conversation create/delete commands route through the facet for
-      `.webSocket` providers while client-led ones stay local.
-- [ ] Tests cover registry reference counting, CancelID reuse, facet idempotence,
-      standardised stream termination, and the `StorageKind` helper flow
+      `.serverBacked` providers while client-led ones stay local.
+- [ ] Tests cover registry reference counting, CancelID reuse, facet idempotence
+      (including queued replays), standardised stream termination, and the
+      `StorageKind` helper flow
       (progress propagation, idempotent local ensures, `.unsupportedCombination`
       coverage).

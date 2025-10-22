@@ -145,7 +145,7 @@ idempotent work.
   enum ConversationAuthority { case client, server }
   extension ProviderDescriptor {
       var conversationAuthority: ConversationAuthority {
-          connectionType == .webSocket ? .server : .client
+          kind == .serverBacked ? .server : .client
       }
   }
   ```
@@ -158,11 +158,17 @@ idempotent work.
   `WorkflowStorageClient` remain responsible for applying events. Factories hand
   reducers the correct facet implementation; reducers never downcast with
   `as?`. Facet calls must be idempotent so retries or reconnects remain safe.
-  The same adapter-level `switch` pattern applies here: we branch once on
-  `connectionType` when wiring the session to provider facades. `.webSocket`
-  descriptors resolve the real facet, whereas `.rest` / `.local` return a no-op
-  implementation. Adding a new connection mode forces the compiler to revisit
-  this switch, preventing silent fallthroughs.
+  The adapter-level `switch` now branches on `providerKind`: `.serverBacked`
+  descriptors resolve the real facet, whereas every other kind returns a
+  no-op implementation. This keeps the routing local to adapters while letting
+  the compiler enforce exhaustiveness when a new provider kind lands.
+
+- **Conversation operations queue** – Server-backed providers replay
+  conversation commands after reconnects. Each session keeps an idempotent
+  queue of `ConversationOp` values (`create` / `delete`) so offline work is
+  retried once connectivity returns. Client-led providers skip the queue and
+  apply operations locally, but they still surface the same events for reducers
+  because promotions always flow through `HistoryProvider`.
 
 - **Session policy injection** – Sessions are constructed with a `SessionPolicy`
   (timeouts, backoff, keep-alive) provided by the factory so features never
