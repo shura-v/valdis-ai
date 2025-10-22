@@ -162,6 +162,14 @@ status changes (`connected`/`disconnected`) and continues with domain payloads
 `cancelled`). Features remain oblivious to transport mechanics—they react to
 events and issue commands through their clients.
 
+> **Phase 1 status:** The new `v2` stack now ships `ServerBackedKind`,
+> `ServerBackedEnvelope`, `ServerBackedEvent`, and `ServerBackedSessionEvent`
+> alongside a resilient `ServerBackedCodec`. These types live under
+> `Valdis/Core/v2` and surface a typed `AsyncStream` via `V2LlmSessionClient` so
+> reducers can start experimenting without touching the legacy runtime. Unknown
+> `kind` values downgrade to `.unknown` while logging, ensuring forward
+> compatibility during the rollout.
+
 ### Storage model
 
 Servers record their own history when applicable. Clients persist local history
