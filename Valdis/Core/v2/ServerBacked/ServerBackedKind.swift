@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ServerBackedKind: Equatable, Sendable {
+enum ServerBackedKind: Equatable, Sendable {
     case error
     case providerModelListResponse
     case llmMessageCreated
@@ -10,7 +10,7 @@ public enum ServerBackedKind: Equatable, Sendable {
     case llmResponseCancelled
     case custom(String)
 
-    public init(rawValue: String) {
+    init(rawValue: String) {
         switch rawValue {
         case "error":
             self = .error
@@ -31,7 +31,7 @@ public enum ServerBackedKind: Equatable, Sendable {
         }
     }
 
-    public var rawValue: String {
+    var rawValue: String {
         switch self {
         case .error:
             return "error"
@@ -54,13 +54,13 @@ public enum ServerBackedKind: Equatable, Sendable {
 }
 
 extension ServerBackedKind: Codable {
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let rawValue = try container.decode(String.self)
         self = ServerBackedKind(rawValue: rawValue)
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(rawValue)
     }

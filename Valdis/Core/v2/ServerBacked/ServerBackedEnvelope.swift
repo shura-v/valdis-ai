@@ -1,10 +1,10 @@
 import Foundation
 
-public struct ServerBackedEnvelope: Equatable, Sendable {
-    public var kind: ServerBackedKind
-    public var payload: Data
+struct ServerBackedEnvelope: Equatable, Sendable {
+    var kind: ServerBackedKind
+    var payload: Data
 
-    public init(kind: ServerBackedKind, payload: Data) {
+    init(kind: ServerBackedKind, payload: Data) {
         self.kind = kind
         self.payload = payload
     }
@@ -16,7 +16,7 @@ extension ServerBackedEnvelope: Codable {
         case payload
     }
 
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.kind = try container.decode(ServerBackedKind.self, forKey: .kind)
 
@@ -25,7 +25,7 @@ extension ServerBackedEnvelope: Codable {
         self.payload = try jsonValue.encodedData()
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(kind, forKey: .kind)
 

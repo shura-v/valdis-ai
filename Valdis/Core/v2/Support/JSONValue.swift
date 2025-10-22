@@ -5,7 +5,7 @@ import Foundation
 /// A lightweight representation of arbitrary JSON values used by the server-backed codec.
 /// Keeping the type `Sendable` and `Equatable` lets async pipelines compare payloads in tests
 /// without downcasting to `Any`.
-public enum JSONValue: Equatable, Sendable {
+enum JSONValue: Equatable, Sendable {
     case object([String: JSONValue])
     case array([JSONValue])
     case string(String)
@@ -17,7 +17,7 @@ public enum JSONValue: Equatable, Sendable {
 // MARK: - Codable
 
 extension JSONValue: Codable {
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         if let container = try? decoder.container(keyedBy: DynamicCodingKey.self) {
             var result: [String: JSONValue] = [:]
             for key in container.allKeys {
@@ -55,7 +55,7 @@ extension JSONValue: Codable {
         }
     }
 
-    public func encode(to encoder: Encoder) throws {
+    func encode(to encoder: Encoder) throws {
         switch self {
         case let .object(dictionary):
             var container = encoder.container(keyedBy: DynamicCodingKey.self)
