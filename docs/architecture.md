@@ -157,7 +157,10 @@ setup flows distinguish between on-device providers, generic HTTP endpoints, and
 the server-backed WebSocket runner without introducing capability-specific
 conditionals. The enum keeps the vocabulary intentionally small (`onDevice`, `http`,
 `serverBacked`) so retry logic and UI affordances can branch on transport
-expectations while still sharing the same persistence surface.
+expectations while still sharing the same persistence surface. Runtime requests now
+propagate this data via `ProviderDescriptor.connectionType`, and the descriptor also
+exposes an optional `endpointScope` hint (`inApp` / `onDevice` / `remote`) so
+callers can surface UI affordances without hard-coding transport heuristics.
 
 Always refer to `docs/codestyle.md` when evolving reducers or dependency surfaces.
 
