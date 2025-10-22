@@ -93,7 +93,7 @@ final class ProviderInstance {
 }
 
 
-struct ProviderSnapshot: Identifiable, Equatable {
+struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var id: UUID
     var capability: Capability
     var kind: ProviderKind
