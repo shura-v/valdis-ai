@@ -17,7 +17,12 @@ final class ChatRootFeatureTests: XCTestCase {
         let closed = AsyncStream<Void>.makeStream()
         let events = AsyncStream<RealtimeEvent>.makeStream()
 
-        let store = TestStore(initialState: ChatRootFeature.State()) {
+        let store = TestStore(
+            initialState: ChatRootFeature.State(
+                list: .init(),
+                conversation: .init()
+            )
+        ) {
             ChatRootFeature()
         }
 
@@ -200,7 +205,7 @@ final class ChatRootFeatureTests: XCTestCase {
             try await withTaskCancellationHandler {
                 try await Task.never()
             } onCancel: {
-                await cancellation.increment()
+                Task { await cancellation.increment() }
             }
         }
 
@@ -211,7 +216,8 @@ final class ChatRootFeatureTests: XCTestCase {
 
         await Task.yield()
 
-        XCTAssertEqual(await cancellation.value(), 1)
+        let recorded = await cancellation.value()
+        XCTAssertEqual(recorded, 1)
         XCTAssertEqual(
             emittedEvents.compactMap { $0 as? ConversationListRequestEvent }.last?.request_id,
             secondRequest
@@ -220,3 +226,4 @@ final class ChatRootFeatureTests: XCTestCase {
         await store.finish()
     }
 }
+

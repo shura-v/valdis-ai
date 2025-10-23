@@ -72,7 +72,8 @@ final class SessionRegistryTests: XCTestCase {
         XCTAssertEqual(factoryCount, 1)
 
         await registry.release(key: key)
-        XCTAssertTrue(await recorder.isEmpty())
+        let isEmptyAfterFirstRelease = await recorder.isEmpty()
+        XCTAssertTrue(isEmptyAfterFirstRelease)
 
         let third = try await registry.acquire(key: key) {
             factoryCount += 1
@@ -124,12 +125,14 @@ final class SessionRegistryTests: XCTestCase {
 
         let (firstSession, secondSession) = try await (first, second)
         XCTAssertEqual(firstSession, secondSession)
-        XCTAssertEqual(await counter.value(), 1)
+        let counterValue = await counter.value()
+        XCTAssertEqual(counterValue, 1)
 
         await registry.release(key: key)
         await registry.release(key: key)
 
-        XCTAssertEqual(await recorder.snapshots(), [firstSession])
+        let teardownSnapshots = await recorder.snapshots()
+        XCTAssertEqual(teardownSnapshots, [firstSession])
     }
 
     func testTypeMismatchThrows() async throws {
@@ -194,7 +197,8 @@ final class SessionRegistryTests: XCTestCase {
         }
 
         try? await Task.sleep(nanoseconds: 10_000_000)
-        XCTAssertEqual(await recorder.snapshots(), [TestSession(id: 1)])
+        let snapshots = await recorder.snapshots()
+        XCTAssertEqual(snapshots, [TestSession(id: 1)])
     }
 }
 

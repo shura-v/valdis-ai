@@ -15,14 +15,14 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		BF2078FD2E2BC46300801105 /* PBXContainerItemProxy */ = {
+		BF2079072E2BC46300801105 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = BF2078E42E2BC46200801105 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = BF2078EB2E2BC46200801105;
 			remoteInfo = Valdis;
 		};
-		BF2079072E2BC46300801105 /* PBXContainerItemProxy */ = {
+		BFD43F7D2EAABB2A009EDA89 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = BF2078E42E2BC46200801105 /* Project object */;
 			proxyType = 1;
@@ -33,8 +33,9 @@
 
 /* Begin PBXFileReference section */
 		BF2078EC2E2BC46200801105 /* Valdis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Valdis.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		BF2078FC2E2BC46300801105 /* ValdisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF2079062E2BC46300801105 /* ValdisUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BF74F4382EAAB81C001655B7 /* ValdisTests.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; name = ValdisTests.xctestplan; path = ValdisTests/ValdisTests.xctestplan; sourceTree = "<group>"; };
+		BFD43F792EAABB2A009EDA89 /* ValdisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -56,11 +57,6 @@
 			path = Valdis;
 			sourceTree = "<group>";
 		};
-		BF2078FF2E2BC46300801105 /* ValdisTests */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = ValdisTests;
-			sourceTree = "<group>";
-		};
 		BF2079092E2BC46300801105 /* ValdisUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = ValdisUITests;
@@ -69,6 +65,11 @@
 		BF276D032E92112A004DEA37 /* docs */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = docs;
+			sourceTree = "<group>";
+		};
+		BFD43F7A2EAABB2A009EDA89 /* ValdisTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ValdisTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -84,12 +85,12 @@
 				BF3780B72E9399940048A84D /* MarkdownUI in Frameworks */,
 			);
 		};
-		BF2078F92E2BC46300801105 /* Frameworks */ = {
+		BF2079032E2BC46300801105 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
 			);
 		};
-		BF2079032E2BC46300801105 /* Frameworks */ = {
+		BFD43F762EAABB2A009EDA89 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
 			);
@@ -100,10 +101,11 @@
 		BF2078E32E2BC46200801105 = {
 			isa = PBXGroup;
 			children = (
+				BF74F4382EAAB81C001655B7 /* ValdisTests.xctestplan */,
 				BF276D032E92112A004DEA37 /* docs */,
 				BF2078EE2E2BC46200801105 /* Valdis */,
-				BF2078FF2E2BC46300801105 /* ValdisTests */,
 				BF2079092E2BC46300801105 /* ValdisUITests */,
+				BFD43F7A2EAABB2A009EDA89 /* ValdisTests */,
 				BF2078ED2E2BC46200801105 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -112,8 +114,8 @@
 			isa = PBXGroup;
 			children = (
 				BF2078EC2E2BC46200801105 /* Valdis.app */,
-				BF2078FC2E2BC46300801105 /* ValdisTests.xctest */,
 				BF2079062E2BC46300801105 /* ValdisUITests.xctest */,
+				BFD43F792EAABB2A009EDA89 /* ValdisTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -146,27 +148,6 @@
 			productReference = BF2078EC2E2BC46200801105 /* Valdis.app */;
 			productType = "com.apple.product-type.application";
 		};
-		BF2078FB2E2BC46300801105 /* ValdisTests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = BF2079132E2BC46300801105 /* Build configuration list for PBXNativeTarget "ValdisTests" */;
-			buildPhases = (
-				BF2078F82E2BC46300801105 /* Sources */,
-				BF2078F92E2BC46300801105 /* Frameworks */,
-				BF2078FA2E2BC46300801105 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				BF2078FE2E2BC46300801105 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				BF2078FF2E2BC46300801105 /* ValdisTests */,
-			);
-			name = ValdisTests;
-			productName = ValdisTests;
-			productReference = BF2078FC2E2BC46300801105 /* ValdisTests.xctest */;
-			productType = "com.apple.product-type.bundle.unit-test";
-		};
 		BF2079052E2BC46300801105 /* ValdisUITests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = BF2079162E2BC46300801105 /* Build configuration list for PBXNativeTarget "ValdisUITests" */;
@@ -188,6 +169,27 @@
 			productReference = BF2079062E2BC46300801105 /* ValdisUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		BFD43F782EAABB2A009EDA89 /* ValdisTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BFD43F7F2EAABB2A009EDA89 /* Build configuration list for PBXNativeTarget "ValdisTests" */;
+			buildPhases = (
+				BFD43F752EAABB2A009EDA89 /* Sources */,
+				BFD43F762EAABB2A009EDA89 /* Frameworks */,
+				BFD43F772EAABB2A009EDA89 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BFD43F7E2EAABB2A009EDA89 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				BFD43F7A2EAABB2A009EDA89 /* ValdisTests */,
+			);
+			name = ValdisTests;
+			productName = ValdisTests;
+			productReference = BFD43F792EAABB2A009EDA89 /* ValdisTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -195,18 +197,18 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 1640;
+				LastSwiftUpdateCheck = 2600;
 				LastUpgradeCheck = 2600;
 				TargetAttributes = {
 					BF2078EB2E2BC46200801105 = {
 						CreatedOnToolsVersion = 16.4;
 					};
-					BF2078FB2E2BC46300801105 = {
+					BF2079052E2BC46300801105 = {
 						CreatedOnToolsVersion = 16.4;
 						TestTargetID = BF2078EB2E2BC46200801105;
 					};
-					BF2079052E2BC46300801105 = {
-						CreatedOnToolsVersion = 16.4;
+					BFD43F782EAABB2A009EDA89 = {
+						CreatedOnToolsVersion = 26.0.1;
 						TestTargetID = BF2078EB2E2BC46200801105;
 					};
 				};
@@ -233,7 +235,7 @@
 			projectRoot = "";
 			targets = (
 				BF2078EB2E2BC46200801105 /* Valdis */,
-				BF2078FB2E2BC46300801105 /* ValdisTests */,
+				BFD43F782EAABB2A009EDA89 /* ValdisTests */,
 				BF2079052E2BC46300801105 /* ValdisUITests */,
 			);
 		};
@@ -245,12 +247,12 @@
 			files = (
 			);
 		};
-		BF2078FA2E2BC46300801105 /* Resources */ = {
+		BF2079042E2BC46300801105 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
 			);
 		};
-		BF2079042E2BC46300801105 /* Resources */ = {
+		BFD43F772EAABB2A009EDA89 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
 			);
@@ -263,12 +265,12 @@
 			files = (
 			);
 		};
-		BF2078F82E2BC46300801105 /* Sources */ = {
+		BF2079022E2BC46300801105 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
 			);
 		};
-		BF2079022E2BC46300801105 /* Sources */ = {
+		BFD43F752EAABB2A009EDA89 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			files = (
 			);
@@ -276,15 +278,15 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
-		BF2078FE2E2BC46300801105 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = BF2078EB2E2BC46200801105 /* Valdis */;
-			targetProxy = BF2078FD2E2BC46300801105 /* PBXContainerItemProxy */;
-		};
 		BF2079082E2BC46300801105 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = BF2078EB2E2BC46200801105 /* Valdis */;
 			targetProxy = BF2079072E2BC46300801105 /* PBXContainerItemProxy */;
+		};
+		BFD43F7E2EAABB2A009EDA89 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BF2078EB2E2BC46200801105 /* Valdis */;
+			targetProxy = BFD43F7D2EAABB2A009EDA89 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -326,11 +328,13 @@
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
+				ENABLE_CODE_COVERAGE = YES;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_GENERATE_TEST_COVERAGE_FILES = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_OPTIMIZATION_LEVEL = 0;
 				GCC_PREPROCESSOR_DEFINITIONS = (
@@ -390,10 +394,12 @@
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
+				ENABLE_CODE_COVERAGE = YES;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_GENERATE_TEST_COVERAGE_FILES = YES;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
 				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
@@ -421,8 +427,10 @@
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				ENABLE_APP_SANDBOX = NO;
+				ENABLE_CODE_COVERAGE = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
@@ -468,8 +476,10 @@
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
 				ENABLE_APP_SANDBOX = NO;
+				ENABLE_CODE_COVERAGE = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
+				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Valdis/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Valdis;
@@ -503,54 +513,6 @@
 			};
 			name = Release;
 		};
-		BF2079142E2BC46300801105 /* Debug configuration for PBXNativeTarget "ValdisTests" */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = C2C3NQGB9M;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
-				MACOSX_DEPLOYMENT_TARGET = 15.5;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shura.ValdisTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Valdis.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Valdis";
-				XROS_DEPLOYMENT_TARGET = 2.5;
-			};
-			name = Debug;
-		};
-		BF2079152E2BC46300801105 /* Release configuration for PBXNativeTarget "ValdisTests" */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = C2C3NQGB9M;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
-				MACOSX_DEPLOYMENT_TARGET = 15.5;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shura.ValdisTests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Valdis.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Valdis";
-				XROS_DEPLOYMENT_TARGET = 2.5;
-			};
-			name = Release;
-		};
 		BF2079172E2BC46300801105 /* Debug configuration for PBXNativeTarget "ValdisUITests" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -558,17 +520,24 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
+				ENABLE_CODE_COVERAGE = YES;
+				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
 				MACOSX_DEPLOYMENT_TARGET = 15.5;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shura.ValdisUITests;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.valdis.testui;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = app.valdis.testui;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=xros*]" = app.valdis.testui;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Valdis;
 				XROS_DEPLOYMENT_TARGET = 2.5;
 			};
@@ -581,19 +550,72 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C2C3NQGB9M;
+				ENABLE_CODE_COVERAGE = YES;
+				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.5;
 				MACOSX_DEPLOYMENT_TARGET = 15.5;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.shura.ValdisUITests;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=iphoneos*]" = app.valdis.testui;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = app.valdis.testui;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=xros*]" = app.valdis.testui;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
 				SDKROOT = auto;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Valdis;
 				XROS_DEPLOYMENT_TARGET = 2.5;
+			};
+			name = Release;
+		};
+		BFD43F802EAABB2A009EDA89 /* Debug configuration for PBXNativeTarget "ValdisTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = C2C3NQGB9M;
+				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.valdis.ValdisTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Valdis.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Valdis";
+			};
+			name = Debug;
+		};
+		BFD43F812EAABB2A009EDA89 /* Release configuration for PBXNativeTarget "ValdisTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = C2C3NQGB9M;
+				GCC_GENERATE_TEST_COVERAGE_FILES = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.valdis.ValdisTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Valdis.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Valdis";
 			};
 			name = Release;
 		};
@@ -616,19 +638,19 @@
 			);
 			defaultConfigurationName = Release;
 		};
-		BF2079132E2BC46300801105 /* Build configuration list for PBXNativeTarget "ValdisTests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				BF2079142E2BC46300801105 /* Debug configuration for PBXNativeTarget "ValdisTests" */,
-				BF2079152E2BC46300801105 /* Release configuration for PBXNativeTarget "ValdisTests" */,
-			);
-			defaultConfigurationName = Release;
-		};
 		BF2079162E2BC46300801105 /* Build configuration list for PBXNativeTarget "ValdisUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				BF2079172E2BC46300801105 /* Debug configuration for PBXNativeTarget "ValdisUITests" */,
 				BF2079182E2BC46300801105 /* Release configuration for PBXNativeTarget "ValdisUITests" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		BFD43F7F2EAABB2A009EDA89 /* Build configuration list for PBXNativeTarget "ValdisTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BFD43F802EAABB2A009EDA89 /* Debug configuration for PBXNativeTarget "ValdisTests" */,
+				BFD43F812EAABB2A009EDA89 /* Release configuration for PBXNativeTarget "ValdisTests" */,
 			);
 			defaultConfigurationName = Release;
 		};
