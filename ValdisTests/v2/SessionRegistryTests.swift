@@ -153,13 +153,47 @@ final class SessionRegistryTests: XCTestCase {
             XCTAssertEqual(
                 error,
                 .typeMismatch(
-                    expected: String(reflecting: TestSession.self),
-                    actual: String(reflecting: Int.self)
+                    expected: String(reflecting: Int.self),
+                    actual: String(reflecting: TestSession.self)
                 )
             )
         }
 
         await registry.release(key: key)
+    }
+
+    func testWithSessionReleasesEvenOnThrow() async throws {
+        enum SampleError: Error { case boom }
+
+        let registry = SessionRegistry()
+        let key = SessionKey(
+            capability: .llm,
+            providerID: UUID(),
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
+
+        let recorder = TeardownRecorder()
+
+        do {
+            _ = try await registry.withSession(
+                key: key,
+                create: {
+                    TestSession(id: 1)
+                },
+                onTeardown: { session in
+                    await recorder.record(session)
+                }
+            ) { (_: TestSession) async throws -> Int in
+                throw SampleError.boom
+            }
+            XCTFail("Expected error")
+        } catch let error as SampleError {
+            XCTAssertEqual(error, .boom)
+        }
+
+        try? await Task.sleep(nanoseconds: 10_000_000)
+        XCTAssertEqual(await recorder.snapshots(), [TestSession(id: 1)])
     }
 }
 
