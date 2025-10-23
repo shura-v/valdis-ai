@@ -16,13 +16,16 @@ final class SttSessionTests: XCTestCase {
         var iterator = events.makeAsyncIterator()
 
         await capability.send(.connected)
-        XCTAssertEqual(await iterator.next(), .connected)
+        let first = await iterator.next()
+        XCTAssertEqual(first, .connected)
 
         let failure = ServerBackedErrorEvent(message: "microphone unavailable")
         await capability.send(.error(failure))
 
-        XCTAssertEqual(await iterator.next(), .error(failure))
-        XCTAssertNil(await iterator.next())
+        let second = await iterator.next()
+        XCTAssertEqual(second, .error(failure))
+        let end = await iterator.next()
+        XCTAssertNil(end)
     }
 
     func testCommandsDelegateToCapability() async throws {
@@ -42,13 +45,18 @@ final class SttSessionTests: XCTestCase {
 
         try await session.endTranscribe(transcriptionID: transcription.transcriptionID)
 
-        XCTAssertEqual(await capability.listModelRequests, [listRequest])
-        XCTAssertEqual(await capability.startedRequests, [transcription])
-        XCTAssertEqual(await capability.endedTranscriptions, [transcription.transcriptionID])
+        let listReqs = capability.listModelRequests
+        XCTAssertEqual(listReqs, [listRequest])
+        let startedReqs = capability.startedRequests
+        XCTAssertEqual(startedReqs, [transcription])
+        let ended = capability.endedTranscriptions
+        XCTAssertEqual(ended, [transcription.transcriptionID])
     }
 }
 
-private actor TestSttCapability: SttCapability {
+private final class TestSttCapability: SttCapability {
+    var modelProvisioning: (any Valdis.ModelProvisioning)?
+
     private let stream: AsyncStream<SttSessionEvent>
     private let continuation: AsyncStream<SttSessionEvent>.Continuation
 
@@ -83,14 +91,14 @@ private actor TestSttCapability: SttCapability {
     }
 
     var listModelRequests: [SttModelListRequest] {
-        get async { storedListModelRequests }
+        storedListModelRequests
     }
 
     var startedRequests: [SttTranscriptionRequest] {
-        get async { storedStartRequests }
+        storedStartRequests
     }
 
     var endedTranscriptions: [UUID] {
-        get async { storedEndRequests }
+        storedEndRequests
     }
 }

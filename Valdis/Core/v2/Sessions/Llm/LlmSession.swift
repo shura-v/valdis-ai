@@ -1,4 +1,5 @@
 import Foundation
+import Logging
 
 actor LlmSession {
     private struct Subscriber {
@@ -13,6 +14,9 @@ actor LlmSession {
     private let descriptor: ProviderDescriptor
     private let capability: LlmCapability
     private let policy: SessionPolicy
+    private let conversationAuthority: ConversationAuthority
+    private let conversationsFacet: LlmConversationsFacet?
+    private let conversationQueue: ConversationOperationQueue?
 
     private var subscribers: [UUID: Subscriber] = [:]
     private var outcome: TerminationOutcome?
@@ -21,11 +25,38 @@ actor LlmSession {
     init(
         descriptor: ProviderDescriptor,
         capability: LlmCapability,
-        policy: SessionPolicy
+        policy: SessionPolicy,
+        clock: some Clock<Duration> = ContinuousClock(),
+        logger: Logger = Logger(label: "Sessions.LlmSession")
     ) {
         self.descriptor = descriptor
         self.capability = capability
         self.policy = policy
+        let authority = descriptor.conversationAuthority
+        conversationAuthority = authority
+        if authority.requiresQueueing {
+            if let facet = capability.conversationsFacet {
+                conversationsFacet = facet
+                conversationQueue = ConversationOperationQueue(
+                    retryPolicy: policy.retryPolicy,
+                    clock: clock,
+                    logger: logger
+                )
+            } else {
+                conversationsFacet = nil
+                conversationQueue = nil
+                logger.warning(
+                    "Server-backed provider missing conversations facet",
+                    metadata: [
+                        "providerKind": .string(descriptor.kind.rawValue),
+                        "baseURL": .string(descriptor.baseURL)
+                    ]
+                )
+            }
+        } else {
+            conversationsFacet = capability.conversationsFacet
+            conversationQueue = nil
+        }
         let sessionCapability = capability
         let task = Task<Void, Never> { [weak self, sessionCapability] in
             let stream = sessionCapability.events()
@@ -54,6 +85,35 @@ actor LlmSession {
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try Task.checkCancellation()
         try await capability.cancelResponse(cancellation)
+    }
+
+    func enqueueConversationOperation(_ operation: ConversationOp) async {
+        guard conversationAuthority.requiresQueueing, let queue = conversationQueue else { return }
+        await queue.enqueue(operation)
+    }
+
+    func pendingConversationOperations() async -> [ConversationOp] {
+        guard let queue = conversationQueue else { return [] }
+        return await queue.snapshot()
+    }
+
+    @discardableResult
+    func performServerBackedLifecycle(
+        attach: @escaping @Sendable () async throws -> Void,
+        hydrate: @escaping @Sendable () async throws -> Void
+    ) async throws -> ConversationQueueFlushResult? {
+        let attachClosure = attach
+        let hydrateClosure = hydrate
+        try await attachClosure()
+        try await hydrateClosure()
+
+        guard conversationAuthority.requiresQueueing,
+              let queue = conversationQueue,
+              let facet = conversationsFacet else {
+            return nil
+        }
+
+        return try await queue.flush(using: facet)
     }
 
     func events() -> AsyncStream<LlmSessionEvent> {

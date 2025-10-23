@@ -24,7 +24,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
                 return WorkflowLLMSession(
                     listModels: {
                         if call == 1 {
-                            try await withTaskCancellationHandler {
+                            return try await withTaskCancellationHandler {
                                 try await Task.sleep(nanoseconds: 1_000_000_000)
                                 XCTFail("First listModels call should be cancelled")
                                 return []

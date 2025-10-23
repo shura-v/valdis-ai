@@ -35,7 +35,7 @@
             parallelizable = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "BF2078FB2E2BC46300801105"
+               BlueprintIdentifier = "BFD43F782EAABB2A009EDA89"
                BuildableName = "ValdisTests.xctest"
                BlueprintName = "ValdisTests"
                ReferencedContainer = "container:Valdis.xcodeproj">

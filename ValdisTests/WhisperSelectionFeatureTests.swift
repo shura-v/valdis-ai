@@ -27,7 +27,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                 return WorkflowSTTSession(
                     loadModelSupport: {
                         if call == 1 {
-                            try await withTaskCancellationHandler {
+                            return try await withTaskCancellationHandler {
                                 try await Task.sleep(nanoseconds: 1_000_000_000)
                                 XCTFail("First loadModelSupport call should be cancelled")
                                 return support
