@@ -14,4 +14,28 @@ extension LlmCapabilityFactory {
             "No LLM capability registered for kind \(descriptor.kind.rawValue)"
         )
     }
+
+    static func legacyBridged(
+        providerFactory: @escaping @Sendable (ProviderDescriptor) throws -> any LLMProvider = ProviderFactory.makeLLM,
+        eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
+        dateProvider: @escaping @Sendable () -> Date = Date.init,
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init
+    ) -> Self {
+        Self { descriptor in
+            do {
+                let provider = try providerFactory(descriptor)
+                return LegacyLlmCapabilityAdapter(
+                    descriptor: descriptor,
+                    provider: provider,
+                    eventBufferLimit: eventBufferLimit,
+                    dateProvider: dateProvider,
+                    uuidProvider: uuidProvider
+                )
+            } catch {
+                throw ProviderError.capabilityUnavailable(
+                    "Failed to create legacy LLM provider for kind \(descriptor.kind.rawValue): \(error)"
+                )
+            }
+        }
+    }
 }
