@@ -20,21 +20,21 @@
       teardown on release, and CancelID reuse cancelling previous subscriptions.
 
 ## 2. Capability protocols
-- [ ] Define `LlmCapability`, `SttCapability`, and `TtsCapability` protocols under
+- [x] Define `LlmCapability`, `SttCapability`, and `TtsCapability` protocols under
       `Valdis/Core/v2/Capabilities/` with async APIs for model listing, inference,
       cancellation, and stream observation.
-- [ ] Include `StorageKind`-specific helpers (`downloadModel`,
+- [x] Include `StorageKind`-specific helpers (`downloadModel`,
       `ensureModelAvailable`, `pullModel`) so reducers interact with storage
       semantics instead of raw providers.
-- [ ] Ensure all exposed payloads leverage the typed v2 events and codec
+- [x] Ensure all exposed payloads leverage the typed v2 events and codec
       structures—no legacy DTOs.
-- [ ] Add a single adapter-level `switch` per capability that routes provisioning
+- [x] Add a single adapter-level `switch` per capability that routes provisioning
       by `StorageKind` and lifecycle logic by `ConnectionType`, throwing a typed
       `.unsupportedCombination` for unsupported permutations.
-- [ ] Keep capability protocols modular through optional “facets” such as
+- [x] Keep capability protocols modular through optional “facets” such as
       `ModelProvisioning` and `LlmConversationsFacet`, avoiding monolithic
       inheritance trees.
-- [ ] Guarantee every public payload/enum is `Sendable & Equatable`; reserve
+- [x] Guarantee every public payload/enum is `Sendable & Equatable`; reserve
       `@MainActor` for UI-facing helpers only.
 
 ## 3. Session actors

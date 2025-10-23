@@ -114,7 +114,8 @@
    - Ensure cancelling with the same `CancelID` tears down the previous
      subscription without leaking streams.
 
-2. **Design first-class capability interfaces**
+2. **Design first-class capability interfaces** (✅ implemented in
+   `Valdis/Core/v2/Capabilities`)
    - Define Swift protocols under `Valdis/Core/v2/...` for each capability
      (LLM, STT, TTS). They describe the full API surface we want—not the legacy
      ones—including typed requests, strongly typed event streams, and
@@ -128,7 +129,9 @@
      `ConnectionType`. Unknown permutations throw
      `.unsupportedCombination(StorageKind, ConnectionType)` so the compiler (and
      tests) enforce exhaustiveness. Log these errors at warn level so unsupported
-     combinations surface during QA.
+     combinations surface during QA. The shared `ModelProvisioningRouter`
+     provides this `switch`, records warn-level logs, and keeps the stream shape
+     consistent via `ProvisionEvent`.
    - Keep capability protocols modular via optional facets (`ModelProvisioning`,
      `LlmConversationsFacet`, etc.) resolved by factories instead of using
      downcasts in reducers.
