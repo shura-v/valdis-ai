@@ -2,15 +2,15 @@ import Foundation
 import Logging
 
 struct CapabilityConnectionRouter<Output> {
-    private let onDevice: (() throws -> Output)?
-    private let http: (() throws -> Output)?
-    private let serverBacked: (() throws -> Output)?
+    private let onDevice: (@Sendable () throws -> Output)?
+    private let http: (@Sendable () throws -> Output)?
+    private let serverBacked: (@Sendable () throws -> Output)?
     private let logUnsupportedCombination: @Sendable (StorageKind, ConnectionType) -> Void
 
     init(
-        onDevice: (() throws -> Output)? = nil,
-        http: (() throws -> Output)? = nil,
-        serverBacked: (() throws -> Output)? = nil,
+        onDevice: (@Sendable () throws -> Output)? = nil,
+        http: (@Sendable () throws -> Output)? = nil,
+        serverBacked: (@Sendable () throws -> Output)? = nil,
         logUnsupportedCombination: @escaping @Sendable (StorageKind, ConnectionType) -> Void = CapabilityConnectionRouter.defaultLog
     ) {
         self.onDevice = onDevice
@@ -42,6 +42,8 @@ struct CapabilityConnectionRouter<Output> {
         throw ProviderError.unsupportedCombination(storageKind, connectionType)
     }
 }
+
+extension CapabilityConnectionRouter: Sendable where Output: Sendable {}
 
 private extension CapabilityConnectionRouter {
     static func defaultLog(storageKind: StorageKind, connectionType: ConnectionType) {
