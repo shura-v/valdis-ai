@@ -1,0 +1,198 @@
+import Foundation
+
+final actor LegacyLlmCapabilityAdapter: LlmCapability {
+    private let descriptor: ProviderDescriptor
+    private let provider: any LLMProvider
+    private let dateProvider: @Sendable () -> Date
+    private let uuidProvider: @Sendable () -> UUID
+    private let eventBufferLimit: Int
+
+    private var continuation: AsyncStream<LlmSessionEvent>.Continuation?
+    private var responseTasks: [UUID: Task<Void, Never>] = [:]
+    private var conversationSequences: [UUID: Int] = [:]
+    private var hasEmittedConnected = false
+
+    init(
+        descriptor: ProviderDescriptor,
+        provider: any LLMProvider,
+        eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
+        dateProvider: @escaping @Sendable () -> Date = Date.init,
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init
+    ) {
+        self.descriptor = descriptor
+        self.provider = provider
+        self.eventBufferLimit = eventBufferLimit
+        self.dateProvider = dateProvider
+        self.uuidProvider = uuidProvider
+    }
+
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws {
+        try Task.checkCancellation()
+        let models = try await provider.listModels()
+        let response = ServerBackedProviderModelListResponseEvent(
+            requestID: request.requestID.uuidString,
+            models: models.map { ServerBackedProviderModelListResponseEvent.Model(id: $0) }
+        )
+        await emit(.providerModelListResponse(response))
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws {
+        try Task.checkCancellation()
+        guard responseTasks[request.responseID] == nil else {
+            throw ProviderError.operationFailed("Response already in flight for \(request.responseID)")
+        }
+
+        let stream = provider.startStreamingCompletion(
+            model: request.modelID,
+            promptParts: [request.prompt]
+        )
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.emit(
+                .responseCreated(
+                    ServerBackedLLMResponseCreatedEvent(
+                        conversationID: request.conversationID,
+                        responseID: request.responseID,
+                        createdAt: self.dateProvider(),
+                        model: request.modelID
+                    )
+                )
+            )
+
+            var accumulated = ""
+            var didComplete = false
+
+            do {
+                responseLoop: for try await chunk in stream {
+                    try Task.checkCancellation()
+                    switch chunk {
+                    case let .token(token):
+                        accumulated.append(token.textChunk)
+                    case .done:
+                        didComplete = true
+                        break responseLoop
+                    }
+                }
+
+                try Task.checkCancellation()
+
+                if Task.isCancelled {
+                    throw CancellationError()
+                }
+
+                if didComplete == false {
+                    didComplete = true
+                }
+
+                if didComplete {
+                    let now = self.dateProvider()
+                    let message = ServerBackedLLMMessageCreatedEvent(
+                        conversationID: request.conversationID,
+                        messageID: self.uuidProvider(),
+                        seq: self.nextSequence(for: request.conversationID),
+                        role: .assistant,
+                        text: accumulated,
+                        createdAt: now,
+                        updatedAt: now
+                    )
+                    await self.emit(.messageCreated(message))
+
+                    let completed = ServerBackedLLMResponseCompletedEvent(
+                        conversationID: request.conversationID,
+                        responseID: request.responseID,
+                        updatedAt: now
+                    )
+                    await self.emit(.responseCompleted(completed))
+                }
+            } catch is CancellationError {
+                let cancelled = ServerBackedLLMResponseCancelledEvent(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID,
+                    updatedAt: self.dateProvider()
+                )
+                await self.emit(.responseCancelled(cancelled))
+            } catch {
+                let failure = ServerBackedLLMResponseFailedEvent(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID,
+                    error: ServerBackedErrorEvent(
+                        message: error.localizedDescription,
+                        details: [
+                            "providerKind": self.descriptor.kind.rawValue,
+                            "connectionType": self.descriptor.connectionType.rawValue
+                        ]
+                    ),
+                    updatedAt: self.dateProvider()
+                )
+                await self.emit(.responseFailed(failure))
+            }
+
+            await self.finishResponse(responseID: request.responseID)
+        }
+
+        responseTasks[request.responseID] = task
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        try Task.checkCancellation()
+        guard let task = responseTasks[cancellation.responseID] else {
+            return
+        }
+        task.cancel()
+    }
+
+    func events() -> AsyncStream<LlmSessionEvent> {
+        continuation?.finish()
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: LlmSessionEvent.self,
+            bufferingPolicy: .bufferingOldest(eventBufferLimit)
+        )
+        self.continuation = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task<Void, Never> { [weak self] in
+                await self?.handleTermination()
+            }
+        }
+
+        if hasEmittedConnected == false {
+            continuation.yield(.connected)
+            hasEmittedConnected = true
+        }
+
+        return stream
+    }
+
+    func teardown() async {
+        continuation?.finish()
+        continuation = nil
+        await handleTermination()
+    }
+}
+
+private extension LegacyLlmCapabilityAdapter {
+    func emit(_ event: LlmSessionEvent) {
+        continuation?.yield(event)
+    }
+
+    func nextSequence(for conversationID: UUID) -> Int {
+        let next = conversationSequences[conversationID, default: -1] + 1
+        conversationSequences[conversationID] = next
+        return next
+    }
+
+    func finishResponse(responseID: UUID) {
+        responseTasks.removeValue(forKey: responseID)
+    }
+
+    func handleTermination() {
+        for task in responseTasks.values {
+            task.cancel()
+        }
+        responseTasks.removeAll()
+        continuation = nil
+        hasEmittedConnected = false
+    }
+}
