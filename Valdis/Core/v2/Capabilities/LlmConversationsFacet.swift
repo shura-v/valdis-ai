@@ -33,7 +33,7 @@ struct NoopConversationsFacet: LlmConversationsFacet {
     func createConversation(id: UUID, title: String?) async throws {
         logger.debug(
             "Ignoring createConversation for client-authority provider",
-            metadata: ["conversationId": "\(id)", "title": title ?? "<nil>"]
+            metadata: ["conversationId": "\(id)", "title": "\(title ?? "<nil>")"]
         )
     }
 
