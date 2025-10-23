@@ -30,6 +30,7 @@ final class ProviderInstance {
     var storageKindRaw: String = StorageKind.remote.rawValue
     var connectionTypeRaw: String = ConnectionType.http.rawValue
     var endpointScopeRaw: String = EndpointScope.unknown.rawValue
+    var authKindRaw: String = AuthKind.none.rawValue
     var label: String = ""
     var baseURL: String = ""          // "" = нет
     var keychainRef: String = ""      // "" = нет
@@ -54,10 +55,15 @@ final class ProviderInstance {
         set { endpointScopeRaw = newValue.rawValue }
     }
 
+    var authKind: AuthKind {
+        get { .init(rawValue: authKindRaw) ?? .none }
+        set { authKindRaw = newValue.rawValue }
+    }
+
     func touch() {
         updatedAt = .init()
     }
-    
+
     init() {}
     
     static func make(
@@ -66,6 +72,7 @@ final class ProviderInstance {
         storageKind: StorageKind,
         connectionType: ConnectionType = .http,
         endpointScope: EndpointScope = .unknown,
+        authKind: AuthKind? = nil,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
@@ -78,6 +85,7 @@ final class ProviderInstance {
         x.storageKind = storageKind
         x.connectionType = connectionType
         x.endpointScope = endpointScope
+        x.authKind = authKind ?? .none
         x.label = label
         x.baseURL = baseURL
         x.keychainRef = keychainRef.isEmpty ? Self.generateKeychainRef(for: providerKind) : keychainRef

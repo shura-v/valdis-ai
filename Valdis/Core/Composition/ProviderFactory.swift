@@ -21,12 +21,14 @@ struct ProviderFactory {
             if let credentials = descriptor.credentials, !credentials.isEmpty {
                 return try OllamaProvider(
                     baseURL: descriptor.baseURL,
-                    credentials: credentials
+                    credentials: credentials,
+                    authKind: descriptor.authKind
                 )
             }
             return try OllamaProvider(
                 baseURL: descriptor.baseURL,
-                keychainRef: descriptor.keychainRef
+                keychainRef: descriptor.keychainRef,
+                authKind: descriptor.authKind
             )
         case .serverBacked:
             return ServerBackedProvider(baseURL: descriptor.baseURL)
