@@ -117,8 +117,12 @@ idempotent work.
 - **Capability protocols** – `Valdis/Core/v2/Capabilities` now houses
   first-class protocols for every capability. `LlmCapability`, `SttCapability`,
   and `TtsCapability` expose async methods for model listing, inference, and
-  cancellation plus typed event streams (`AsyncStream<LlmSessionEvent>`, etc.).
-  Optional facets keep the API modular: providers advertise
+  lifecycle control plus typed event streams (`AsyncStream<LlmSessionEvent>`,
+  etc.). STT stays intentionally small for the WhisperKit-backed rollout: the
+  protocol surfaces `startTranscribe` / `endTranscribe` commands that are
+  idempotent and keyed by a client-generated transcription ID so adapters can
+  replay operations safely after reconnects without introducing large
+  request DTOs. Optional facets keep the API modular: providers advertise
   `modelProvisioning` (for install helpers) and `conversationsFacet` (for
   server-backed conversation control) without forcing reducers to downcast.
   Every request/response type lives next to its protocol, remains `Sendable`

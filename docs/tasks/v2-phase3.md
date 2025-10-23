@@ -22,7 +22,9 @@
 ## 2. Capability protocols
 - [x] Define `LlmCapability`, `SttCapability`, and `TtsCapability` protocols under
       `Valdis/Core/v2/Capabilities/` with async APIs for model listing, inference,
-      cancellation, and stream observation.
+      lifecycle control, and stream observation. STT keeps only
+      `startTranscribe` / `endTranscribe` commands (both idempotent) because the
+      WhisperKit-backed launch does not require richer request DTOs yet.
 - [x] Include `StorageKind`-specific helpers (`downloadModel`,
       `ensureModelAvailable`, `pullModel`) so reducers interact with storage
       semantics instead of raw providers.
