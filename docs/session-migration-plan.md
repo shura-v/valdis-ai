@@ -241,29 +241,16 @@
         with linear retry (`step = 0.2s`, cap `2s`, maximum five attempts`).
     - **Strategy matrix**
       - Document the supported combinations and align adapter behaviour with the
-        session queueing rules:
-        - `serverBacked × remote`
-          - Aggressive reconnect: immediately retry with a fixed ~`0.1s` delay
-            (no exponential backoff) until the policy surfaces failure.
-          - Heartbeats stay enabled. Drop the link after two consecutive missed
-            `pong`s and trigger the reconnect pipeline.
-          - Maintain a `ConversationOp` queue covering `create`/`delete`
-            commands that flushes after `attach → hydrate` complete.
-          - Hydration must always precede subscription when reattaching.
-        - `serverBacked × onDevice`
-          - Mirrors the remote rules but skips heartbeats because the transport
-            is loopback. Retry delays sit between `0.05s` and `0.1s` to avoid a
-            busy loop while still reconnecting eagerly.
-        - `http × (onDevice | remote)`
-          - No persistent connection: each command performs its own request.
-            Retries follow the shared linear policy (`0.2s`, `0.4s`, `0.6s`,
-            …) capped at `2s` with five total attempts.
-          - Skip the `ConversationOp` queue entirely; history stays local so no
-            hydrate step runs before requests fire.
-        - `onDevice × (inApp | onDevice)`
-          - Purely in-process execution: no reconnects, retries, or queueing at
-            the session layer. Propagate errors immediately and rely on local
-            state for history instead of hydrate.
+        session queueing rules. Use the matrix below when wiring transport
+        factories so the reconnect cadence, ping policy, and queue discipline
+        stay in sync across adapters.
+
+        | Storage / Provider | Connection type | Reconnect / Retry policy | Heartbeats | Queue / hydrate discipline | Notes |
+        | --- | --- | --- | --- | --- | --- |
+        | `serverBacked` | `remote` | Aggressive reconnect with fixed ~`0.1s` delay until the policy aborts. | Enabled; drop after two missed `pong`s then restart `attach → hydrate`. | Maintain a `ConversationOp` queue. Flush only after `attach → hydrate`; subscribe afterwards. | Use warn-level logs when retries exhaust. |
+        | `serverBacked` | `onDevice` | Same cadence as remote but clamp delays to `0.05s…0.1s` to avoid busy loops. | Disabled (loopback channel). | Same queue discipline as remote: `attach → hydrate → flush` before subscribe. | Treat failures as local process errors; still bubble immediately once retries end. |
+        | `http` | `onDevice`/`remote` | Stateless; each request retries linearly (`0.2s`, `0.4s`, `0.6s`, …) capped at `2s`, max five attempts. | Not applicable. | Skip the `ConversationOp` queue entirely; hydrate never runs. | Idempotency handled per request; surface retry exhaustion via provisioning `.failed`. |
+        | `onDevice` | `inApp`/`onDevice` | No reconnects or session-level retries. Execute once and surface errors directly. | Not applicable. | No queueing; history is purely local. | Fail fast; rely on caller-managed recovery. |
    - **WebSocketConnection**
      - Handshakes accept `{ url, headers, queryItems }`, perform the upgrade, and
        pipe frames through the shared `ServerBackedCodec`. Binary/text parsing
