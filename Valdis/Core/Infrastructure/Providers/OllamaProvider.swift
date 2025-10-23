@@ -6,7 +6,6 @@
 //
 
 import Foundation
-import Logging
 
 struct TagsResponse: Decodable {
     struct Tag: Decodable { let name: String }
@@ -15,9 +14,9 @@ struct TagsResponse: Decodable {
 
 final class OllamaProvider: LLMProvider {
     let baseURL: String
-    private let bearer: String?
     private let authKind: AuthKind
-    private let logger = Logger(label: "OllamaProvider")
+    private let keychainRef: String
+    private let inlineCredentials: String?
     private let workflowRunner: any InferenceWorkflowRunning
 
     init(
@@ -29,15 +28,11 @@ final class OllamaProvider: LLMProvider {
     ) throws {
         self.baseURL = baseURL
         self.authKind = authKind
+        self.keychainRef = keychainRef
         if authKind == .bearer {
-            if keychainRef.isEmpty {
-                self.bearer = HTTPAuth.normalizeBearer(credentials)
-            } else {
-                let token = try SecretRepo.shared.get(for: keychainRef)
-                self.bearer = HTTPAuth.normalizeBearer(token ?? "")
-            }
+            self.inlineCredentials = HTTPAuth.normalizeBearer(credentials)
         } else {
-            self.bearer = nil
+            self.inlineCredentials = nil
         }
         self.workflowRunner = workflowRunner
     }
@@ -47,7 +42,7 @@ final class OllamaProvider: LLMProvider {
         var req = URLRequest(url: url)
         req.timeoutInterval = 5
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        if authKind == .bearer, let header = HTTPAuth.bearerHeader(from: bearer) {
+        if let header = authorizationHeader() {
             req.setValue(header.value, forHTTPHeaderField: header.field)
         }
         return req
@@ -70,14 +65,19 @@ final class OllamaProvider: LLMProvider {
     func startStreamingCompletion(model: String, promptParts: [String]) -> AsyncThrowingStream<LLMStreamEvent, Error> {
         // Capture local copies of state and a local request builder to avoid capturing self in Task
         let _baseURL = self.baseURL
-        let _bearer = self.bearer
         let _authKind = self.authKind
+        let _keychainRef = self.keychainRef
+        let _inlineCredentials = self.inlineCredentials
         func _makeRequest(path: String) -> URLRequest? {
             guard let url = OllamaProvider.resolveURL(baseURL: _baseURL, path: path) else { return nil }
             var req = URLRequest(url: url)
             req.timeoutInterval = 5
             req.setValue("application/json", forHTTPHeaderField: "Accept")
-            if _authKind == .bearer, let header = HTTPAuth.bearerHeader(from: _bearer) {
+            if let header = OllamaProvider.authorizationHeader(
+                authKind: _authKind,
+                keychainRef: _keychainRef,
+                inlineCredentials: _inlineCredentials
+            ) {
                 req.setValue(header.value, forHTTPHeaderField: header.field)
             }
             return req
@@ -165,6 +165,37 @@ private extension OllamaProvider {
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         components?.percentEncodedQuery = String(query)
         return components?.url
+    }
+}
+
+private extension OllamaProvider {
+    func authorizationHeader() -> (field: String, value: String)? {
+        Self.authorizationHeader(
+            authKind: authKind,
+            keychainRef: keychainRef,
+            inlineCredentials: inlineCredentials
+        )
+    }
+
+    static func authorizationHeader(
+        authKind: AuthKind,
+        keychainRef: String,
+        inlineCredentials: String?
+    ) -> (field: String, value: String)? {
+        guard authKind == .bearer else { return nil }
+
+        if let header = HTTPAuth.bearerHeader(from: inlineCredentials) {
+            return header
+        }
+
+        guard keychainRef.isEmpty == false else { return nil }
+
+        do {
+            guard let stored = try SecretRepo.shared.get(for: keychainRef) else { return nil }
+            return HTTPAuth.bearerHeader(from: stored)
+        } catch {
+            return nil
+        }
     }
 }
 
