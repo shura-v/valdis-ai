@@ -24,7 +24,7 @@ final class LegacyLlmCapabilityAdapterTests: XCTestCase {
                 if Task.isCancelled { break }
             }
             return collected
-        }
+        } 
 
         try await capability.listModels(LlmModelListRequest(requestID: UUID()))
         await fulfillment(of: [expectation], timeout: 1.0)
