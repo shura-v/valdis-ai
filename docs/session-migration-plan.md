@@ -239,18 +239,41 @@
         for `AsyncStream`, `.serverBacked` reconnect delay of `0.1s`,
         `pingInterval = 30s`, `missedPings = 2`, and REST `requestTimeout = 10s`
         with linear retry (`step = 0.2s`, cap `2s`, maximum five attempts`).
-    - **Strategy matrix**
+   - **Strategy reference**
       - Document the supported combinations and align adapter behaviour with the
-        session queueing rules. Use the matrix below when wiring transport
-        factories so the reconnect cadence, ping policy, and queue discipline
+        session queueing rules. Use the breakdown below when wiring transport
+        factories so reconnect cadence, heartbeat policy, and queue discipline
         stay in sync across adapters.
-
-        | Storage / Provider | Connection type | Reconnect / Retry policy | Heartbeats | Queue / hydrate discipline | Notes |
-        | --- | --- | --- | --- | --- | --- |
-        | `serverBacked` | `remote` | Aggressive reconnect with fixed ~`0.1s` delay until the policy aborts. | Enabled; drop after two missed `pong`s then restart `attach → hydrate`. | Maintain a `ConversationOp` queue. Flush only after `attach → hydrate`; subscribe afterwards. | Use warn-level logs when retries exhaust. |
-        | `serverBacked` | `onDevice` | Same cadence as remote but clamp delays to `0.05s…0.1s` to avoid busy loops. | Disabled (loopback channel). | Same queue discipline as remote: `attach → hydrate → flush` before subscribe. | Treat failures as local process errors; still bubble immediately once retries end. |
-        | `http` | `onDevice`/`remote` | Stateless; each request retries linearly (`0.2s`, `0.4s`, `0.6s`, …) capped at `2s`, max five attempts. | Not applicable. | Skip the `ConversationOp` queue entirely; hydrate never runs. | Idempotency handled per request; surface retry exhaustion via provisioning `.failed`. |
-        | `onDevice` | `inApp`/`onDevice` | No reconnects or session-level retries. Execute once and surface errors directly. | Not applicable. | No queueing; history is purely local. | Fail fast; rely on caller-managed recovery. |
+      - `serverBacked × remote`
+        - Reconnect immediately with a fixed ~`0.1s` delay until
+          `SessionPolicy` aborts the pipeline (no exponential backoff).
+        - Enable `ping`/`pong` heartbeats. Two consecutive misses trigger an
+          immediate disconnect followed by `attach → hydrate` before live
+          subscription resumes.
+        - Maintain a `ConversationOp` queue. Flush only after the
+          `attach → hydrate` pipeline completes; subscribe afterwards.
+        - Emit warn-level logs when retries exhaust so QA can spot stuck
+          sessions.
+      - `serverBacked × onDevice`
+        - Use the same reconnect cadence but clamp delays to `0.05s…0.1s` to
+          avoid busy loops on loopback transports.
+        - Disable heartbeats (the channel is local), otherwise follow the same
+          queue discipline: `attach → hydrate → flush` and subscribe last.
+        - Treat failures as local process errors while still bubbling the final
+          error immediately once retries end.
+      - `http × (onDevice | remote)`
+        - No persistent connection exists. Perform retries per request with the
+          linear schedule (`0.2s`, `0.4s`, `0.6s`, …) capped at `2s` and a
+          maximum of five attempts.
+        - Heartbeats do not apply. Skip the `ConversationOp` queue entirely and
+          avoid hydrate—the history stays local to the caller.
+        - Let each request enforce idempotency. Surface retry exhaustion via a
+          provisioning `.failed` event.
+      - `onDevice × (inApp | onDevice)`
+        - Do not establish a transport session. Execute operations once without
+          reconnects or session-level retries.
+        - Heartbeats and queues never run; history is local and callers manage
+          recovery directly.
    - **WebSocketConnection**
      - Handshakes accept `{ url, headers, queryItems }`, perform the upgrade, and
        pipe frames through the shared `ServerBackedCodec`. Binary/text parsing
@@ -294,8 +317,9 @@
        log warn-level metadata (`storageKind`, `connectionType`, `capability`).
        Tests under `Transports` assert the error path so future additions cannot
        skip the logging requirement.
-     - Document the supported matrix inside the factory file via `///` comments
-       that reference the strategy table above. Keep the documentation and
+       - Document the supported matrix inside the factory file via `///`
+       comments that reference the strategy reference above. Keep the
+       documentation and
        regression tests in lock-step so drift is caught during provider rollout.
 
 6. **Legacy bridging deferred**
