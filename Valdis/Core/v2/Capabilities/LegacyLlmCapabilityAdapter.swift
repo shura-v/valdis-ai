@@ -26,8 +26,8 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
         self.uuidProvider = uuidProvider
     }
 
-    var modelProvisioning: ModelProvisioning? { nil }
-    var conversationsFacet: LlmConversationsFacet? { nil }
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
 
     func listModels(_ request: LlmModelListRequest) async throws {
         try Task.checkCancellation()
@@ -36,7 +36,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
             requestID: request.requestID.uuidString,
             models: models.map { ServerBackedProviderModelListResponseEvent.Model(id: $0) }
         )
-        await emit(.providerModelListResponse(response))
+        emit(.providerModelListResponse(response))
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws {
@@ -49,14 +49,17 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
             model: request.modelID,
             promptParts: [request.prompt]
         )
-        let task = Task<Void, Never> { [weak self] in
+        let descriptor = self.descriptor
+        let dateProvider = self.dateProvider
+        let uuidProvider = self.uuidProvider
+        let task = Task<Void, Never> { [weak self, descriptor, dateProvider, uuidProvider] in
             guard let self else { return }
             await self.emit(
                 .responseCreated(
                     ServerBackedLLMResponseCreatedEvent(
                         conversationID: request.conversationID,
                         responseID: request.responseID,
-                        createdAt: self.dateProvider(),
+                        createdAt: dateProvider(),
                         model: request.modelID
                     )
                 )
@@ -88,11 +91,12 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
                 }
 
                 if didComplete {
-                    let now = self.dateProvider()
+                    let now = dateProvider()
+                    let sequence = await self.nextSequence(for: request.conversationID)
                     let message = ServerBackedLLMMessageCreatedEvent(
                         conversationID: request.conversationID,
-                        messageID: self.uuidProvider(),
-                        seq: self.nextSequence(for: request.conversationID),
+                        messageID: uuidProvider(),
+                        seq: sequence,
                         role: .assistant,
                         text: accumulated,
                         createdAt: now,
@@ -111,7 +115,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
                 let cancelled = ServerBackedLLMResponseCancelledEvent(
                     conversationID: request.conversationID,
                     responseID: request.responseID,
-                    updatedAt: self.dateProvider()
+                    updatedAt: dateProvider()
                 )
                 await self.emit(.responseCancelled(cancelled))
             } catch {
@@ -121,11 +125,11 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
                     error: ServerBackedErrorEvent(
                         message: error.localizedDescription,
                         details: [
-                            "providerKind": self.descriptor.kind.rawValue,
-                            "connectionType": self.descriptor.connectionType.rawValue
+                            "providerKind": descriptor.kind.rawValue,
+                            "connectionType": descriptor.connectionType.rawValue
                         ]
                     ),
-                    updatedAt: self.dateProvider()
+                    updatedAt: dateProvider()
                 )
                 await self.emit(.responseFailed(failure))
             }
@@ -168,7 +172,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
     func teardown() async {
         continuation?.finish()
         continuation = nil
-        await handleTermination()
+        handleTermination()
     }
 }
 
