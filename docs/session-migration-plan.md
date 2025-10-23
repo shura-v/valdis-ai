@@ -156,7 +156,8 @@
      the capability protocols above. Each session asks a factory for the correct
      capability implementation given a `ProviderDescriptor`.
    - Encapsulate reconnection logic per `connectionType`:
-     - `webSocket`: persistent link with liveness pings and backoff.
+     - `webSocket`: persistent link with liveness pings and aggressive reconnect
+       (fixed `0.1s`, no exponential backoff or jitter).
      - `rest`: stateless requests with idempotent retries only.
      - `local`: immediate execution with process-scoped errors only.
    - Accept a `SessionPolicy` (timeouts, backoff, keep-alive) from the session
@@ -188,7 +189,7 @@
      - Introduce `LlmConversationsFacet` with `createConversation(id:title:)`
        and `deleteConversation(id:)`. Server-backed providers vend concrete
        implementations; client-led providers return a `NoopConversationsFacet`
-       that satisfies the protocol but emits warn-level logs when invoked.
+       that satisfies the protocol but emits debug-level logs when invoked.
        Ensure `createConversation(id:title:)` accepts a client-generated ID and
        that transports echo the same identifier in acknowledgements so offline
        replays remain safe.
@@ -200,7 +201,8 @@
       - Model queued work via `ConversationOp: Equatable & Sendable` with
         `.create(id:title:)` and `.delete(id:)`. Session actors host a FIFO queue
         guarded by `AsyncStream` back-pressure to replay pending operations
-        deterministically during reconnects.
+        deterministically during reconnects. The FIFO queue is in-memory only;
+        nothing persists to disk.
      - Ensure commands are idempotent: repeated `create`/`delete` attempts must
        not duplicate or orphan conversations. Cover this with actor tests that
        duplicate dispatches while simulating reconnection and transient errors.
@@ -223,8 +225,10 @@
         unified surface area consumed by all sessions:
         `send(_:) async throws`, `events() -> AsyncStream<ServerBackedSessionEvent>`,
         `cancel(id:)`, `provisioningEvents() -> AsyncStream<ProvisionEvent>`.
-        Default helpers (e.g. `send(json:)`) live in protocol extensions so
-        concrete transports stay focused on I/O.
+        `events()` exposes a hot shared stream bound to the live connection so
+        new subscribers gain a view over the same source rather than spinning up
+        parallel feeds. Default helpers (e.g. `send(json:)`) live in protocol
+        extensions so concrete transports stay focused on I/O.
       - Conformers must be `Sendable` and expose `@Sendable` callbacks. They
         receive a `Clock<Duration>` dependency for deterministic tests and
         respect the session `SessionPolicy` deadlines (timeouts, backoff, ping
@@ -379,8 +383,9 @@
      durable write.
 
 5. **Cover transport nuances**
-   - Pass `(sinceTimestamp, lastMessageID)` pairs to REST requests and websocket
-     handshakes.
+   - Pass `(sinceTimestamp, lastMessageID)` pairs to websocket handshakes and
+     server-backed REST requests. Ollama / client-owned REST integrations skip
+     hydration entirely.
    - Deduplicate inbound history by `(updatedAt, id)` before writing; local-only
      providers echo existing data without moving the cursor.
 
@@ -413,4 +418,8 @@
       `.unsupportedCombination` failure path.
 - [ ] Server-driven events echo the original client identifier and repeated
       deliveries remain safe.
+- [ ] Reconnect pipeline triggers on iOS/macOS wake, active scene, and network
+      satisfaction signals; order stays `attach → hydrate → flush`.
+- [ ] WebSocket heartbeat treats two missed pongs as fatal: disconnect and
+      immediately restart the reconnect pipeline.
 
