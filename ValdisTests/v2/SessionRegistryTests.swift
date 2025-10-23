@@ -6,6 +6,7 @@ final class SessionRegistryTests: XCTestCase {
     func testSessionKeyHashAndEquality() {
         let providerID = UUID()
         let descriptor = ProviderDescriptor(
+            id: providerID,
             kind: .serverBacked,
             baseURL: "https://example.com",
             connectionType: .serverBacked

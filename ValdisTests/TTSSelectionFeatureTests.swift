@@ -6,7 +6,7 @@ import XCTest
 final class TTSSelectionFeatureTests: XCTestCase {
     func testRefreshVoicesCancelsInFlightRequest() async throws {
         let instanceId = UUID()
-        let provider = ProviderDescriptor(kind: .apple)
+        let provider = ProviderDescriptor(id: instanceId, kind: .apple)
         let callCounter = CallCounter()
         let cancellationRecorder = CancellationRecorder()
 

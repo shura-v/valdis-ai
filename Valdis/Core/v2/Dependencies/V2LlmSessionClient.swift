@@ -49,7 +49,7 @@ private struct V2LlmSessionClientLiveContext {
             let task = Task<Void, Never> {
                 let key = SessionKey(
                     capability: .llm,
-                    providerID: nil,
+                    providerID: descriptor.id,
                     descriptor: descriptor
                 )
 

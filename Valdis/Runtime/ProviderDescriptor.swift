@@ -8,6 +8,7 @@
 import Foundation
 
 struct ProviderDescriptor: Equatable, Sendable {
+    var id: UUID
     var kind: ProviderKind
     var baseURL: String
     var keychainRef: String
@@ -16,6 +17,7 @@ struct ProviderDescriptor: Equatable, Sendable {
     var endpointScope: EndpointScope?
 
     init(
+        id: UUID,
         kind: ProviderKind,
         baseURL: String = "",
         keychainRef: String = "",
@@ -23,6 +25,7 @@ struct ProviderDescriptor: Equatable, Sendable {
         connectionType: ConnectionType = .http,
         endpointScope: EndpointScope? = nil
     ) {
+        self.id = id
         self.kind = kind
         self.baseURL = baseURL
         self.keychainRef = keychainRef
@@ -35,6 +38,7 @@ struct ProviderDescriptor: Equatable, Sendable {
 extension ProviderDescriptor {
     init(provider: ProviderInstance) {
         self.init(
+            id: provider.id,
             kind: provider.providerKind,
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef,
