@@ -104,7 +104,7 @@
 > 3. Bring up `LlmSession` with `AsyncStream<LlmSessionEvent>` honouring the
 >    termination contract above.
 
-1. **Session registry prototype**
+1. **Session registry prototype** (✅ implemented in `Valdis/Core/v2/Sessions/SessionRegistry.swift`)
    - Build `SessionRegistry` actor keyed by
      `(capability, providerID, baseURL, connectionType)`.
    - Maintain reference counts and perform teardown once the last subscriber
