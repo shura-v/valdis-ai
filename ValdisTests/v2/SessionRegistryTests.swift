@@ -96,6 +96,41 @@ final class SessionRegistryTests: XCTestCase {
         XCTAssertEqual(factoryCount, 2)
     }
 
+    func testConcurrentAcquireSharesCreationTask() async throws {
+        let registry = SessionRegistry()
+        let key = SessionKey(
+            capability: .llm,
+            providerID: UUID(),
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
+
+        let recorder = TeardownRecorder()
+        let counter = Counter()
+
+        async let first: TestSession = registry.acquire(key: key) {
+            await counter.increment()
+            try await Task.sleep(nanoseconds: 50_000_000)
+            return TestSession(id: 1)
+        } onTeardown: { session in
+            await recorder.record(session)
+        }
+
+        async let second: TestSession = registry.acquire(key: key) {
+            await counter.increment()
+            return TestSession(id: 2)
+        }
+
+        let (firstSession, secondSession) = try await (first, second)
+        XCTAssertEqual(firstSession, secondSession)
+        XCTAssertEqual(await counter.value(), 1)
+
+        await registry.release(key: key)
+        await registry.release(key: key)
+
+        XCTAssertEqual(await recorder.snapshots(), [firstSession])
+    }
+
     func testTypeMismatchThrows() async throws {
         let registry = SessionRegistry()
         let key = SessionKey(
@@ -144,6 +179,18 @@ private actor TeardownRecorder {
     }
 
     func snapshots() -> [TestSession] {
+        storage
+    }
+}
+
+private actor Counter {
+    private var storage = 0
+
+    func increment() {
+        storage += 1
+    }
+
+    func value() -> Int {
         storage
     }
 }
