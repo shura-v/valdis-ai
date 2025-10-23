@@ -58,22 +58,21 @@ actor LlmSession {
 
     func events() -> AsyncStream<LlmSessionEvent> {
         let identifier = UUID()
-        return AsyncStream(
-            LlmSessionEvent.self,
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: LlmSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
-        ) { continuation in
-            continuation.onTermination = { [weak self] _ in
-                _ = Task<Void, Never> { [weak self, identifier] in
-                    guard let self else { return }
-                    await self.removeSubscriber(id: identifier)
-                }
-            }
+        )
 
+        continuation.onTermination = { [weak self] _ in
             _ = Task<Void, Never> { [weak self, identifier] in
                 guard let self else { return }
-                await self.addSubscriber(id: identifier, continuation: continuation)
+                await self.removeSubscriber(id: identifier)
             }
         }
+
+        // Register synchronously on the actor to avoid losing early events
+        self.addSubscriber(id: identifier, continuation: continuation)
+        return stream
     }
 
     func teardown() async {
@@ -113,7 +112,7 @@ private extension LlmSession {
     func addSubscriber(
         id: UUID,
         continuation: AsyncStream<LlmSessionEvent>.Continuation
-    ) async {
+    ) {
         if let outcome {
             replayTermination(outcome, to: continuation)
             return
