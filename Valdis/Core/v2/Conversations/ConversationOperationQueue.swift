@@ -83,7 +83,12 @@ actor ConversationOperationQueue {
 
                     let delay = delay(forRetryAttempt: attempt)
                     if delay > .zero {
-                        try await sleep(delay)
+                        do {
+                            try await sleep(delay)
+                        } catch is CancellationError {
+                            operations.insert(operation, at: 0)
+                            throw CancellationError()
+                        }
                     }
                 }
             }
