@@ -39,6 +39,7 @@ final class Storage: ObservableObject, @unchecked Sendable {
 
     private func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
         let descriptor = ProviderDescriptor(
+            id: instance.id,
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,

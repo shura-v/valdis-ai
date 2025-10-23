@@ -98,6 +98,7 @@ struct OllamaSetupFeature {
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
                 do {
                     var descriptor = ProviderDescriptor(
+                        id: instanceId,
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
                         keychainRef: payload.keychainRef,
@@ -191,6 +192,7 @@ struct OllamaSetupFeature {
                 await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
                 do {
                     var descriptor = ProviderDescriptor(
+                        id: instanceId,
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
                         keychainRef: keychainRef,
