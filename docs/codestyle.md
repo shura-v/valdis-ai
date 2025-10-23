@@ -1,6 +1,6 @@
 # Code Style
 
-This Markdown file is the canonical source of our style guidance. Keep `docs/CodeStyle.yaml` aligned only if automation requires it, but prefer editing this document first.
+This Markdown file is the canonical source of our style guidance. Keep `docs/codestyle.md` aligned only if automation requires it, but prefer editing this document first.
 
 ## Language standards
 
