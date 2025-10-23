@@ -28,7 +28,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
-    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { NoopConversationsFacet() }
 
     nonisolated func listModels(_ request: LlmModelListRequest) async throws {
         try await performListModels(request)
