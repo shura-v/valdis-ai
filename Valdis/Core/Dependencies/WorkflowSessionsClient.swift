@@ -161,6 +161,7 @@ private actor WorkflowSessionResolver {
             var overrideDescriptor = descriptor
             overrideDescriptor.keychainRef = ""
             overrideDescriptor.credentials = override
+            overrideDescriptor.authKind = .bearer
 
             guard let session = await sessionFactory.get(
                 LLMProvider.self,
@@ -197,6 +198,9 @@ private actor WorkflowSessionResolver {
         var fallbackDescriptor = descriptor
         fallbackDescriptor.keychainRef = ""
         fallbackDescriptor.credentials = descriptor.credentials ?? ""
+        if fallbackDescriptor.credentials?.isEmpty == false {
+            fallbackDescriptor.authKind = .bearer
+        }
 
         guard let session = await sessionFactory.get(
             LLMProvider.self,

@@ -269,7 +269,8 @@ extension CapabilitySetupView {
                         providerKind: provider.providerKind,
                         baseURL: provider.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL,
                         keychainRef: provider.keychainRef,
-                        hasStoredSecret: hasSecret
+                        hasStoredSecret: hasSecret,
+                        authKind: provider.authKind
                     )
                 )
 

@@ -52,7 +52,8 @@ actor ProviderInstanceRepo {
         keychainRef: String = "",
         secret: String = "",
         secretSynchronizable: Bool = false,
-        isDeviceBound: Bool = false
+        isDeviceBound: Bool = false,
+        authKind: AuthKind? = nil
     ) -> UUID {
         let inst = ProviderInstance.make(
             capability: capability,
@@ -60,6 +61,7 @@ actor ProviderInstanceRepo {
             storageKind: storageKind,
             connectionType: connectionType,
             endpointScope: endpointScope,
+            authKind: authKind,
             label: label,
             baseURL: baseURL,
             keychainRef: keychainRef,
@@ -92,7 +94,8 @@ actor ProviderInstanceRepo {
             connectionType: instance.connectionType,
             endpointScope: instance.endpointScope,
             baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef
+            keychainRef: instance.keychainRef,
+            authKind: instance.authKind
         )
     }
 
@@ -113,6 +116,7 @@ actor ProviderInstanceRepo {
         storageKind: StorageKind? = nil,
         connectionType: ConnectionType? = nil,
         endpointScope: EndpointScope? = nil,
+        authKind: AuthKind? = nil,
         secret: String? = nil,
         secretSynchronizable: Bool? = nil
     ) -> UUID? {
@@ -130,10 +134,16 @@ actor ProviderInstanceRepo {
                     _ = try? SecretRepo.shared.delete(for: inst.keychainRef)
                     inst.keychainRef = ""
                 }
+                if authKind == nil { inst.authKind = .none }
             } else {
                 inst.assignKeychainRefIfNeeded()
                 _ = try? SecretRepo.shared.set(s, for: inst.keychainRef)
+                if authKind == nil { inst.authKind = .bearer }
             }
+        }
+
+        if let kind = authKind {
+            inst.authKind = kind
         }
 
         inst.touch()
@@ -151,4 +161,5 @@ struct ProviderInstanceSnapshot: Equatable, Sendable {
     var endpointScope: EndpointScope
     var baseURL: String
     var keychainRef: String
+    var authKind: AuthKind
 }

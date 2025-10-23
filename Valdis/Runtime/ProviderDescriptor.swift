@@ -15,6 +15,16 @@ struct ProviderDescriptor: Equatable, Sendable {
     var credentials: String?
     var connectionType: ConnectionType
     var endpointScope: EndpointScope?
+    var authKind: AuthKind
+    var authCredentials: AuthCredentials {
+        if let credentials, credentials.isEmpty == false {
+            return .bearerInline(token: credentials)
+        }
+        if keychainRef.isEmpty == false {
+            return .bearerKeychain(ref: keychainRef)
+        }
+        return .none
+    }
 
     init(
         id: UUID,
@@ -23,7 +33,8 @@ struct ProviderDescriptor: Equatable, Sendable {
         keychainRef: String = "",
         credentials: String? = nil,
         connectionType: ConnectionType = .http,
-        endpointScope: EndpointScope? = nil
+        endpointScope: EndpointScope? = nil,
+        authKind: AuthKind = .none
     ) {
         self.id = id
         self.kind = kind
@@ -32,6 +43,7 @@ struct ProviderDescriptor: Equatable, Sendable {
         self.credentials = credentials
         self.connectionType = connectionType
         self.endpointScope = endpointScope
+        self.authKind = authKind
     }
 }
 
@@ -44,7 +56,8 @@ extension ProviderDescriptor {
             keychainRef: provider.keychainRef,
             credentials: nil,
             connectionType: provider.connectionType,
-            endpointScope: provider.endpointScope
+            endpointScope: provider.endpointScope,
+            authKind: provider.authKind
         )
     }
 

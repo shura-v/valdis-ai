@@ -31,14 +31,14 @@ struct NoopConversationsFacet: LlmConversationsFacet {
     }
 
     func createConversation(id: UUID, title: String?) async throws {
-        logger.warning(
+        logger.debug(
             "Ignoring createConversation for client-authority provider",
             metadata: ["conversationId": "\(id)", "title": title ?? "<nil>"]
         )
     }
 
     func deleteConversation(id: UUID) async throws {
-        logger.warning(
+        logger.debug(
             "Ignoring deleteConversation for client-authority provider",
             metadata: ["conversationId": "\(id)"]
         )
