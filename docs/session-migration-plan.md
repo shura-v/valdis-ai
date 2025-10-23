@@ -24,7 +24,7 @@
   decoupled while we iterate.
 - **ID semantics (client-generated)**
   - Conversations, messages, and temp entities always originate from
-    client-generated identifiers (`UUIDv7`/`ULID`).
+    client-generated identifiers owned and assigned by the app.
   - Servers validate and echo identifiers without ever re-keying records.
   - Commands and events are idempotent by identifier; repeated delivery must be
     safe.
@@ -231,7 +231,7 @@
 
 2. **@Query rendering guide**
    - Document the merge flow in `docs/architecture.md`: run two `@Query`
-     requests (durable + temp), deduplicate by ULID/UUIDv7, and sort by
+    requests (durable + temp), deduplicate by the client-supplied identifier, and sort by
      `(createdAt, id)` before rendering.
 
 ## Phase 4b — History synchronisation hookup

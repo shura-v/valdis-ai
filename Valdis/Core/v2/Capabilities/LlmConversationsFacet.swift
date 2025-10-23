@@ -10,8 +10,8 @@ protocol LlmConversationsFacet: Sendable {
     /// Creates a conversation using the client-generated identifier and optional title.
     ///
     /// - Parameters:
-    ///   - id: Client-generated conversation identifier (`UUIDv7`/`ULID`). The server must echo
-    ///     the same identifier verbatim in its acknowledgement and follow-up events.
+    ///   - id: Client-generated conversation identifier. The server must echo the same identifier
+    ///     verbatim in its acknowledgement and follow-up events.
     ///   - title: Optional display title supplied by the client.
     ///
     /// - Important: Message creation must reuse the client-provided `message.id`. Server-generated

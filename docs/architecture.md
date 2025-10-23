@@ -322,7 +322,7 @@ runs locally (`local`), over `rest`, or via the `webSocket` transport.
 - Use `TempConversation` and `TempMessage` in a local, non-iCloud SwiftData
   configuration that never syncs to iCloud (exclude it from backups if
   necessary).
-- Generate client-side identifiers (`UUIDv7`/`ULID`) for every temp record.
+- Generate client-side identifiers for every temp record.
   `TempConversation.id == Conversation.id` and `TempMessage.id == Message.id` so
   promotion keeps the identifier stable.
 - Create `TempConversation` as soon as a new conversation starts and
@@ -421,7 +421,7 @@ follow their own flows and do not rely on this optimistic layer.
 ### Implementation checklist
 
 - Add `TempConversation` and `TempMessage` to the local SwiftData configuration.
-- Generate client-side IDs (`UUIDv7`/`ULID`) when creating temp records.
+- Generate client-side IDs when creating temp records.
 - Implement a promotion effect that writes the durable model with the same ID
   and deletes the temp in one call through `WorkflowStorageClient`.
 - Render conversations and messages by merging durable and temp query results in
@@ -458,7 +458,7 @@ fits directly into the parallel session stack and its `v2` namespace:
   letting clients treat all deliveries as idempotent upserts that preserve
   `createdAt` and keep `seq` tied to message role (`0` user, `1` assistant).
 - **Temp bridge** – `TempConversation` / `TempMessage` remain the optimistic
-  layer. IDs are generated on the client (`UUIDv7`/`ULID`) and reused when
+  layer. IDs are generated on the client and reused when
   promoting so `@Query` merges deduplicate by ID without UI flicker.
 - **Transport nuances** – `ServerBackedHistoryProvider` passes the cursor pair
   to REST queries and websocket handshakes, deduplicating responses by
