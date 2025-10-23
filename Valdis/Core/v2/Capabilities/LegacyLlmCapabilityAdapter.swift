@@ -45,7 +45,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
         AsyncStream(
             bufferingPolicy: .bufferingOldest(eventBufferLimit)
         ) { continuation in
-            Task<Void, Never> { [weak self, continuation] @Sendable in
+            Task<Void, Never> { [weak self, continuation] in
                 await self?.install(continuation: continuation)
             }
         }
@@ -80,7 +80,7 @@ private extension LegacyLlmCapabilityAdapter {
         let descriptor = self.descriptor
         let dateProvider = self.dateProvider
         let uuidProvider = self.uuidProvider
-        let task = Task<Void, Never> { [weak self, descriptor, dateProvider, uuidProvider, request] @Sendable in
+        let task = Task<Void, Never> { [weak self, descriptor, dateProvider, uuidProvider, request] in
             guard let self else { return }
             await self.emit(
                 .responseCreated(
@@ -180,7 +180,7 @@ private extension LegacyLlmCapabilityAdapter {
         self.continuation?.finish()
         self.continuation = continuation
         continuation.onTermination = { [weak self] _ in
-            Task<Void, Never> { [weak self] @Sendable in
+            Task<Void, Never> { [weak self] in
                 await self?.handleTermination()
             }
         }
