@@ -30,6 +30,7 @@ struct ProviderSessionContext: Sendable {
     let providerKind: ProviderKind
     let baseURL: String
     let keychainRef: String
+    let authKind: AuthKind
     let instanceId: UUID?
     let selection: RoleSelectionRecord?
 }
@@ -124,7 +125,9 @@ actor SessionFactory {
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,
             credentials: nil,
-            connectionType: instance.connectionType
+            connectionType: instance.connectionType,
+            endpointScope: instance.endpointScope,
+            authKind: instance.authKind
         )
 
         guard let provider: T = instantiate(
@@ -139,6 +142,7 @@ actor SessionFactory {
             providerKind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,
+            authKind: instance.authKind,
             instanceId: instance.id,
             selection: selection
         )
@@ -169,6 +173,7 @@ actor SessionFactory {
             providerKind: descriptor.kind,
             baseURL: descriptor.baseURL,
             keychainRef: descriptor.keychainRef,
+            authKind: descriptor.authKind,
             instanceId: nil,
             selection: nil
         )
