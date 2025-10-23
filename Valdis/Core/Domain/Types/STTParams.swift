@@ -6,7 +6,7 @@
 //
 import Foundation
 
-struct STTParams: Codable, Equatable {
+struct STTParams: Codable, Equatable, Sendable {
     // Empty for now
 }
 

@@ -73,7 +73,7 @@ final class AppleTTSProvider: TTSProvider {
         let utt = AVSpeechUtterance(string: text)
 
         if let p = params {
-            if let id = p.voiceId, let v = AVSpeechSynthesisVoice(identifier: id) {
+            if let id = p.voiceID, let v = AVSpeechSynthesisVoice(identifier: id) {
                 utt.voice = v
             }
             if let r = p.rate    { utt.rate = max(0.0, min(r, 1.0)) * AVSpeechUtteranceDefaultSpeechRate }

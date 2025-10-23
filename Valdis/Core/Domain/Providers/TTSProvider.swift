@@ -12,7 +12,7 @@ public struct TTSVoice: Codable, Hashable, Sendable {
 }
 
 public struct TTSSpeakParams: Codable, Sendable {
-    public var voiceId: String? = nil
+    public var voiceID: String? = nil
     public var rate: Float? = nil      // 0.0...1.0 (будет нормализовано)
     public var pitch: Float? = nil     // ~0.5...2.0 (будет нормализовано)
     public var volume: Float? = nil    // 0.0...1.0 (будет нормализовано)

@@ -57,6 +57,7 @@ actor MessageRepo {
             existing.createdAt = value.createdAt
             existing.updatedAt = value.updatedAt
             existing.conversationId = value.conversationId
+            existing.isDeleted = value.isDeleted
             if existing.seq == 0 {
                 try assignSequenceIfNeeded(existing)
             }
@@ -70,7 +71,7 @@ actor MessageRepo {
 
     func orderedMessages(conversationId: UUID) async throws -> [MessageSnapshot] {
         let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId }
+            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false }
         )
         var records = try modelContext.fetch(fetch)
         if records.contains(where: { $0.seq == 0 }) {
@@ -88,7 +89,7 @@ actor MessageRepo {
 
     func latestMessages(conversationId: UUID, limit: Int) async throws -> [MessageSnapshot] {
         var fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId },
+            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
             sortBy: [
                 SortDescriptor(\.seq, order: .reverse),
                 SortDescriptor(\.id, order: .reverse)
@@ -108,7 +109,11 @@ actor MessageRepo {
     func latestAssistant(conversationId: UUID) async throws -> MessageSnapshot? {
         let assistantRaw = MessageRole.assistant.rawValue
         let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId && $0.roleRaw == assistantRaw },
+            predicate: #Predicate {
+                $0.conversationId == conversationId &&
+                    $0.roleRaw == assistantRaw &&
+                    $0.isDeleted == false
+            },
             sortBy: [
                 SortDescriptor(\.seq, order: .reverse),
                 SortDescriptor(\.id, order: .reverse)
@@ -131,7 +136,7 @@ actor MessageRepo {
         excluding pendingMessageIds: Set<UUID>
     ) async throws -> Int? {
         let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId },
+            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
             sortBy: [
                 SortDescriptor(\.seq, order: .reverse),
                 SortDescriptor(\.createdAt, order: .reverse),
@@ -192,7 +197,7 @@ actor MessageRepo {
 
     private func assignSequences(conversationId: UUID) throws -> [Message] {
         let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId },
+            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
             sortBy: [
                 SortDescriptor(\.createdAt, order: .forward),
                 SortDescriptor(\.id, order: .forward)
@@ -236,6 +241,7 @@ actor MessageRepo {
             id: dto.id,
             conversationId: dto.conversation_id,
             seq: dto.seq,
+            isDeleted: dto.is_deleted,
             role: dto.role,
             text: dto.text,
             createdAt: dto.created_at,
@@ -263,6 +269,9 @@ actor MessageRepo {
         }
         if message.updatedAt != dto.updated_at {
             message.updatedAt = dto.updated_at
+        }
+        if message.isDeleted != dto.is_deleted {
+            message.isDeleted = dto.is_deleted
         }
     }
 }

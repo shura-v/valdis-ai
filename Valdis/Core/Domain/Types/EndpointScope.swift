@@ -6,6 +6,8 @@
 //
 
 public enum EndpointScope: String, Codable, Hashable, Sendable, CaseIterable {
+    /// Fallback value when the precise scope is not yet known.
+    case unknown
     /// Endpoint lives entirely within the current application process (e.g. embedded runtimes).
     case inApp
     /// Endpoint executes on the local device but outside the application process.

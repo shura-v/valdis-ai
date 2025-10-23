@@ -18,6 +18,7 @@ import Foundation
 /// - keychainRef — ключ в Keychain, сам секрет в БД не храним
 /// - isDeviceBound — true для чисто локальных инстансов (не синкаем)
 /// - connectionTypeRaw — тип транспорта (on-device/http/server-backed)
+/// - endpointScopeRaw — область действия эндпоинта (in-app/on-device/remote/unknown)
 /// Поведение:
 /// - touch() обновляет updatedAt; зови перед сохранением/после правок
 /// - make(...) — удобная фабрика для корректного создания объекта с таймстемпами
@@ -28,6 +29,7 @@ final class ProviderInstance {
     var providerKindRaw: String = ProviderKind.ollama.rawValue
     var storageKindRaw: String = StorageKind.remote.rawValue
     var connectionTypeRaw: String = ConnectionType.http.rawValue
+    var endpointScopeRaw: String = EndpointScope.unknown.rawValue
     var label: String = ""
     var baseURL: String = ""          // "" = нет
     var keychainRef: String = ""      // "" = нет
@@ -47,6 +49,11 @@ final class ProviderInstance {
         set { connectionTypeRaw = newValue.rawValue }
     }
 
+    var endpointScope: EndpointScope {
+        get { .init(rawValue: endpointScopeRaw) ?? .unknown }
+        set { endpointScopeRaw = newValue.rawValue }
+    }
+
     func touch() {
         updatedAt = .init()
     }
@@ -58,6 +65,7 @@ final class ProviderInstance {
         providerKind: ProviderKind,
         storageKind: StorageKind,
         connectionType: ConnectionType = .http,
+        endpointScope: EndpointScope = .unknown,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
@@ -69,6 +77,7 @@ final class ProviderInstance {
         x.providerKind = providerKind
         x.storageKind = storageKind
         x.connectionType = connectionType
+        x.endpointScope = endpointScope
         x.label = label
         x.baseURL = baseURL
         x.keychainRef = keychainRef.isEmpty ? Self.generateKeychainRef(for: providerKind) : keychainRef
@@ -97,7 +106,8 @@ final class ProviderInstance {
             kind: providerKind,
             label: label.nonEmpty ?? providerKind.label,
             baseURL: baseURL,
-            connectionType: connectionType
+            connectionType: connectionType,
+            endpointScope: endpointScope
         )
     }
 }
@@ -110,6 +120,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var label: String
     var baseURL: String
     var connectionType: ConnectionType
+    var endpointScope: EndpointScope
 
     var displayName: String { label }
 

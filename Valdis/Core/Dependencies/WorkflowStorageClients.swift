@@ -45,6 +45,7 @@ struct WorkflowProviderInstanceEdit: Equatable, Sendable {
     var baseURL: String?
     var storageKind: StorageKind?
     var connectionType: ConnectionType? = nil
+    var endpointScope: EndpointScope? = nil
     var secret: String?
     var secretSynchronizable: Bool?
 }
@@ -115,6 +116,7 @@ private extension WorkflowProviderInstancesClient {
                     baseURL: edit.baseURL,
                     storageKind: edit.storageKind,
                     connectionType: edit.connectionType,
+                    endpointScope: edit.endpointScope,
                     secret: edit.secret,
                     secretSynchronizable: edit.secretSynchronizable
                 )

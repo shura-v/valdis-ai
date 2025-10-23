@@ -1,0 +1,269 @@
+# Next-generation session migration plan
+
+> **Scope**: Build the new provider/session stack alongside the existing UI.
+> The first phase focuses on carving out the core concurrency primitives,
+> codecs, and domain events without touching SwiftUI features. Once the
+> pipeline runs end-to-end, we will gradually migrate the UI to the new
+> dependencies.
+
+## Guiding principles
+
+- Keep the current reducers, stores, and views intact while we prototype the
+  parallel stack. No UI modules should depend on experimental APIs until the
+  new flow is validated.
+- Favour strongly typed, `Sendable`-safe events across every boundary. Domain
+  reducers must never downcast payloads or deal with untyped envelopes.
+- Centralise serialization logic so transports (REST, `webSocket`, `local`)
+  and sessions can share codecs without leaking JSON glue into TCA domains.
+- Continue using `WorkflowStorageClient` as the single writer. The `Workflow*`
+  prefix reflects the legacy storage/session surface we already ship; during
+  the migration, those clients remain the sole code paths that persist or
+  promote records.
+- House every new parallel implementation type under a dedicated `v2`
+  namespace (e.g. `Valdis/Core/v2/...`) so legacy and experimental stacks stay
+  decoupled while we iterate.
+
+## Phase 1 — Transport-agnostic event layer
+
+1. **Define server envelopes**
+   - Introduce `ServerBackedKind` (`String`-backed, `Codable`, `Equatable`,
+     `Sendable`) to enumerate payload families.
+   - Add `ServerBackedEnvelope { kind: ServerBackedKind, payload: Data }`,
+     conforming to `Codable`, `Equatable`, and `Sendable`.
+   - Replace `RealtimeEvent` glue with `ServerBackedEvent` value types that
+     represent concrete server messages (e.g. `ProviderModelListResponseEvent`,
+     `WorkflowSessionErrorEvent`). Eliminate `toJSON` / `fromJSON` utilities.
+
+2. **Implement `ServerBackedCodec`**
+   - Provide bidirectional transforms between envelopes and strongly typed
+     `ServerBackedEvent` enums.
+   - Ensure the codec tolerates unknown kinds (surface as `.unknown(kind: String)`)
+     so we can log and drop unsupported payloads without crashing sessions.
+
+3. **Session-facing event sums**
+   - Introduce `ServerBackedSessionEvent: Equatable & Sendable` to aggregate
+     decoded server events plus session lifecycle signals (`connected`,
+     `disconnected`, `error`).
+   - Update WebSocket session prototypes to surface
+     `AsyncStream<ServerBackedSessionEvent>` from their `events()` API.
+
+> Tracking task: [`docs/tasks/v2-phase1.md`](tasks/v2-phase1.md) captures the
+> concrete checklist for this phase and will be updated as deliverables land.
+
+## Phase 2 — Domain event facades
+
+> Tracking task: [`docs/tasks/v2-phase2.md`](tasks/v2-phase2.md) captures the
+> concrete checklist for this phase and is updated as work lands.
+
+1. **LLM session contract**
+   - Model `LlmSessionEvent: Equatable, Sendable` with explicit cases for
+     connection status, errors, provider model responses, and each LLM payload
+     (`message.created`, `response.created`, `response.completed`,
+     `response.failed`, `response.cancelled`, plus `.unknown`).
+   - Provide an adapter from `AsyncStream<ServerBackedSessionEvent>` to
+     `AsyncStream<LlmSessionEvent>` so reducers never downcast envelopes.
+   - Guarantee the canonical event order: `message.created → response.created →
+     response.completed | response.failed | response.cancelled` and keep
+     optimistic persistence (temps + promotions) driven by session events.
+
+2. **STT/TTS placeholders**
+   - Introduce `SttSessionEvent` and `TtsSessionEvent` enums that at least expose
+     connection and error cases, leaving room for transcription/synthesis payloads.
+   - Document the eventual payload needs alongside the LLM facade so transports
+     can reuse the codec infrastructure when those events materialise.
+
+## Phase 3 — Parallel session stack
+
+> Tracking task: [`docs/tasks/v2-phase3.md`](tasks/v2-phase3.md) captures the
+> concrete checklist for this phase and will evolve alongside the rollout.
+
+> **Mini pre-flight (run before touching code)**
+>
+> 1. Confirm `SessionKey` exists as its own type with unit coverage for hashing
+>    and equality semantics.
+> 2. Ensure `ProviderError.unsupportedCombination(StorageKind, ConnectionType)`
+>    is defined and logged at warn level so unsupported pairings are visible
+>    during development.
+> 3. Double-check the session stream contract: a single terminal `.error`
+>    followed by `finish()`, `AsyncStream` configured with a
+>    `bufferingPolicy: .bufferingOldest(…)`, and cancellation wired through
+>    `CancelID` helpers.
+
+> **Go / No-Go gate**
+>
+> - ✅ Go once the registry skeleton, `LlmSession` scaffolding, `StorageKind` /
+>   `providerKind` routers, and the server-backed conversation facet are ready.
+> - 🚫 No-Go only if public payloads/enums lose their `Sendable` / `Equatable`
+>   guarantees—fix those before proceeding.
+
+> **Marching order**
+>
+> 1. Implement `SessionRegistry` and its tests (reference counting, teardown,
+>    `SessionKey` stability).
+> 2. Define capability protocols plus the small routing switches.
+> 3. Bring up `LlmSession` with `AsyncStream<LlmSessionEvent>` honouring the
+>    termination contract above.
+
+1. **Session registry prototype** (✅ implemented in `Valdis/Core/v2/Sessions/SessionRegistry.swift`)
+   - Build `SessionRegistry` actor keyed by
+     `(capability, providerID, baseURL, connectionType)`.
+   - Maintain reference counts and perform teardown once the last subscriber
+     releases a session.
+   - Introduce a dedicated `SessionKey` struct for the lookup tuple and cover its
+     hashing/equality behaviour with unit tests.
+   - Ensure cancelling with the same `CancelID` tears down the previous
+     subscription without leaking streams.
+
+2. **Design first-class capability interfaces** (✅ implemented in
+   `Valdis/Core/v2/Capabilities`)
+   - Define Swift protocols under `Valdis/Core/v2/...` for each capability
+    (LLM, STT, TTS). They describe the full API surface we want—not the legacy
+    ones—including typed requests where necessary, strongly typed event streams,
+    and `StorageKind`-aware helpers (`downloadModel`, `ensureModelAvailable`,
+    `pullModel`). Each inference-style command accepts the same parameter
+    objects used by selection UIs (`LLMParams?`, `STTParams?`, `TTSParams?`) so
+    reducers never juggle ad-hoc metadata dictionaries. The STT surface stays
+    intentionally lean for the initial WhisperKit rollout: it exposes
+    `SttTranscriptionRequest` plus idempotent `startTranscribe` /
+    `endTranscribe` commands keyed by client-generated IDs.
+   - Keep the protocols free of legacy DTOs. They work directly with the new
+     event enums and codec payloads so reducers never bridge back to `Realtime`
+     types.
+   - Centralise routing in a single adapter-level `switch` per capability: the
+     storage helpers fan out on `StorageKind`, lifecycle helpers fan out on
+     `ConnectionType`. Unknown permutations throw
+     `.unsupportedCombination(StorageKind, ConnectionType)` so the compiler (and
+     tests) enforce exhaustiveness. Log these errors at warn level so unsupported
+     combinations surface during QA. The shared `ModelProvisioningRouter`
+     provides this `switch`, records warn-level logs, and keeps the stream shape
+     consistent via `ProvisionEvent`.
+   - Keep capability protocols modular via optional facets (`ModelProvisioning`,
+     `LlmConversationsFacet`, etc.) resolved by factories instead of using
+     downcasts in reducers.
+   - Require exposed payloads and enums to conform to `Sendable & Equatable`,
+     reserving `@MainActor` for view-facing adapters only.
+
+3. **Session actors built on the new interfaces**
+   - Implement `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
+     the capability protocols above. Each session asks a factory for the correct
+     capability implementation given a `ProviderDescriptor`.
+   - Encapsulate reconnection logic per `connectionType`:
+     - `webSocket`: persistent link with liveness pings and backoff.
+     - `rest`: stateless requests with idempotent retries only.
+     - `local`: immediate execution with process-scoped errors only.
+   - Accept a `SessionPolicy` (timeouts, backoff, keep-alive) from the session
+     factory so features stay branch-free.
+   - Standardise stream behaviour: configure `AsyncStream` with a dropping-oldest
+     buffer, emit one terminal `.error` before finishing on cancellation or
+     unrecoverable failure, and expose deterministic teardown points for tests.
+
+4. **Conversation authority and facets**
+   - Derive `conversationAuthority` from the descriptor (`.server` when
+     `providerKind == .serverBacked`, `.client` otherwise) so adapters can branch
+     without inspecting transport internals.
+   - Introduce an optional `LlmConversationsFacet` with
+     `createConversation(id:title:)` / `deleteConversation(id:)` for
+     server-backed providers. Client-led providers expose no-op facets so
+     reducers can call the same code regardless of authority.
+   - The facet only issues commands; promotion and deletion still funnel through
+     `HistoryProvider` + `WorkflowStorageClient` once events arrive.
+   - Queue conversation operations (`ConversationOp.create/delete`) for
+     server-backed providers to guarantee retries after reconnect. Commands must
+     remain idempotent so repeated sends or offline replays never duplicate work.
+
+5. **Transport adapters**
+   - Implement `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
+     protocols that expose unified APIs (`send`, `events`, `cancel`).
+   - Ensure WebSocket codec integration happens entirely inside the transport
+     layer so sessions observe `ServerBackedSessionEvent` only.
+   - Surface provisioning progress via a single `ProvisionEvent` enum even if the
+     underlying transport performs different actions.
+   - Throw `ProviderError.unsupportedCombination(StorageKind, ConnectionType)`
+     for unsupported permutations and log the failure path.
+
+6. **Legacy bridging deferred**
+   - After the new interfaces and sessions stabilise, add thin adapters that wrap
+     existing providers (`ServerBackedProvider`, `OllamaProvider`,
+     `AppleTTSProvider`, `WhisperProvider`). Keeping this as a follow-up lets us
+     perfect the v2 API without prematurely mirroring legacy design decisions.
+
+## Phase 4 — Storage alignment
+
+1. **Temp entities**
+   - Add `TempConversation` alongside `TempMessage` in the local SwiftData
+     configuration. Both entities should share the same `id` as their durable
+     counterpart when promoted.
+   - Extend `WorkflowStorageClient` with helpers to create, promote, and delete
+     temp records transactionally.
+
+2. **@Query rendering guide**
+   - Document the merge flow in `docs/architecture.md`: run two `@Query`
+     requests (durable + temp), deduplicate by ULID/UUIDv7, and sort by
+     `(createdAt, id)` before rendering.
+
+## Phase 4b — History synchronisation hookup
+
+> Detailed cursor semantics and ordering live in
+> [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md). This phase wires
+> those rules into the new session stack without regressing the legacy UI.
+
+1. **Introduce a dedicated provider**
+   - Add `v2/HistoryProvider` protocols plus `ServerBackedHistoryProvider` and
+     `LocalHistoryProvider` implementations. Both expose
+     `hydrate(since:) -> [HistorySyncEvent]` and `events() -> AsyncStream<HistorySyncEvent>`.
+   - Keep transports hidden behind the provider; it consumes session events and
+     translates them into storage edits via `WorkflowStorageClient`.
+
+2. **Persist sync cursors outside SwiftData**
+   - Implement `HistorySyncStateClient` (an actor under `v2` dependencies) that
+     stores `{ lastSyncTimestamp, lastMessageID }` in
+     `Application Support/sync/state.json`.
+   - Expose load/save APIs so reducers can read the cursor before attach and
+     advance it only after confirmed server updates.
+
+3. **Attach before sending commands**
+   - Update the `ChatShell` prototype to read the cursor, call
+     `HistoryProvider.hydrate(since:)`, and subscribe with `CancelID.history`
+     before issuing new session commands.
+   - Ensure cursor advancement happens exclusively on server-driven events; local
+     edits leave the JSON untouched.
+
+4. **Align ordering and promotion**
+   - Keep conversation ordering by `updatedAt` descending and messages by
+     `(createdAt ascending, seq)` when hydrating.
+   - Promote `TempConversation` / `TempMessage` records with matching IDs inside
+     a single storage transaction, deleting the temp rows immediately after the
+     durable write.
+
+5. **Cover transport nuances**
+   - Pass `(sinceTimestamp, lastMessageID)` pairs to REST requests and websocket
+     handshakes.
+   - Deduplicate inbound history by `(updatedAt, id)` before writing; local-only
+     providers echo existing data without moving the cursor.
+
+6. **Testability**
+   - Reducer tests assert the attach order, `CancelID.history` cancellation, and
+     cursor advancement rules.
+   - Integration tests for `HistoryProvider` + `WorkflowStorageClient` validate
+     deduplication, promotion, and merged `@Query` rendering.
+
+## Phase 5 — Feature migration (deferred)
+
+1. Wire new dependency clients (`llm`, `stt`, `tts`) to resolve sessions through
+   the registry while keeping existing reducers untouched.
+2. Provide feature-specific facades that map `LlmSessionEvent` streams to
+   reducer actions. Only after the new sessions are feature-complete do we
+   retire the legacy runtime-backed clients.
+
+## Acceptance checklist
+
+- [ ] WebSocket prototype streams `ServerBackedSessionEvent` via async sequences.
+- [ ] LLM reducers observe the new event enum without referencing legacy DTOs.
+- [ ] Storage promotions keep temp IDs identical to durable records.
+- [ ] UI renders messages via `@Query` merge (no arrays cached in TCA stores).
+- [ ] Existing UI continues to compile and run against legacy clients until the
+      migration toggles over to the new stack.
+- [ ] Automated tests cover registry ref-counting, CancelID reuse, facet
+      idempotence, stream termination semantics, and the
+      `.unsupportedCombination` failure path.
+

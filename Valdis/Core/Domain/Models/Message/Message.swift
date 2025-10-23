@@ -20,6 +20,9 @@ public final class Message {
     /// Server-assigned sequence number (strictly increasing per conversation)
     public var seq: Int = 0
 
+    /// Soft-deletion flag propagated from sync.
+    public var isDeleted: Bool = false
+
     /// Backing storage for MessageRole
     public var roleRaw: String = MessageRole.user.rawValue
     /// "user" | "assistant" | "system"
@@ -41,6 +44,7 @@ public final class Message {
         id: UUID = UUID(),
         conversationId: UUID,
         seq: Int = 0,
+        isDeleted: Bool = false,
         role: MessageRole,
         text: String,
         createdAt: Date,
@@ -49,6 +53,7 @@ public final class Message {
         self.id = id
         self.conversationId = conversationId
         self.seq = seq
+        self.isDeleted = isDeleted
         self.roleRaw = role.rawValue
         self.text = text
         self.createdAt = createdAt
@@ -62,10 +67,31 @@ public struct MessageSnapshot: Sendable, Identifiable, Equatable, Codable {
     public let id: UUID
     public let conversationId: UUID
     public let seq: Int
+    public let isDeleted: Bool
     public let role: MessageRole
     public let text: String
     public let createdAt: Date
     public let updatedAt: Date
+
+    public init(
+        id: UUID,
+        conversationId: UUID,
+        seq: Int,
+        isDeleted: Bool = false,
+        role: MessageRole,
+        text: String,
+        createdAt: Date,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.conversationId = conversationId
+        self.seq = seq
+        self.isDeleted = isDeleted
+        self.role = role
+        self.text = text
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
 }
 
 public extension Message {
@@ -74,6 +100,7 @@ public extension Message {
             id: self.id,
             conversationId: self.conversationId,
             seq: self.seq,
+            isDeleted: self.isDeleted,
             role: self.role,
             text: self.text,
             createdAt: self.createdAt,
@@ -88,6 +115,7 @@ public extension MessageSnapshot {
             id: id,
             conversationId: conversationId,
             seq: seq,
+            isDeleted: isDeleted,
             role: role,
             text: text,
             createdAt: createdAt,
