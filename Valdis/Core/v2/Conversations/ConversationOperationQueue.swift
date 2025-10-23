@@ -10,16 +10,19 @@ actor ConversationOperationQueue {
     private var operations: [ConversationOp] = []
     private let logger: Logger
     private let retryPolicy: SessionPolicy.RetryPolicy
-    private let clock: AnyClock<Duration>
+    private let sleep: @Sendable (Duration) async throws -> Void
 
     init(
         retryPolicy: SessionPolicy.RetryPolicy,
-        clock: some Clock<Duration> = ContinuousClock(),
+        clock: some Clock<Duration> & Sendable = ContinuousClock(),
         logger: Logger = Logger(label: "Sessions.ConversationOperationQueue")
     ) {
         self.retryPolicy = retryPolicy
-        self.clock = AnyClock(clock)
         self.logger = logger
+        let resolvedClock = clock
+        self.sleep = { duration in
+            try await resolvedClock.sleep(for: duration)
+        }
     }
 
     func enqueue(_ operation: ConversationOp) {
@@ -61,7 +64,7 @@ actor ConversationOperationQueue {
 
                     let delay = delay(forRetryAttempt: attempt)
                     if delay > .zero {
-                        try await clock.sleep(for: delay)
+                        try await sleep(delay)
                     }
                 }
             }
