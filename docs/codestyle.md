@@ -22,6 +22,7 @@ We standardize on [`swift-log`](https://github.com/apple/swift-log) for all stru
 ### Rules
 - Do not use `print` or `NSLog`. Always rely on `Logger` from the `Logging` framework.
 - Initialize loggers with a descriptive label only, e.g. `let logger = Logger(label: "Module.Class")`.
+- **Never include the literal product name (`"Valdis"`) in log labels or string constants.** The logger already prefixes messages with the bundle identifier, so repeating the name is redundant and noisy.
 - Maintain a single logger per type (store it as an instance property or a static value when appropriate).
 - Prefer structured metadata: `logger.info("msg", metadata: ["id": "\(id)"])`.
 - Avoid hot-loop spam by throttling or sampling.
@@ -31,7 +32,7 @@ We standardize on [`swift-log`](https://github.com/apple/swift-log) for all stru
 import Logging
 
 final class GraphRunner {
-    private let logger = Logger(label: "Valdis.GraphRunner")
+    private let logger = Logger(label: "GraphRunner")
 
     func run() async {
         logger.info("Run started", metadata: ["conversationId": "\(conversationId)"])

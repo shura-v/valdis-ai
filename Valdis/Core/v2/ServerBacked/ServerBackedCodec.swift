@@ -4,7 +4,7 @@ import Logging
 struct ServerBackedCodec: Sendable {
     private let logger: Logger
 
-    init(logger: Logger = Logger(label: "Valdis.v2.ServerBackedCodec")) {
+    init(logger: Logger = Logger(label: "ServerBackedCodec")) {
         self.logger = logger
     }
 

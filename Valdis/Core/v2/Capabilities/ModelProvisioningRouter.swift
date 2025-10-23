@@ -34,10 +34,10 @@ struct ModelProvisioningRouter {
 
 private extension ModelProvisioningRouter {
     static func defaultLog(storageKind: StorageKind, connectionType: ConnectionType) {
-        logger.warning(
+        modelProvisioningRouterLogger.warning(
             "Unsupported storage/connection combination. storage=\(storageKind.rawValue) connection=\(connectionType.rawValue)"
         )
     }
-
-    static let logger = Logger(label: "Valdis.ModelProvisioningRouter")
 }
+
+private let modelProvisioningRouterLogger = Logger(label: "ModelProvisioningRouter")

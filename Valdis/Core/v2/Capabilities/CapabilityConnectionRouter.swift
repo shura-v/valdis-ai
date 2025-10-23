@@ -45,10 +45,10 @@ struct CapabilityConnectionRouter<Output> {
 
 private extension CapabilityConnectionRouter {
     static func defaultLog(storageKind: StorageKind, connectionType: ConnectionType) {
-        logger.warning(
+        capabilityConnectionRouterLogger.warning(
             "Unsupported lifecycle combination. storage=\(storageKind.rawValue) connection=\(connectionType.rawValue)"
         )
     }
-
-    static let logger = Logger(label: "Valdis.CapabilityConnectionRouter")
 }
+
+private let capabilityConnectionRouterLogger = Logger(label: "CapabilityConnectionRouter")
