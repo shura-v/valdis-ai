@@ -16,13 +16,16 @@ final class LlmSessionTests: XCTestCase {
         var iterator = events.makeAsyncIterator()
 
         await capability.send(.connected)
-        XCTAssertEqual(await iterator.next(), .connected)
+        let first = await iterator.next()
+        XCTAssertEqual(first, .connected)
 
         let failure = ServerBackedErrorEvent(message: "boom")
         await capability.send(.error(failure))
 
-        XCTAssertEqual(await iterator.next(), .error(failure))
-        XCTAssertNil(await iterator.next())
+        let second = await iterator.next()
+        XCTAssertEqual(second, .error(failure))
+        let end = await iterator.next()
+        XCTAssertNil(end)
     }
 
     func testTeardownEmitsCancellationError() async {
@@ -48,7 +51,8 @@ final class LlmSessionTests: XCTestCase {
         XCTAssertEqual(errorEvent.message, "Session cancelled")
         XCTAssertEqual(errorEvent.details["providerKind"], descriptor.kind.rawValue)
         XCTAssertEqual(errorEvent.details["connectionType"], descriptor.connectionType.rawValue)
-        XCTAssertNil(await iterator.next())
+        let terminated = await iterator.next()
+        XCTAssertNil(terminated)
     }
 
     func testCommandsDelegateToCapability() async throws {
@@ -74,15 +78,18 @@ final class LlmSessionTests: XCTestCase {
         let cancellation = LlmResponseCancellation(conversationID: inference.conversationID, responseID: inference.responseID)
         try await session.cancelResponse(cancellation)
 
-        XCTAssertEqual(await capability.listModelRequests, [listRequest])
-        XCTAssertEqual(await capability.inferenceRequests, [inference])
-        XCTAssertEqual(await capability.cancellationRequests, [cancellation])
+        let listed = await capability.listModelRequests
+        XCTAssertEqual(listed, [listRequest])
+        let inferred = await capability.inferenceRequests
+        XCTAssertEqual(inferred, [inference])
+        let cancelled = await capability.cancellationRequests
+        XCTAssertEqual(cancelled, [cancellation])
     }
 }
 
-private actor TestLlmCapability: LlmCapability {
+private final class TestLlmCapability: LlmCapability {
     private let stream: AsyncStream<LlmSessionEvent>
-    private let continuation: AsyncStream<LlmSessionEvent>.Continuation
+    nonisolated(unsafe) private let continuation: AsyncStream<LlmSessionEvent>.Continuation
 
     private var storedListModelRequests: [LlmModelListRequest] = []
     private var storedInferenceRequests: [LlmInferenceRequest] = []
@@ -119,15 +126,15 @@ private actor TestLlmCapability: LlmCapability {
         continuation.yield(event)
     }
 
-    var listModelRequests: [LlmModelListRequest] {
+    nonisolated var listModelRequests: [LlmModelListRequest] {
         get async { storedListModelRequests }
     }
 
-    var inferenceRequests: [LlmInferenceRequest] {
+    nonisolated var inferenceRequests: [LlmInferenceRequest] {
         get async { storedInferenceRequests }
     }
 
-    var cancellationRequests: [LlmResponseCancellation] {
+    nonisolated var cancellationRequests: [LlmResponseCancellation] {
         get async { storedCancellationRequests }
     }
 }

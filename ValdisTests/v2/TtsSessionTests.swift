@@ -15,14 +15,17 @@ final class TtsSessionTests: XCTestCase {
         let events = await session.events()
         var iterator = events.makeAsyncIterator()
 
-        await capability.send(.connected)
-        XCTAssertEqual(await iterator.next(), .connected)
+        capability.send(.connected)
+        let first = await iterator.next()
+        XCTAssertEqual(first, .connected)
 
         let failure = ServerBackedErrorEvent(message: "synthesis failed")
-        await capability.send(.error(failure))
+        capability.send(.error(failure))
 
-        XCTAssertEqual(await iterator.next(), .error(failure))
-        XCTAssertNil(await iterator.next())
+        let second = await iterator.next()
+        XCTAssertEqual(second, .error(failure))
+        let third = await iterator.next()
+        XCTAssertNil(third)
     }
 
     func testCommandsDelegateToCapability() async throws {
@@ -47,13 +50,15 @@ final class TtsSessionTests: XCTestCase {
         let cancellation = TtsSynthesisCancellation(synthesisID: synthesis.synthesisID)
         try await session.cancelSynthesis(cancellation)
 
-        XCTAssertEqual(await capability.listModelRequests, [listRequest])
-        XCTAssertEqual(await capability.startRequests, [synthesis])
-        XCTAssertEqual(await capability.cancellationRequests, [cancellation])
+        XCTAssertEqual(capability.listModelRequests, [listRequest])
+        XCTAssertEqual(capability.startRequests, [synthesis])
+        XCTAssertEqual(capability.cancellationRequests, [cancellation])
     }
 }
 
-private actor TestTtsCapability: TtsCapability {
+private final class TestTtsCapability: TtsCapability {
+    var modelProvisioning: (any Valdis.ModelProvisioning)?
+
     private let stream: AsyncStream<TtsSessionEvent>
     private let continuation: AsyncStream<TtsSessionEvent>.Continuation
 
@@ -87,15 +92,7 @@ private actor TestTtsCapability: TtsCapability {
         continuation.yield(event)
     }
 
-    var listModelRequests: [TtsModelListRequest] {
-        get async { storedListModelRequests }
-    }
-
-    var startRequests: [TtsSynthesisRequest] {
-        get async { storedStartRequests }
-    }
-
-    var cancellationRequests: [TtsSynthesisCancellation] {
-        get async { storedCancellationRequests }
-    }
+    var listModelRequests: [TtsModelListRequest] { storedListModelRequests }
+    var startRequests: [TtsSynthesisRequest] { storedStartRequests }
+    var cancellationRequests: [TtsSynthesisCancellation] { storedCancellationRequests }
 }

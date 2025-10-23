@@ -31,17 +31,21 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
             }
         )
 
-        XCTAssertEqual(await stepRecorder.value(), ["attach", "hydrate"])
+        let recordedSteps = await stepRecorder.value()
+        let recordedOps = await facet.operations()
+
+        XCTAssertEqual(recordedSteps, ["attach", "hydrate"])
         XCTAssertEqual(result, .some(.completed))
         XCTAssertEqual(
-            await facet.operations(),
+            recordedOps,
             [
                 .create(id: conversationID, title: "First"),
                 .edit(id: conversationID, title: "Renamed"),
                 .delete(id: conversationID)
             ]
         )
-        XCTAssertTrue(await session.pendingConversationOperations().isEmpty)
+        let pendingAfter = await session.pendingConversationOperations()
+        XCTAssertTrue(pendingAfter.isEmpty)
     }
 
     func testQueueIdempotencyAcrossReconnects() async throws {
@@ -62,8 +66,9 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         await session.enqueueConversationOperation(.create(id: conversationID, title: "Duplicate"))
         await session.enqueueConversationOperation(.delete(id: conversationID))
 
+        let initialPending = await session.pendingConversationOperations()
         XCTAssertEqual(
-            await session.pendingConversationOperations(),
+            initialPending,
             [
                 .create(id: conversationID, title: "Duplicate"),
                 .delete(id: conversationID)
@@ -71,9 +76,10 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         )
 
         let firstResult = try await session.performServerBackedLifecycle(attach: {}, hydrate: {})
+        let afterFirstPending = await session.pendingConversationOperations()
         XCTAssertEqual(firstResult, .some(.stalled))
         XCTAssertEqual(
-            await session.pendingConversationOperations(),
+            afterFirstPending,
             [
                 .create(id: conversationID, title: "Duplicate"),
                 .delete(id: conversationID)
@@ -81,15 +87,17 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         )
 
         let secondResult = try await session.performServerBackedLifecycle(attach: {}, hydrate: {})
+        let recordedFacetOps = await facet.operations()
         XCTAssertEqual(secondResult, .some(.completed))
         XCTAssertEqual(
-            await facet.operations(),
+            recordedFacetOps,
             [
                 .create(id: conversationID, title: "Duplicate"),
                 .delete(id: conversationID)
             ]
         )
-        XCTAssertTrue(await session.pendingConversationOperations().isEmpty)
+        let finalPending = await session.pendingConversationOperations()
+        XCTAssertTrue(finalPending.isEmpty)
     }
 
     func testEditOperationsDeduplicateAndFlush() async throws {
@@ -110,8 +118,9 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         await session.enqueueConversationOperation(.edit(id: firstConversation, title: "Two"))
         await session.enqueueConversationOperation(.edit(id: secondConversation, title: "Alpha"))
 
+        let pendingBefore = await session.pendingConversationOperations()
         XCTAssertEqual(
-            await session.pendingConversationOperations(),
+            pendingBefore,
             [
                 .edit(id: firstConversation, title: "Two"),
                 .edit(id: secondConversation, title: "Alpha")
@@ -121,14 +130,16 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         let result = try await session.performServerBackedLifecycle(attach: {}, hydrate: {})
         XCTAssertEqual(result, .some(.completed))
 
+        let recordedFacetOps = await facet.operations()
         XCTAssertEqual(
-            await facet.operations(),
+            recordedFacetOps,
             [
                 .edit(id: firstConversation, title: "Two"),
                 .edit(id: secondConversation, title: "Alpha")
             ]
         )
-        XCTAssertTrue(await session.pendingConversationOperations().isEmpty)
+        let pendingAfter = await session.pendingConversationOperations()
+        XCTAssertTrue(pendingAfter.isEmpty)
     }
 
     func testLogsWarningWhenRetriesExhausted() async throws {
@@ -248,7 +259,7 @@ private actor TestConversationsFacet: LlmConversationsFacet {
     }
 }
 
-private actor QueueTestLlmCapability: LlmCapability {
+private actor QueueTestLlmCapability: @preconcurrency LlmCapability {
     private let stream: AsyncStream<LlmSessionEvent>
     private let continuation: AsyncStream<LlmSessionEvent>.Continuation
     private let facet: LlmConversationsFacet

@@ -1,48 +1,57 @@
 import XCTest
 @testable import Valdis
 
+@MainActor
 final class CapabilityConnectionRouterTests: XCTestCase {
     func testRoutesOnDevice() throws {
-        var invoked = false
+        let expectation = expectation(description: "onDevice invoked")
         let router = CapabilityConnectionRouter<Void>(
             onDevice: {
-                invoked = true
+                expectation.fulfill()
             }
         )
 
         try router.route(storageKind: .appSupport, connectionType: .onDevice)
-        XCTAssertTrue(invoked)
+        wait(for: [expectation], timeout: 1.0)
     }
 
     func testRoutesHttp() throws {
-        var invoked = false
+        let expectation = expectation(description: "http invoked")
         let router = CapabilityConnectionRouter<Void>(
             http: {
-                invoked = true
+                expectation.fulfill()
             }
         )
 
         try router.route(storageKind: .appSupport, connectionType: .http)
-        XCTAssertTrue(invoked)
+        wait(for: [expectation], timeout: 1.0)
     }
 
     func testRoutesServerBacked() throws {
-        var invoked = false
+        let expectation = expectation(description: "serverBacked invoked")
         let router = CapabilityConnectionRouter<Void>(
             serverBacked: {
-                invoked = true
+                expectation.fulfill()
             }
         )
 
         try router.route(storageKind: .appSupport, connectionType: .serverBacked)
-        XCTAssertTrue(invoked)
+        wait(for: [expectation], timeout: 1.0)
     }
 
     func testUnsupportedCombinationThrowsAndLogs() {
-        var logged: (StorageKind, ConnectionType)?
+        actor LogBox {
+            private(set) var value: (StorageKind, ConnectionType)?
+            func set(_ newValue: (StorageKind, ConnectionType)) {
+                value = newValue
+            }
+        }
+
+        let logBox = LogBox()
         let router = CapabilityConnectionRouter<Void>(
             logUnsupportedCombination: { storage, connection in
-                logged = (storage, connection)
+                // Avoid mutating a captured local `var` from a @Sendable context by hopping to an actor
+                Task { await logBox.set((storage, connection)) }
             }
         )
 
@@ -55,7 +64,26 @@ final class CapabilityConnectionRouterTests: XCTestCase {
             )
         }
 
-        XCTAssertEqual(logged?.0, .remote)
-        XCTAssertEqual(logged?.1, .serverBacked)
+        // Wait briefly for the log to be recorded if the closure is invoked asynchronously
+        let expectation = XCTestExpectation(description: "log captured")
+        Task {
+            // Poll the actor a few times within a short window
+            for _ in 0..<10 {
+                if let value = await logBox.value {
+                    XCTAssertEqual(value.0, .remote)
+                    XCTAssertEqual(value.1, .serverBacked)
+                    expectation.fulfill()
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 20_000_000) // 20ms
+            }
+            // If not fulfilled, still assert to fail the test clearly
+            let value = await logBox.value
+            XCTAssertEqual(value?.0, .remote)
+            XCTAssertEqual(value?.1, .serverBacked)
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 1.0)
     }
 }
+

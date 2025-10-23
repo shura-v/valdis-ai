@@ -13,7 +13,7 @@ final class TransportFactoryTests: XCTestCase {
             return
         }
 
-        XCTAssertEqual(await webSocket.label, "remote")
+        XCTAssertEqual(webSocket.label, "remote")
     }
 
     func testServerBackedOnDeviceFallsBackToDedicatedBuilder() async throws {
@@ -28,7 +28,7 @@ final class TransportFactoryTests: XCTestCase {
             return
         }
 
-        XCTAssertEqual(await webSocket.label, "local")
+        XCTAssertEqual(webSocket.label, "local")
     }
 
     func testHttpRoutesToRestConnection() async throws {
@@ -42,7 +42,7 @@ final class TransportFactoryTests: XCTestCase {
             return
         }
 
-        XCTAssertEqual(await rest.label, "http")
+        XCTAssertEqual(rest.label, "http")
     }
 
     func testOnDeviceRoutesToLocalExecutor() async throws {
@@ -56,7 +56,7 @@ final class TransportFactoryTests: XCTestCase {
             return
         }
 
-        XCTAssertEqual(await local.label, "executor")
+        XCTAssertEqual(local.label, "executor")
     }
 
     func testUnsupportedCombinationLogsAndThrows() async {
@@ -76,7 +76,7 @@ final class TransportFactoryTests: XCTestCase {
     }
 }
 
-private actor TestWebSocketConnection: WebSocketConnection {
+private final class TestWebSocketConnection: WebSocketConnection {
     let label: String
     let policy: SessionPolicy
 
@@ -120,7 +120,7 @@ private actor TestWebSocketConnection: WebSocketConnection {
     }
 }
 
-private actor TestRestConnection: RestConnection {
+private final class TestRestConnection: RestConnection {
     let label: String
     let policy: SessionPolicy
 
@@ -174,7 +174,7 @@ private actor TestRestConnection: RestConnection {
     }
 }
 
-private actor TestLocalExecutor: LocalExecutor {
+private final class TestLocalExecutor: LocalExecutor {
     let label: String
     let policy: SessionPolicy
 
