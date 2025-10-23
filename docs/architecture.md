@@ -161,7 +161,14 @@ idempotent work.
   before surfacing to reducers. Lifecycle-specific routing follows the same
   pattern via `CapabilityConnectionRouter`, ensuring
   `ConnectionType`-specific behaviour stays centralised and logged when
-  unsupported.
+  unsupported. Once feature domains migrate to the v2 clients, the
+  reducers will invoke these routers indirectly via capability-specific
+  dependencies (`LlmCapability`, `SttCapability`, `TtsCapability`). That keeps
+  TCA surfaces free from transport-switching logic: reducers express a high
+  level intent such as “download the selected model” or “start the connection”,
+  and the router decides which provider-specific code path runs. This is the
+  seam that lets forthcoming TCA work reuse the same routing without creating
+  new entry points.
 - **Conversation authority** – Some transports own server-side history while
   others rely entirely on the client. `ProviderDescriptor` therefore derives a
   computed `conversationAuthority`:
