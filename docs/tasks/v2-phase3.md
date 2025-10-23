@@ -45,15 +45,15 @@
       `@MainActor` for UI-facing helpers only.
 
 ## 3. Session actors
-- [ ] Create `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
+- [x] Create `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
       the capability protocols.
-- [ ] Inject the correct capability implementation via a factory resolved from
+- [x] Inject the correct capability implementation via a factory resolved from
       dependencies.
-- [ ] Wrap `AsyncStream` lifecycles in cancellable helpers so TCA reducers can
+- [x] Wrap `AsyncStream` lifecycles in cancellable helpers so TCA reducers can
       subscribe with `CancelID`s.
-- [ ] Accept `SessionPolicy` (timeouts, backoff, keep-alive) alongside each
+- [x] Accept `SessionPolicy` (timeouts, backoff, keep-alive) alongside each
       capability so features stay branch-free.
-- [ ] Document and implement stream behaviour: deliver a single `.error` then
+- [x] Document and implement stream behaviour: deliver a single `.error` then
       finish on failure/cancel, and configure buffering (e.g. `droppingOldest`).
 
 ## 4. Conversation authority + facet

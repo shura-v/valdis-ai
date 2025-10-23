@@ -214,6 +214,7 @@ final class SetupHealthWorkflowRunner {
             throw RunnerError(message: "No LLM provider selected")
         }
         let descriptor = ProviderDescriptor(
+            id: provider.id,
             kind: provider.providerKind,
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef,
