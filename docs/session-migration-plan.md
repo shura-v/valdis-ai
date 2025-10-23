@@ -22,6 +22,14 @@
 - House every new parallel implementation type under a dedicated `v2`
   namespace (e.g. `Valdis/Core/v2/...`) so legacy and experimental stacks stay
   decoupled while we iterate.
+- **ID semantics (client-generated)**
+  - Conversations, messages, and temp entities always originate from
+    client-generated identifiers (`UUIDv7`/`ULID`).
+  - Servers validate and echo identifiers without ever re-keying records.
+  - Commands and events are idempotent by identifier; repeated delivery must be
+    safe.
+  - Promotions from temp to durable storage preserve the original identifier
+    byte-for-byte.
 
 ## Phase 1 — Transport-agnostic event layer
 
@@ -157,19 +165,42 @@
      buffer, emit one terminal `.error` before finishing on cancellation or
      unrecoverable failure, and expose deterministic teardown points for tests.
 
-4. **Conversation authority and facets**
-   - Derive `conversationAuthority` from the descriptor (`.server` when
-     `providerKind == .serverBacked`, `.client` otherwise) so adapters can branch
-     without inspecting transport internals.
-   - Introduce an optional `LlmConversationsFacet` with
-     `createConversation(id:title:)` / `deleteConversation(id:)` for
-     server-backed providers. Client-led providers expose no-op facets so
-     reducers can call the same code regardless of authority.
-   - The facet only issues commands; promotion and deletion still funnel through
-     `HistoryProvider` + `WorkflowStorageClient` once events arrive.
-   - Queue conversation operations (`ConversationOp.create/delete`) for
-     server-backed providers to guarantee retries after reconnect. Commands must
-     remain idempotent so repeated sends or offline replays never duplicate work.
+4. **Conversation authority and facets** (🚧 implementation in progress)
+   - **Descriptor surface**
+     - Extend `ProviderDescriptor` (in `Valdis/Core/v2/Providers/ProviderDescriptor.swift`)
+       with a computed `conversationAuthority` that surfaces the routing
+       decision (`.server` when `providerKind == .serverBacked`, `.client`
+       otherwise). Document this via `///` comments and back the behaviour with
+       focused unit tests (`ProviderDescriptorConversationAuthorityTests`).
+   - **Authority model**
+     - Define `ConversationAuthority: Equatable & Sendable` under
+       `Valdis/Core/v2/Conversations`. Provide helpers such as `isServerBacked`
+       and `requiresQueueing` used by adapters and tests. Include a dedicated
+       test suite covering each helper and default case.
+   - **Facet contract**
+     - Introduce `LlmConversationsFacet` with `createConversation(id:title:)`
+       and `deleteConversation(id:)`. Server-backed providers vend concrete
+       implementations; client-led providers return a `NoopConversationsFacet`
+       that satisfies the protocol but emits warn-level logs when invoked.
+       Ensure `createConversation(id:title:)` accepts a client-generated ID and
+       that transports echo the same identifier in acknowledgements so offline
+       replays remain safe.
+     - Add `MessageIdPolicy` documentation to the protocol header reiterating
+       that message creation always carries the client-supplied `message.id` and
+       server-generated identifiers are rejected to guarantee deterministic
+       replay and deduplication semantics.
+   - **Queueing + lifecycle**
+     - Model queued work via `ConversationOp: Equatable & Sendable` with
+       `.create(id:title:)` and `.delete(id:)`. Session actors host a FIFO queue
+       guarded by `AsyncStream` back-pressure to replay pending operations
+       deterministically during reconnects.
+     - Ensure commands are idempotent: repeated `create`/`delete` attempts must
+       not duplicate or orphan conversations. Cover this with actor tests that
+       duplicate dispatches while simulating reconnection and transient errors.
+     - Wire queue flushing into the session lifecycle. On reconnect, replay
+       operations in order, bail out on `.error`, and re-enqueue remaining work
+       before finishing the stream. Emit warn-level logs with structured
+       metadata when retries exhaust.
 
 5. **Transport adapters**
    - Implement `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
@@ -195,6 +226,8 @@
      counterpart when promoted.
    - Extend `WorkflowStorageClient` with helpers to create, promote, and delete
      temp records transactionally.
+   - Add explicit assertions and tests ensuring promotions never mutate the
+     identifier when moving records from temp to durable storage.
 
 2. **@Query rendering guide**
    - Document the merge flow in `docs/architecture.md`: run two `@Query`
@@ -260,10 +293,14 @@
 - [ ] WebSocket prototype streams `ServerBackedSessionEvent` via async sequences.
 - [ ] LLM reducers observe the new event enum without referencing legacy DTOs.
 - [ ] Storage promotions keep temp IDs identical to durable records.
+- [ ] Servers never re-key client identifiers; commands and promotions remain
+      idempotent by identifier.
 - [ ] UI renders messages via `@Query` merge (no arrays cached in TCA stores).
 - [ ] Existing UI continues to compile and run against legacy clients until the
       migration toggles over to the new stack.
 - [ ] Automated tests cover registry ref-counting, CancelID reuse, facet
       idempotence, stream termination semantics, and the
       `.unsupportedCombination` failure path.
+- [ ] Server-driven events echo the original client identifier and repeated
+      deliveries remain safe.
 
