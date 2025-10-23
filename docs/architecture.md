@@ -114,8 +114,21 @@ idempotent work.
 
 ### Capability facets and storage responsibilities
 
+- **Capability protocols** – `Valdis/Core/v2/Capabilities` now houses
+  first-class protocols for every capability. `LlmCapability`, `SttCapability`,
+  and `TtsCapability` expose async methods for model listing, inference, and
+  cancellation plus typed event streams (`AsyncStream<LlmSessionEvent>`, etc.).
+  Optional facets keep the API modular: providers advertise
+  `modelProvisioning` (for install helpers) and `conversationsFacet` (for
+  server-backed conversation control) without forcing reducers to downcast.
+  Every request/response type lives next to its protocol, remains `Sendable`
+  and `Equatable`, and leans on the new codec payloads instead of legacy DTOs.
+  Shared errors bubble up through `ProviderError`, which includes an
+  explicit `.unsupportedCombination(StorageKind, ConnectionType)` case so we
+  can log unsupported permutations.
+
 - **Model storage API** – Providers already declare a `StorageKind` for each
-  resource. v2 adapters will expose storage-facing helpers that reflect those
+  resource. v2 adapters expose storage-facing helpers that reflect those
   semantics instead of forcing features to infer behaviour:
   - `.appSupport` → `downloadModel()` returns the on-disk location while also
     yielding a progress stream.
@@ -126,17 +139,17 @@ idempotent work.
   - `.bundled` / `.remote` → read-only; no download helpers surface because the
     assets are either shipped in the app bundle or streamed by the server.
   These helpers live on capability-specific v2 interfaces so reducers can switch
-  on `StorageKind` without branching on provider identity.
-  A tiny `switch` lives at the adapter boundary (e.g. inside the LLM v2 adapter)
-  and routes each `StorageKind` to the matching helper. Keeping the routing in a
-  single place buys compiler-enforced exhaustiveness: when a new case joins the
-  enum the adapter stops compiling until the switch is updated. Unknown
-  combinations throw a typed
-  `.unsupportedCombination(StorageKind, ConnectionType)` error that we log at
-  warn level before surfacing it to reducers. Reducers never see the
-  branching—they receive a uniform `ProvisionEvent` stream (`started` /
-  `progress` / `completed` / `failed` / `cancelled`) so UI code stays declarative
-  regardless of the provisioning route.
+  on `StorageKind` without branching on provider identity. Each adapter routes
+  through a `ModelProvisioningRouter`, yielding a uniform
+  `AsyncStream<ProvisionEvent>` (`started` / `progress` / `completed` /
+  `failed` / `cancelled`). Keeping the routing in a single place buys
+  compiler-enforced exhaustiveness: when a new case joins the enum the adapter
+  stops compiling until the switch is updated. Unknown combinations route
+  through `ProviderError.unsupportedCombination`, which logs at warn level
+  before surfacing to reducers. Lifecycle-specific routing follows the same
+  pattern via `CapabilityConnectionRouter`, ensuring
+  `ConnectionType`-specific behaviour stays centralised and logged when
+  unsupported.
 - **Conversation authority** – Some transports own server-side history while
   others rely entirely on the client. `ProviderDescriptor` therefore derives a
   computed `conversationAuthority`:
