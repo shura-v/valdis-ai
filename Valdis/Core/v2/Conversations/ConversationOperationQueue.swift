@@ -39,26 +39,27 @@ actor ConversationOperationQueue {
     }
 
     func flush(using facet: LlmConversationsFacet) async throws -> ConversationQueueFlushResult {
-        var pending = operations
-
-        while let operation = pending.first {
+        while !operations.isEmpty {
             var attempt = 0
 
             while true {
+                guard let operation = operations.first else { break }
                 do {
                     try Task.checkCancellation()
                     try await perform(operation, using: facet)
-                    pending.removeFirst()
+                    if let current = operations.first, current == operation {
+                        operations.removeFirst()
+                    } else if let index = operations.firstIndex(of: operation) {
+                        operations.remove(at: index)
+                    }
                     break
                 } catch is CancellationError {
-                    operations = pending
                     throw CancellationError()
                 } catch {
                     attempt += 1
 
                     if attempt >= retryPolicy.maximumAttempts {
                         logExhaustion(for: operation, attempts: attempt, error: error)
-                        operations = pending
                         return .stalled
                     }
 
@@ -70,7 +71,6 @@ actor ConversationOperationQueue {
             }
         }
 
-        operations = pending
         return .completed
     }
 }
