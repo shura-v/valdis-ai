@@ -127,12 +127,14 @@ struct ChatConversationFeature {
                     state.mode = .idle
                     effects.append(
                         .run { _ in
-                            await chatRealtime.send(
-                                ConversationSubscribeEvent(
-                                    conversation_id: nil,
-                                    after_seq: nil
+                            await MainActor.run {
+                                chatRealtime.send(
+                                    ConversationSubscribeEvent(
+                                        conversation_id: nil,
+                                        after_seq: nil
+                                    )
                                 )
-                            )
+                            }
                         }
                     )
                 }
@@ -196,9 +198,11 @@ struct ChatConversationFeature {
                             ))
                             return
                         }
-                        await chatRealtime.send(
-                            ConversationCreateEvent(conversation_id: conversationCreationId)
-                        )
+                        await MainActor.run {
+                            chatRealtime.send(
+                                ConversationCreateEvent(conversation_id: conversationCreationId)
+                            )
+                        }
                     }
 
                     do {
@@ -331,9 +335,11 @@ struct ChatConversationFeature {
             case ._didOpenReady:
                 var effects: [Effect<Action>] = state.awaitingConversationCreation.map { conversationId in
                     .run { _ in
-                        await chatRealtime.send(
-                            ConversationCreateEvent(conversation_id: conversationId)
-                        )
+                        await MainActor.run {
+                            chatRealtime.send(
+                                ConversationCreateEvent(conversation_id: conversationId)
+                            )
+                        }
                     }
                 }
                 if state.hasRequestedPrimarySync == false {
@@ -387,12 +393,14 @@ struct ChatConversationFeature {
 
     private func subscribeEffect(conversationId: UUID, after: Int?) -> Effect<Action> {
         .run { _ in
-            await chatRealtime.send(
-                ConversationSubscribeEvent(
-                    conversation_id: conversationId,
-                    after_seq: after
+            await MainActor.run {
+                chatRealtime.send(
+                    ConversationSubscribeEvent(
+                        conversation_id: conversationId,
+                        after_seq: after
+                    )
                 )
-            )
+            }
         }
         .cancellable(id: CancelID.subscription(conversationId), cancelInFlight: true)
     }
@@ -403,13 +411,15 @@ struct ChatConversationFeature {
         sequence: Int?
     ) -> Effect<Action> {
         .run { _ in
-            await chatRealtime.send(
-                ConversationHistoryRequestEvent(
-                    request_id: requestId,
-                    conversation_id: conversationId,
-                    since_seq: sequence
+            await MainActor.run {
+                chatRealtime.send(
+                    ConversationHistoryRequestEvent(
+                        request_id: requestId,
+                        conversation_id: conversationId,
+                        since_seq: sequence
+                    )
                 )
-            )
+            }
         }
         .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
     }
