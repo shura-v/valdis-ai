@@ -181,7 +181,14 @@ struct ChatConversationFeature {
                     updatedAt: now
                 )
 
-                return .run { [conversationId, conversationCreationId = createdConversationId, now, snapshot] send in
+                let shouldFlushImmediately = createdConversationId == nil
+                return .run { [
+                    conversationId,
+                    conversationCreationId = createdConversationId,
+                    now,
+                    snapshot,
+                    shouldFlushImmediately
+                ] send in
                     if let conversationCreationId {
                         await chatSettings.setActiveConversationId(conversationCreationId)
                         do {
@@ -211,7 +218,9 @@ struct ChatConversationFeature {
 
                     await markActivity(conversationId: conversationId, at: now)
                     await updateConversationState(conversationId: conversationId, state: .sending)
-                    await send(.flushBufferedMessages)
+                    if shouldFlushImmediately {
+                        await send(.flushBufferedMessages)
+                    }
                 }
 
             case .retryActiveInference:
@@ -219,10 +228,9 @@ struct ChatConversationFeature {
                 return .run { send in
                     let requiresConnection = await chatWorkflow.requiresConnection()
                     let isConnected = await MainActor.run { chatRealtime.connectionState() == .connected }
-                    if requiresConnection && isConnected == false {
+                    guard requiresConnection == false || isConnected else {
                         return
                     }
-                    await updateConversationState(conversationId: conversationId, state: .sending)
                     await send(.flushBufferedMessages)
                 }
 
