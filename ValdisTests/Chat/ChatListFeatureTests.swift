@@ -3,6 +3,12 @@ import Foundation
 @testable import Valdis
 import XCTest
 
+/// Minimal unsafe sendable box for tests to avoid mutating captured `var`s in @Sendable closures (Swift 6).
+final class UnsafeBox<T>: @unchecked Sendable {
+    var value: T
+    init(_ value: T) { self.value = value }
+}
+
 @MainActor
 final class ChatListFeatureTests: XCTestCase {
     func testDuplicateLoadCancelsPreviousRequest() async {
@@ -10,8 +16,8 @@ final class ChatListFeatureTests: XCTestCase {
             UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
         ]
-        var requestIndex = 0
-        var sentEvents: [RealtimeEvent] = []
+        let requestIndex = UnsafeBox(0)
+        let sentEvents = UnsafeBox([any RealtimeEvent]())
         let cancellation = CancellationRecorder()
 
         let store = TestStore(initialState: ChatListFeature.State()) {
@@ -19,11 +25,11 @@ final class ChatListFeatureTests: XCTestCase {
         }
         store.exhaustivity = .off
         store.dependencies.uuid = .init {
-            defer { requestIndex += 1 }
-            return requestIds[requestIndex]
+            defer { requestIndex.value += 1 }
+            return requestIds[requestIndex.value]
         }
         store.dependencies.chatRealtime.connectionState = { RealtimeAgentConnectionState.connected }
-        store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
+        store.dependencies.chatRealtime.send = { event in sentEvents.value.append(event) }
         store.dependencies.chatClock.sleep = { _ in }
 
         await store.send(.load)
@@ -33,16 +39,16 @@ final class ChatListFeatureTests: XCTestCase {
             $0.shouldRequestOnConnect = false
         }
 
-        XCTAssertEqual(sentEvents.count, 1)
-        XCTAssertTrue(sentEvents[0] is ConversationListRequestEvent)
+        XCTAssertEqual(sentEvents.value.count, 1)
+        XCTAssertTrue(sentEvents.value[0] is ConversationListRequestEvent)
 
         await store.send(.load)
         store.assert {
             $0.pendingRequestId = requestIds[1]
         }
 
-        XCTAssertEqual(sentEvents.count, 2)
-        XCTAssertTrue(sentEvents[1] is ConversationListRequestEvent)
+        XCTAssertEqual(sentEvents.value.count, 2)
+        XCTAssertTrue(sentEvents.value[1] is ConversationListRequestEvent)
 
         await Task.yield()
         // TODO: adjust cancellation assertion to non-async accessor
@@ -63,20 +69,20 @@ final class ChatListFeatureTests: XCTestCase {
             UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
             UUID(uuidString: "00000000-0000-0000-0000-000000000004")!
         ]
-        var requestIndex = 0
+        let requestIndex = UnsafeBox(0)
         let cancellation = CancellationRecorder()
-        var sentEvents: [RealtimeEvent] = []
+        let sentEvents = UnsafeBox([any RealtimeEvent]())
 
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
         store.exhaustivity = .off
         store.dependencies.uuid = .init {
-            defer { requestIndex += 1 }
-            return requestIds[requestIndex]
+            defer { requestIndex.value += 1 }
+            return requestIds[requestIndex.value]
         }
         store.dependencies.chatRealtime.connectionState = { RealtimeAgentConnectionState.connected }
-        store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
+        store.dependencies.chatRealtime.send = { event in sentEvents.value.append(event) }
         store.dependencies.chatClock.sleep = { _ in }
 
         await store.send(.load)
@@ -115,15 +121,11 @@ final class ChatListFeatureTests: XCTestCase {
 
     func testListResponseAndSorting() async {
         let requestId = UUID(uuidString: "00000000-0000-0000-0000-000000000010")!
-        var requestIndex = 0
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.uuid = .init {
-            defer { requestIndex += 1 }
-            return requestId
-        }
+        store.dependencies.uuid = .init { requestId }
         store.dependencies.chatRealtime.connectionState = { RealtimeAgentConnectionState.connected }
         store.dependencies.chatRealtime.send = { _ in }
         store.dependencies.chatClock.sleep = { _ in }
@@ -166,15 +168,11 @@ final class ChatListFeatureTests: XCTestCase {
 
     func testErrorMatchesPendingRequest() async {
         let requestId = UUID(uuidString: "00000000-0000-0000-0000-000000000020")!
-        var requestIndex = 0
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
         store.exhaustivity = .off
-        store.dependencies.uuid = .init {
-            defer { requestIndex += 1 }
-            return requestId
-        }
+        store.dependencies.uuid = .init { requestId }
         store.dependencies.chatRealtime.connectionState = { RealtimeAgentConnectionState.connected }
         store.dependencies.chatRealtime.send = { _ in }
         store.dependencies.chatClock.sleep = { _ in }
@@ -208,19 +206,19 @@ final class ChatListFeatureTests: XCTestCase {
             UUID(uuidString: "00000000-0000-0000-0000-000000000030")!,
             UUID(uuidString: "00000000-0000-0000-0000-000000000031")!
         ]
-        var requestIndex = 0
-        var connectionState: RealtimeAgentConnectionState = .connected
-        var sentEvents: [RealtimeEvent] = []
+        let requestIndex = UnsafeBox(0)
+        let connectionState = UnsafeBox(RealtimeAgentConnectionState.connected)
+        let sentEvents = UnsafeBox([any RealtimeEvent]())
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
         store.exhaustivity = .off
         store.dependencies.uuid = .init {
-            defer { requestIndex += 1 }
-            return requestIds[requestIndex]
+            defer { requestIndex.value += 1 }
+            return requestIds[requestIndex.value]
         }
-        store.dependencies.chatRealtime.connectionState = { connectionState }
-        store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
+        store.dependencies.chatRealtime.connectionState = { connectionState.value }
+        store.dependencies.chatRealtime.send = { event in sentEvents.value.append(event) }
         store.dependencies.chatClock.sleep = { _ in }
 
         await store.send(.load)
@@ -246,8 +244,10 @@ final class ChatListFeatureTests: XCTestCase {
             $0.status = .loading
         }
 
-        XCTAssertEqual(sentEvents.count, 2)
-        XCTAssertTrue(sentEvents.last is ConversationListRequestEvent)
+        XCTAssertEqual(sentEvents.value.count, 2)
+        XCTAssertTrue(sentEvents.value.last is ConversationListRequestEvent)
+
+        connectionState.value = .connected
 
         await store.send(.agent(.didClose)) {
             $0.status = .idle
@@ -259,13 +259,13 @@ final class ChatListFeatureTests: XCTestCase {
     }
 
     func testRenameAndDeleteRequests() async {
-        var sentEvents: [RealtimeEvent] = []
+        let sentEvents = UnsafeBox([any RealtimeEvent]())
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
         store.exhaustivity = .off
         store.dependencies.chatRealtime.connectionState = { RealtimeAgentConnectionState.connected }
-        store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
+        store.dependencies.chatRealtime.send = { event in sentEvents.value.append(event) }
         store.dependencies.chatClock.sleep = { _ in }
 
         let conversationId = UUID(uuidString: "30000000-0000-0000-0000-000000000000")!
@@ -274,20 +274,20 @@ final class ChatListFeatureTests: XCTestCase {
         await store.send(.renameConfirmed(id: conversationId, title: "   "))
         await store.send(.deleteConfirmed(id: conversationId))
 
-        XCTAssertEqual(sentEvents.count, 3)
-        if let rename = sentEvents[0] as? ConversationRenameRequestEvent {
+        XCTAssertEqual(sentEvents.value.count, 3)
+        if let rename = sentEvents.value[0] as? ConversationRenameRequestEvent {
             XCTAssertEqual(rename.title, "Hello")
         } else {
             XCTFail("Expected rename event")
         }
 
-        if let renameNil = sentEvents[1] as? ConversationRenameRequestEvent {
+        if let renameNil = sentEvents.value[1] as? ConversationRenameRequestEvent {
             XCTAssertNil(renameNil.title)
         } else {
             XCTFail("Expected rename event with nil title")
         }
 
-        XCTAssertTrue(sentEvents[2] is ConversationDeleteRequestEvent)
+        XCTAssertTrue(sentEvents.value[2] is ConversationDeleteRequestEvent)
 
         await store.finish()
     }
@@ -297,19 +297,19 @@ final class ChatListFeatureTests: XCTestCase {
             UUID(uuidString: "00000000-0000-0000-0000-000000000040")!,
             UUID(uuidString: "00000000-0000-0000-0000-000000000041")!
         ]
-        var requestIndex = 0
-        var connectionState: RealtimeAgentConnectionState = .disconnected
-        var sentEvents: [RealtimeEvent] = []
+        let requestIndex = UnsafeBox(0)
+        let connectionState = UnsafeBox(RealtimeAgentConnectionState.disconnected)
+        let sentEvents = UnsafeBox([any RealtimeEvent]())
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
         }
         store.exhaustivity = .off
         store.dependencies.uuid = .init {
-            defer { requestIndex += 1 }
-            return requestIds[requestIndex]
+            defer { requestIndex.value += 1 }
+            return requestIds[requestIndex.value]
         }
-        store.dependencies.chatRealtime.connectionState = { connectionState }
-        store.dependencies.chatRealtime.send = { event in sentEvents.append(event) }
+        store.dependencies.chatRealtime.connectionState = { connectionState.value }
+        store.dependencies.chatRealtime.send = { event in sentEvents.value.append(event) }
         store.dependencies.chatClock.sleep = { _ in }
 
         await store.send(.load)
@@ -318,9 +318,9 @@ final class ChatListFeatureTests: XCTestCase {
             $0.shouldRequestOnConnect = true
         }
 
-        XCTAssertTrue(sentEvents.isEmpty)
+        XCTAssertTrue(sentEvents.value.isEmpty)
 
-        connectionState = .connected
+        connectionState.value = .connected
 
         await store.send(.agent(.didOpen))
         store.assert {
@@ -329,8 +329,8 @@ final class ChatListFeatureTests: XCTestCase {
             $0.shouldRequestOnConnect = false
         }
 
-        XCTAssertEqual(sentEvents.count, 1)
-        XCTAssertTrue(sentEvents[0] is ConversationListRequestEvent)
+        XCTAssertEqual(sentEvents.value.count, 1)
+        XCTAssertTrue(sentEvents.value[0] is ConversationListRequestEvent)
 
         await store.send(.agent(.didClose)) {
             $0.status = .idle
@@ -342,4 +342,3 @@ final class ChatListFeatureTests: XCTestCase {
         await store.finish()
     }
 }
-
