@@ -12,7 +12,7 @@ final class LegacyLlmCapabilityAdapterTests: XCTestCase {
 
         let eventsTask = Task<[LlmSessionEvent], Never> {
             var collected: [LlmSessionEvent] = []
-            let stream = await capability.events()
+            let stream = capability.events()
             var iterator = stream.makeAsyncIterator()
             while collected.count < 2, let event = await iterator.next() {
                 collected.append(event)
@@ -57,7 +57,7 @@ final class LegacyLlmCapabilityAdapterTests: XCTestCase {
             eventBufferLimit: 8
         )
 
-        let stream = await capability.events()
+        let stream = capability.events()
         let collector = Task<[LlmSessionEvent], Never> {
             var collected: [LlmSessionEvent] = []
             for await event in stream {
@@ -130,7 +130,7 @@ final class LegacyLlmCapabilityAdapterTests: XCTestCase {
             eventBufferLimit: 8
         )
 
-        let stream = await capability.events()
+        let stream = capability.events()
         let collector = Task<[LlmSessionEvent], Never> {
             var collected: [LlmSessionEvent] = []
             for await event in stream {
