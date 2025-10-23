@@ -117,17 +117,19 @@ actor SessionRegistry {
                 () async throws -> ManagedSession in
                 let session = try await create()
 
+                let teardown: (@Sendable (any Sendable) async -> Void)? = onTeardown.map { teardown in
+                    return { @Sendable (value: any Sendable) async -> Void in
+                        guard let typed = value as? Session else { return }
+                        await teardown(typed)
+                    }
+                }
+
                 return ManagedSession(
                     refCount: 1,
                     session: session,
                     typeID: ObjectIdentifier(Session.self),
                     typeName: String(reflecting: Session.self),
-                    teardown: onTeardown.map { teardown in
-                        { (value: any Sendable) async -> Void in
-                            guard let typed = value as? Session else { return }
-                            await teardown(typed)
-                        }
-                    }
+                    teardown: teardown
                 )
             }
             storage[key] = .creating(CreationState(task: creationTask))
