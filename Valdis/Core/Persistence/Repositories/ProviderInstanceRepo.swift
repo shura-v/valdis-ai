@@ -116,6 +116,7 @@ actor ProviderInstanceRepo {
         storageKind: StorageKind? = nil,
         connectionType: ConnectionType? = nil,
         endpointScope: EndpointScope? = nil,
+        authKind: AuthKind? = nil,
         secret: String? = nil,
         secretSynchronizable: Bool? = nil
     ) -> UUID? {
@@ -133,10 +134,16 @@ actor ProviderInstanceRepo {
                     _ = try? SecretRepo.shared.delete(for: inst.keychainRef)
                     inst.keychainRef = ""
                 }
+                if authKind == nil { inst.authKind = .none }
             } else {
                 inst.assignKeychainRefIfNeeded()
                 _ = try? SecretRepo.shared.set(s, for: inst.keychainRef)
+                if authKind == nil { inst.authKind = .bearer }
             }
+        }
+
+        if let kind = authKind {
+            inst.authKind = kind
         }
 
         inst.touch()

@@ -27,11 +27,20 @@ final class OllamaProvider: LLMProvider {
         workflowRunner: any InferenceWorkflowRunning = InferenceWorkflowRunner()
     ) throws {
         self.baseURL = baseURL
-        self.authKind = authKind
         self.keychainRef = keychainRef
+
+        let normalizedCredentials = HTTPAuth.normalizeBearer(credentials)
         if authKind == .bearer {
-            self.inlineCredentials = HTTPAuth.normalizeBearer(credentials)
+            self.authKind = .bearer
+            self.inlineCredentials = normalizedCredentials
+        } else if let normalizedCredentials {
+            self.authKind = .bearer
+            self.inlineCredentials = normalizedCredentials
+        } else if keychainRef.isEmpty == false {
+            self.authKind = .bearer
+            self.inlineCredentials = nil
         } else {
+            self.authKind = .none
             self.inlineCredentials = nil
         }
         self.workflowRunner = workflowRunner
