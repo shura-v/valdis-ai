@@ -12,6 +12,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
     private var responseTasks: [UUID: Task<Void, Never>] = [:]
     private var conversationSequences: [UUID: Int] = [:]
     private var hasEmittedConnected = false
+    private var pendingEvents: [LlmSessionEvent] = []
 
     init(
         descriptor: ProviderDescriptor,
@@ -196,6 +197,14 @@ private extension LegacyLlmCapabilityAdapter {
             continuation.yield(.connected)
             hasEmittedConnected = true
         }
+
+        if pendingEvents.isEmpty == false {
+            let events = pendingEvents
+            pendingEvents.removeAll(keepingCapacity: true)
+            for event in events {
+                continuation.yield(event)
+            }
+        }
     }
 
     func performTeardown() async {
@@ -205,7 +214,15 @@ private extension LegacyLlmCapabilityAdapter {
     }
 
     func emit(_ event: LlmSessionEvent) {
-        continuation?.yield(event)
+        if let continuation {
+            continuation.yield(event)
+            return
+        }
+
+        pendingEvents.append(event)
+        if pendingEvents.count > eventBufferLimit {
+            pendingEvents.removeFirst(pendingEvents.count - eventBufferLimit)
+        }
     }
 
     func nextSequence(for conversationID: UUID) -> Int {
@@ -230,5 +247,6 @@ private extension LegacyLlmCapabilityAdapter {
         continuation = nil
         continuationIdentifier = nil
         hasEmittedConnected = false
+        pendingEvents.removeAll(keepingCapacity: true)
     }
 }
