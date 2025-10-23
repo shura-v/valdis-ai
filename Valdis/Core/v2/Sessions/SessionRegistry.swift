@@ -1,4 +1,5 @@
 import Foundation
+import Logging
 
 struct SessionKey: Hashable, Sendable {
     var capability: Capability
@@ -35,7 +36,7 @@ enum SessionRegistryError: Error, Equatable {
 }
 
 actor SessionRegistry {
-    private struct ManagedSession {
+    private struct ManagedSession: @unchecked Sendable {
         var refCount: Int
         var session: Any
         let typeID: ObjectIdentifier
@@ -74,45 +75,107 @@ actor SessionRegistry {
         }
     }
 
-    private var storage: [SessionKey: ManagedSession] = [:]
+    private struct CreationState {
+        let task: Task<ManagedSession, Error>
+    }
+
+    private enum Entry {
+        case creating(CreationState)
+        case ready(ManagedSession)
+    }
+
+    private var storage: [SessionKey: Entry] = [:]
+    private let logger = Logger(label: "SessionRegistry")
 
     func acquire<Session: Sendable>(
         key: SessionKey,
         create: @Sendable () async throws -> Session,
         onTeardown: (@Sendable (Session) async -> Void)? = nil
     ) async throws -> Session {
-        if var entry = storage[key] {
-            let value = try entry.typedSession(as: Session.self)
-            entry.increment()
-            storage[key] = entry
-            return value
-        }
-
-        let session = try await create()
-        let entry = ManagedSession(
-            refCount: 1,
-            session: session,
-            typeID: ObjectIdentifier(Session.self),
-            typeName: String(reflecting: Session.self),
-            teardown: onTeardown.map { teardown in
-                { any in
-                    guard let typed = any as? Session else { return }
-                    await teardown(typed)
+        while true {
+            if let entry = storage[key] {
+                switch entry {
+                case .ready(var managed):
+                    let value = try managed.typedSession(as: Session.self)
+                    managed.increment()
+                    storage[key] = .ready(managed)
+                    return value
+                case .creating(let creation):
+                    logger.warning(
+                        "Concurrent acquire while session is still creating",
+                        metadata: metadata(for: key)
+                    )
+                    do {
+                        let managed = try await creation.task.value
+                        if case .creating = storage[key] {
+                            storage[key] = .ready(managed)
+                        }
+                    } catch {
+                        storage.removeValue(forKey: key)
+                        throw error
+                    }
+                    continue
                 }
             }
-        )
-        storage[key] = entry
-        return session
+
+            let creationTask = Task<ManagedSession, Error> {
+                let session = try await create()
+                return ManagedSession(
+                    refCount: 1,
+                    session: session,
+                    typeID: ObjectIdentifier(Session.self),
+                    typeName: String(reflecting: Session.self),
+                    teardown: onTeardown.map { teardown in
+                        { any in
+                            guard let typed = any as? Session else { return }
+                            await teardown(typed)
+                        }
+                    }
+                )
+            }
+            storage[key] = .creating(CreationState(task: creationTask))
+
+            do {
+                let managed = try await creationTask.value
+                storage[key] = .ready(managed)
+                let value = try managed.typedSession(as: Session.self)
+                return value
+            } catch {
+                storage.removeValue(forKey: key)
+                throw error
+            }
+        }
     }
 
     func release(key: SessionKey) async {
-        guard var entry = storage[key] else { return }
-        entry.decrement()
-        if entry.refCount <= 0 {
-            storage.removeValue(forKey: key)
-            await entry.performTeardown()
-        } else {
-            storage[key] = entry
+        guard let entry = storage[key] else { return }
+
+        switch entry {
+        case .creating:
+            logger.warning(
+                "Release called before session finished creating",
+                metadata: metadata(for: key)
+            )
+        case .ready(var managed):
+            managed.decrement()
+            if managed.refCount <= 0 {
+                storage.removeValue(forKey: key)
+                await managed.performTeardown()
+            } else {
+                storage[key] = .ready(managed)
+            }
         }
+    }
+
+    private func metadata(for key: SessionKey) -> Logger.Metadata {
+        var metadata: Logger.Metadata = [
+            "capability": .string(String(describing: key.capability)),
+            "baseURL": .string(key.baseURL),
+            "connectionType": .string(String(describing: key.connectionType))
+        ]
+        if let providerID = key.providerID {
+            metadata["providerID"] = .string(providerID.uuidString)
+        }
+        return metadata
     }
 }
