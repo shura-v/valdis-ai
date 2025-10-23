@@ -113,7 +113,7 @@ actor SessionRegistry {
                 }
             }
 
-            let creationTask = Task<ManagedSession, Error> {
+            let creationTask: Task<ManagedSession, Error> = Task {
                 let session = try await create()
 
                 return ManagedSession(
