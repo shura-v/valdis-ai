@@ -84,6 +84,7 @@ extension ChatRealtimeClient {
 
 private enum ChatRealtimeClientKey: DependencyKey {
     static let liveValue = ChatRealtimeClient.unimplemented
+    static let testValue = ChatRealtimeClient.unimplemented
 }
 
 extension DependencyValues {

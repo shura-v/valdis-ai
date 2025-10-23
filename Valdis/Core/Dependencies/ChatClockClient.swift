@@ -33,6 +33,7 @@ extension ChatClockClient {
 
 private enum ChatClockClientKey: DependencyKey {
     static let liveValue = ChatClockClient.unimplemented
+    static let testValue = ChatClockClient.unimplemented
 }
 
 extension DependencyValues {
