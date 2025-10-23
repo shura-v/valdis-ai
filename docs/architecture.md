@@ -177,7 +177,8 @@ idempotent work.
 
 - **LLM conversation facet** – Providers whose authority is `.server` implement
   an optional `LlmConversationsFacet` (`createConversation(id:title:)` /
-  `deleteConversation(id:)`). Client-led providers supply a no-op facet so the
+  `editConversation(id:title:)` / `deleteConversation(id:)`). Client-led providers
+  supply a no-op facet so the
   reducer code path stays identical regardless of transport. The facet never
   writes to SwiftData directly—it issues commands, while `HistoryProvider` +
   `WorkflowStorageClient` remain responsible for applying events. Factories hand
@@ -190,7 +191,7 @@ idempotent work.
 
 - **Conversation operations queue** – Server-backed providers replay
   conversation commands after reconnects. Each session keeps an idempotent
-  queue of `ConversationOp` values (`create` / `delete`) so offline work is
+  queue of `ConversationOp` values (`create` / `edit` / `delete`) so offline work is
   retried once connectivity returns. Client-led providers skip the queue and
   apply operations locally, but they still surface the same events for reducers
   because promotions always flow through `HistoryProvider`.
@@ -372,8 +373,9 @@ writer.
 1. Create `TempConversation` (when needed) and `TempMessage(.user)` with
    client-generated IDs, then dispatch a command to `LlmSession`.
 2. If the provider advertises an `LlmConversationsFacet` with server authority,
-   fire `createConversation(id:title:)` alongside the local temp write. Providers
-   without the facet simply skip the command.
+   fire `createConversation(id:title:)` alongside the local temp write. When the
+   user renames a conversation, dispatch `editConversation(id:title:)` to keep
+   the server copy aligned. Providers without the facet simply skip the command.
 3. Subscribe to `events()` with a `CancelID`.
 4. React to `message.created`, `response.created`, and
    `response.completed` / `failed` / `cancelled` to persist via

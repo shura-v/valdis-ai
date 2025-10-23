@@ -85,6 +85,27 @@
 > Tracking task: [`docs/tasks/v2-phase3.md`](tasks/v2-phase3.md) captures the
 > concrete checklist for this phase and will evolve alongside the rollout.
 
+> **Phase 3 completion summary**
+>
+> - ✅ Conversation authority surface implemented in
+>   `Valdis/Core/v2/Conversations/ConversationAuthority.swift` with focused
+>   coverage in `ValdisTests/v2/ConversationAuthorityTests.swift`.
+> - ✅ Provider descriptor routing exposes
+>   `conversationAuthority` (see
+>   `Valdis/Core/v2/Providers/ProviderDescriptor+ConversationAuthority.swift`)
+>   and is covered by `ValdisTests/v2/ProviderDescriptorConversationAuthorityTests.swift`.
+> - ✅ Server-backed queue lifecycle and rename replay exercised by
+>   `ValdisTests/v2/LlmSessionServerBackedQueueTests.swift`, confirming the
+>   `attach → hydrate → flush` contract and warn-level logging on retry
+>   exhaustion.
+> - ✅ Transport routing and provisioning helpers validated in
+>   `ValdisTests/v2/Transports/TransportFactoryTests.swift` and
+>   `ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift`, ensuring
+>   `.unsupportedCombination` handling stays observable.
+> - ✅ Dependency wiring (`Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift`)
+>   registers the new session stack while remaining opt-in for production
+>   features.
+
 > **Mini pre-flight (run before touching code)**
 >
 > 1. Confirm `SessionKey` exists as its own type with unit coverage for hashing
@@ -173,7 +194,7 @@
        `NWPathMonitor.status == .satisfied` kick off the same reconnect
        pipeline.
 
-4. **Conversation authority and facets** (🚧 implementation in progress)
+4. **Conversation authority and facets** (✅ implemented in v2 sessions)
    - **Descriptor surface**
      - Extend `ProviderDescriptor` (in `Valdis/Core/v2/Providers/ProviderDescriptor.swift`)
        with a computed `conversationAuthority` that surfaces the routing
@@ -186,20 +207,16 @@
        and `requiresQueueing` used by adapters and tests. Include a dedicated
        test suite covering each helper and default case.
    - **Facet contract**
-     - Introduce `LlmConversationsFacet` with `createConversation(id:title:)`
-       and `deleteConversation(id:)`. Server-backed providers vend concrete
-       implementations; client-led providers return a `NoopConversationsFacet`
-       that satisfies the protocol but emits debug-level logs when invoked.
-       Ensure `createConversation(id:title:)` accepts a client-generated ID and
-       that transports echo the same identifier in acknowledgements so offline
-       replays remain safe.
-     - Add `MessageIdPolicy` documentation to the protocol header reiterating
-       that message creation always carries the client-supplied `message.id` and
-       server-generated identifiers are rejected to guarantee deterministic
-       replay and deduplication semantics.
+      - Introduce `LlmConversationsFacet` with `createConversation(id:title:)`,
+        `editConversation(id:title:)`, and `deleteConversation(id:)`. Server-backed
+        providers vend concrete implementations; client-led providers return a
+        `NoopConversationsFacet` that satisfies the protocol but emits debug-level
+        logs when invoked. The protocol doc comment reiterates that message
+        creation must reuse the client-supplied `message.id` so offline replays
+        stay deterministic when transports echo acknowledgements.
     - **Queueing + lifecycle**
       - Model queued work via `ConversationOp: Equatable & Sendable` with
-        `.create(id:title:)` and `.delete(id:)`. Session actors host a FIFO queue
+        `.create(id:title:)`, `.edit(id:title:)`, and `.delete(id:)`. Session actors host a FIFO queue
         guarded by `AsyncStream` back-pressure to replay pending operations
         deterministically during reconnects. The FIFO queue is in-memory only;
         nothing persists to disk.
@@ -326,11 +343,12 @@
        documentation and
        regression tests in lock-step so drift is caught during provider rollout.
 
-6. **Legacy bridging deferred**
-   - After the new interfaces and sessions stabilise, add thin adapters that wrap
-     existing providers (`ServerBackedProvider`, `OllamaProvider`,
-     `AppleTTSProvider`, `WhisperProvider`). Keeping this as a follow-up lets us
-     perfect the v2 API without prematurely mirroring legacy design decisions.
+6. **Legacy bridging** (✅ live for LLM providers)
+    - `LegacyLlmCapabilityAdapter` wraps the existing `LLMProvider` stack so
+      server-backed and Ollama integrations conform to the v2 capability
+      protocol. STT/TTS factories remain deliberately `.unsupported` until their
+      dedicated adapters land in the next phase, keeping scope focused while the
+      LLM path soaks.
 
 ## Phase 4 — Storage alignment
 

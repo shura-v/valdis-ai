@@ -1,0 +1,24 @@
+{
+  "configurations" : [
+    {
+      "id" : "99553C40-7ECB-4580-AA36-153FF1DDAEDE",
+      "name" : "Configuration 1",
+      "options" : {
+
+      }
+    }
+  ],
+  "defaultOptions" : {
+
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:Valdis.xcodeproj",
+        "identifier" : "BF2078FB2E2BC46300801105",
+        "name" : "ValdisTests"
+      }
+    }
+  ],
+  "version" : 1
+}

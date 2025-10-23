@@ -27,6 +27,7 @@ extension WorkflowStorageClient {
         Self(
             selections: .init(apply: { _ in }),
             providerInstances: .init(
+                list: { _ in [] },
                 edit: { _ in nil },
                 snapshot: { _ in nil },
                 kind: { _ in nil }
