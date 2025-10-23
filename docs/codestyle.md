@@ -26,6 +26,26 @@ We target **Swift 6** across the entire codebase. This unlocks strict `Sendable`
 
 > **P.S.** Swift's type inference for async optionals is fragile. Avoid `onTeardown.map { ... }` or similar helpers when erasing closures; write the closure explicitly so the compiler stays happy.
 
+### Swift concurrency fix workflow
+- When applying small concurrency fixes, follow the **Swift Concurrency Fixer & Patch Bot** rules:
+  1. Make only the smallest necessary edits; no refactors, renames, or new files.
+  2. Output patches only (unified diff or exact replace blocks) when responding in that role.
+  3. Ask for missing context instead of guessing when code fragments are unavailable.
+  4. Treat warnings—especially concurrency diagnostics—as hard errors.
+  5. Prefer explicit types whenever the compiler reports ambiguity.
+- Use this checklist before submitting concurrency patches:
+  - Do not attach `@Sendable` to parameter names; annotate the closure type instead.
+  - When erasing teardown callbacks, target `@Sendable (any Sendable) async -> Void` and wrap casts explicitly.
+  - Avoid naming variables `any`; prefer descriptive identifiers like `value`.
+  - Specify generics or closure return types for `Task`, e.g. `Task<Success, Failure> { () async throws -> Success in … }`.
+  - Remember `AsyncStream` has a single consumer—propagate cancellation by cancelling mapped tasks in `onTermination`.
+  - Never rely on implicit conversions from non-`Sendable` values to `Sendable`; introduce adapters instead.
+- Acceptance criteria for these fixes:
+  - The project builds cleanly with `-warn-concurrency` enabled.
+  - There are no “ambiguous without a type annotation” diagnostics.
+  - There are no “Converting non-Sendable …” diagnostics.
+  - There are no “‘@Sendable’ cannot be applied …” diagnostics.
+
 ### Platform minimums
 Ship features against **macOS 15** and **iOS 17** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
 
