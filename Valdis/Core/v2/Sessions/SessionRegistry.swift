@@ -54,15 +54,15 @@ actor SessionRegistry {
         func typedSession<Session: Sendable>(as _: Session.Type) throws -> Session {
             guard typeID == ObjectIdentifier(Session.self) else {
                 throw SessionRegistryError.typeMismatch(
-                    expected: typeName,
-                    actual: String(reflecting: Session.self)
+                    expected: String(reflecting: Session.self),
+                    actual: typeName
                 )
             }
 
             guard let value = session as? Session else {
                 throw SessionRegistryError.typeMismatch(
-                    expected: typeName,
-                    actual: String(reflecting: Session.self)
+                    expected: String(reflecting: Session.self),
+                    actual: typeName
                 )
             }
 
@@ -116,22 +116,17 @@ actor SessionRegistry {
             let creationTask = Task<ManagedSession, Error> {
                 let session = try await create()
 
-                let teardown: (@Sendable (any Sendable) async -> Void)?
-                if let onTeardown {
-                    teardown = { (value: any Sendable) async in
-                        guard let typed = value as? Session else { return }
-                        await onTeardown(typed)
-                    }
-                } else {
-                    teardown = nil
-                }
-
                 return ManagedSession(
                     refCount: 1,
                     session: session,
                     typeID: ObjectIdentifier(Session.self),
                     typeName: String(reflecting: Session.self),
-                    teardown: teardown
+                    teardown: onTeardown.map { teardown in
+                        { (value: any Sendable) async -> Void in
+                            guard let typed = value as? Session else { return }
+                            await teardown(typed)
+                        }
+                    }
                 )
             }
             storage[key] = .creating(CreationState(task: creationTask))
@@ -146,6 +141,19 @@ actor SessionRegistry {
                 throw error
             }
         }
+    }
+
+    func withSession<Session: Sendable, R>(
+        key: SessionKey,
+        create: @escaping @Sendable () async throws -> Session,
+        onTeardown: (@Sendable (Session) async -> Void)? = nil,
+        _ body: @Sendable (Session) async throws -> R
+    ) async throws -> R {
+        let session = try await acquire(key: key, create: create, onTeardown: onTeardown)
+        defer {
+            Task { await self.release(key: key) }
+        }
+        return try await body(session)
     }
 
     func release(key: SessionKey) async {
