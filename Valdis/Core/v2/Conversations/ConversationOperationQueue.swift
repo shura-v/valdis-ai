@@ -11,6 +11,8 @@ actor ConversationOperationQueue {
     private let logger: Logger
     private let retryPolicy: SessionPolicy.RetryPolicy
     private let sleep: @Sendable (Duration) async throws -> Void
+    private var isFlushing = false
+    private var flushWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(
         retryPolicy: SessionPolicy.RetryPolicy,
@@ -39,26 +41,42 @@ actor ConversationOperationQueue {
     }
 
     func flush(using facet: LlmConversationsFacet) async throws -> ConversationQueueFlushResult {
-        while !operations.isEmpty {
+        if isFlushing {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                flushWaiters.append(continuation)
+            }
+            return try await flush(using: facet)
+        }
+
+        isFlushing = true
+        defer {
+            isFlushing = false
+            let waiters = flushWaiters
+            flushWaiters.removeAll(keepingCapacity: true)
+            for waiter in waiters {
+                waiter.resume()
+            }
+        }
+
+        while true {
+            guard !operations.isEmpty else { return .completed }
+
+            let operation = operations.removeFirst()
             var attempt = 0
 
             while true {
-                guard let operation = operations.first else { break }
                 do {
                     try Task.checkCancellation()
                     try await perform(operation, using: facet)
-                    if let current = operations.first, current == operation {
-                        operations.removeFirst()
-                    } else if let index = operations.firstIndex(of: operation) {
-                        operations.remove(at: index)
-                    }
                     break
                 } catch is CancellationError {
+                    operations.insert(operation, at: 0)
                     throw CancellationError()
                 } catch {
                     attempt += 1
 
                     if attempt >= retryPolicy.maximumAttempts {
+                        operations.insert(operation, at: 0)
                         logExhaustion(for: operation, attempts: attempt, error: error)
                         return .stalled
                     }
@@ -70,8 +88,6 @@ actor ConversationOperationQueue {
                 }
             }
         }
-
-        return .completed
     }
 }
 
