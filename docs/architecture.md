@@ -118,11 +118,15 @@ idempotent work.
   first-class protocols for every capability. `LlmCapability`, `SttCapability`,
   and `TtsCapability` expose async methods for model listing, inference, and
   lifecycle control plus typed event streams (`AsyncStream<LlmSessionEvent>`,
-  etc.). STT stays intentionally small for the WhisperKit-backed rollout: the
-  protocol surfaces `startTranscribe` / `endTranscribe` commands that are
-  idempotent and keyed by a client-generated transcription ID so adapters can
-  replay operations safely after reconnects without introducing large
-  request DTOs. Optional facets keep the API modular: providers advertise
+  etc.). Each inference-style call leans on typed parameter objects that are
+  already part of the selection flow: `LlmInferenceRequest` carries
+  `LLMParams?`, `SttTranscriptionRequest` bundles a client-generated ID with
+  `STTParams?`, and `TtsSynthesisRequest` pairs the synthesis ID with
+  `TTSParams?`. STT stays intentionally small for the WhisperKit-backed
+  rollout—the protocol exposes idempotent `startTranscribe` /
+  `endTranscribe` commands keyed by transcription ID so adapters can replay
+  operations safely after reconnects without inventing bespoke DTOs. Optional
+  facets keep the API modular: providers advertise
   `modelProvisioning` (for install helpers) and `conversationsFacet` (for
   server-backed conversation control) without forcing reducers to downcast.
   Every request/response type lives next to its protocol, remains `Sendable`

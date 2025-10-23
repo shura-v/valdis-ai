@@ -6,7 +6,7 @@
 //
 import Foundation
 
-struct LLMParams: Codable, Equatable {
+struct LLMParams: Codable, Equatable, Sendable {
     // Empty for now
 }
 

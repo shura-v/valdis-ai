@@ -13,20 +13,20 @@ struct LlmInferenceRequest: Equatable, Sendable {
     var responseID: UUID
     var prompt: String
     var modelID: String
-    var metadata: [String: JSONValue]
+    var params: LLMParams?
 
     init(
         conversationID: UUID,
         responseID: UUID,
         prompt: String,
         modelID: String,
-        metadata: [String: JSONValue] = [:]
+        params: LLMParams? = nil
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
         self.prompt = prompt
         self.modelID = modelID
-        self.metadata = metadata
+        self.params = params
     }
 }
 

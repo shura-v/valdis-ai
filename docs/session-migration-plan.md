@@ -117,13 +117,15 @@
 2. **Design first-class capability interfaces** (✅ implemented in
    `Valdis/Core/v2/Capabilities`)
    - Define Swift protocols under `Valdis/Core/v2/...` for each capability
-     (LLM, STT, TTS). They describe the full API surface we want—not the legacy
-     ones—including typed requests where necessary, strongly typed event streams,
-     and `StorageKind`-aware helpers (`downloadModel`, `ensureModelAvailable`,
-     `pullModel`). The STT surface stays intentionally lean for the initial
-     WhisperKit rollout: it exposes idempotent `startTranscribe` /
-     `endTranscribe` commands keyed by client-generated IDs rather than a large
-     request struct.
+    (LLM, STT, TTS). They describe the full API surface we want—not the legacy
+    ones—including typed requests where necessary, strongly typed event streams,
+    and `StorageKind`-aware helpers (`downloadModel`, `ensureModelAvailable`,
+    `pullModel`). Each inference-style command accepts the same parameter
+    objects used by selection UIs (`LLMParams?`, `STTParams?`, `TTSParams?`) so
+    reducers never juggle ad-hoc metadata dictionaries. The STT surface stays
+    intentionally lean for the initial WhisperKit rollout: it exposes
+    `SttTranscriptionRequest` plus idempotent `startTranscribe` /
+    `endTranscribe` commands keyed by client-generated IDs.
    - Keep the protocols free of legacy DTOs. They work directly with the new
      event enums and codec payloads so reducers never bridge back to `Realtime`
      types.
