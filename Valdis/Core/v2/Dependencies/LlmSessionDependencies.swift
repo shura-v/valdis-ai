@@ -8,7 +8,7 @@ private enum SessionRegistryKey: DependencyKey {
 }
 
 private enum LlmCapabilityFactoryKey: DependencyKey {
-    static let liveValue: LlmCapabilityFactory = .unsupported
+    static let liveValue: LlmCapabilityFactory = .legacyBridged()
     static let testValue: LlmCapabilityFactory = .unsupported
     static let previewValue: LlmCapabilityFactory = .unsupported
 }
