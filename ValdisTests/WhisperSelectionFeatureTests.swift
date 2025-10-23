@@ -6,7 +6,7 @@ import XCTest
 final class WhisperSelectionFeatureTests: XCTestCase {
     func testRefreshModelSupportCancelsInFlightRequest() async throws {
         let instanceId = UUID()
-        let provider = ProviderDescriptor(kind: .whisper)
+        let provider = ProviderDescriptor(id: instanceId, kind: .whisper)
         let callCounter = CallCounter()
         let cancellationRecorder = CancellationRecorder()
 
