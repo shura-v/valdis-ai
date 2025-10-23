@@ -56,6 +56,19 @@ extension MessagesClient {
 }
 
 extension MessagesClient {
+    static let testValue = Self(
+        importMessage: { _ in },
+        importMessages: { _ in },
+        upsert: { _ in },
+        orderedMessages: { _ in [] },
+        latestMessages: { _, _ in [] },
+        highestAcknowledgedSequence: { _, _ in nil },
+        deleteConversation: { _ in },
+        delete: { _ in }
+    )
+}
+
+extension MessagesClient {
     static func live(repo: MessageRepo) -> Self {
         Self(
             importMessage: { dto in try await repo.importMessage(dto) },
@@ -74,6 +87,7 @@ extension MessagesClient {
 
 private enum MessagesClientKey: DependencyKey {
     static let liveValue = MessagesClient.unimplemented
+    static let testValue = MessagesClient.testValue
 }
 
 extension DependencyValues {

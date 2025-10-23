@@ -78,6 +78,31 @@ extension ChatWorkflowClient {
 }
 
 extension ChatWorkflowClient {
+    static let testValue = Self(
+        submit: { _ in },
+        requiresConnection: { false },
+        providerSessions: {
+            ChatWorkflowProviderSessions(
+                session: { transport in
+                    ChatWorkflowProviderSession(
+                        transport: transport,
+                        requiresConnection: false,
+                        submit: { _ in }
+                    )
+                },
+                preferred: {
+                    ChatWorkflowProviderSession(
+                        transport: .realtime,
+                        requiresConnection: false,
+                        submit: { _ in }
+                    )
+                }
+            )
+        }
+    )
+}
+
+extension ChatWorkflowClient {
     static func live(manager: InferenceWorkflowManaging) -> Self {
         Self(
             submit: { event in await manager.submit(event: event) },
@@ -99,6 +124,7 @@ extension ChatWorkflowClient {
 
 private enum ChatWorkflowClientKey: DependencyKey {
     static let liveValue = ChatWorkflowClient.unimplemented
+    static let testValue = ChatWorkflowClient.testValue
 }
 
 extension DependencyValues {

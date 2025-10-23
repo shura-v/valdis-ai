@@ -27,6 +27,13 @@ extension ChatSettingsClient {
 }
 
 extension ChatSettingsClient {
+    static let testValue = Self(
+        activeConversationId: { nil },
+        setActiveConversationId: { _ in }
+    )
+}
+
+extension ChatSettingsClient {
     static func live(store: StoreOf<AppSettingsFeature>) -> Self {
         Self(
             activeConversationId: {
@@ -41,6 +48,7 @@ extension ChatSettingsClient {
 
 private enum ChatSettingsClientKey: DependencyKey {
     static let liveValue = ChatSettingsClient.unimplemented
+    static let testValue = ChatSettingsClient.testValue
 }
 
 extension DependencyValues {
