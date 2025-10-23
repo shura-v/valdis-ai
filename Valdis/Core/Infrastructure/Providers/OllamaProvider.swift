@@ -49,7 +49,7 @@ final class OllamaProvider: LLMProvider {
         req.timeoutInterval = 5
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let header = authorizationHeader() {
-            req.setValue(header.value, forHTTPHeaderField: header.field)
+            req.setValue(header.value, forHTTPHeaderField: header.name)
         }
         return req
     }
@@ -84,7 +84,7 @@ final class OllamaProvider: LLMProvider {
                 credentials: _credentials,
                 keychain: _keychain
             ) {
-                req.setValue(header.value, forHTTPHeaderField: header.field)
+                req.setValue(header.value, forHTTPHeaderField: header.name)
             }
             return req
         }
@@ -175,7 +175,7 @@ private extension OllamaProvider {
 }
 
 private extension OllamaProvider {
-    func authorizationHeader() -> (field: String, value: String)? {
+    func authorizationHeader() -> HTTPHeader? {
         Self.authorizationHeader(
             authKind: authKind,
             credentials: credentials,
@@ -187,12 +187,12 @@ private extension OllamaProvider {
         authKind: AuthKind,
         credentials: AuthCredentials,
         keychain: KeychainClient
-    ) -> (field: String, value: String)? {
+    ) -> HTTPHeader? {
         guard authKind == .bearer else { return nil }
         do {
             let resolved = try credentials.resolved(using: keychain)
-            guard let header = resolved.httpHeader else { return nil }
-            return (header.name, header.value)
+            guard let header = resolved.authorizationHeader else { return nil }
+            return header
         } catch {
             return nil
         }
