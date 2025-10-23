@@ -8,6 +8,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
     private let eventBufferLimit: Int
 
     private var continuation: AsyncStream<LlmSessionEvent>.Continuation?
+    private var continuationIdentifier: ObjectIdentifier?
     private var responseTasks: [UUID: Task<Void, Never>] = [:]
     private var conversationSequences: [UUID: Int] = [:]
     private var hasEmittedConnected = false
@@ -177,11 +178,17 @@ private extension LegacyLlmCapabilityAdapter {
     }
 
     func install(continuation: AsyncStream<LlmSessionEvent>.Continuation) {
-        self.continuation?.finish()
+        if continuationIdentifier != nil {
+            continuationIdentifier = nil
+            self.continuation?.finish()
+        }
+
+        let identifier = ObjectIdentifier(continuation as AnyObject)
         self.continuation = continuation
+        continuationIdentifier = identifier
         continuation.onTermination = { [weak self] _ in
             Task<Void, Never> { [weak self] in
-                await self?.handleTermination()
+                await self?.handleTermination(for: identifier)
             }
         }
 
@@ -211,12 +218,17 @@ private extension LegacyLlmCapabilityAdapter {
         responseTasks.removeValue(forKey: responseID)
     }
 
-    func handleTermination() {
+    func handleTermination(for terminatedIdentifier: ObjectIdentifier? = nil) {
+        if let terminatedIdentifier, terminatedIdentifier != continuationIdentifier {
+            return
+        }
+
         for task in responseTasks.values {
             task.cancel()
         }
         responseTasks.removeAll()
         continuation = nil
+        continuationIdentifier = nil
         hasEmittedConnected = false
     }
 }
