@@ -47,7 +47,7 @@ struct TTSSelectionFeature {
 
         mutating func updateSelection(from snapshot: RoleSelectionSnapshot<TTSParams>?) {
             selectedLanguage = snapshot?.resourceID
-            selectedVoiceID = snapshot?.params?.voiceId
+            selectedVoiceID = snapshot?.params?.voiceID
         }
 
         mutating func applyLanguages(_ languages: [String]) {
@@ -207,8 +207,8 @@ struct TTSSelectionFeature {
             guard didMutate else { return selectionEffects }
             return .concatenate(selectionEffects, .send(.applySelection))
 
-        case .selectVoice(let voiceId):
-            state.selectedVoiceID = voiceId?.nonEmpty
+        case .selectVoice(let voiceID):
+            state.selectedVoiceID = voiceID?.nonEmpty
             state.isSelectionValid = state.hasValidSelection
 
             guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
@@ -218,7 +218,7 @@ struct TTSSelectionFeature {
                 runSelectVoice(
                     instanceId: instanceId,
                     providerKind: provider.kind,
-                    voiceId: selectedVoiceID
+                    voiceID: selectedVoiceID
                 ),
                 .send(.validateSelection)
             )
@@ -234,7 +234,7 @@ struct TTSSelectionFeature {
                 .runtimeEvent(
                     .ttsSelectionValidated(
                         instanceId: instanceId,
-                        isValid: Self.validate(language: selectedLanguage, voiceId: selectedVoiceID)
+                        isValid: Self.validate(language: selectedLanguage, voiceID: selectedVoiceID)
                     )
                 )
             )
@@ -248,7 +248,7 @@ struct TTSSelectionFeature {
                 instanceId: instanceId,
                 providerKind: provider.kind,
                 languageCode: selectedLanguage,
-                voiceId: selectedVoiceID
+                voiceID: selectedVoiceID
             )
 
         case .runtimeEvent(let event):
@@ -285,9 +285,9 @@ struct TTSSelectionFeature {
                 state.isSelectionValid = state.hasValidSelection
                 return .none
 
-            case .ttsVoiceSelected(let instanceId, let voiceId):
+            case .ttsVoiceSelected(let instanceId, let voiceID):
                 guard instanceId == state.instanceId else { return .none }
-                state.selectedVoiceID = voiceId
+                state.selectedVoiceID = voiceID
                 state.isSelectionValid = state.hasValidSelection
                 return .none
 
@@ -389,7 +389,7 @@ extension TTSSelectionFeature {
     private func runSelectVoice(
         instanceId: UUID,
         providerKind: ProviderKind,
-        voiceId: String?
+        voiceID: String?
     ) -> Effect<Action> {
         .run { send in
             let write = WorkflowSelectionWrite(
@@ -397,8 +397,8 @@ extension TTSSelectionFeature {
                 providerKind: providerKind,
                 instanceId: instanceId,
                 resourceID: nil,
-                params: voiceId.map { WorkflowSelectionParams.ttsVoice(TTSParams(voiceId: $0)) } ?? .none,
-                clearParams: voiceId == nil
+                params: voiceID.map { WorkflowSelectionParams.ttsVoice(TTSParams(voiceID: $0)) } ?? .none,
+                clearParams: voiceID == nil
             )
 
             await workflowStorage.selections.apply(write)
@@ -407,7 +407,7 @@ extension TTSSelectionFeature {
                 .runtimeEvent(
                     .ttsVoiceSelected(
                         instanceId: instanceId,
-                        voiceId: voiceId
+                        voiceID: voiceID
                     )
                 )
             )
@@ -418,7 +418,7 @@ extension TTSSelectionFeature {
         instanceId: UUID,
         providerKind: ProviderKind,
         languageCode: String?,
-        voiceId: String?
+        voiceID: String?
     ) -> Effect<Action> {
         .run { send in
             await workflowStorage.selections.apply(
@@ -427,7 +427,7 @@ extension TTSSelectionFeature {
                     providerKind: providerKind,
                     instanceId: instanceId,
                     resourceID: languageCode,
-                    params: .ttsVoice(TTSParams(voiceId: voiceId)),
+                    params: .ttsVoice(TTSParams(voiceID: voiceID)),
                     clearParams: false
                 )
             )
@@ -444,16 +444,16 @@ extension TTSSelectionFeature {
                 .runtimeEvent(
                     .ttsVoiceSelected(
                         instanceId: instanceId,
-                        voiceId: voiceId
+                        voiceID: voiceID
                     )
                 )
             )
         }
     }
 
-    private static func validate(language: String?, voiceId: String?) -> Bool {
+    private static func validate(language: String?, voiceID: String?) -> Bool {
         guard let language, language.isEmpty == false else { return false }
-        guard let voiceId, voiceId.isEmpty == false else { return false }
+        guard let voiceID, voiceID.isEmpty == false else { return false }
         return true
     }
 

@@ -9,7 +9,7 @@ import Foundation
 
 
 struct TTSParams: Codable, Equatable, Sendable {
-    var voiceId: String? = nil
+    var voiceID: String? = nil
     var rate: Float? = nil
     var pitch: Float? = nil
     var volume: Float? = nil

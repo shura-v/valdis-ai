@@ -12,6 +12,20 @@ We target **Swift 6** across the entire codebase. This unlocks strict `Sendable`
 - If tests need to exercise internals, rely on `@testable import` instead of widening visibility.
 - When you truly need an exported API (for example, in a future module or library), call it out explicitly in code review before adding an access modifier.
 
+### Concurrency hygiene
+- Never pass non-`Sendable` values across suspension points. Copy the minimal data you need into local `let` bindings before awaiting.
+- Actor state may only store `Sendable` values (or `any Sendable`). Avoid `Any` storage inside actors.
+- When storing callbacks inside actors, declare them as `@Sendable` (and `@MainActor` when they are UI-bound).
+- Do not hold onto actor entries across `await`. Extract the data you need, remove/update the dictionary, then perform asynchronous work.
+- Constrain generics to `Sendable` when downcasting from type-erased storage so casts remain safe.
+
+### Async closure patterns
+- Do **not** use optional `.map {}` to erase async callbacks. Create an explicit optional, assign a concrete closure, and keep the parameter typed as `any Sendable`.
+- Prefer signatures such as `(@Sendable (any Sendable) async -> Void)?` (or `@MainActor @Sendable` variants) instead of manual `MainActor.run` hopping.
+- If you ever must work with a non-`Sendable` type, copy the primitive values you need or mark it `@unchecked Sendable` with documented invariants—never shuttle the raw value across an `await`.
+
+> **P.S.** Swift's type inference for async optionals is fragile. Avoid `onTeardown.map { ... }` or similar helpers when erasing closures; write the closure explicitly so the compiler stays happy.
+
 ### Platform minimums
 Ship features against **macOS 15** and **iOS 17** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
 

@@ -36,12 +36,12 @@ enum SessionRegistryError: Error, Equatable {
 }
 
 actor SessionRegistry {
-    private struct ManagedSession: @unchecked Sendable {
+    private struct ManagedSession: Sendable {
         var refCount: Int
-        var session: Any
+        var session: any Sendable
         let typeID: ObjectIdentifier
         let typeName: String
-        let teardown: (@Sendable (Any) async -> Void)?
+        let teardown: (@Sendable (any Sendable) async -> Void)?
 
         mutating func increment() {
             refCount += 1
@@ -51,7 +51,7 @@ actor SessionRegistry {
             refCount -= 1
         }
 
-        func typedSession<Session>(as _: Session.Type) throws -> Session {
+        func typedSession<Session: Sendable>(as _: Session.Type) throws -> Session {
             guard typeID == ObjectIdentifier(Session.self) else {
                 throw SessionRegistryError.typeMismatch(
                     expected: typeName,
@@ -67,11 +67,6 @@ actor SessionRegistry {
             }
 
             return value
-        }
-
-        func performTeardown() async {
-            guard let teardown else { return }
-            await teardown(session)
         }
     }
 
@@ -120,17 +115,23 @@ actor SessionRegistry {
 
             let creationTask = Task<ManagedSession, Error> {
                 let session = try await create()
+
+                let teardown: (@Sendable (any Sendable) async -> Void)?
+                if let onTeardown {
+                    teardown = { (value: any Sendable) async in
+                        guard let typed = value as? Session else { return }
+                        await onTeardown(typed)
+                    }
+                } else {
+                    teardown = nil
+                }
+
                 return ManagedSession(
                     refCount: 1,
                     session: session,
                     typeID: ObjectIdentifier(Session.self),
                     typeName: String(reflecting: Session.self),
-                    teardown: onTeardown.map { teardown in
-                        { any in
-                            guard let typed = any as? Session else { return }
-                            await teardown(typed)
-                        }
-                    }
+                    teardown: teardown
                 )
             }
             storage[key] = .creating(CreationState(task: creationTask))
@@ -160,7 +161,11 @@ actor SessionRegistry {
             managed.decrement()
             if managed.refCount <= 0 {
                 storage.removeValue(forKey: key)
-                await managed.performTeardown()
+                let teardown = managed.teardown
+                let session = managed.session
+                if let teardown {
+                    await teardown(session)
+                }
             } else {
                 storage[key] = .ready(managed)
             }
