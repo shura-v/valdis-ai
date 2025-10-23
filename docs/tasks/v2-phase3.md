@@ -59,14 +59,6 @@
 ## 4. Conversation authority + facet
 - [ ] Extend `ProviderDescriptor` with `conversationAuthority` (server when
       `providerKind == .serverBacked`, otherwise client).
-- [ ] Introduce optional `LlmConversationsFacet` for providers that manage
-      conversations remotely.
-- [ ] Implement real create/delete logic for server-backed providers; supply
-      no-op implementations elsewhere and keep routing inside a single
-      adapter-level `switch` on `providerKind`.
-- [ ] Ensure facet calls are idempotent so retries or reconnects do not
-      duplicate conversations and queue `ConversationOp` values for replay after
-      reconnect; other provider kinds remain no-op.
 
 ## 5. Transport adapters
 - [ ] Define `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
