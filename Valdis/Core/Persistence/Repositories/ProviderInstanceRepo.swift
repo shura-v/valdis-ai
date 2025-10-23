@@ -52,7 +52,8 @@ actor ProviderInstanceRepo {
         keychainRef: String = "",
         secret: String = "",
         secretSynchronizable: Bool = false,
-        isDeviceBound: Bool = false
+        isDeviceBound: Bool = false,
+        authKind: AuthKind? = nil
     ) -> UUID {
         let inst = ProviderInstance.make(
             capability: capability,
@@ -60,6 +61,7 @@ actor ProviderInstanceRepo {
             storageKind: storageKind,
             connectionType: connectionType,
             endpointScope: endpointScope,
+            authKind: authKind,
             label: label,
             baseURL: baseURL,
             keychainRef: keychainRef,
@@ -92,7 +94,8 @@ actor ProviderInstanceRepo {
             connectionType: instance.connectionType,
             endpointScope: instance.endpointScope,
             baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef
+            keychainRef: instance.keychainRef,
+            authKind: instance.authKind
         )
     }
 
@@ -151,4 +154,5 @@ struct ProviderInstanceSnapshot: Equatable, Sendable {
     var endpointScope: EndpointScope
     var baseURL: String
     var keychainRef: String
+    var authKind: AuthKind
 }

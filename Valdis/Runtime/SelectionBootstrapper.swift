@@ -53,12 +53,20 @@ actor SelectionBootstrapper {
             connectionType = .serverBacked
         #endif
 
+        let authKind: AuthKind?
+        #if os(macOS)
+            authKind = providerKind == .ollama ? .bearer : nil
+        #else
+            authKind = nil
+        #endif
+
         let llmId = await storage.providerInstances.create(
             capability: .llm,
             providerKind: providerKind,
             storageKind: storageKind,
             connectionType: connectionType,
-            baseURL: baseURL
+            baseURL: baseURL,
+            authKind: authKind
         )
         await storage.applySelection(
             capability: .llm,

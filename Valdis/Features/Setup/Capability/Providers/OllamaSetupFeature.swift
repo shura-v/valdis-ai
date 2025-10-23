@@ -59,6 +59,7 @@ struct OllamaSetupFeature {
         var baseURL: String
         var keychainRef: String
         var hasStoredSecret: Bool
+        var authKind: AuthKind
     }
 
     @Dependency(\.workflowSessions) var workflowSessions
@@ -102,7 +103,8 @@ struct OllamaSetupFeature {
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
                         keychainRef: payload.keychainRef,
-                        connectionType: .http
+                        connectionType: .http,
+                        authKind: payload.authKind
                     )
                     descriptor.credentials = nil
 
@@ -196,7 +198,8 @@ struct OllamaSetupFeature {
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
                         keychainRef: keychainRef,
-                        connectionType: .http
+                        connectionType: .http,
+                        authKind: .bearer
                     )
                     descriptor.credentials = nil
 

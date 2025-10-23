@@ -43,7 +43,9 @@ final class Storage: ObservableObject, @unchecked Sendable {
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,
-            connectionType: instance.connectionType
+            connectionType: instance.connectionType,
+            endpointScope: instance.endpointScope,
+            authKind: instance.authKind
         )
         return try ProviderFactory.makeLLM(descriptor: descriptor)
     }

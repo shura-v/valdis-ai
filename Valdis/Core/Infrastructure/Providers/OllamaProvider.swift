@@ -16,6 +16,7 @@ struct TagsResponse: Decodable {
 final class OllamaProvider: LLMProvider {
     let baseURL: String
     private let bearer: String?
+    private let authKind: AuthKind
     private let logger = Logger(label: "OllamaProvider")
     private let workflowRunner: any InferenceWorkflowRunning
 
@@ -23,14 +24,20 @@ final class OllamaProvider: LLMProvider {
         baseURL: String,
         keychainRef: String = "",
         credentials: String = "",
+        authKind: AuthKind = .none,
         workflowRunner: any InferenceWorkflowRunning = InferenceWorkflowRunner()
     ) throws {
         self.baseURL = baseURL
-        if keychainRef.isEmpty {
-            self.bearer = HTTPAuth.normalizeBearer(credentials)
+        self.authKind = authKind
+        if authKind == .bearer {
+            if keychainRef.isEmpty {
+                self.bearer = HTTPAuth.normalizeBearer(credentials)
+            } else {
+                let token = try SecretRepo.shared.get(for: keychainRef)
+                self.bearer = HTTPAuth.normalizeBearer(token ?? "")
+            }
         } else {
-            let token = try SecretRepo.shared.get(for: keychainRef)
-            self.bearer = HTTPAuth.normalizeBearer(token ?? "")
+            self.bearer = nil
         }
         self.workflowRunner = workflowRunner
     }
@@ -40,7 +47,7 @@ final class OllamaProvider: LLMProvider {
         var req = URLRequest(url: url)
         req.timeoutInterval = 5
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let header = HTTPAuth.bearerHeader(from: bearer) {
+        if authKind == .bearer, let header = HTTPAuth.bearerHeader(from: bearer) {
             req.setValue(header.value, forHTTPHeaderField: header.field)
         }
         return req
@@ -64,12 +71,13 @@ final class OllamaProvider: LLMProvider {
         // Capture local copies of state and a local request builder to avoid capturing self in Task
         let _baseURL = self.baseURL
         let _bearer = self.bearer
+        let _authKind = self.authKind
         func _makeRequest(path: String) -> URLRequest? {
             guard let url = OllamaProvider.resolveURL(baseURL: _baseURL, path: path) else { return nil }
             var req = URLRequest(url: url)
             req.timeoutInterval = 5
             req.setValue("application/json", forHTTPHeaderField: "Accept")
-            if let header = HTTPAuth.bearerHeader(from: _bearer) {
+            if _authKind == .bearer, let header = HTTPAuth.bearerHeader(from: _bearer) {
                 req.setValue(header.value, forHTTPHeaderField: header.field)
             }
             return req

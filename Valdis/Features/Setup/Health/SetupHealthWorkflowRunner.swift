@@ -218,7 +218,9 @@ final class SetupHealthWorkflowRunner {
             kind: provider.providerKind,
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef,
-            connectionType: provider.connectionType
+            connectionType: provider.connectionType,
+            endpointScope: provider.endpointScope,
+            authKind: provider.authKind
         )
         let session = try await resolveLLMSession(descriptor: descriptor)
         return try await session.listModels()
