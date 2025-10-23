@@ -15,35 +15,32 @@ struct TagsResponse: Decodable {
 final class OllamaProvider: LLMProvider {
     let baseURL: String
     private let authKind: AuthKind
-    private let keychainRef: String
-    private let inlineCredentials: String?
+    private let credentials: AuthCredentials
+    private let keychain: KeychainClient
     private let workflowRunner: any InferenceWorkflowRunning
 
     init(
         baseURL: String,
-        keychainRef: String = "",
-        credentials: String = "",
+        credentials: AuthCredentials = .none,
         authKind: AuthKind = .none,
-        workflowRunner: any InferenceWorkflowRunning = InferenceWorkflowRunner()
+        workflowRunner: any InferenceWorkflowRunning = InferenceWorkflowRunner(),
+        keychain: KeychainClient = .live
     ) throws {
         self.baseURL = baseURL
-        self.keychainRef = keychainRef
+        self.credentials = credentials
+        self.workflowRunner = workflowRunner
+        self.keychain = keychain
 
-        let normalizedCredentials = HTTPAuth.normalizeBearer(credentials)
         if authKind == .bearer {
             self.authKind = .bearer
-            self.inlineCredentials = normalizedCredentials
-        } else if let normalizedCredentials {
-            self.authKind = .bearer
-            self.inlineCredentials = normalizedCredentials
-        } else if keychainRef.isEmpty == false {
-            self.authKind = .bearer
-            self.inlineCredentials = nil
         } else {
-            self.authKind = .none
-            self.inlineCredentials = nil
+            switch credentials {
+            case .bearerInline, .bearerKeychain:
+                self.authKind = .bearer
+            case .none:
+                self.authKind = .none
+            }
         }
-        self.workflowRunner = workflowRunner
     }
 
     private func makeRequest(path: String) -> URLRequest? {
@@ -75,8 +72,8 @@ final class OllamaProvider: LLMProvider {
         // Capture local copies of state and a local request builder to avoid capturing self in Task
         let _baseURL = self.baseURL
         let _authKind = self.authKind
-        let _keychainRef = self.keychainRef
-        let _inlineCredentials = self.inlineCredentials
+        let _credentials = self.credentials
+        let _keychain = self.keychain
         func _makeRequest(path: String) -> URLRequest? {
             guard let url = OllamaProvider.resolveURL(baseURL: _baseURL, path: path) else { return nil }
             var req = URLRequest(url: url)
@@ -84,8 +81,8 @@ final class OllamaProvider: LLMProvider {
             req.setValue("application/json", forHTTPHeaderField: "Accept")
             if let header = OllamaProvider.authorizationHeader(
                 authKind: _authKind,
-                keychainRef: _keychainRef,
-                inlineCredentials: _inlineCredentials
+                credentials: _credentials,
+                keychain: _keychain
             ) {
                 req.setValue(header.value, forHTTPHeaderField: header.field)
             }
@@ -181,27 +178,21 @@ private extension OllamaProvider {
     func authorizationHeader() -> (field: String, value: String)? {
         Self.authorizationHeader(
             authKind: authKind,
-            keychainRef: keychainRef,
-            inlineCredentials: inlineCredentials
+            credentials: credentials,
+            keychain: keychain
         )
     }
 
     static func authorizationHeader(
         authKind: AuthKind,
-        keychainRef: String,
-        inlineCredentials: String?
+        credentials: AuthCredentials,
+        keychain: KeychainClient
     ) -> (field: String, value: String)? {
         guard authKind == .bearer else { return nil }
-
-        if let header = HTTPAuth.bearerHeader(from: inlineCredentials) {
-            return header
-        }
-
-        guard keychainRef.isEmpty == false else { return nil }
-
         do {
-            guard let stored = try SecretRepo.shared.get(for: keychainRef) else { return nil }
-            return HTTPAuth.bearerHeader(from: stored)
+            let resolved = try credentials.resolved(using: keychain)
+            guard let header = resolved.httpHeader else { return nil }
+            return (header.name, header.value)
         } catch {
             return nil
         }

@@ -18,16 +18,9 @@ struct ProviderFactory {
     ) throws -> LLMProvider {
         switch descriptor.kind {
         case .ollama:
-            if let credentials = descriptor.credentials, !credentials.isEmpty {
-                return try OllamaProvider(
-                    baseURL: descriptor.baseURL,
-                    credentials: credentials,
-                    authKind: descriptor.authKind
-                )
-            }
             return try OllamaProvider(
                 baseURL: descriptor.baseURL,
-                keychainRef: descriptor.keychainRef,
+                credentials: descriptor.authCredentials,
                 authKind: descriptor.authKind
             )
         case .serverBacked:
