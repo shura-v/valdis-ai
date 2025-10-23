@@ -161,7 +161,7 @@ struct WorkflowTTSLanguageSelectionPayload: Equatable, Sendable {
 
 struct WorkflowTTSVoiceSelectionPayload: Equatable, Sendable {
     var instanceId: UUID
-    var voiceId: String?
+    var voiceID: String?
 }
 
 struct WorkflowTTSValidationPayload: Equatable, Sendable {

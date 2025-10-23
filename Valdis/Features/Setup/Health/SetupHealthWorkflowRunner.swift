@@ -291,7 +291,7 @@ final class SetupHealthWorkflowRunner {
             return .failure(RunnerError(message: "No TTS configured"))
         }
 
-        let voice = ttsSelection.params?.voiceId ?? ""
+        let voice = ttsSelection.params?.voiceID ?? ""
         do {
             let session = try await resolveTTSSession(descriptor: ProviderDescriptor(provider: ttsProvider))
             let voices = try await session.listVoices()

@@ -96,3 +96,7 @@
       `StorageKind` helper flow
       (progress propagation, idempotent local ensures, `.unsupportedCombination`
       coverage).
+
+> **P.S.** Compiler hint: avoid `optional.map {}` when erasing async callbacks.
+> Write the closure explicitly, keep parameters typed as `any Sendable`, and
+> add `@MainActor` on call sites that touch UI.
