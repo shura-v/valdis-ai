@@ -1,20 +1,42 @@
 import Foundation
 
 struct SessionPolicy: Equatable, Sendable {
+    struct RetryPolicy: Equatable, Sendable {
+        var step: Duration
+        var maximumDelay: Duration
+        var maximumAttempts: Int
+
+        init(
+            step: Duration = .milliseconds(200),
+            maximumDelay: Duration = .seconds(2),
+            maximumAttempts: Int = 5
+        ) {
+            self.step = step
+            self.maximumDelay = maximumDelay
+            self.maximumAttempts = maximumAttempts
+        }
+    }
+
     var eventBufferLimit: Int
-    var commandTimeout: Duration
-    var reconnectBackoff: Duration
-    var keepAliveInterval: Duration?
+    var reconnectDelay: Duration
+    var pingInterval: Duration?
+    var missedPingLimit: Int
+    var requestTimeout: Duration
+    var retryPolicy: RetryPolicy
 
     init(
-        eventBufferLimit: Int = 64,
-        commandTimeout: Duration = .seconds(30),
-        reconnectBackoff: Duration = .seconds(5),
-        keepAliveInterval: Duration? = .seconds(30)
+        eventBufferLimit: Int = 128,
+        reconnectDelay: Duration = .milliseconds(100),
+        pingInterval: Duration? = .seconds(30),
+        missedPingLimit: Int = 2,
+        requestTimeout: Duration = .seconds(10),
+        retryPolicy: RetryPolicy = RetryPolicy()
     ) {
         self.eventBufferLimit = eventBufferLimit
-        self.commandTimeout = commandTimeout
-        self.reconnectBackoff = reconnectBackoff
-        self.keepAliveInterval = keepAliveInterval
+        self.reconnectDelay = reconnectDelay
+        self.pingInterval = pingInterval
+        self.missedPingLimit = missedPingLimit
+        self.requestTimeout = requestTimeout
+        self.retryPolicy = retryPolicy
     }
 }
