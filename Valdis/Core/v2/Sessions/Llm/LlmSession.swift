@@ -27,10 +27,13 @@ actor LlmSession {
         self.capability = capability
         self.policy = policy
         let sessionCapability = capability
-        eventTask = Task<Void, Never> { [weak self, sessionCapability] @Sendable () async -> Void in
+        let task = Task<Void, Never> { [weak self, sessionCapability] in
             let stream = sessionCapability.events()
             guard let self else { return }
             await self.consume(stream: stream)
+        }
+        Task { [weak self] in
+            await self?.setEventTask(task)
         }
     }
 
@@ -59,14 +62,14 @@ actor LlmSession {
             LlmSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
         ) { continuation in
-            continuation.onTermination = { [weak self] @Sendable _ in
-                _ = Task<Void, Never> { [weak self, identifier] @Sendable () async -> Void in
+            continuation.onTermination = { [weak self] _ in
+                _ = Task<Void, Never> { [weak self, identifier] in
                     guard let self else { return }
                     await self.removeSubscriber(id: identifier)
                 }
             }
 
-            _ = Task<Void, Never> { [weak self, identifier] @Sendable () async -> Void in
+            _ = Task<Void, Never> { [weak self, identifier] in
                 guard let self else { return }
                 await self.addSubscriber(id: identifier, continuation: continuation)
             }
@@ -164,5 +167,9 @@ private extension LlmSession {
             continuation.yield(.error(error))
             continuation.finish()
         }
+    }
+
+    private func setEventTask(_ task: Task<Void, Never>) {
+        self.eventTask = task
     }
 }
