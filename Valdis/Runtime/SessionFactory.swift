@@ -119,6 +119,7 @@ actor SessionFactory {
         }
 
         let descriptor = ProviderDescriptor(
+            id: instance.id,
             kind: instance.providerKind,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,

@@ -271,6 +271,7 @@ struct ServerBackedSetupFeature {
                     }
 
                     let descriptor = ProviderDescriptor(
+                        id: snapshot.id,
                         kind: snapshot.providerKind,
                         baseURL: snapshot.baseURL,
                         keychainRef: snapshot.keychainRef,

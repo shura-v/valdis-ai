@@ -49,7 +49,7 @@ final class ServerBackedPhase1Tests: XCTestCase {
                 switch action {
                 case .start:
                     return .run { send in
-                        let descriptor = ProviderDescriptor(kind: .serverBacked)
+                        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
                         for await event in session.events(descriptor) {
                             await send(.received(event))
                         }

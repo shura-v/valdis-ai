@@ -5,7 +5,7 @@ import XCTest
 final class LlmSessionTests: XCTestCase {
     func testEventsForwardedAndErrorTerminatesStream() async throws {
         let capability = TestLlmCapability()
-        let descriptor = ProviderDescriptor(kind: .serverBacked, connectionType: .serverBacked)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked, connectionType: .serverBacked)
         let session = LlmSession(
             descriptor: descriptor,
             capability: capability,
@@ -27,7 +27,7 @@ final class LlmSessionTests: XCTestCase {
 
     func testTeardownEmitsCancellationError() async {
         let capability = TestLlmCapability()
-        let descriptor = ProviderDescriptor(kind: .ollama, connectionType: .http)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, connectionType: .http)
         let session = LlmSession(
             descriptor: descriptor,
             capability: capability,
@@ -53,7 +53,7 @@ final class LlmSessionTests: XCTestCase {
 
     func testCommandsDelegateToCapability() async throws {
         let capability = TestLlmCapability()
-        let descriptor = ProviderDescriptor(kind: .serverBacked, connectionType: .serverBacked)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked, connectionType: .serverBacked)
         let session = LlmSession(
             descriptor: descriptor,
             capability: capability,

@@ -6,7 +6,7 @@ import XCTest
 final class LLMSelectionFeatureTests: XCTestCase {
     func testRefreshCancelsInFlightRequest() async throws {
         let instanceId = UUID()
-        let provider = ProviderDescriptor(kind: .ollama)
+        let provider = ProviderDescriptor(id: instanceId, kind: .ollama)
         let callCounter = CallCounter()
         let cancellationRecorder = CancellationRecorder()
 
