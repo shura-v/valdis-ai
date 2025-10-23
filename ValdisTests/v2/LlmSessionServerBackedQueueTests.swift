@@ -19,6 +19,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         let stepRecorder = StepRecorder()
 
         await session.enqueueConversationOperation(.create(id: conversationID, title: "First"))
+        await session.enqueueConversationOperation(.edit(id: conversationID, title: "Renamed"))
         await session.enqueueConversationOperation(.delete(id: conversationID))
 
         let result = try await session.performServerBackedLifecycle(
@@ -36,6 +37,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
             await facet.operations(),
             [
                 .create(id: conversationID, title: "First"),
+                .edit(id: conversationID, title: "Renamed"),
                 .delete(id: conversationID)
             ]
         )
@@ -85,6 +87,45 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
             [
                 .create(id: conversationID, title: "Duplicate"),
                 .delete(id: conversationID)
+            ]
+        )
+        XCTAssertTrue(await session.pendingConversationOperations().isEmpty)
+    }
+
+    func testEditOperationsDeduplicateAndFlush() async throws {
+        let firstConversation = UUID()
+        let secondConversation = UUID()
+        let facet = TestConversationsFacet()
+        let capability = QueueTestLlmCapability(conversationsFacet: facet)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked, connectionType: .serverBacked)
+        let policy = SessionPolicy()
+        let session = LlmSession(
+            descriptor: descriptor,
+            capability: capability,
+            policy: policy,
+            clock: ContinuousClock()
+        )
+
+        await session.enqueueConversationOperation(.edit(id: firstConversation, title: "One"))
+        await session.enqueueConversationOperation(.edit(id: firstConversation, title: "Two"))
+        await session.enqueueConversationOperation(.edit(id: secondConversation, title: "Alpha"))
+
+        XCTAssertEqual(
+            await session.pendingConversationOperations(),
+            [
+                .edit(id: firstConversation, title: "Two"),
+                .edit(id: secondConversation, title: "Alpha")
+            ]
+        )
+
+        let result = try await session.performServerBackedLifecycle(attach: {}, hydrate: {})
+        XCTAssertEqual(result, .some(.completed))
+
+        XCTAssertEqual(
+            await facet.operations(),
+            [
+                .edit(id: firstConversation, title: "Two"),
+                .edit(id: secondConversation, title: "Alpha")
             ]
         )
         XCTAssertTrue(await session.pendingConversationOperations().isEmpty)
@@ -147,19 +188,25 @@ private actor TestConversationsFacet: LlmConversationsFacet {
 
     private var recorded: [ConversationOp] = []
     private var createFailures: [UUID: Int]
+    private var editFailures: [UUID: Int]
     private var deleteFailures: [UUID: Int]
     private let alwaysFailCreate: Set<UUID>
+    private let alwaysFailEdit: Set<UUID>
     private let alwaysFailDelete: Set<UUID>
 
     init(
         createFailures: [UUID: Int] = [:],
+        editFailures: [UUID: Int] = [:],
         deleteFailures: [UUID: Int] = [:],
         alwaysFailCreate: Set<UUID> = [],
+        alwaysFailEdit: Set<UUID> = [],
         alwaysFailDelete: Set<UUID> = []
     ) {
         self.createFailures = createFailures
+        self.editFailures = editFailures
         self.deleteFailures = deleteFailures
         self.alwaysFailCreate = alwaysFailCreate
+        self.alwaysFailEdit = alwaysFailEdit
         self.alwaysFailDelete = alwaysFailDelete
     }
 
@@ -172,6 +219,17 @@ private actor TestConversationsFacet: LlmConversationsFacet {
             throw Error.transient
         }
         recorded.append(.create(id: id, title: title))
+    }
+
+    func editConversation(id: UUID, title: String?) async throws {
+        if alwaysFailEdit.contains(id) {
+            throw Error.rejected
+        }
+        if let remaining = editFailures[id], remaining > 0 {
+            editFailures[id] = remaining - 1
+            throw Error.transient
+        }
+        recorded.append(.edit(id: id, title: title))
     }
 
     func deleteConversation(id: UUID) async throws {

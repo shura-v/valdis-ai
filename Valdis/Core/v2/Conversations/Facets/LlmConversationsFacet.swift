@@ -18,6 +18,14 @@ protocol LlmConversationsFacet: Sendable {
     ///   identifiers are rejected to keep history replay deterministic.
     func createConversation(id: UUID, title: String?) async throws
 
+    /// Updates the conversation metadata for the provided identifier.
+    ///
+    /// - Parameters:
+    ///   - id: Client-generated conversation identifier. The server must echo the same identifier
+    ///     verbatim in its acknowledgement and follow-up events.
+    ///   - title: Optional display title supplied by the client.
+    func editConversation(id: UUID, title: String?) async throws
+
     /// Deletes the conversation identified by the client-generated identifier. The transport must
     /// echo the same identifier in its acknowledgement so retries remain idempotent.
     func deleteConversation(id: UUID) async throws
@@ -33,6 +41,16 @@ struct NoopConversationsFacet: LlmConversationsFacet {
     func createConversation(id: UUID, title: String?) async throws {
         logger.debug(
             "Ignoring createConversation for client-authority provider",
+            metadata: [
+                "conversationId": .string(id.uuidString),
+                "title": .string(title ?? "<nil>")
+            ]
+        )
+    }
+
+    func editConversation(id: UUID, title: String?) async throws {
+        logger.debug(
+            "Ignoring editConversation for client-authority provider",
             metadata: [
                 "conversationId": .string(id.uuidString),
                 "title": .string(title ?? "<nil>")

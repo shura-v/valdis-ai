@@ -101,6 +101,8 @@ private extension ConversationOperationQueue {
         switch operation {
         case let .create(id, title):
             try await facet.createConversation(id: id, title: title)
+        case let .edit(id, title):
+            try await facet.editConversation(id: id, title: title)
         case let .delete(id):
             try await facet.deleteConversation(id: id)
         }
@@ -137,6 +139,8 @@ private extension ConversationOp {
         switch self {
         case .create:
             return "create"
+        case .edit:
+            return "edit"
         case .delete:
             return "delete"
         }
@@ -145,6 +149,8 @@ private extension ConversationOp {
     func matchesKindAndConversation(of other: ConversationOp) -> Bool {
         switch (self, other) {
         case let (.create(lhsId, _), .create(rhsId, _)):
+            return lhsId == rhsId
+        case let (.edit(lhsId, _), .edit(rhsId, _)):
             return lhsId == rhsId
         case let (.delete(lhsId), .delete(rhsId)):
             return lhsId == rhsId
