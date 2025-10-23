@@ -57,36 +57,37 @@
       finish on failure/cancel, and configure buffering (e.g. `droppingOldest`).
 
 ## 4. Conversation authority + facet
-- [ ] Extend `ProviderDescriptor` with `conversationAuthority` (server when
+- [x] Extend `ProviderDescriptor` with `conversationAuthority` (server when
       `providerKind == .serverBacked`, otherwise client).
 
 ## 5. Transport adapters
-- [ ] Define `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
+- [x] Define `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
       protocols.
-- [ ] Ensure websocket transports emit `ServerBackedSessionEvent` exclusively and
+- [x] Ensure websocket transports emit `ServerBackedSessionEvent` exclusively and
       leverage `ServerBackedCodec` for JSON interop.
-- [ ] Provide stub implementations (or fakes) so Phase 3 tests can run without
+- [x] Provide stub implementations (or fakes) so Phase 3 tests can run without
       hitting the network.
-- [ ] Surface provisioning progress via a uniform `ProvisionEvent` stream; inside
+- [x] Surface provisioning progress via a uniform `ProvisionEvent` stream; inside
       transports you may branch, but reducers receive the single enum.
-- [ ] Log and throw `ProviderError.unsupportedCombination(StorageKind,
+- [x] Log and throw `ProviderError.unsupportedCombination(StorageKind,
       ConnectionType)` whenever a transport cannot honour the requested pairing.
 
 ## 6. Bridging (follow-up)
-- [ ] After the new interfaces stabilise, add adapters that wrap the existing
-      `ServerBackedProvider`/`OllamaProvider`/`AppleTTSProvider`/`WhisperProvider`
-      actors to satisfy the v2 protocols without rewriting transports yet.
+- [x] Bridge the existing server-backed and Ollama `LLMProvider` stack via
+      `LegacyLlmCapabilityAdapter` so legacy transports satisfy the v2 protocol
+      while STT/TTS factories remain intentionally unsupported until their
+      adapters land in a future phase.
 
 ## Acceptance for Phase 3
-- [ ] Project compiles with the new v2 sessions registered in DI (but unused by
+- [x] Project compiles with the new v2 sessions registered in DI (but unused by
       default).
-- [ ] `SessionRegistry` shares mocked sessions and releases them when reference
+- [x] `SessionRegistry` shares mocked sessions and releases them when reference
       counts drop to zero.
-- [ ] Capability protocols drive the session actors and expose typed event
+- [x] Capability protocols drive the session actors and expose typed event
       streams.
-- [ ] Conversation create/delete commands route through the facet for
+- [x] Conversation create/delete commands route through the facet for
       `.serverBacked` providers while client-led ones stay local.
-- [ ] Tests cover registry reference counting, CancelID reuse, facet idempotence
+- [x] Tests cover registry reference counting, CancelID reuse, facet idempotence
       (including queued replays), standardised stream termination, and the
       `StorageKind` helper flow
       (progress propagation, idempotent local ensures, `.unsupportedCombination`
