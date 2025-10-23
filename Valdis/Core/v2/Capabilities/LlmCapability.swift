@@ -45,7 +45,7 @@ protocol LlmCapability: Sendable {
     var conversationsFacet: LlmConversationsFacet? { get }
 
     func listModels(_ request: LlmModelListRequest) async throws
-    func createResponse(_ request: LlmInferenceRequest) async throws -> AsyncStream<LlmSessionEvent>
+    func createResponse(_ request: LlmInferenceRequest) async throws
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
     func events() -> AsyncStream<LlmSessionEvent>
 }

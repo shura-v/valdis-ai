@@ -24,9 +24,9 @@
       `Valdis/Core/v2/Capabilities/` with async APIs for model listing, inference,
       lifecycle control, and stream observation. Inference commands accept the
       same typed parameter structs used by selection flows (`LLMParams?`,
-      `STTParams?`, `TTSParams?`). `LlmCapability.createResponse(_:)` returns a
-      scoped `AsyncStream<LlmSessionEvent>` so features can cancel a single
-      inference without disturbing session-wide subscriptions. STT keeps only
+      `STTParams?`, `TTSParams?`). `LlmCapability.createResponse(_:)` kicks off
+      inference work while the long-lived `events()` stream continues to emit
+      multiplexed `LlmSessionEvent` values. STT keeps only
       `SttTranscriptionRequest` plus idempotent `startTranscribe` /
       `endTranscribe` commands because the WhisperKit-backed launch does not
       require richer DTOs yet.
