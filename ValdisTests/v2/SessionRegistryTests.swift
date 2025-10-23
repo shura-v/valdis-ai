@@ -1,0 +1,149 @@
+import XCTest
+@testable import Valdis
+
+@MainActor
+final class SessionRegistryTests: XCTestCase {
+    func testSessionKeyHashAndEquality() {
+        let providerID = UUID()
+        let descriptor = ProviderDescriptor(
+            kind: .serverBacked,
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
+
+        let keyA = SessionKey(
+            capability: .llm,
+            providerID: providerID,
+            descriptor: descriptor
+        )
+        let keyB = SessionKey(
+            capability: .llm,
+            providerID: providerID,
+            descriptor: descriptor
+        )
+        let keyC = SessionKey(
+            capability: .stt,
+            providerID: providerID,
+            descriptor: descriptor
+        )
+        var descriptorWithDifferentURL = descriptor
+        descriptorWithDifferentURL.baseURL = "https://alt.example.com"
+        let keyD = SessionKey(
+            capability: .llm,
+            providerID: providerID,
+            descriptor: descriptorWithDifferentURL
+        )
+
+        XCTAssertEqual(keyA, keyB)
+        XCTAssertEqual(keyA.hashValue, keyB.hashValue)
+        XCTAssertNotEqual(keyA, keyC)
+        XCTAssertNotEqual(keyA, keyD)
+
+        let keySet = Set([keyA, keyB, keyC, keyD])
+        XCTAssertEqual(keySet.count, 3)
+    }
+
+    func testAcquireReusesSessionAndTearsDownOnLastRelease() async throws {
+        let registry = SessionRegistry()
+        let key = SessionKey(
+            capability: .llm,
+            providerID: UUID(),
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
+
+        let recorder = TeardownRecorder()
+        var factoryCount = 0
+
+        let first = try await registry.acquire(key: key) {
+            factoryCount += 1
+            return TestSession(id: 1)
+        } onTeardown: { session in
+            await recorder.record(session)
+        }
+
+        let second = try await registry.acquire(key: key) {
+            factoryCount += 1
+            return TestSession(id: 2)
+        }
+
+        XCTAssertEqual(first, second)
+        XCTAssertEqual(factoryCount, 1)
+
+        await registry.release(key: key)
+        XCTAssertTrue(await recorder.isEmpty())
+
+        let third = try await registry.acquire(key: key) {
+            factoryCount += 1
+            return TestSession(id: 3)
+        }
+
+        XCTAssertEqual(first, third)
+        XCTAssertEqual(factoryCount, 1)
+
+        await registry.release(key: key)
+        await registry.release(key: key)
+
+        let recorded = await recorder.snapshots()
+        XCTAssertEqual(recorded, [first])
+
+        let fourth = try await registry.acquire(key: key) {
+            factoryCount += 1
+            return TestSession(id: 4)
+        }
+
+        XCTAssertNotEqual(first, fourth)
+        XCTAssertEqual(factoryCount, 2)
+    }
+
+    func testTypeMismatchThrows() async throws {
+        let registry = SessionRegistry()
+        let key = SessionKey(
+            capability: .llm,
+            providerID: nil,
+            baseURL: "",
+            connectionType: .http
+        )
+
+        _ = try await registry.acquire(key: key) {
+            TestSession(id: 1)
+        }
+
+        do {
+            let _: Int = try await registry.acquire(key: key) {
+                42
+            }
+            XCTFail("Expected type mismatch")
+        } catch let error as SessionRegistryError {
+            XCTAssertEqual(
+                error,
+                .typeMismatch(
+                    expected: String(reflecting: TestSession.self),
+                    actual: String(reflecting: Int.self)
+                )
+            )
+        }
+
+        await registry.release(key: key)
+    }
+}
+
+private struct TestSession: Equatable, Sendable {
+    var id: Int
+}
+
+private actor TeardownRecorder {
+    private var storage: [TestSession] = []
+
+    func record(_ session: TestSession) {
+        storage.append(session)
+    }
+
+    func isEmpty() -> Bool {
+        storage.isEmpty
+    }
+
+    func snapshots() -> [TestSession] {
+        storage
+    }
+}

@@ -11,12 +11,12 @@
 >       dropping-oldest buffer, and wire cancellation through `CancelID`.
 
 ## 1. Session registry actor
-- [ ] Implement `SessionRegistry` under `Valdis/Core/v2/Sessions/SessionRegistry.swift`.
-- [ ] Key lookups by `(capability, providerID, baseURL, connectionType)` using a
+- [x] Implement `SessionRegistry` under `Valdis/Core/v2/Sessions/SessionRegistry.swift`.
+- [x] Key lookups by `(capability, providerID, baseURL, connectionType)` using a
       dedicated `SessionKey` type.
-- [ ] Maintain reference counts and tear sessions down when the last client
+- [x] Maintain reference counts and tear sessions down when the last client
       releases them.
-- [ ] Add unit tests that cover key hashing/equality, ref-count increments,
+- [x] Add unit tests that cover key hashing/equality, ref-count increments,
       teardown on release, and CancelID reuse cancelling previous subscriptions.
 
 ## 2. Capability protocols
