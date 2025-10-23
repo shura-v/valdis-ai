@@ -180,7 +180,7 @@ actor MessageRepo {
 
     private func nextSequence(for conversationId: UUID) throws -> Int {
         var fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
+            predicate: #Predicate { $0.conversationId == conversationId },
             sortBy: [SortDescriptor(\.seq, order: .reverse)],
         )
         fetch.fetchLimit = 1
