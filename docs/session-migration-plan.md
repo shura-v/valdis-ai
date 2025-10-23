@@ -196,20 +196,20 @@
        and `requiresQueueing` used by adapters and tests. Include a dedicated
        test suite covering each helper and default case.
    - **Facet contract**
-     - Introduce `LlmConversationsFacet` with `createConversation(id:title:)`
-       and `deleteConversation(id:)`. Server-backed providers vend concrete
-       implementations; client-led providers return a `NoopConversationsFacet`
-       that satisfies the protocol but emits debug-level logs when invoked.
-       Ensure `createConversation(id:title:)` accepts a client-generated ID and
-       that transports echo the same identifier in acknowledgements so offline
-       replays remain safe.
+     - Introduce `LlmConversationsFacet` with `createConversation(id:title:)`,
+       `editConversation(id:title:)`, and `deleteConversation(id:)`. Server-backed
+       providers vend concrete implementations; client-led providers return a
+       `NoopConversationsFacet` that satisfies the protocol but emits debug-level
+       logs when invoked. Ensure `createConversation(id:title:)` accepts a
+       client-generated ID and that transports echo the same identifier in
+       acknowledgements so offline replays remain safe.
      - Add `MessageIdPolicy` documentation to the protocol header reiterating
        that message creation always carries the client-supplied `message.id` and
        server-generated identifiers are rejected to guarantee deterministic
        replay and deduplication semantics.
     - **Queueing + lifecycle**
       - Model queued work via `ConversationOp: Equatable & Sendable` with
-        `.create(id:title:)` and `.delete(id:)`. Session actors host a FIFO queue
+        `.create(id:title:)`, `.edit(id:title:)`, and `.delete(id:)`. Session actors host a FIFO queue
         guarded by `AsyncStream` back-pressure to replay pending operations
         deterministically during reconnects. The FIFO queue is in-memory only;
         nothing persists to disk.
