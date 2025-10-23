@@ -225,15 +225,26 @@ struct ChatConversationFeature {
 
             case .retryActiveInference:
                 guard let conversationId = state.activeConversationId else { return .none }
-                return .run { send in
-                    if await chatWorkflow.requiresConnection() {
-                        let isConnected = await MainActor.run {
-                            chatRealtime.connectionState() == .connected
-                        }
-                        guard isConnected else { return }
-                    }
-                    await send(.flushBufferedMessages)
+                guard state.awaitingConversationCreation.contains(conversationId) == false else {
+                    return .none
                 }
+                if state.pendingHistory?.conversationId == conversationId {
+                    return .none
+                }
+                if state.shouldFlushBufferAfterHistory,
+                   state.activeConversationId == conversationId {
+                    return .none
+                }
+                let buffered = state.bufferedMessages
+                    .values
+                    .filter { $0.conversationId == conversationId }
+                    .sorted(by: { $0.order < $1.order })
+                    .map(\.payload)
+                guard buffered.isEmpty == false else { return .none }
+                return flushEffect(
+                    conversationId: conversationId,
+                    messages: buffered
+                )
 
             case let .requestHistory(shouldFlush):
                 guard let conversationId = state.activeConversationId else {
@@ -474,13 +485,7 @@ struct ChatConversationFeature {
 
             actions.append(.flushBufferedMessages)
             if actions.isEmpty == false {
-                effects.append(
-                    .run { send in
-                        for action in actions {
-                            await send(action)
-                        }
-                    }
-                )
+                effects.append(sendSequentially(actions))
             }
             return .merge(effects)
 
@@ -715,5 +720,14 @@ struct ChatConversationFeature {
         do {
             try await conversations.updateState(conversationId, state)
         } catch {}
+    }
+
+    private func sendSequentially(_ actions: [Action]) -> Effect<Action> {
+        guard let first = actions.first else { return .none }
+        return actions
+            .dropFirst()
+            .reduce(.send(first)) { partial, action in
+                .concatenate(partial, .send(action))
+            }
     }
 }
