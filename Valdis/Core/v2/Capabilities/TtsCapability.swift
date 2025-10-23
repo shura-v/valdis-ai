@@ -11,22 +11,19 @@ struct TtsModelListRequest: Equatable, Sendable {
 struct TtsSynthesisRequest: Equatable, Sendable {
     var synthesisID: UUID
     var text: String
-    var voiceID: String
     var modelID: String
-    var metadata: [String: JSONValue]
+    var params: TTSParams?
 
     init(
         synthesisID: UUID,
         text: String,
-        voiceID: String,
         modelID: String,
-        metadata: [String: JSONValue] = [:]
+        params: TTSParams? = nil
     ) {
         self.synthesisID = synthesisID
         self.text = text
-        self.voiceID = voiceID
         self.modelID = modelID
-        self.metadata = metadata
+        self.params = params
     }
 }
 
