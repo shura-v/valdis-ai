@@ -164,6 +164,13 @@
    - Standardise stream behaviour: configure `AsyncStream` with a dropping-oldest
      buffer, emit one terminal `.error` before finishing on cancellation or
      unrecoverable failure, and expose deterministic teardown points for tests.
+   - Respond to system triggers so suspended sessions recover quickly:
+     - **iOS**: on `scenePhase == .active` or `NWPathMonitor.status == .satisfied`
+       enqueue a reconnect pipeline for `.serverBacked` providers that runs
+       `attach → hydrate → flushQueue()`.
+     - **macOS**: on `NSWorkspace.didWakeNotification` or
+       `NWPathMonitor.status == .satisfied` kick off the same reconnect
+       pipeline.
 
 4. **Conversation authority and facets** (🚧 implementation in progress)
    - **Descriptor surface**
@@ -189,28 +196,120 @@
        that message creation always carries the client-supplied `message.id` and
        server-generated identifiers are rejected to guarantee deterministic
        replay and deduplication semantics.
-   - **Queueing + lifecycle**
-     - Model queued work via `ConversationOp: Equatable & Sendable` with
-       `.create(id:title:)` and `.delete(id:)`. Session actors host a FIFO queue
-       guarded by `AsyncStream` back-pressure to replay pending operations
-       deterministically during reconnects.
+    - **Queueing + lifecycle**
+      - Model queued work via `ConversationOp: Equatable & Sendable` with
+        `.create(id:title:)` and `.delete(id:)`. Session actors host a FIFO queue
+        guarded by `AsyncStream` back-pressure to replay pending operations
+        deterministically during reconnects.
      - Ensure commands are idempotent: repeated `create`/`delete` attempts must
        not duplicate or orphan conversations. Cover this with actor tests that
        duplicate dispatches while simulating reconnection and transient errors.
-     - Wire queue flushing into the session lifecycle. On reconnect, replay
-       operations in order, bail out on `.error`, and re-enqueue remaining work
-       before finishing the stream. Emit warn-level logs with structured
-       metadata when retries exhaust.
+     - Limit queueing strictly to `.serverBacked` providers. Local-only
+       transports bypass the queue and surface errors immediately to the caller.
+     - Wire queue flushing into the session lifecycle. After every
+       `(re)connect`, run `attach → hydrate → flushQueue()` and stop flushing if
+       an `.error` surfaces; re-enqueue pending work before finishing the
+       stream. Emit warn-level logs with structured metadata when retries
+       exhaust.
+     - `hydrate` always precedes `subscribe` for server-backed transports so the
+       session replays history before live events resume.
+     - Maintain idempotency across reconnects by tagging every operation with a
+       client-generated `UUIDv4`. Servers echo the identifier, and
+       `SessionRegistry` rejects any attempt to re-key queued work.
 
 5. **Transport adapters**
-   - Implement `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
-     protocols that expose unified APIs (`send`, `events`, `cancel`).
-   - Ensure WebSocket codec integration happens entirely inside the transport
-     layer so sessions observe `ServerBackedSessionEvent` only.
-   - Surface provisioning progress via a single `ProvisionEvent` enum even if the
-     underlying transport performs different actions.
-   - Throw `ProviderError.unsupportedCombination(StorageKind, ConnectionType)`
-     for unsupported permutations and log the failure path.
+    - **Common protocol shape**
+      - Define `TransportConnection` under `Valdis/Core/v2/Transports` with the
+        unified surface area consumed by all sessions:
+        `send(_:) async throws`, `events() -> AsyncStream<ServerBackedSessionEvent>`,
+        `cancel(id:)`, `provisioningEvents() -> AsyncStream<ProvisionEvent>`.
+        Default helpers (e.g. `send(json:)`) live in protocol extensions so
+        concrete transports stay focused on I/O.
+      - Conformers must be `Sendable` and expose `@Sendable` callbacks. They
+        receive a `Clock<Duration>` dependency for deterministic tests and
+        respect the session `SessionPolicy` deadlines (timeouts, backoff, ping
+        cadence). Timeouts raise `TransportError.timedOut` so callers can
+        translate into session errors consistently.
+      - `ProvisionEvent` reflects the transport lifecycle (`.starting`,
+        `.progress(metadata:)`, `.succeeded`, `.failed(error:)`). All transports
+        emit the same sequence semantics: an initial `.starting`, optional
+        `.progress`, a single terminal `.succeeded` or `.failed`, then finish the
+        stream. Tests assert this ordering.
+      - Provide uniform timing defaults via `SessionPolicy`: `eventBuffer = 128`
+        for `AsyncStream`, `.serverBacked` reconnect delay of `0.1s`,
+        `pingInterval = 30s`, `missedPings = 2`, and REST `requestTimeout = 10s`
+        with linear retry (`step = 0.2s`, cap `2s`, maximum five attempts`).
+    - **Strategy matrix**
+      - Document the supported combinations and align adapter behaviour with the
+        session queueing rules:
+        - `serverBacked × remote`
+          - Aggressive reconnect: immediately retry with a fixed ~`0.1s` delay
+            (no exponential backoff) until the policy surfaces failure.
+          - Heartbeats stay enabled. Drop the link after two consecutive missed
+            `pong`s and trigger the reconnect pipeline.
+          - Maintain a `ConversationOp` queue covering `create`/`delete`
+            commands that flushes after `attach → hydrate` complete.
+          - Hydration must always precede subscription when reattaching.
+        - `serverBacked × onDevice`
+          - Mirrors the remote rules but skips heartbeats because the transport
+            is loopback. Retry delays sit between `0.05s` and `0.1s` to avoid a
+            busy loop while still reconnecting eagerly.
+        - `http × (onDevice | remote)`
+          - No persistent connection: each command performs its own request.
+            Retries follow the shared linear policy (`0.2s`, `0.4s`, `0.6s`,
+            …) capped at `2s` with five total attempts.
+          - Skip the `ConversationOp` queue entirely; history stays local so no
+            hydrate step runs before requests fire.
+        - `onDevice × (inApp | onDevice)`
+          - Purely in-process execution: no reconnects, retries, or queueing at
+            the session layer. Propagate errors immediately and rely on local
+            state for history instead of hydrate.
+   - **WebSocketConnection**
+     - Handshakes accept `{ url, headers, queryItems }`, perform the upgrade, and
+       pipe frames through the shared `ServerBackedCodec`. Binary/text parsing
+       never escapes the adapter—sessions only see
+       `AsyncStream<ServerBackedSessionEvent>`.
+      - Configure `AsyncStream` with `.bufferingOldest(SessionPolicy.eventBuffer)`
+        and forward `CancelID.session` cancellation into `WebSocketTask.cancel()`.
+        Only emit one terminal `.error` before finishing. Heartbeats (`ping` →
+        `pong`) run on the supplied clock and log misses at warn level before
+        triggering the reconnect cadence from the strategy matrix (no
+        exponential backoff for server-backed transports).
+     - All `send` invocations encode payloads via the codec and log structured
+       metadata (`kind`, `identifier`, `attempt`). Backpressure surfaces as
+       `TransportError.droppedPayload` so upstream callers can retry or fail the
+       session.
+    - **RestConnection**
+     - Model stateless requests (`execute(_ request: RestCommand) async throws ->
+       ServerBackedSessionEvent?`). Commands translate into HTTP requests using
+       shared encoder/decoder instances pinned to the `SessionPolicy`
+       `jsonDateStrategy`.
+      - Deduplicate idempotent commands with a request cache keyed by
+        `{ commandId, bodyHash }`. Retries honour the shared linear policy and
+        stop once `SessionPolicy.maxRetryCount` is exceeded, surfacing
+        `.failed(error: TransportError)` via the provisioning stream.
+     - REST transports emit events by returning synthetic
+       `ServerBackedSessionEvent` values. When no event is expected (e.g. GET
+       lookups), return `nil` so sessions skip stream emission while still
+       observing provisioning progress.
+   - **LocalExecutor**
+     - The local executor runs synchronous closures immediately but still
+       conforms to `TransportConnection`. It wraps execution in a
+       `Task<ServerBackedSessionEvent?, Never>` so tests can simulate async
+       hops. Errors translate into `.localFailure` without retry.
+     - Provisioning emits `.starting` followed by `.succeeded` as soon as the
+       closure returns. When closures throw, emit `.failed(error:)` and finish.
+       The executor never attempts reconnection.
+   - **Unsupported combinations**
+     - The factory that resolves transports switches on
+       `(StorageKind, ConnectionType)`. Unknown permutations throw
+       `ProviderError.unsupportedCombination(StorageKind, ConnectionType)` and
+       log warn-level metadata (`storageKind`, `connectionType`, `capability`).
+       Tests under `Transports` assert the error path so future additions cannot
+       skip the logging requirement.
+     - Document the supported matrix inside the factory file via `///` comments
+       that reference the strategy table above. Keep the documentation and
+       regression tests in lock-step so drift is caught during provider rollout.
 
 6. **Legacy bridging deferred**
    - After the new interfaces and sessions stabilise, add thin adapters that wrap
