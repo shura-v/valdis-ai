@@ -29,7 +29,35 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
 
-    func listModels(_ request: LlmModelListRequest) async throws {
+    nonisolated func listModels(_ request: LlmModelListRequest) async throws {
+        try await performListModels(request)
+    }
+
+    nonisolated func createResponse(_ request: LlmInferenceRequest) async throws {
+        try await performCreateResponse(request)
+    }
+
+    nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        try await performCancelResponse(cancellation)
+    }
+
+    nonisolated func events() -> AsyncStream<LlmSessionEvent> {
+        AsyncStream(
+            bufferingPolicy: .bufferingOldest(eventBufferLimit)
+        ) { continuation in
+            Task<Void, Never> { [weak self, continuation] @Sendable in
+                await self?.install(continuation: continuation)
+            }
+        }
+    }
+
+    nonisolated func teardown() async {
+        await performTeardown()
+    }
+}
+
+private extension LegacyLlmCapabilityAdapter {
+    func performListModels(_ request: LlmModelListRequest) async throws {
         try Task.checkCancellation()
         let models = try await provider.listModels()
         let response = ServerBackedProviderModelListResponseEvent(
@@ -39,7 +67,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
         emit(.providerModelListResponse(response))
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws {
+    func performCreateResponse(_ request: LlmInferenceRequest) async throws {
         try Task.checkCancellation()
         guard responseTasks[request.responseID] == nil else {
             throw ProviderError.operationFailed("Response already in flight for \(request.responseID)")
@@ -52,7 +80,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
         let descriptor = self.descriptor
         let dateProvider = self.dateProvider
         let uuidProvider = self.uuidProvider
-        let task = Task<Void, Never> { [weak self, descriptor, dateProvider, uuidProvider] in
+        let task = Task<Void, Never> { [weak self, descriptor, dateProvider, uuidProvider, request] @Sendable in
             guard let self else { return }
             await self.emit(
                 .responseCreated(
@@ -140,7 +168,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
         responseTasks[request.responseID] = task
     }
 
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+    func performCancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try Task.checkCancellation()
         guard let task = responseTasks[cancellation.responseID] else {
             return
@@ -148,15 +176,11 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
         task.cancel()
     }
 
-    func events() -> AsyncStream<LlmSessionEvent> {
-        continuation?.finish()
-        let (stream, continuation) = AsyncStream.makeStream(
-            of: LlmSessionEvent.self,
-            bufferingPolicy: .bufferingOldest(eventBufferLimit)
-        )
+    func install(continuation: AsyncStream<LlmSessionEvent>.Continuation) {
+        self.continuation?.finish()
         self.continuation = continuation
         continuation.onTermination = { [weak self] _ in
-            Task<Void, Never> { [weak self] in
+            Task<Void, Never> { [weak self] @Sendable in
                 await self?.handleTermination()
             }
         }
@@ -165,18 +189,14 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
             continuation.yield(.connected)
             hasEmittedConnected = true
         }
-
-        return stream
     }
 
-    func teardown() async {
+    func performTeardown() async {
         continuation?.finish()
         continuation = nil
         handleTermination()
     }
-}
 
-private extension LegacyLlmCapabilityAdapter {
     func emit(_ event: LlmSessionEvent) {
         continuation?.yield(event)
     }
