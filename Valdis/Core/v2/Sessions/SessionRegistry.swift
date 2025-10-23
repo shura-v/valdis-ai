@@ -84,7 +84,7 @@ actor SessionRegistry {
 
     func acquire<Session: Sendable>(
         key: SessionKey,
-        create: @Sendable () async throws -> Session,
+        create: @escaping @Sendable () async throws -> Session,
         onTeardown: (@Sendable (Session) async -> Void)? = nil
     ) async throws -> Session {
         while true {
