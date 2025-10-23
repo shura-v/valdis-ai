@@ -87,12 +87,17 @@ private actor TestLlmCapability: LlmCapability {
     private var storedListModelRequests: [LlmModelListRequest] = []
     private var storedInferenceRequests: [LlmInferenceRequest] = []
     private var storedCancellationRequests: [LlmResponseCancellation] = []
+    private let facet: LlmConversationsFacet?
 
-    init() {
+    init(conversationsFacet: LlmConversationsFacet? = nil) {
         let pair = AsyncStream<LlmSessionEvent>.makeStream(bufferingPolicy: .unbounded)
         stream = pair.stream
         continuation = pair.continuation
+        facet = conversationsFacet
     }
+
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { facet }
 
     func listModels(_ request: LlmModelListRequest) async throws {
         storedListModelRequests.append(request)
