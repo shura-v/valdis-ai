@@ -226,10 +226,11 @@ struct ChatConversationFeature {
             case .retryActiveInference:
                 guard let conversationId = state.activeConversationId else { return .none }
                 return .run { send in
-                    let requiresConnection = await chatWorkflow.requiresConnection()
-                    let isConnected = await MainActor.run { chatRealtime.connectionState() == .connected }
-                    guard requiresConnection == false || isConnected else {
-                        return
+                    if await chatWorkflow.requiresConnection() {
+                        let isConnected = await MainActor.run {
+                            chatRealtime.connectionState() == .connected
+                        }
+                        guard isConnected else { return }
                     }
                     await send(.flushBufferedMessages)
                 }
@@ -465,14 +466,10 @@ struct ChatConversationFeature {
                 effects.append(subscribeEffect(conversationId: created.conversation_id, after: nil))
                 actions.append(.requestHistory(shouldFlush: false))
             } else if state.activeConversationId == created.conversation_id {
-                if buffered.isEmpty {
-                    state.mode = .loading
-                    state.pendingHistory = nil
-                    effects.append(subscribeEffect(conversationId: created.conversation_id, after: nil))
-                    actions.append(.requestHistory(shouldFlush: false))
-                } else {
-                    state.mode = .idle
-                }
+                state.mode = buffered.isEmpty ? .loading : .idle
+                state.pendingHistory = nil
+                effects.append(subscribeEffect(conversationId: created.conversation_id, after: nil))
+                actions.append(.requestHistory(shouldFlush: false))
             }
 
             actions.append(.flushBufferedMessages)
