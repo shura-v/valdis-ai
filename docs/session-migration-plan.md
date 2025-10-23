@@ -94,16 +94,6 @@
 >   `conversationAuthority` (see
 >   `Valdis/Core/v2/Providers/ProviderDescriptor+ConversationAuthority.swift`)
 >   and is covered by `ValdisTests/v2/ProviderDescriptorConversationAuthorityTests.swift`.
-> - ⬜ Introduce `LlmConversationsFacet` (and a `NoopConversationsFacet` stub)
->   under `Valdis/Core/v2/Conversations/Facets/`, route it through the session
->   factories, and add actor coverage for queue idempotency (`create`, `delete`)
->   across reconnects. The current protocol lives under
->   `Valdis/Core/v2/Capabilities/LlmConversationsFacet.swift` but is not yet
->   wired into the factories or backed by tests.
-> - ⬜ Finalise the queued operation pipeline in session actors so
->   `ConversationOp` persistence, deterministic flush ordering, warn-level
->   retry logging, and the `attach → hydrate → flush` lifecycle for
->   server-backed providers are covered by tests.
 
 > **Mini pre-flight (run before touching code)**
 >
