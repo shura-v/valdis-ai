@@ -125,7 +125,10 @@ idempotent work.
   `TTSParams?`. STT stays intentionally small for the WhisperKit-backed
   rollout—the protocol exposes idempotent `startTranscribe` /
   `endTranscribe` commands keyed by transcription ID so adapters can replay
-  operations safely after reconnects without inventing bespoke DTOs. Optional
+  operations safely after reconnects without inventing bespoke DTOs. LLM
+  providers return a scoped `AsyncStream<LlmSessionEvent>` from
+  `createResponse(_:)` so reducers can cancel or tear down an individual
+  inference without touching the long-lived session stream. Optional
   facets keep the API modular: providers advertise
   `modelProvisioning` (for install helpers) and `conversationsFacet` (for
   server-backed conversation control) without forcing reducers to downcast.
