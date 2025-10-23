@@ -6,6 +6,9 @@ provider IO, persist selections, and coordinate embedded services. The result is
 pure-TCA architecture that keeps side effects explicit while preserving the
 single-writer guarantees described in the earlier runtime design.
 
+For code-level conventions referenced throughout this guide, see
+[`docs/codestyle.md`](./codestyle.md).
+
 ## Responsibilities
 
 - **Single writer** – `WorkflowStorageClient` owns every mutation to SwiftData
@@ -59,6 +62,416 @@ Features call the lightweight closures on these handles to list models, probe
 connections, or download resources. Because the sessions are still actors, they
 preserve transport ordering and reuse while keeping TCA reducers free of transport
 state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
+
+> **Migration note:** the incremental rollout of the next-generation session stack
+> is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
+> plan keeps the new transports and codecs in a parallel pipeline until the UI can
+> switch over without regressions. All experimental types live under a dedicated
+> `v2` folder hierarchy so legacy implementations remain untouched during the
+> migration. Phase 3 of that plan explicitly builds new session adapters on top of
+> the existing provider interfaces (ServerBacked, Ollama, Apple TTS, Whisper) so we
+> can prove the registry lifecycle without rewiring production actors on day one.
+
+## Next-generation session topology
+
+The pure-TCA migration exposed a cleaner division of responsibilities for the
+next iteration of provider orchestration. The plan below captures the moving
+parts and how they collaborate without leaking transport rules into features.
+
+### Participants
+
+- **Features (TCA domains)** – `ChatShellFeature` owns provider selection and
+  attachment, while children such as `ChatListFeature`, `ChatConversationFeature`,
+  `VoiceInputFeature`, and `TtsPlaybackFeature` render UI and dispatch commands.
+- **Dependency clients** – thin wrappers (`llm`, `stt`, `tts`, `storage`,
+  `defaults`) that features call to acquire sessions, persist history, or observe
+  shared state.
+- **`SessionRegistry`** – an `actor` that shares capability sessions by
+  descriptor, reference-counts consumers, and tears down idle sessions.
+- **Domain sessions** – `LlmSession`, `SttSession`, and `TtsSession` actors that
+  execute commands and emit domain events.
+- **Transport/execution layer** – `WebSocketConnection`, `RestConnection`, and
+  `LocalExecutor` implementations that hide protocol details.
+- **Server (optional)** – responds to commands, records its own history, and
+  streams events to clients over the active transport.
+
+### Provider descriptor & policies
+
+`ProviderDescriptor` remains the passport for a provider: kind, base URL,
+credentials, `connectionType`, and now an optional `endpointScope`. The
+connection type is explicit (`.local` / `.rest` / `.webSocket`) so adapters can
+choose transports and reconnection logic without additional metadata. The
+endpoint scope lives on `ProviderInstance` (defaulting to
+`.unknown`) and is threaded unchanged into the descriptor so future policy work
+can distinguish fully local and remote runtimes without breaking storage.
+Features can ignore the value until we start applying scoped retry or keep-alive
+rules.
+
+Policy objects (`policy(for:)`) derive timeouts, backoff windows, and keep-alive
+behaviour from the descriptor. `webSocket` sessions, for example, can opt into
+aggressive liveness probing, while `rest` sessions restrict retries to
+idempotent work.
+
+### Capability facets and storage responsibilities
+
+- **Capability protocols** – `Valdis/Core/v2/Capabilities` now houses
+  first-class protocols for every capability. `LlmCapability`, `SttCapability`,
+  and `TtsCapability` expose async methods for model listing, inference, and
+  lifecycle control plus typed event streams (`AsyncStream<LlmSessionEvent>`,
+  etc.). Each inference-style call leans on typed parameter objects that are
+  already part of the selection flow: `LlmInferenceRequest` carries
+  `LLMParams?`, `SttTranscriptionRequest` bundles a client-generated ID with
+  `STTParams?`, and `TtsSynthesisRequest` pairs the synthesis ID with
+  `TTSParams?`. STT stays intentionally small for the WhisperKit-backed
+  rollout—the protocol exposes idempotent `startTranscribe` /
+  `endTranscribe` commands keyed by transcription ID so adapters can replay
+  operations safely after reconnects without inventing bespoke DTOs. LLM
+  providers continue to multiplex all transport output through the shared
+  `events()` stream—`createResponse(_:)` simply initiates work and the
+  existing session publisher emits the resulting `LlmSessionEvent` values.
+  Optional
+  facets keep the API modular: providers advertise
+  `modelProvisioning` (for install helpers) and `conversationsFacet` (for
+  server-backed conversation control) without forcing reducers to downcast.
+  Every request/response type lives next to its protocol, remains `Sendable`
+  and `Equatable`, and leans on the new codec payloads instead of legacy DTOs.
+  Shared errors bubble up through `ProviderError`, which includes an
+  explicit `.unsupportedCombination(StorageKind, ConnectionType)` case so we
+  can log unsupported permutations.
+
+- **Model storage API** – Providers already declare a `StorageKind` for each
+  resource. v2 adapters expose storage-facing helpers that reflect those
+  semantics instead of forcing features to infer behaviour:
+  - `.appSupport` → `downloadModel()` returns the on-disk location while also
+    yielding a progress stream.
+  - `.system` → `ensureModelAvailable()` checks or installs the system resource
+    without exposing file paths.
+  - `.providerLocal` → `pullModel()` negotiates with the third-party runtime
+    (e.g. Ollama) and surfaces both size and progress when available.
+  - `.bundled` / `.remote` → read-only; no download helpers surface because the
+    assets are either shipped in the app bundle or streamed by the server.
+  These helpers live on capability-specific v2 interfaces so reducers can switch
+  on `StorageKind` without branching on provider identity. Each adapter routes
+  through a `ModelProvisioningRouter`, yielding a uniform
+  `AsyncStream<ProvisionEvent>` (`started` / `progress` / `completed` /
+  `failed` / `cancelled`). Keeping the routing in a single place buys
+  compiler-enforced exhaustiveness: when a new case joins the enum the adapter
+  stops compiling until the switch is updated. Unknown combinations route
+  through `ProviderError.unsupportedCombination`, which logs at warn level
+  before surfacing to reducers. Lifecycle-specific routing follows the same
+  pattern via `CapabilityConnectionRouter`, ensuring
+  `ConnectionType`-specific behaviour stays centralised and logged when
+  unsupported.
+- **Conversation authority** – Some transports own server-side history while
+  others rely entirely on the client. `ProviderDescriptor` therefore derives a
+  computed `conversationAuthority`:
+
+  ```swift
+  enum ConversationAuthority { case client, server }
+  extension ProviderDescriptor {
+      var conversationAuthority: ConversationAuthority {
+          kind == .serverBacked ? .server : .client
+      }
+  }
+  ```
+
+- **LLM conversation facet** – Providers whose authority is `.server` implement
+  an optional `LlmConversationsFacet` (`createConversation(id:title:)` /
+  `deleteConversation(id:)`). Client-led providers supply a no-op facet so the
+  reducer code path stays identical regardless of transport. The facet never
+  writes to SwiftData directly—it issues commands, while `HistoryProvider` +
+  `WorkflowStorageClient` remain responsible for applying events. Factories hand
+  reducers the correct facet implementation; reducers never downcast with
+  `as?`. Facet calls must be idempotent so retries or reconnects remain safe.
+  The adapter-level `switch` now branches on `providerKind`: `.serverBacked`
+  descriptors resolve the real facet, whereas every other kind returns a
+  no-op implementation. This keeps the routing local to adapters while letting
+  the compiler enforce exhaustiveness when a new provider kind lands.
+
+- **Conversation operations queue** – Server-backed providers replay
+  conversation commands after reconnects. Each session keeps an idempotent
+  queue of `ConversationOp` values (`create` / `delete`) so offline work is
+  retried once connectivity returns. Client-led providers skip the queue and
+  apply operations locally, but they still surface the same events for reducers
+  because promotions always flow through `HistoryProvider`.
+
+- **Session policy injection** – Sessions are constructed with a `SessionPolicy`
+  (timeouts, backoff, keep-alive) provided by the factory so features never
+  branch on descriptor details. Policies determine reconnect cadence and stream
+  buffering without leaking transport heuristics to reducers.
+
+- **Stream semantics** – Each session exposes an `AsyncStream` configured with a
+  `droppingOldest` buffer. On cancellation or fatal errors, sessions emit a
+  single `.error` event and finish the stream so reducers can perform consistent
+  teardown logic.
+
+- **Sendable + Equatable payloads** – Capability protocols and the enums they
+  surface must conform to both traits so reducers can use them inside TCA state
+  and unit tests without additional wrappers. UI adapters remain the only
+  `@MainActor` entry points.
+
+- **Session registry keys** – The registry indexes sessions by a dedicated
+  `SessionKey` struct composed of capability, provider ID, base URL, and
+  `connectionType`. Unit tests assert hash stability and collision-free lookups
+  so ref-counting remains deterministic.
+
+> ℹ️  Before starting Phase 3 implementation work, run the mini pre-flight in the
+> migration plan to confirm `SessionKey` coverage, `ProviderError` logging, and
+> stream termination rules are all in place. See the
+> [`Phase 3` section](./session-migration-plan.md#phase-3--parallel-session-stack)
+> for the checklist.
+
+These facets ship alongside the capability protocols defined for Phase 3 of the
+session migration plan (see
+[`docs/session-migration-plan.md`](./session-migration-plan.md)), keeping UI code
+ignorant of provider-specific quirks.
+
+### Lifecycle
+
+- **Attach (`ChatShellFeature.onAppear`)** – the shell selects active providers
+  and asks the registry for each required session. It subscribes to the session
+  `events()` streams using cancellable IDs.
+- **Detach (`ChatShellFeature.onDisappear`)** – the shell cancels subscriptions
+  and releases each session. Once reference counts drop to zero the registry
+  tears the session down.
+
+### Command path
+
+1. A feature sends a command through its dependency client into the matching
+   session.
+2. The session picks the proper transport for the descriptor and executes the
+   request.
+3. Any server confirms work and pushes events (`message.created`,
+   `response.created`, `response.completed` / `failed` / `cancelled`).
+4. Clients observe events from `events()` to persist history through `storage`
+   (single-writer) and update UI state.
+
+### Provider switching
+
+When the shell selects a new provider it performs a *reattach*: cancel existing
+subscriptions (freeing previous cancellable IDs), request new sessions from the
+registry, and subscribe to their `events()` streams.
+
+### Retries & reconnection
+
+Sessions encapsulate reconnection and retry logic based on the descriptor:
+
+- **`webSocket`** – maintains a single shared link, monitors liveness, performs
+  backoff reconnects, and keeps the feature surface unaware of transport churn.
+- **`rest`** – performs discrete HTTP/S calls without long-lived links; retries
+  only idempotent requests.
+- **`local`** – executes on-device without networking, surfacing only local
+  failures or cancellations.
+
+### Errors, cancellation, and backgrounding
+
+- Features launch long-lived effects with cancellable IDs so repeated actions
+  automatically stop previous work.
+- User cancellations flow through the session and transport, mirroring the
+  original request.
+- Errors arrive as events that features map onto UI state and persistence.
+- When a feature/background transition occurs, subscriptions are cancelled and
+  re-created on return. If a connection must stay alive globally the shell owns
+  that responsibility rather than child features.
+
+### Unified event contract
+
+Each session publishes a single stream of events that begins with connection
+status changes (`connected`/`disconnected`) and continues with domain payloads
+(`message.created`, `response.created`, `response.completed` / `failed` /
+`cancelled`). Features remain oblivious to transport mechanics—they react to
+events and issue commands through their clients.
+
+> **Phase 1 status:** The new `v2` stack now ships `ServerBackedKind`,
+> `ServerBackedEnvelope`, `ServerBackedEvent`, and `ServerBackedSessionEvent`
+> alongside a resilient `ServerBackedCodec`. These types live under
+> `Valdis/Core/v2` and surface a typed `AsyncStream` via `V2LlmSessionClient` so
+> reducers can start experimenting without touching the legacy runtime. Unknown
+> `kind` values downgrade to `.unknown` while logging, ensuring forward
+> compatibility during the rollout.
+
+### Storage model
+
+Servers record their own history when applicable. Clients persist local history
+exclusively by reacting to session events (with optimistic coalescing when
+needed) through the storage client, preserving the single-writer rule.
+
+The net effect is clear separation: features choreograph the *intent*, sessions
+execute and report *progress*, the registry manages *lifecycle*, and transports
+provide the plumbing.
+
+## LLM inference (high-level)
+
+The LLM stack keeps features in charge of orchestration while sessions execute
+the work and `WorkflowStorageClient` remains the single writer. Transport
+details never leak into reducers, preserving a consistent API whether inference
+runs locally (`local`), over `rest`, or via the `webSocket` transport.
+
+### Ownership
+
+- **Reducers** – orchestrate flows as effects (start/cancel/retry), maintain UI
+  state, and assign `CancelID`s.
+- **`LlmSession`** – executes commands according to `connectionType` and emits
+  domain events (`connected`, `message.created`, `response.created`,
+  `response.completed` / `failed` / `cancelled`).
+- **`WorkflowStorageClient`** – stays the single writer that persists history
+  and reconciles optimistic records.
+
+### Optimistic persistence
+
+- Use `TempConversation` and `TempMessage` in a local, non-iCloud SwiftData
+  configuration that never syncs to iCloud (exclude it from backups if
+  necessary).
+- Generate client-side identifiers (`UUIDv7`/`ULID`) for every temp record.
+  `TempConversation.id == Conversation.id` and `TempMessage.id == Message.id` so
+  promotion keeps the identifier stable.
+- Create `TempConversation` as soon as a new conversation starts and
+  `TempMessage(.user)` when the user sends input. Kick off
+  `TempMessage(.assistant)` when inference begins.
+- Reconcile against engine/server events, promote to durable `Conversation` or
+  `Message` records with the same ID, and delete the temp objects in the same
+  transaction.
+- Survives app restarts and enables deterministic retry after engine failures.
+
+### Transport-agnostic event contract
+
+- `connected` / `disconnected(error?)`
+- `message.created`
+- `response.created`
+- `response.completed` / `response.failed` / `response.cancelled`
+- Sessions guarantee ordering per conversation and support resuming after
+  reconnect.
+
+The `v2` stack wraps these primitives in domain-specific enums so reducers only
+handle typed payloads:
+
+- `LlmSessionEvent` surfaces connection changes, provider model responses, and
+  every LLM event (`message.created`, `response.*`) as dedicated cases while
+  still exposing `.unknown` for forward-compatible payloads.
+- `SttSessionEvent` and `TtsSessionEvent` mirror the same shape (connected /
+  disconnected / error plus domain payload placeholders) so future codec work
+  can plug into transports without rewriting TCA surfaces.
+
+### Cancellation & retries
+
+- Reducers launch long-running effects with `CancelID`s so reissuing `start`
+  automatically cancels the previous run.
+- Sessions encapsulate retry policy per transport:
+  - **`webSocket`** – reconnect with backoff while keeping features unaware of
+    transport churn.
+  - **`rest`** – retry only idempotent calls.
+  - **`local`** – no network retries; `TempMessage` makes crash recovery
+    deterministic.
+
+### Algorithm placement
+
+The entire flow lives in TCA: reducers plus their effects orchestrate every
+step, sessions execute the work, and `WorkflowStorageClient` remains the single
+writer.
+
+1. Create `TempConversation` (when needed) and `TempMessage(.user)` with
+   client-generated IDs, then dispatch a command to `LlmSession`.
+2. If the provider advertises an `LlmConversationsFacet` with server authority,
+   fire `createConversation(id:title:)` alongside the local temp write. Providers
+   without the facet simply skip the command.
+3. Subscribe to `events()` with a `CancelID`.
+4. React to `message.created`, `response.created`, and
+   `response.completed` / `failed` / `cancelled` to persist via
+   `WorkflowStorageClient` and update UI-facing state in the reducer.
+5. Reconcile temps by promoting permanent records with the same IDs and deleting
+   the temps in the same transactional effect, handle cancellations, and surface
+   retry affordances. Soft-deletes (`isDeleted == true`) follow the same
+   promotion path so UI merges continue to deduplicate by ID.
+
+`LlmSession` stays UI-agnostic—it only executes commands and reports progress.
+`SessionRegistry` manages lifecycle and sharing so features never touch
+transports directly.
+
+### Scope
+
+`TempConversation` and `TempMessage` apply to LLM inference only. STT/TTS domains
+follow their own flows and do not rely on this optimistic layer.
+
+### Rendering data in SwiftUI
+
+- Source UI directly from SwiftData using `@Query`. TCA stores hold UI state,
+  flags, and selection only—never arrays of messages or conversations.
+- Maintain two configurations: one for durable models (eligible for iCloud) and
+  a local configuration for temps so temporary data never syncs accidentally.
+- In views:
+  - Query `Conversation` and `TempConversation` separately with identical
+    filters/sort order (e.g. by `conversationId`, ordered by `(createdAt, id)`).
+  - Query `Message` and `TempMessage` in the same fashion.
+  - Merge in memory: build a `Set` of durable IDs, append temps whose IDs are not
+    present, then sort by `(createdAt, id)` to get a stable timeline.
+  - Promote temps inside a single transaction (`WorkflowStorageClient`): create
+    the durable record with the same ID and delete the temp so intermediate UI
+    frames deduplicate correctly. Even if SwiftUI renders during the transition,
+    ID-based deduplication prevents duplicates.
+- `@Query` operates on one model type at a time. Using two queries and merging
+  them in a computed property is the intended approach and keeps reducers free of
+  persistence concerns.
+- If the view needs a unified render type, map both models into a lightweight
+  `MessageRenderable` struct while leaving the queries type-specific.
+- Keep temps and durable records as separate model types rather than a shared
+  schema with a flag—otherwise accidental configuration mistakes can sync temp
+  data to iCloud. Distinct models in distinct configurations make the split
+  explicit.
+
+### Implementation checklist
+
+- Add `TempConversation` and `TempMessage` to the local SwiftData configuration.
+- Generate client-side IDs (`UUIDv7`/`ULID`) when creating temp records.
+- Implement a promotion effect that writes the durable model with the same ID
+  and deletes the temp in one call through `WorkflowStorageClient`.
+- Render conversations and messages by merging durable and temp query results in
+  memory with ID deduplication and `(createdAt, id)` sorting.
+- Keep TCA stores focused on UI state, leaving data fetching to `@Query`.
+
+## History synchronisation integration
+
+The chat history sync plan in [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md)
+fits directly into the parallel session stack and its `v2` namespace:
+
+- **Dedicated provider** – History IO flows through a `HistoryProvider`
+  dependency injected into features. The default implementation,
+  `ServerBackedHistoryProvider`, streams remote updates while
+  `LocalHistoryProvider` mirrors the same interface for offline-only profiles.
+  Both live in `v2` alongside the new sessions and expose `hydrate(since:)` plus
+  a single `AsyncStream<HistorySyncEvent>`.
+- **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID)` via a
+  dedicated `HistorySyncStateClient` actor that owns
+  `Application Support/sync/state.json`. It never touches SwiftData, so
+  `WorkflowStorageClient` remains the single writer for the database.
+- **Attach order** – `ChatShellFeature` first loads the cursor, calls
+  `HistoryProvider.hydrate(since:)`, then subscribes with `CancelID.history`
+  before any commands run. Only confirmed server updates advance the cursor;
+  local edits leave it unchanged.
+- **Storage ordering** – SwiftData repositories keep the exact ordering rules
+  from the sync plan: conversations by `updatedAt` descending, messages by
+  `(createdAt ascending, seq)`. Sessions still emit
+  `message.created → response.created → response.completed | response.failed |
+  response.cancelled`, and promotions remove temp rows inside the same
+  transaction.
+- **Server payload contract** – Every history mutation from the backend carries a
+  refreshed `updatedAt` plus an `isDeleted` flag (`true` only for soft deletes),
+  letting clients treat all deliveries as idempotent upserts that preserve
+  `createdAt` and keep `seq` tied to message role (`0` user, `1` assistant).
+- **Temp bridge** – `TempConversation` / `TempMessage` remain the optimistic
+  layer. IDs are generated on the client (`UUIDv7`/`ULID`) and reused when
+  promoting so `@Query` merges deduplicate by ID without UI flicker.
+- **Transport nuances** – `ServerBackedHistoryProvider` passes the cursor pair
+  to REST queries and websocket handshakes, deduplicating responses by
+  `(updatedAt, id)` before writing. `LocalHistoryProvider` simply republishes
+  local changes and never advances the cursor.
+- **Testing focus** – Reducer tests concentrate on the attach/reattach flow,
+  `CancelID.history`, and cursor advancement based on server events. Storage
+  integration tests cover promotions and the merged `@Query` rendering.
+
+Linking the architecture and sync plans keeps responsibilities crisp: sessions
+emit typed events, the history provider translates them into database edits, and
+`WorkflowStorageClient` preserves the single-writer guarantee while SwiftUI views
+render from merged queries.
 
 ## Long-running effects & CancelID policy
 
@@ -152,15 +565,12 @@ writes, enabling fine-grained assertions on previously opaque behaviour.
 `WorkflowSelectionClient.apply`, eliminating the view layer's dependency on the
 global `Storage` container while keeping IO isolated inside reducer effects.
 
-`ProviderInstance` records the transport topology through `connectionType`, letting
-setup flows distinguish between on-device providers, generic HTTP endpoints, and
-the server-backed WebSocket runner without introducing capability-specific
-conditionals. The enum keeps the vocabulary intentionally small (`onDevice`, `http`,
-`serverBacked`) so retry logic and UI affordances can branch on transport
-expectations while still sharing the same persistence surface. Runtime requests now
-propagate this data via `ProviderDescriptor.connectionType`, and the descriptor also
-exposes an optional `endpointScope` hint (`inApp` / `onDevice` / `remote`) so
-callers can surface UI affordances without hard-coding transport heuristics.
+`ProviderDescriptor.connectionType` is the single source of truth for the transport
+topology. Setup flows can branch on explicit values (`local`, `rest`, `webSocket`)
+to decide whether to probe liveness, present `webSocket`-only affordances, or fall
+back to offline UX without introducing capability-specific conditionals. Future
+descriptor fields (retry policies, endpoint scopes) can extend the vocabulary while
+keeping the rest of the codebase insulated from transport heuristics.
 
 Always refer to `docs/codestyle.md` when evolving reducers or dependency surfaces.
 

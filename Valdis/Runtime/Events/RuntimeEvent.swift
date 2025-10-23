@@ -17,7 +17,7 @@ enum RuntimeEvent: Equatable, Sendable {
     case ttsLanguagesListed(instanceId: UUID, languages: [String])
     case ttsVoicesListed(instanceId: UUID, voices: [TTSVoice])
     case ttsLanguageSelected(instanceId: UUID, languageCode: String?)
-    case ttsVoiceSelected(instanceId: UUID, voiceId: String?)
+    case ttsVoiceSelected(instanceId: UUID, voiceID: String?)
     case ttsSelectionValidated(instanceId: UUID, isValid: Bool)
     case sttModelSupportLoaded(instanceId: UUID, support: STTModelSupport)
     case sttSelectionValidated(instanceId: UUID, installedSize: Int64, isValid: Bool)

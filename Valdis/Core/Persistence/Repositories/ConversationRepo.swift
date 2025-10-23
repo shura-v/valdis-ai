@@ -47,9 +47,7 @@ actor ConversationRepo: Sendable {
             existing.createdAt = value.createdAt
             existing.lastActivityAt = value.lastActivityAt
             existing.state = value.state
-            if existing.isDeleted {
-                existing.isDeleted = false
-            }
+            existing.isDeleted = value.isDeleted
             try modelContext.save()
         } else {
             let conversation = Conversation(
@@ -58,7 +56,7 @@ actor ConversationRepo: Sendable {
                 createdAt: value.createdAt,
                 lastActivityAt: value.lastActivityAt,
                 state: value.state,
-                isDeleted: false
+                isDeleted: value.isDeleted
             )
             modelContext.insert(conversation)
             try modelContext.save()
@@ -127,12 +125,11 @@ actor ConversationRepo: Sendable {
             return nil
         }
 
-        let snapshot = conversation.toSnapshot()
         if conversation.isDeleted == false {
             conversation.isDeleted = true
             try modelContext.save()
         }
-        return snapshot
+        return conversation.toSnapshot()
     }
 
     public func find(_ id: UUID) async throws -> Conversation? {
@@ -223,7 +220,6 @@ actor ConversationRepo: Sendable {
     private static func apply(dto: ConversationDTO, in context: ModelContext) throws -> Bool {
         let fetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == dto.id })
         if let existing = try context.fetch(fetch).first {
-            guard existing.isDeleted == false else { return false }
             var didChange = false
             if existing.title != dto.title {
                 existing.title = dto.title
@@ -241,6 +237,10 @@ actor ConversationRepo: Sendable {
                 existing.state = dto.state
                 didChange = true
             }
+            if existing.isDeleted != dto.is_deleted {
+                existing.isDeleted = dto.is_deleted
+                didChange = true
+            }
             return didChange
         }
 
@@ -249,7 +249,8 @@ actor ConversationRepo: Sendable {
             title: dto.title,
             createdAt: dto.created_at,
             lastActivityAt: dto.last_activity_at,
-            state: dto.state
+            state: dto.state,
+            isDeleted: dto.is_deleted
         )
         context.insert(conversation)
         return true

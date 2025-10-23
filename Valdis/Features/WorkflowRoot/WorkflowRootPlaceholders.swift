@@ -154,7 +154,7 @@ struct WorkflowTTSFeature {
                     state.languageSelectionByInstance[payload.instanceId] = payload.languageCode
 
                 case let .voiceSelected(payload):
-                    state.voiceSelectionByInstance[payload.instanceId] = payload.voiceId
+                    state.voiceSelectionByInstance[payload.instanceId] = payload.voiceID
 
                 case let .selectionValidated(payload):
                     state.validationByInstance[payload.instanceId] = payload

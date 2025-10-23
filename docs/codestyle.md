@@ -1,11 +1,50 @@
 # Code Style
 
-This Markdown file is the canonical source of our style guidance. Keep `docs/CodeStyle.yaml` aligned only if automation requires it, but prefer editing this document first.
+This Markdown file is the canonical source of our style guidance. Keep `docs/codestyle.md` aligned only if automation requires it, but prefer editing this document first.
 
 ## Language standards
 
 ### Swift 6 as the baseline
 We target **Swift 6** across the entire codebase. This unlocks strict `Sendable` checking, actor isolation, and the rest of the modern concurrency safety model. Stick with Swift 6 language features and concurrency semantics when implementing new code so that we do not regress on compiler-enforced safety.
+
+### Access control
+- Avoid `public` and `open` modifiers in application code. Everything should default to internal access so refactors remain safe.
+- If tests need to exercise internals, rely on `@testable import` instead of widening visibility.
+- When you truly need an exported API (for example, in a future module or library), call it out explicitly in code review before adding an access modifier.
+
+### Concurrency hygiene
+- Never pass non-`Sendable` values across suspension points. Copy the minimal data you need into local `let` bindings before awaiting.
+- Actor state may only store `Sendable` values (or `any Sendable`). Avoid `Any` storage inside actors.
+- When storing callbacks inside actors, declare them as `@Sendable` (and `@MainActor` when they are UI-bound).
+- Do not hold onto actor entries across `await`. Extract the data you need, remove/update the dictionary, then perform asynchronous work.
+- Constrain generics to `Sendable` when downcasting from type-erased storage so casts remain safe.
+
+### Async closure patterns
+- Do **not** use optional `.map {}` to erase async callbacks. Create an explicit optional, assign a concrete closure, and keep the parameter typed as `any Sendable`.
+- Prefer signatures such as `(@Sendable (any Sendable) async -> Void)?` (or `@MainActor @Sendable` variants) instead of manual `MainActor.run` hopping.
+- If you ever must work with a non-`Sendable` type, copy the primitive values you need or mark it `@unchecked Sendable` with documented invariants—never shuttle the raw value across an `await`.
+
+> **P.S.** Swift's type inference for async optionals is fragile. Avoid `onTeardown.map { ... }` or similar helpers when erasing closures; write the closure explicitly so the compiler stays happy.
+
+### Swift concurrency fix workflow
+- When applying small concurrency fixes, follow the **Swift Concurrency Fixer & Patch Bot** rules:
+  1. Make only the smallest necessary edits; no refactors, renames, or new files.
+  2. Output patches only (unified diff or exact replace blocks) when responding in that role.
+  3. Ask for missing context instead of guessing when code fragments are unavailable.
+  4. Treat warnings—especially concurrency diagnostics—as hard errors.
+  5. Prefer explicit types whenever the compiler reports ambiguity.
+- Use this checklist before submitting concurrency patches:
+  - Do not attach `@Sendable` to parameter names; annotate the closure type instead.
+  - When erasing teardown callbacks, target `@Sendable (any Sendable) async -> Void` and wrap casts explicitly.
+  - Avoid naming variables `any`; prefer descriptive identifiers like `value`.
+  - Specify generics or closure return types for `Task`, e.g. `Task<Success, Failure> { () async throws -> Success in … }`.
+  - Remember `AsyncStream` has a single consumer—propagate cancellation by cancelling mapped tasks in `onTermination`.
+  - Never rely on implicit conversions from non-`Sendable` values to `Sendable`; introduce adapters instead.
+- Acceptance criteria for these fixes:
+  - The project builds cleanly with `-warn-concurrency` enabled.
+  - There are no “ambiguous without a type annotation” diagnostics.
+  - There are no “Converting non-Sendable …” diagnostics.
+  - There are no “‘@Sendable’ cannot be applied …” diagnostics.
 
 ### Platform minimums
 Ship features against **macOS 15** and **iOS 17** (or newer). Anything deprecated prior to those releases must not appear in production code or documentation.
@@ -17,6 +56,7 @@ We standardize on [`swift-log`](https://github.com/apple/swift-log) for all stru
 ### Rules
 - Do not use `print` or `NSLog`. Always rely on `Logger` from the `Logging` framework.
 - Initialize loggers with a descriptive label only, e.g. `let logger = Logger(label: "Module.Class")`.
+- **Never include the literal product name (`"Valdis"`) in log labels or string constants.** The logger already prefixes messages with the bundle identifier, so repeating the name is redundant and noisy.
 - Maintain a single logger per type (store it as an instance property or a static value when appropriate).
 - Prefer structured metadata: `logger.info("msg", metadata: ["id": "\(id)"])`.
 - Avoid hot-loop spam by throttling or sampling.
@@ -26,7 +66,7 @@ We standardize on [`swift-log`](https://github.com/apple/swift-log) for all stru
 import Logging
 
 final class GraphRunner {
-    private let logger = Logger(label: "Valdis.GraphRunner")
+    private let logger = Logger(label: "GraphRunner")
 
     func run() async {
         logger.info("Run started", metadata: ["conversationId": "\(conversationId)"])
