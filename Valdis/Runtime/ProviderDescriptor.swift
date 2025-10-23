@@ -16,6 +16,15 @@ struct ProviderDescriptor: Equatable, Sendable {
     var connectionType: ConnectionType
     var endpointScope: EndpointScope?
     var authKind: AuthKind
+    var authCredentials: AuthCredentials {
+        if let credentials, credentials.isEmpty == false {
+            return .bearerInline(token: credentials)
+        }
+        if keychainRef.isEmpty == false {
+            return .bearerKeychain(ref: keychainRef)
+        }
+        return .none
+    }
 
     init(
         id: UUID,
