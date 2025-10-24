@@ -136,8 +136,10 @@ private struct HistoryHydrationMessageEntry: Comparable {
 
         case let .deleteMessage(identifier):
             self.mutation = mutation
-            createdAt = .distantPast
-            sequence = Int.min
+            // Treat delete mutations as the newest events so they remain after any
+            // corresponding upserts in the hydration ordering.
+            createdAt = .distantFuture
+            sequence = Int.max
             self.identifier = identifier
 
         default:
