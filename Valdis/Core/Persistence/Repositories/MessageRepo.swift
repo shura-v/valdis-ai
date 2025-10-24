@@ -71,12 +71,12 @@ actor MessageRepo {
 
     func promote(temp: TempMessageSnapshot, durable: MessageSnapshot) async throws {
         guard temp.id == durable.id else {
-            assertionFailure("Temp message id \(temp.id) must match durable id \(durable.id)")
             throw TempPromotionError.identifierMismatch(expected: temp.id, actual: durable.id)
         }
 
         try modelContext.transaction {
-            let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == temp.id })
+            let tempId = temp.id
+            let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == tempId })
             if let record = try modelContext.fetch(tempFetch).first {
                 modelContext.delete(record)
             }

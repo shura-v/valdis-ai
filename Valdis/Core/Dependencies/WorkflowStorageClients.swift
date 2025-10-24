@@ -199,86 +199,93 @@ private extension WorkflowTempHistoryClient {
 }
 
 extension WorkflowStorageClient {
-    static let unimplemented = Self(
-        selections: .unimplemented,
-        providerInstances: .unimplemented,
-        installables: .unimplemented,
-        tempHistory: .unimplemented
-    )
+    static var unimplemented: Self {
+        Self(
+            selections: .unimplemented,
+            providerInstances: .unimplemented,
+            installables: .unimplemented,
+            tempHistory: .unimplemented
+        )
+    }
 }
 
 extension WorkflowSelectionClient {
-    static let unimplemented = Self(
-        apply: { _ in XCTFail("WorkflowSelectionClient.apply is unimplemented") }
-    )
+    static var unimplemented: Self {
+        Self(
+            apply: { _ in XCTFail("WorkflowSelectionClient.apply is unimplemented") }
+        )
+    }
 }
 
 extension WorkflowProviderInstancesClient {
-    static let unimplemented = Self(
-        list: { _ in
-            XCTFail("WorkflowProviderInstancesClient.list is unimplemented")
-            return []
-        },
-        edit: { _ in
-            XCTFail("WorkflowProviderInstancesClient.edit is unimplemented")
-            return nil
-        },
-        snapshot: { _ in
-            XCTFail("WorkflowProviderInstancesClient.snapshot is unimplemented")
-            return nil
-        },
-        kind: { _ in
-            XCTFail("WorkflowProviderInstancesClient.kind is unimplemented")
-            return nil
-        }
-    )
+    static var unimplemented: Self {
+        Self(
+            list: { _ in
+                XCTFail("WorkflowProviderInstancesClient.list is unimplemented")
+                return []
+            },
+            edit: { _ in
+                XCTFail("WorkflowProviderInstancesClient.edit is unimplemented")
+                return nil
+            },
+            snapshot: { _ in
+                XCTFail("WorkflowProviderInstancesClient.snapshot is unimplemented")
+                return nil
+            },
+            kind: { _ in
+                XCTFail("WorkflowProviderInstancesClient.kind is unimplemented")
+                return nil
+            }
+        )
+    }
 }
 
 extension WorkflowInstallablesClient {
-    static let unimplemented = Self(
-        edit: { _ in XCTFail("WorkflowInstallablesClient.edit is unimplemented") },
-        delete: { _ in
-            XCTFail("WorkflowInstallablesClient.delete is unimplemented")
-            return false
-        },
-        localURL: { _, _, _ in
-            XCTFail("WorkflowInstallablesClient.localURL is unimplemented")
-            return nil
-        }
-    )
+    static var unimplemented: Self {
+        Self(
+            edit: { _ in XCTFail("WorkflowInstallablesClient.edit is unimplemented") },
+            delete: { _ in
+                XCTFail("WorkflowInstallablesClient.delete is unimplemented")
+                return false
+            },
+            localURL: { _, _, _ in
+                XCTFail("WorkflowInstallablesClient.localURL is unimplemented")
+                return nil
+            }
+        )
+    }
 }
 
 extension WorkflowTempHistoryClient {
-    static let unimplemented = Self(
-        createConversation: { _ in
-            XCTFail("WorkflowTempHistoryClient.createConversation is unimplemented")
-            throw XCTUnimplemented("WorkflowTempHistoryClient.createConversation")
-        },
-        createMessage: { _ in
-            XCTFail("WorkflowTempHistoryClient.createMessage is unimplemented")
-            throw XCTUnimplemented("WorkflowTempHistoryClient.createMessage")
-        },
-        promoteConversation: { _, _ in
-            XCTFail("WorkflowTempHistoryClient.promoteConversation is unimplemented")
-            throw XCTUnimplemented("WorkflowTempHistoryClient.promoteConversation")
-        },
-        promoteMessage: { _, _ in
-            XCTFail("WorkflowTempHistoryClient.promoteMessage is unimplemented")
-            throw XCTUnimplemented("WorkflowTempHistoryClient.promoteMessage")
-        },
-        deleteConversation: { _ in
-            XCTFail("WorkflowTempHistoryClient.deleteConversation is unimplemented")
-            throw XCTUnimplemented("WorkflowTempHistoryClient.deleteConversation")
-        },
-        deleteMessage: { _ in
-            XCTFail("WorkflowTempHistoryClient.deleteMessage is unimplemented")
-            throw XCTUnimplemented("WorkflowTempHistoryClient.deleteMessage")
+    static var unimplemented: Self {
+        Self(
+            createConversation: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.createConversation"),
+            createMessage: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.createMessage"),
+            promoteConversation: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.promoteConversation"),
+            promoteMessage: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.promoteMessage"),
+            deleteConversation: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.deleteConversation"),
+            deleteMessage: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.deleteMessage")
+        )
+    }
+}
+
+// MARK: - Global namespace for factories (avoids scattered static inits)
+enum AppClients {
+    enum WorkflowStorage {
+        /// Live factory re-exposed via a stable global namespace
+        static func live(_ storage: Storage) -> WorkflowStorageClient {
+            WorkflowStorageClient.live(storage: storage)
         }
-    )
+        /// Unimplemented factory (computed, so no static-init order issues)
+        static var unimplemented: WorkflowStorageClient {
+            WorkflowStorageClient.unimplemented
+        }
+    }
 }
 
 private enum WorkflowStorageClientKey: DependencyKey {
-    static let liveValue = WorkflowStorageClient.unimplemented
+    static var liveValue: WorkflowStorageClient { .unimplemented }
+    static var testValue: WorkflowStorageClient { .unimplemented }
 }
 
 extension DependencyValues {

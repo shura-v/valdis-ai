@@ -4,8 +4,8 @@ import SwiftData
 @ModelActor
 actor TempMessageRepo {
     func create(_ snapshot: TempMessageSnapshot) async throws {
+        let targetId = snapshot.id
         try modelContext.transaction {
-            let targetId = snapshot.id
             let fetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == targetId })
             if try modelContext.fetch(fetch).isEmpty {
                 modelContext.insert(snapshot.toModel())

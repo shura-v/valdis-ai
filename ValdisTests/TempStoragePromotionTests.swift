@@ -20,20 +20,7 @@ func XCTAssertThrowsErrorAsync<T>(
 
 final class TempStoragePromotionTests: XCTestCase {
     private func makeStorage() throws -> Storage {
-        let durableSchema = Schema([
-            Conversation.self,
-            Message.self,
-            ProviderInstance.self,
-            RoleSelection.self,
-            LastInstance.self,
-            LastResource.self,
-            InstallableResource.self
-        ])
-        let tempSchema = Schema([
-            TempConversation.self,
-            TempMessage.self
-        ])
-        let unifiedSchema = Schema([
+        let schema = Schema([
             Conversation.self,
             Message.self,
             ProviderInstance.self,
@@ -44,20 +31,7 @@ final class TempStoragePromotionTests: XCTestCase {
             TempConversation.self,
             TempMessage.self
         ])
-        let durableConfiguration = ModelConfiguration(
-            .default,
-            schema: durableSchema,
-            isStoredInMemoryOnly: true
-        )
-        let tempConfiguration = ModelConfiguration(
-            .named(StorageConfigurationName.tempLocal),
-            schema: tempSchema,
-            isStoredInMemoryOnly: true
-        )
-        let container = try ModelContainer(
-            for: unifiedSchema,
-            configurations: [durableConfiguration, tempConfiguration]
-        )
+        let container = try ModelContainer(for: schema)
         return Storage(container: container)
     }
 

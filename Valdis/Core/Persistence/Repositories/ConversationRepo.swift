@@ -65,17 +65,18 @@ actor ConversationRepo: Sendable {
 
     func promote(temp: TempConversationSnapshot, durable: ConversationSnapshot) async throws {
         guard temp.id == durable.id else {
-            assertionFailure("Temp conversation id \(temp.id) must match durable id \(durable.id)")
             throw TempPromotionError.identifierMismatch(expected: temp.id, actual: durable.id)
         }
 
         try modelContext.transaction {
-            let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == temp.id })
+            let tempId = temp.id
+            let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == tempId })
             if let record = try modelContext.fetch(tempFetch).first {
                 modelContext.delete(record)
             }
 
-            let durableFetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == durable.id })
+            let durableId = durable.id
+            let durableFetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == durableId })
             if let existing = try modelContext.fetch(durableFetch).first {
                 existing.title = durable.title
                 existing.createdAt = durable.createdAt
