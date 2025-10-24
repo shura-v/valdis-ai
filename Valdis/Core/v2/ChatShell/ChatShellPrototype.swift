@@ -40,7 +40,7 @@ struct ChatShellPrototype {
     }
 
     @Dependency(\.historyProviderFactory) var historyProviderFactory
-    @Dependency(\.historySyncStateClient) var historySyncStateClient
+    @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
 
     private enum CancelID: Hashable {
         case history(UUID)
@@ -194,6 +194,7 @@ private extension ChatShellPrototype {
                 .run { _ in
                     try await historySyncStateClient.saveCursor(cursor, for: conversationID)
                 }
+                .cancellable(id: CancelID.history(conversationID), cancelInFlight: true)
             )
         }
 

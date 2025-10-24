@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Dependencies
 import Foundation
 import XCTest
 @testable import Valdis
@@ -388,6 +389,150 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.finish()
     }
+
+    func testHydrateCompletesBeforeStorageMutations() async throws {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let provider = TestHistoryProvider(hydrateResult: [])
+        let clock = TestClock()
+        let historyClient = TestHistorySyncStateClient(clock: clock)
+
+        let store = TestStore(initialState: ChatShellPrototype.State()) {
+            ChatShellPrototype()
+        } withDependencies: { dependencies in
+            dependencies.historySyncStateClient = historyClient
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
+                provider
+            }
+        }
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+
+        let savesBeforeHydrate = await historyClient.recordedSaveCalls()
+        XCTAssertTrue(savesBeforeHydrate.isEmpty)
+
+        await store.receive(.historyHydrateResponse(.success([])))
+
+        let savesAfterHydrate = await historyClient.recordedSaveCalls()
+        XCTAssertTrue(savesAfterHydrate.isEmpty)
+
+        let streamCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 3_000_000_000),
+            lastMessageID: UUID()
+        )
+
+        await provider.send(event: .cursorAdvanced(streamCursor))
+
+        await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
+            state.historyEvents.append(.cursorAdvanced(streamCursor))
+            state.historyCursor = streamCursor
+        }
+
+        await Task.yield()
+        await clock.advance(by: .seconds(1))
+
+        let savesAfterStream = await historyClient.recordedSaveCalls()
+        XCTAssertEqual(savesAfterStream.count, 1)
+
+        await provider.finish()
+
+        await store.receive(.historyStreamCompleted) { state in
+            state.isHistoryStreaming = false
+        }
+
+        await store.finish()
+    }
+
+    func testReattachSameConversationCancelsHistoryEffects() async throws {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let firstProvider = TestHistoryProvider(hydrateResult: [])
+        let secondProvider = TestHistoryProvider(hydrateResult: [])
+        let clock = TestClock()
+        let historyClient = TestHistorySyncStateClient(clock: clock)
+        let providerPool = HistoryProviderPool(providers: [firstProvider, secondProvider])
+        let store = TestStore(initialState: ChatShellPrototype.State()) {
+            ChatShellPrototype()
+        } withDependencies: { dependencies in
+            dependencies.historySyncStateClient = historyClient
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
+                do {
+                    return try await providerPool.next()
+                } catch {
+                    XCTFail("Missing provider instance")
+                    return firstProvider
+                }
+            }
+        }
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+        await store.receive(.historyHydrateResponse(.success([])))
+
+        let streamCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 4_000_000_000),
+            lastMessageID: UUID()
+        )
+
+        await firstProvider.send(event: .cursorAdvanced(streamCursor))
+
+        await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
+            state.historyEvents.append(.cursorAdvanced(streamCursor))
+            state.historyCursor = streamCursor
+        }
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await Task.yield()
+        await clock.advance(by: .seconds(1))
+
+        let saveCalls = await historyClient.recordedSaveCalls()
+        XCTAssertEqual(saveCalls.count, 1)
+
+        let cancelledSaves = await historyClient.recordedCancelledSaves()
+        XCTAssertEqual(cancelledSaves, [conversationID])
+
+        let completedSaves = await historyClient.recordedCompletedSaves()
+        XCTAssertTrue(completedSaves.isEmpty)
+
+        let firstTermination = await firstProvider.recordedTermination()
+        XCTAssertEqual(firstTermination, .cancelled)
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+        await store.receive(.historyHydrateResponse(.success([])))
+
+        await secondProvider.finish()
+
+        await store.receive(.historyStreamCompleted) { state in
+            state.isHistoryStreaming = false
+        }
+
+        await store.finish()
+    }
 }
 
 private actor TestHistoryProvider: HistoryProvider {
@@ -438,4 +583,68 @@ private actor TestHistoryProvider: HistoryProvider {
     func recordedTermination() async -> AsyncStream<HistorySyncEvent>.Continuation.Termination? {
         termination
     }
+}
+
+private actor TestHistorySyncStateClient: HistorySyncStateClientType {
+    private let clock: TestClock<Duration>
+    private var saves: [(cursor: HistorySyncCursor, conversationID: UUID)] = []
+    private var cancelled: [UUID] = []
+    private var completed: [UUID] = []
+
+    init(clock: TestClock<Duration>) {
+        self.clock = clock
+    }
+
+    func loadCursor(for conversationID: UUID) async -> HistorySyncCursor {
+        _ = conversationID
+        return HistorySyncCursor()
+    }
+
+    func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
+        saves.append((cursor, conversationID))
+        do {
+            try await clock.sleep(for: .seconds(1))
+            completed.append(conversationID)
+        } catch {
+            if error is CancellationError {
+                cancelled.append(conversationID)
+            }
+            throw error
+        }
+    }
+
+    func removeCursor(for conversationID: UUID) async throws {
+        _ = conversationID
+    }
+
+    func recordedSaveCalls() async -> [(cursor: HistorySyncCursor, conversationID: UUID)] {
+        saves
+    }
+
+    func recordedCancelledSaves() async -> [UUID] {
+        cancelled
+    }
+
+    func recordedCompletedSaves() async -> [UUID] {
+        completed
+    }
+}
+
+private actor HistoryProviderPool {
+    private var providers: [TestHistoryProvider]
+
+    init(providers: [TestHistoryProvider]) {
+        self.providers = providers
+    }
+
+    func next() throws -> TestHistoryProvider {
+        guard providers.isEmpty == false else {
+            throw HistoryProviderPoolError.exhausted
+        }
+        return providers.removeFirst()
+    }
+}
+
+private enum HistoryProviderPoolError: Error {
+    case exhausted
 }
