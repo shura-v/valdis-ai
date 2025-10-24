@@ -16,6 +16,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     private var subscribers: [UUID: Subscriber] = [:]
     private var outcome: TerminationOutcome?
     private var eventTask: Task<Void, Never>?
+    private var currentCursor = HistorySyncCursor()
     fileprivate nonisolated let terminationBag = TerminationBag()
 
     init(
@@ -33,7 +34,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     func hydrate(since cursor: HistorySyncCursor) async throws -> [HistorySyncEvent] {
         _ = cursor
         try Task.checkCancellation()
-        _ = workflowStorage
+        currentCursor = cursor
         return []
     }
 
@@ -189,12 +190,79 @@ extension ServerBackedHistoryProvider {
         case .providerModelListResponse:
             return []
 
-        case .llm:
-            return []
+        case .llm(let llmEvent):
+            return await map(llmEvent: llmEvent)
 
         case .unknown:
             return []
         }
+    }
+
+    fileprivate func map(llmEvent: ServerBackedLLMEvent) async -> [HistorySyncEvent] {
+        switch llmEvent {
+        case .messageCreated(let message):
+            return await handleMessageCreated(message)
+
+        case .responseCreated,
+                .responseCompleted,
+                .responseFailed,
+                .responseCancelled:
+            return []
+        }
+    }
+
+    fileprivate func handleMessageCreated(
+        _ message: ServerBackedLLMMessageCreatedEvent
+    ) async -> [HistorySyncEvent] {
+        let eventCursor = HistorySyncCursor(
+            lastUpdatedAt: message.updatedAt,
+            lastMessageID: message.messageID
+        )
+
+        guard eventCursor.isLexicographicallyAfter(currentCursor) else {
+            return []
+        }
+
+        let tempSnapshot = TempMessageSnapshot(
+            id: message.messageID,
+            conversationId: message.conversationID,
+            role: message.role,
+            text: message.text,
+            createdAt: message.createdAt,
+            updatedAt: message.updatedAt
+        )
+
+        let durableSnapshot = MessageSnapshot(
+            id: message.messageID,
+            conversationId: message.conversationID,
+            seq: message.seq,
+            isDeleted: message.isDeleted,
+            role: message.role,
+            text: message.text,
+            createdAt: message.createdAt,
+            updatedAt: message.updatedAt
+        )
+
+        do {
+            try await workflowStorage.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to promote message",
+                details: ["id": message.messageID.uuidString, "error": String(describing: error)]
+            )
+            return [.failure(failure)]
+        }
+
+        currentCursor = eventCursor
+
+        var events: [HistorySyncEvent] = []
+        if message.isDeleted {
+            events.append(.mutation(.deleteMessage(message.messageID)))
+        } else {
+            events.append(.mutation(.promoteMessage(temp: tempSnapshot, durable: durableSnapshot)))
+        }
+        events.append(.cursorAdvanced(eventCursor))
+        return events
     }
 }
 

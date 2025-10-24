@@ -143,4 +143,441 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         XCTAssertEqual(counter.get(), 1)
     }
+
+    func testMessageCreatedPromotesTempAndAdvancesCursor() async throws {
+        let recorder = PromotionRecorder()
+        let (sessionStream, continuation) = AsyncStream.makeStream(
+            of: ServerBackedSessionEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        let workflowStorage = makeWorkflowStorage { temp, durable in
+            try await recorder.record(temp: temp, durable: durable)
+        }
+
+        let provider = ServerBackedHistoryProvider(
+            workflowStorage: workflowStorage,
+            sessionEvents: { sessionStream }
+        )
+
+        let hydrateEvents = try await provider.hydrate(since: HistorySyncCursor())
+        XCTAssertTrue(hydrateEvents.isEmpty)
+
+        let stream = await provider.events()
+        var iterator = stream.makeAsyncIterator()
+
+        let createdAt = Date(timeIntervalSince1970: 1_000)
+        let updatedAt = Date(timeIntervalSince1970: 2_000)
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let message = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: messageID,
+            seq: 1,
+            role: .assistant,
+            text: "hello",
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            isDeleted: false
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(message))))
+        continuation.finish()
+
+        var received: [HistorySyncEvent] = []
+        while let event = await iterator.next() {
+            received.append(event)
+        }
+
+        let promotions = await recorder.values()
+        XCTAssertEqual(promotions.count, 1)
+
+        let expectedTemp = TempMessageSnapshot(
+            id: messageID,
+            conversationId: conversationID,
+            role: .assistant,
+            text: "hello",
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+
+        let expectedDurable = MessageSnapshot(
+            id: messageID,
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "hello",
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+
+        XCTAssertEqual(promotions.first?.0, expectedTemp)
+        XCTAssertEqual(promotions.first?.1, expectedDurable)
+
+        let expectedCursor = HistorySyncCursor(lastUpdatedAt: updatedAt, lastMessageID: messageID)
+        XCTAssertEqual(
+            received,
+            [
+                .mutation(.promoteMessage(temp: expectedTemp, durable: expectedDurable)),
+                .cursorAdvanced(expectedCursor)
+            ]
+        )
+    }
+
+    func testDuplicateMessageCreatedIsDropped() async throws {
+        let recorder = PromotionRecorder()
+        let (sessionStream, continuation) = AsyncStream.makeStream(
+            of: ServerBackedSessionEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        let workflowStorage = makeWorkflowStorage { temp, durable in
+            try await recorder.record(temp: temp, durable: durable)
+        }
+
+        let provider = ServerBackedHistoryProvider(
+            workflowStorage: workflowStorage,
+            sessionEvents: { sessionStream }
+        )
+
+        _ = try await provider.hydrate(since: HistorySyncCursor())
+
+        let stream = await provider.events()
+        var iterator = stream.makeAsyncIterator()
+
+        let timestamp = Date(timeIntervalSince1970: 5_000)
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let message = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: messageID,
+            seq: 1,
+            role: .assistant,
+            text: "hello",
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            isDeleted: false
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(message))))
+
+        _ = await iterator.next()
+        _ = await iterator.next()
+
+        continuation.yield(.message(.llm(.messageCreated(message))))
+        await Task.yield()
+        continuation.finish()
+
+        var remainder: [HistorySyncEvent] = []
+        while let event = await iterator.next() {
+            remainder.append(event)
+        }
+
+        let promotions = await recorder.values()
+        XCTAssertEqual(promotions.count, 1)
+        XCTAssertTrue(remainder.isEmpty)
+    }
+
+    func testLexicographicOrderingAdvancesCursor() async throws {
+        let recorder = PromotionRecorder()
+        let (sessionStream, continuation) = AsyncStream.makeStream(
+            of: ServerBackedSessionEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        let workflowStorage = makeWorkflowStorage { temp, durable in
+            try await recorder.record(temp: temp, durable: durable)
+        }
+
+        let provider = ServerBackedHistoryProvider(
+            workflowStorage: workflowStorage,
+            sessionEvents: { sessionStream }
+        )
+
+        _ = try await provider.hydrate(since: HistorySyncCursor())
+
+        let stream = await provider.events()
+        var iterator = stream.makeAsyncIterator()
+
+        let conversationID = UUID()
+        let baseDate = Date(timeIntervalSince1970: 10_000)
+        let idA = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let idB = UUID(uuidString: "00000000-0000-0000-0000-00000000000F")!
+        let idC = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+
+        let eventA = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: idA,
+            seq: 1,
+            role: .assistant,
+            text: "first",
+            createdAt: baseDate,
+            updatedAt: baseDate,
+            isDeleted: false
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(eventA))))
+        let firstMutation = await iterator.next()
+        let firstCursor = await iterator.next()
+
+        let eventB = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: idB,
+            seq: 2,
+            role: .assistant,
+            text: "second",
+            createdAt: baseDate,
+            updatedAt: baseDate,
+            isDeleted: false
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(eventB))))
+        let secondMutation = await iterator.next()
+        let secondCursor = await iterator.next()
+
+        let older = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: idC,
+            seq: 3,
+            role: .assistant,
+            text: "ignored",
+            createdAt: Date(timeIntervalSince1970: 9_000),
+            updatedAt: Date(timeIntervalSince1970: 9_000),
+            isDeleted: false
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(older))))
+        await Task.yield()
+        continuation.finish()
+
+        var remainder: [HistorySyncEvent] = []
+        while let event = await iterator.next() {
+            remainder.append(event)
+        }
+
+        let promotions = await recorder.values()
+        XCTAssertEqual(promotions.count, 2)
+
+        let expectedTempA = TempMessageSnapshot(
+            id: idA,
+            conversationId: conversationID,
+            role: .assistant,
+            text: "first",
+            createdAt: baseDate,
+            updatedAt: baseDate
+        )
+        let expectedDurableA = MessageSnapshot(
+            id: idA,
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "first",
+            createdAt: baseDate,
+            updatedAt: baseDate
+        )
+
+        let expectedTempB = TempMessageSnapshot(
+            id: idB,
+            conversationId: conversationID,
+            role: .assistant,
+            text: "second",
+            createdAt: baseDate,
+            updatedAt: baseDate
+        )
+        let expectedDurableB = MessageSnapshot(
+            id: idB,
+            conversationId: conversationID,
+            seq: 2,
+            isDeleted: false,
+            role: .assistant,
+            text: "second",
+            createdAt: baseDate,
+            updatedAt: baseDate
+        )
+
+        XCTAssertEqual(promotions[0].0, expectedTempA)
+        XCTAssertEqual(promotions[0].1, expectedDurableA)
+        XCTAssertEqual(promotions[1].0, expectedTempB)
+        XCTAssertEqual(promotions[1].1, expectedDurableB)
+
+        XCTAssertEqual(
+            [firstMutation, firstCursor, secondMutation, secondCursor].compactMap { $0 },
+            [
+                .mutation(.promoteMessage(temp: expectedTempA, durable: expectedDurableA)),
+                .cursorAdvanced(HistorySyncCursor(lastUpdatedAt: baseDate, lastMessageID: idA)),
+                .mutation(.promoteMessage(temp: expectedTempB, durable: expectedDurableB)),
+                .cursorAdvanced(HistorySyncCursor(lastUpdatedAt: baseDate, lastMessageID: idB))
+            ]
+        )
+        XCTAssertTrue(remainder.isEmpty)
+    }
+
+    func testDeleteMessageSoftDeletesAndAdvancesCursor() async throws {
+        let recorder = PromotionRecorder()
+        let (sessionStream, continuation) = AsyncStream.makeStream(
+            of: ServerBackedSessionEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        let workflowStorage = makeWorkflowStorage { temp, durable in
+            try await recorder.record(temp: temp, durable: durable)
+        }
+
+        let provider = ServerBackedHistoryProvider(
+            workflowStorage: workflowStorage,
+            sessionEvents: { sessionStream }
+        )
+
+        _ = try await provider.hydrate(since: HistorySyncCursor())
+
+        let stream = await provider.events()
+        var iterator = stream.makeAsyncIterator()
+
+        let updatedAt = Date(timeIntervalSince1970: 7_000)
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let deletion = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: messageID,
+            seq: 1,
+            role: .assistant,
+            text: "",
+            createdAt: updatedAt,
+            updatedAt: updatedAt,
+            isDeleted: true
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(deletion))))
+        continuation.finish()
+
+        var received: [HistorySyncEvent] = []
+        while let event = await iterator.next() {
+            received.append(event)
+        }
+
+        let promotions = await recorder.values()
+        XCTAssertEqual(promotions.count, 1)
+
+        let durable = MessageSnapshot(
+            id: messageID,
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: true,
+            role: .assistant,
+            text: "",
+            createdAt: updatedAt,
+            updatedAt: updatedAt
+        )
+
+        XCTAssertEqual(promotions.first?.1, durable)
+
+        let cursor = HistorySyncCursor(lastUpdatedAt: updatedAt, lastMessageID: messageID)
+        XCTAssertEqual(
+            received,
+            [
+                .mutation(.deleteMessage(messageID)),
+                .cursorAdvanced(cursor)
+            ]
+        )
+    }
+
+    func testPromotionFailureEmitsFailure() async {
+        enum StubError: Error { case failed }
+
+        let (sessionStream, continuation) = AsyncStream.makeStream(
+            of: ServerBackedSessionEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        let workflowStorage = makeWorkflowStorage { _, _ in
+            throw StubError.failed
+        }
+
+        let provider = ServerBackedHistoryProvider(
+            workflowStorage: workflowStorage,
+            sessionEvents: { sessionStream }
+        )
+
+        _ = try? await provider.hydrate(since: HistorySyncCursor())
+
+        let stream = await provider.events()
+        var iterator = stream.makeAsyncIterator()
+
+        let now = Date()
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let message = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: messageID,
+            seq: 1,
+            role: .assistant,
+            text: "failure",
+            createdAt: now,
+            updatedAt: now,
+            isDeleted: false
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(message))))
+        continuation.finish()
+
+        let first = await iterator.next()
+        let second = await iterator.next()
+
+        guard let firstEvent = first else {
+            XCTFail("Expected failure event")
+            return
+        }
+
+        guard case .failure = firstEvent else {
+            XCTFail("Expected failure event")
+            return
+        }
+
+        XCTAssertNil(second)
+    }
+}
+
+private actor PromotionRecorder {
+    private var recorded: [(TempMessageSnapshot, MessageSnapshot)] = []
+
+    func record(temp: TempMessageSnapshot, durable: MessageSnapshot) {
+        recorded.append((temp, durable))
+    }
+
+    func values() -> [(TempMessageSnapshot, MessageSnapshot)] {
+        recorded
+    }
+}
+
+private func makeWorkflowStorage(
+    promote: @escaping @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> Void
+) -> WorkflowStorageClient {
+    WorkflowStorageClient(
+        selections: .init(apply: { _ in }),
+        providerInstances: .init(
+            list: { _ in [] },
+            edit: { _ in nil },
+            snapshot: { _ in nil },
+            kind: { _ in nil }
+        ),
+        installables: .init(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { _, _, _ in nil }
+        ),
+        tempHistory: .init(
+            createConversation: { _ in },
+            createMessage: { _ in },
+            promoteConversation: { _, _ in },
+            promoteMessage: promote,
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        )
+    )
 }

@@ -74,6 +74,7 @@ struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
     var text: String
     var createdAt: Date
     var updatedAt: Date
+    var isDeleted: Bool
 
     init(
         conversationID: UUID,
@@ -82,7 +83,8 @@ struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
         role: MessageRole,
         text: String,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        isDeleted: Bool = false
     ) {
         self.conversationID = conversationID
         self.messageID = messageID
@@ -91,6 +93,7 @@ struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.isDeleted = isDeleted
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -101,6 +104,31 @@ struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
         case text
         case createdAt = "created_at"
         case updatedAt = "updated_at"
+        case isDeleted = "is_deleted"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        conversationID = try container.decode(UUID.self, forKey: .conversationID)
+        messageID = try container.decode(UUID.self, forKey: .messageID)
+        seq = try container.decode(Int.self, forKey: .seq)
+        role = try container.decode(MessageRole.self, forKey: .role)
+        text = try container.decode(String.self, forKey: .text)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        isDeleted = try container.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(conversationID, forKey: .conversationID)
+        try container.encode(messageID, forKey: .messageID)
+        try container.encode(seq, forKey: .seq)
+        try container.encode(role, forKey: .role)
+        try container.encode(text, forKey: .text)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        try container.encode(isDeleted, forKey: .isDeleted)
     }
 }
 
