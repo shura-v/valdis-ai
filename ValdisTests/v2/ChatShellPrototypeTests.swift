@@ -117,6 +117,138 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.finish()
     }
+
+    func testHydrateEventsAreOrderedByTimestamps() async throws {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+
+        let olderConversation = ConversationSnapshot(
+            id: UUID(),
+            title: "older",
+            createdAt: Date(timeIntervalSince1970: 100),
+            lastActivityAt: Date(timeIntervalSince1970: 150),
+            state: .idle,
+            isDeleted: false
+        )
+        let newerConversation = ConversationSnapshot(
+            id: UUID(),
+            title: "newer",
+            createdAt: Date(timeIntervalSince1970: 200),
+            lastActivityAt: Date(timeIntervalSince1970: 250),
+            state: .idle,
+            isDeleted: false
+        )
+
+        let conversationCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 300),
+            lastMessageID: nil
+        )
+
+        let messageLater = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "later",
+            createdAt: Date(timeIntervalSince1970: 400),
+            updatedAt: Date(timeIntervalSince1970: 400)
+        )
+        let messageEarlier = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "earlier",
+            createdAt: Date(timeIntervalSince1970: 100),
+            updatedAt: Date(timeIntervalSince1970: 100)
+        )
+        let messageSameTimeUser = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 0,
+            isDeleted: false,
+            role: .user,
+            text: "user",
+            createdAt: Date(timeIntervalSince1970: 200),
+            updatedAt: Date(timeIntervalSince1970: 200)
+        )
+        let messageSameTimeAssistant = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "assistant",
+            createdAt: Date(timeIntervalSince1970: 200),
+            updatedAt: Date(timeIntervalSince1970: 200)
+        )
+
+        let hydrateEvents: [HistorySyncEvent] = [
+            .mutation(.upsertMessage(messageLater)),
+            .mutation(.upsertConversation(olderConversation)),
+            .mutation(.upsertMessage(messageSameTimeAssistant)),
+            .mutation(.upsertConversation(newerConversation)),
+            .mutation(.upsertMessage(messageEarlier)),
+            .mutation(.upsertMessage(messageSameTimeUser)),
+            .cursorAdvanced(conversationCursor)
+        ]
+
+        let provider = TestHistoryProvider(hydrateResult: hydrateEvents)
+        let historyClient = HistorySyncStateClient(
+            configuration: HistorySyncStateClient.Configuration(
+                baseDirectory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            )
+        )
+
+        let store = TestStore(initialState: ChatShellPrototype.State()) {
+            ChatShellPrototype()
+        } withDependencies: { dependencies in
+            dependencies.historySyncStateClient = historyClient
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
+                provider
+            }
+        }
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+
+        await store.receive(
+            .historyHydrateResponse(.success(hydrateEvents))
+        ) { state in
+            state.historyEvents = [
+                .mutation(.upsertMessage(messageEarlier)),
+                .mutation(.upsertConversation(newerConversation)),
+                .mutation(.upsertMessage(messageSameTimeUser)),
+                .mutation(.upsertConversation(olderConversation)),
+                .mutation(.upsertMessage(messageSameTimeAssistant)),
+                .mutation(.upsertMessage(messageLater)),
+                .cursorAdvanced(conversationCursor)
+            ]
+            state.historyCursor = conversationCursor
+        }
+
+        await store.send(.detach) { state in
+            state.conversationID = nil
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = false
+            state.isHistoryStreaming = false
+        }
+
+        await store.finish()
+    }
 }
 
 private actor TestHistoryProvider: HistoryProvider {

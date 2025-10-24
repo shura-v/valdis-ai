@@ -127,7 +127,8 @@ struct ChatShellPrototype {
             case let .historyHydrateResponse(result):
                 switch result {
                 case let .success(events):
-                    return processHistoryEvents(events, state: &state)
+                    let orderedEvents: [HistorySyncEvent] = events.sortedForHydration()
+                    return processHistoryEvents(orderedEvents, state: &state)
 
                 case let .failure(error):
                     state.isHistoryStreaming = false
