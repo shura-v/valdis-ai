@@ -26,7 +26,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     }
 
     deinit {
-        eventTask?.cancel()
+        finish(with: outcome ?? .completed)
     }
 
     func hydrate(since cursor: HistorySyncCursor) async throws -> [HistorySyncEvent] {
@@ -73,22 +73,21 @@ private extension ServerBackedHistoryProvider {
             let mapped = await map(sessionEvent: sessionEvent)
             await broadcast(mapped)
         }
-        await finish(with: .completed)
+        finish(with: .completed)
     }
 
     func broadcast(_ events: [HistorySyncEvent]) async {
         guard outcome == nil else { return }
         guard events.isEmpty == false else { return }
 
-        let identifiers = subscribers.keys
-        for id in identifiers {
-            guard let continuation = subscribers[id]?.continuation else { continue }
-            for event in events {
-                continuation.yield(event)
-                if case let .failure(error) = event {
-                    await finish(with: .failed(error), alreadyDeliveredError: true)
-                    break
-                }
+        for event in events {
+            if case let .failure(error) = event {
+                finish(with: .failed(error))
+                return
+            }
+
+            for subscriber in subscribers.values {
+                subscriber.continuation.yield(event)
             }
         }
     }
@@ -106,7 +105,7 @@ private extension ServerBackedHistoryProvider {
         subscribers.removeValue(forKey: id)
     }
 
-    func finish(with outcome: TerminationOutcome, alreadyDeliveredError: Bool = false) async {
+    func finish(with outcome: TerminationOutcome, alreadyDeliveredError: Bool = false) {
         guard self.outcome == nil else { return }
         self.outcome = outcome
 
