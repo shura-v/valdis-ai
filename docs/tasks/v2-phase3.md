@@ -1,98 +1,56 @@
-# Phase 3 checklist — parallel session stack
+# Phase 3 reflection — parallel session stack
 
-> Track progress here while building the v2 session/runtime skeleton. Keep the
-> legacy UI untouched until the entire checklist flips green.
+## Phase 3 — Параллельный стек сессий (Резюме и как это работает)
 
-> ### Reminder — run this mini pre-flight before coding
-> - [ ] `SessionKey` lives as a dedicated type with hash/equality unit tests.
-> - [ ] `ProviderError.unsupportedCombination(StorageKind, ConnectionType)` logs
->       at warn level and surfaces unsupported pairings.
-> - [ ] Session streams emit a single `.error` before finishing, use a
->       dropping-oldest buffer, and wire cancellation through `CancelID`.
+### Кратко для команды
+- Реестр сессий живёт в отдельном акторе `SessionRegistry`: он шарит экземпляры по ключу `(capability, providerID, baseURL, connectionType)`, ведёт ref-count, делает типобезопасный downcast и вызывает teardown, когда последний подписчик ушёл. Тесты проверяют хеши `SessionKey`, совместное создание, освобождение после ошибок и переиспользование `CancelID`.
+  【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L4-L197】【F:ValdisTests/v2/SessionRegistryTests.swift†L6-L204】
+- Capability-протоколы для LLM/STT/TTS описывают «чистые» команды и события без легаси DTO. Роутер модели (`ModelProvisioningRouter`) разводит стореджи (`download/ensure/pull`), а фабрики capability возвращают адаптеры или кидают `.unsupportedCombination`/`.capabilityUnavailable`. Это покрыто юнит-тестами маршрутизации и логирования.
+  【F:Valdis/Core/v2/Capabilities/LlmCapability.swift†L3-L50】【F:Valdis/Core/v2/Capabilities/ModelProvisioning.swift†L3-L19】【F:Valdis/Core/v2/Capabilities/ModelProvisioningRouter.swift†L4-L43】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L3-L40】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L5-L127】
+- Акторы `LlmSession`/`SttSession`/`TtsSession` принимают фабрику capability и `SessionPolicy`, транслируют события через `AsyncStream` с буфером, и на серверных провайдерах держат `ConversationOperationQueue` с дисциплиной `attach → hydrate → flush`. Покрытие доказывает, что события передаются один раз, ошибки завершают поток, очередь идемпотентна и логирует выработку.
+  【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L4-L200】【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L4-L146】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】
 
-## 1. Session registry actor
-- [x] Implement `SessionRegistry` under `Valdis/Core/v2/Sessions/SessionRegistry.swift`.
-- [x] Key lookups by `(capability, providerID, baseURL, connectionType)` using a
-      dedicated `SessionKey` type.
-- [x] Maintain reference counts and tear sessions down when the last client
-      releases them.
-- [x] Add unit tests that cover key hashing/equality, ref-count increments,
-      teardown on release, and CancelID reuse cancelling previous subscriptions.
+### Как всё стыкуется
+1. `SessionRegistry` находится в `DependencyValues` и переиспользует сессии для любых capability, так что повторные подписки идут через один живой канал и корректно освобождают ресурсы после `release` или исключения.
+   【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L85-L183】【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L4-L58】【F:ValdisTests/v2/SessionRegistryTests.swift†L47-L205】
+2. Фабрики capability выдают `LegacyLlmCapabilityAdapter`, который оборачивает текущие провайдеры и эмитит полный цикл событий (`connected → responseCreated → messageCreated → completed / cancelled / failed`). Это подтверждено интеграционными тестами адаптера.
+   【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L18-L40】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】【F:ValdisTests/v2/LegacyLlmCapabilityAdapterTests.swift†L5-L192】
+3. `ProviderDescriptor.conversationAuthority` сообщает, кто хранит историю; LLM-сессия смотрит на это поле, чтобы решить, подключать ли очередь операций. Очередь выстраивает команды, повторяет их до подтверждения и логирует warn при исчерпании попыток.
+   【F:Valdis/Core/v2/Providers/ProviderDescriptor+ConversationAuthority.swift†L3-L15】【F:Valdis/Core/v2/Conversations/ConversationAuthority.swift†L3-L41】【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L35-L108】【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L30-L133】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L179】
+4. Транспортные интерфейсы (`TransportConnection`, `WebSocketConnection`, `RestConnection`, `LocalExecutor`) дают единый контракт для команд, событий и provisioning-стрима. Фабрика транспортов сопоставляет `StorageKind × ConnectionType`, а тесты проверяют, что неподдерживаемые пары бросают `.unsupportedCombination` и логируются.
+   【F:Valdis/Core/v2/Transports/TransportConnection.swift†L3-L24】【F:Valdis/Core/v2/Transports/TransportFactory.swift†L3-L97】【F:ValdisTests/v2/Transports/TransportFactoryTests.swift†L5-L170】
+5. Вся связка живёт в `SessionPolicy`: общие лимиты буфера, ретраи и таймауты прокидываются и в capability-адаптер, и в транспорт. Благодаря этому `AsyncStream` в сессиях ведёт себя одинаково на веб-сокете, REST и локальных исполнителях.
+   【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L24-L127】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L17-L55】【F:Valdis/Core/v2/Transports/TransportConnection.swift†L3-L16】【F:Valdis/Core/v2/Transports/TransportFactory.swift†L3-L97】
 
-## 2. Capability protocols
-- [x] Define `LlmCapability`, `SttCapability`, and `TtsCapability` protocols under
-      `Valdis/Core/v2/Capabilities/` with async APIs for model listing, inference,
-      lifecycle control, and stream observation. Inference commands accept the
-      same typed parameter structs used by selection flows (`LLMParams?`,
-      `STTParams?`, `TTSParams?`). `LlmCapability.createResponse(_:)` kicks off
-      inference work while the long-lived `events()` stream continues to emit
-      multiplexed `LlmSessionEvent` values. STT keeps only
-      `SttTranscriptionRequest` plus idempotent `startTranscribe` /
-      `endTranscribe` commands because the WhisperKit-backed launch does not
-      require richer DTOs yet.
-- [x] Include `StorageKind`-specific helpers (`downloadModel`,
-      `ensureModelAvailable`, `pullModel`) so reducers interact with storage
-      semantics instead of raw providers.
-- [x] Ensure all exposed payloads leverage the typed v2 events and codec
-      structures—no legacy DTOs.
-- [x] Add a single adapter-level `switch` per capability that routes provisioning
-      by `StorageKind` and lifecycle logic by `ConnectionType`, throwing a typed
-      `.unsupportedCombination` for unsupported permutations.
-- [x] Keep capability protocols modular through optional “facets” such as
-      `ModelProvisioning` and `LlmConversationsFacet`, avoiding monolithic
-      inheritance trees.
-- [x] Guarantee every public payload/enum is `Sendable & Equatable`; reserve
-      `@MainActor` for UI-facing helpers only.
+### Что получили
+- Сессии стали модульными: любой capability или транспорт можно заменить, не затрагивая редьюсеры — они видят только потоки `LlmSessionEvent` и командные методы.
+  【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L66-L127】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】
+- Серверная дисциплина разговоров выдержана: очередь гарантирует идемпотентность, порядок `attach → hydrate → flush`, и предупреждает, если ретраи исчерпаны.
+  【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L30-L133】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】
+- Все альтернативные провайдеры (Ollama, Apple, Whisper) помечены как client-authority, поэтому команды идут напрямую без очереди, а `NoopConversationsFacet` тихо отбрасывает серверные вызовы.
+  【F:Valdis/Core/v2/Providers/ProviderDescriptor+ConversationAuthority.swift†L3-L15】【F:Valdis/Core/v2/Conversations/Facets/LlmConversationsFacet.swift†L4-L68】【F:ValdisTests/v2/ProviderDescriptorConversationAuthorityTests.swift†L5-L19】
 
-## 3. Session actors
-- [x] Create `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
-      the capability protocols.
-- [x] Inject the correct capability implementation via a factory resolved from
-      dependencies.
-- [x] Wrap `AsyncStream` lifecycles in cancellable helpers so TCA reducers can
-      subscribe with `CancelID`s.
-- [x] Accept `SessionPolicy` (timeouts, backoff, keep-alive) alongside each
-      capability so features stay branch-free.
-- [x] Document and implement stream behaviour: deliver a single `.error` then
-      finish on failure/cancel, and configure buffering (e.g. `droppingOldest`).
+### Чек-лист готовности
+- [x] Мини-префлайт: `SessionKey` — отдельный тип с тестами хешей/равенства; `ProviderError.unsupportedCombination` логируется через роутер/фабрики; потоки завершаются одной `.error` с буфером `droppingOldest` и уважают отмену `CancelID`.
+  【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L4-L197】【F:ValdisTests/v2/SessionRegistryTests.swift†L6-L204】【F:Valdis/Core/v2/Capabilities/ModelProvisioningRouter.swift†L4-L43】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L45-L73】【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L110-L171】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L56】
+- [x] Реестр сессий: actor реализован, использует `SessionKey`, ведёт ref-count и teardown, юнит-тесты покрывают совместное создание, освобождение и ошибки типов.
+  【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L38-L197】【F:ValdisTests/v2/SessionRegistryTests.swift†L47-L169】
+- [x] Capability-протоколы и фасеты: определены `LlmCapability`/`SttCapability`/`TtsCapability`, `ModelProvisioning`, `LlmConversationsFacet`; роутер хранит `StorageKind`-специфику и бросает `.unsupportedCombination`, что проверяется тестами.
+  【F:Valdis/Core/v2/Capabilities/LlmCapability.swift†L3-L50】【F:Valdis/Core/v2/Capabilities/SttCapability.swift†L3-L35】【F:Valdis/Core/v2/Capabilities/TtsCapability.swift†L3-L34】【F:Valdis/Core/v2/Capabilities/ModelProvisioning.swift†L3-L19】【F:Valdis/Core/v2/Conversations/Facets/LlmConversationsFacet.swift†L4-L68】【F:Valdis/Core/v2/Capabilities/ModelProvisioningRouter.swift†L4-L43】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L5-L73】
+- [x] Сессионные акторы: LLM/STT/TTS принимают фабрики, транслируют команды, соблюдают буфер `droppingOldest`, завершают поток одной ошибкой и поддерживают teardown.
+  【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L24-L200】【F:Valdis/Core/v2/Sessions/Stt/SttSession.swift†L9-L144】【F:Valdis/Core/v2/Sessions/Tts/TtsSession.swift†L9-L142】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】【F:ValdisTests/v2/SttSessionTests.swift†L5-L54】【F:ValdisTests/v2/TtsSessionTests.swift†L5-L60】
+- [x] Conversation authority и очередь: дескриптор возвращает правильный authority, очередь проматывает `ConversationOp` в одной транзакции, тесты подтверждают порядок `attach → hydrate → flush`, идемпотентность и warn при истощении ретраев.
+  【F:Valdis/Core/v2/Providers/ProviderDescriptor+ConversationAuthority.swift†L3-L15】【F:Valdis/Core/v2/Conversations/ConversationAuthority.swift†L3-L41】【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L30-L133】【F:ValdisTests/v2/ConversationAuthorityTests.swift†L4-L13】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】
+- [x] Транспорты и provisioning: протоколы `TransportConnection` и фабрика покрывают все ветки, provisioning-стримы единообразны; тесты ловят unsupported-комбинации.
+  【F:Valdis/Core/v2/Transports/TransportConnection.swift†L3-L24】【F:Valdis/Core/v2/Transports/TransportFactory.swift†L3-L97】【F:ValdisTests/v2/Transports/TransportFactoryTests.swift†L5-L170】
+- [x] Bridging и DI: зависимости регистрируют реестр, фабрики capability и `SessionPolicy`; адаптер `LegacyLlmCapabilityAdapter` обслуживает текущие провайдеры, а тесты проверяют список моделей, ответы, отмены.
+  【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L1-L58】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L18-L40】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】【F:ValdisTests/v2/LegacyLlmCapabilityAdapterTests.swift†L5-L192】
+- [x] Acceptance: проект собирается с новыми зависимостями, а тесты охватывают ref-count, CancelID reuse, очередь разговоров, завершение стрима и provisioning-маршруты.
+  【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L4-L58】【F:ValdisTests/v2/SessionRegistryTests.swift†L47-L205】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】【F:ValdisTests/v2/Transports/TransportFactoryTests.swift†L5-L170】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L5-L73】
 
-## 4. Conversation authority + facet
-- [x] Extend `ProviderDescriptor` with `conversationAuthority` (server when
-      `providerKind == .serverBacked`, otherwise client).
+### Что остаётся за кадром
+- UI ещё не переключён на новый стек: редьюсеры используют легаси клиентов, пока не закроем миграцию событий и историю.
+- STT/TTS транспорты остаются заглушками — capability определены, но реальные адаптеры появятся в следующих фазах.
+- Продакшн-фича-флаги по-прежнему держат v2-сессии выключенными; подключать их будем по мере замены UI и валидации History sync.
 
-## 5. Transport adapters
-- [x] Define `WebSocketConnection`, `RestConnection`, and `LocalExecutor`
-      protocols.
-- [x] Ensure websocket transports emit `ServerBackedSessionEvent` exclusively and
-      leverage `ServerBackedCodec` for JSON interop.
-- [x] Provide stub implementations (or fakes) so Phase 3 tests can run without
-      hitting the network.
-- [x] Surface provisioning progress via a uniform `ProvisionEvent` stream; inside
-      transports you may branch, but reducers receive the single enum.
-- [x] Log and throw `ProviderError.unsupportedCombination(StorageKind,
-      ConnectionType)` whenever a transport cannot honour the requested pairing.
-
-## 6. Bridging (follow-up)
-- [x] Bridge the existing server-backed and Ollama `LLMProvider` stack via
-      `LegacyLlmCapabilityAdapter` so legacy transports satisfy the v2 protocol
-      while STT/TTS factories remain intentionally unsupported until their
-      adapters land in a future phase.
-
-## Acceptance for Phase 3
-- [x] Project compiles with the new v2 sessions registered in DI (but unused by
-      default).
-- [x] `SessionRegistry` shares mocked sessions and releases them when reference
-      counts drop to zero.
-- [x] Capability protocols drive the session actors and expose typed event
-      streams.
-- [x] Conversation create/delete commands route through the facet for
-      `.serverBacked` providers while client-led ones stay local.
-- [x] Tests cover registry reference counting, CancelID reuse, facet idempotence
-      (including queued replays), standardised stream termination, and the
-      `StorageKind` helper flow
-      (progress propagation, idempotent local ensures, `.unsupportedCombination`
-      coverage).
-
-> **P.S.** Compiler hint: avoid `optional.map {}` when erasing async callbacks.
-> Write the closure explicitly, keep parameters typed as `any Sendable`, and
-> add `@MainActor` on call sites that touch UI.
+Всегда соотносимся с `docs/session-migration-plan.md`, чтобы новые изменения не расходились с целевой архитектурой фазы 3.
