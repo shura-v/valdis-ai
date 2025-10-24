@@ -10,6 +10,22 @@ struct HistorySyncCursor: Equatable, Sendable {
     }
 }
 
+extension HistorySyncCursor {
+    func isLexicographicallyBefore(_ other: HistorySyncCursor) -> Bool {
+        if lastUpdatedAt != other.lastUpdatedAt {
+            return lastUpdatedAt < other.lastUpdatedAt
+        }
+
+        let lhsIdentifier = lastMessageID?.uuidString.lowercased() ?? ""
+        let rhsIdentifier = other.lastMessageID?.uuidString.lowercased() ?? ""
+        return lhsIdentifier < rhsIdentifier
+    }
+
+    func isLexicographicallyAfter(_ other: HistorySyncCursor) -> Bool {
+        other.isLexicographicallyBefore(self)
+    }
+}
+
 enum HistorySyncEvent: Equatable, Sendable {
     case mutation(HistorySyncMutation)
     case cursorAdvanced(HistorySyncCursor)
