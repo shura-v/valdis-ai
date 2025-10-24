@@ -152,7 +152,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
 
         let workflowStorage = makeWorkflowStorage { temp, durable in
-            try await recorder.record(temp: temp, durable: durable)
+            await recorder.record(temp: temp, durable: durable)
         }
 
         let provider = ServerBackedHistoryProvider(
@@ -234,7 +234,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
 
         let workflowStorage = makeWorkflowStorage { temp, durable in
-            try await recorder.record(temp: temp, durable: durable)
+            await recorder.record(temp: temp, durable: durable)
         }
 
         let provider = ServerBackedHistoryProvider(
@@ -289,7 +289,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
 
         let workflowStorage = makeWorkflowStorage { temp, durable in
-            try await recorder.record(temp: temp, durable: durable)
+            await recorder.record(temp: temp, durable: durable)
         }
 
         let provider = ServerBackedHistoryProvider(
@@ -424,7 +424,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
 
         let workflowStorage = makeWorkflowStorage { temp, durable in
-            try await recorder.record(temp: temp, durable: durable)
+            await recorder.record(temp: temp, durable: durable)
         }
 
         let provider = ServerBackedHistoryProvider(
