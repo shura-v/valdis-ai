@@ -148,6 +148,9 @@ struct ChatShellPrototype {
                 }
 
             case let .historyEvent(event):
+                guard state.isHistoryStreaming else {
+                    return .none
+                }
                 return processHistoryEvents([event], state: &state)
 
             case .historyStreamCompleted:
@@ -203,6 +206,11 @@ private extension ChatShellPrototype {
                 if let conversationID {
                     effects.append(.cancel(id: CancelID.history(conversationID)))
                 }
+                effects.append(
+                    .run { send in
+                        await send(.historyStreamCompleted)
+                    }
+                )
 
             case .completed:
                 state.isHistoryStreaming = false
