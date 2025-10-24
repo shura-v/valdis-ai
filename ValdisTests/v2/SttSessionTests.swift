@@ -15,12 +15,12 @@ final class SttSessionTests: XCTestCase {
         let events = await session.events()
         var iterator = events.makeAsyncIterator()
 
-        await capability.send(.connected)
+        capability.send(.connected)
         let first = await iterator.next()
         XCTAssertEqual(first, .connected)
 
         let failure = ServerBackedErrorEvent(message: "microphone unavailable")
-        await capability.send(.error(failure))
+        capability.send(.error(failure))
 
         let second = await iterator.next()
         XCTAssertEqual(second, .error(failure))
@@ -45,24 +45,39 @@ final class SttSessionTests: XCTestCase {
 
         try await session.endTranscribe(transcriptionID: transcription.transcriptionID)
 
-        let listReqs = capability.listModelRequests
+        let listReqs = await capability.listModelRequests
         XCTAssertEqual(listReqs, [listRequest])
-        let startedReqs = capability.startedRequests
+        let startedReqs = await capability.startedRequests
         XCTAssertEqual(startedReqs, [transcription])
-        let ended = capability.endedTranscriptions
+        let ended = await capability.endedTranscriptions
         XCTAssertEqual(ended, [transcription.transcriptionID])
     }
 }
 
 private final class TestSttCapability: SttCapability {
-    var modelProvisioning: (any Valdis.ModelProvisioning)?
+    var modelProvisioning: (any Valdis.ModelProvisioning)? {
+        get { nil }
+        set { /* ignored in tests */ }
+    }
 
     private let stream: AsyncStream<SttSessionEvent>
     private let continuation: AsyncStream<SttSessionEvent>.Continuation
 
-    private var storedListModelRequests: [SttModelListRequest] = []
-    private var storedStartRequests: [SttTranscriptionRequest] = []
-    private var storedEndRequests: [UUID] = []
+    private actor State {
+        var listModelRequests: [SttModelListRequest] = []
+        var startedRequests: [SttTranscriptionRequest] = []
+        var endedTranscriptions: [UUID] = []
+
+        func recordListRequest(_ r: SttModelListRequest) { listModelRequests.append(r) }
+        func recordStart(_ r: SttTranscriptionRequest) { startedRequests.append(r) }
+        func recordEnd(_ id: UUID) { endedTranscriptions.append(id) }
+
+        func snapshot() -> (list: [SttModelListRequest], started: [SttTranscriptionRequest], ended: [UUID]) {
+            (listModelRequests, startedRequests, endedTranscriptions)
+        }
+    }
+
+    private let state = State()
 
     init() {
         let pair = AsyncStream<SttSessionEvent>.makeStream(bufferingPolicy: .unbounded)
@@ -71,15 +86,15 @@ private final class TestSttCapability: SttCapability {
     }
 
     func listModels(_ request: SttModelListRequest) async throws {
-        storedListModelRequests.append(request)
+        await state.recordListRequest(request)
     }
 
     func startTranscribe(_ request: SttTranscriptionRequest) async throws {
-        storedStartRequests.append(request)
+        await state.recordStart(request)
     }
 
     func endTranscribe(transcriptionID: UUID) async throws {
-        storedEndRequests.append(transcriptionID)
+        await state.recordEnd(transcriptionID)
     }
 
     func events() -> AsyncStream<SttSessionEvent> {
@@ -91,14 +106,14 @@ private final class TestSttCapability: SttCapability {
     }
 
     var listModelRequests: [SttModelListRequest] {
-        storedListModelRequests
+        get async { (await state.snapshot()).list }
     }
 
     var startedRequests: [SttTranscriptionRequest] {
-        storedStartRequests
+        get async { (await state.snapshot()).started }
     }
 
     var endedTranscriptions: [UUID] {
-        storedEndRequests
+        get async { (await state.snapshot()).ended }
     }
 }
