@@ -55,15 +55,17 @@ struct ValdisApp: App {
         }
 
         let schema = Schema([
-            // Cloud models
+            // TODO: later iCloud schema
             Conversation.self,
             Message.self,
-            // Local models
+            // TODO: later local schema
             ProviderInstance.self,
             RoleSelection.self,
             LastInstance.self,
             LastResource.self,
             InstallableResource.self,
+            TempConversation.self,
+            TempMessage.self
         ])
 
         do {

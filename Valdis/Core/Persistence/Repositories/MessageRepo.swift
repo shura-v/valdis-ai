@@ -69,6 +69,42 @@ actor MessageRepo {
         try modelContext.save()
     }
 
+    func promote(temp: TempMessageSnapshot, durable: MessageSnapshot) async throws {
+        guard temp.id == durable.id else {
+            throw TempPromotionError.identifierMismatch(expected: temp.id, actual: durable.id)
+        }
+
+        try modelContext.transaction {
+            let tempId = temp.id
+            let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == tempId })
+            if let record = try modelContext.fetch(tempFetch).first {
+                modelContext.delete(record)
+            }
+
+            let durableFetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == durable.id })
+            if let existing = try modelContext.fetch(durableFetch).first {
+                existing.conversationId = durable.conversationId
+                existing.role = durable.role
+                existing.text = durable.text
+                existing.isDeleted = durable.isDeleted
+                existing.seq = durable.seq
+                existing.createdAt = durable.createdAt
+                existing.updatedAt = durable.updatedAt
+                if existing.seq == 0 {
+                    try assignSequenceIfNeeded(existing)
+                }
+            } else {
+                let model = durable.toModel()
+                try assignSequenceIfNeeded(model)
+                modelContext.insert(model)
+            }
+
+            if modelContext.hasChanges {
+                try modelContext.save()
+            }
+        }
+    }
+
     func orderedMessages(conversationId: UUID) async throws -> [MessageSnapshot] {
         let fetch = FetchDescriptor<Message>(
             predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false }
