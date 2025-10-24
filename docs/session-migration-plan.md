@@ -412,6 +412,7 @@
      cursor advancement rules.
    - Integration tests for `HistoryProvider` + `WorkflowStorageClient` validate
      deduplication, promotion, and merged `@Query` rendering.
+   - Refer to docs/tests.md to learn from previous mistakes
 
 ## Phase 5 — Feature migration (deferred)
 

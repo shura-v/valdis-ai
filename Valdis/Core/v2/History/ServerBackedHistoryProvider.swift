@@ -1,11 +1,46 @@
+
 import Foundation
+
+fileprivate final class TerminationBag {
+    private let lock = NSLock()
+    private var subs: [UUID: AsyncStream<HistorySyncEvent>.Continuation] = [:]
+
+    func insert(id: UUID, continuation: AsyncStream<HistorySyncEvent>.Continuation) {
+        lock.lock(); subs[id] = continuation; lock.unlock()
+    }
+
+    func remove(id: UUID) {
+        lock.lock(); subs.removeValue(forKey: id); lock.unlock()
+    }
+
+    func finishAllCompleted() {
+        lock.lock();
+        let values = Array(subs.values)
+        subs.removeAll()
+        lock.unlock()
+        for c in values { c.finish() }
+    }
+
+    func finishAllFailed(_ error: HistorySyncError, alreadyDeliveredError: Bool) {
+        lock.lock();
+        let values = Array(subs.values)
+        subs.removeAll()
+        lock.unlock()
+        for c in values {
+            if alreadyDeliveredError == false { c.yield(.failure(error)) }
+            c.finish()
+        }
+    }
+}
+
+extension TerminationBag: @unchecked Sendable {}
 
 actor ServerBackedHistoryProvider: HistoryProvider {
     private struct Subscriber {
         var continuation: AsyncStream<HistorySyncEvent>.Continuation
     }
 
-    private enum TerminationOutcome {
+    enum TerminationOutcome {
         case completed
         case failed(HistorySyncError)
     }
@@ -16,6 +51,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     private var subscribers: [UUID: Subscriber] = [:]
     private var outcome: TerminationOutcome?
     private var eventTask: Task<Void, Never>?
+    fileprivate nonisolated let terminationBag = TerminationBag()
 
     init(
         workflowStorage: WorkflowStorageClient,
@@ -26,7 +62,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     }
 
     deinit {
-        finish(with: outcome ?? .completed)
+        terminationBag.finishAllCompleted()
     }
 
     func hydrate(since cursor: HistorySyncCursor) async throws -> [HistorySyncEvent] {
@@ -99,10 +135,12 @@ private extension ServerBackedHistoryProvider {
         }
 
         subscribers[id] = Subscriber(continuation: continuation)
+        terminationBag.insert(id: id, continuation: continuation)
     }
 
     func removeSubscriber(id: UUID) async {
         subscribers.removeValue(forKey: id)
+        terminationBag.remove(id: id)
     }
 
     func finish(with outcome: TerminationOutcome, alreadyDeliveredError: Bool = false) {
@@ -126,6 +164,13 @@ private extension ServerBackedHistoryProvider {
 
         eventTask?.cancel()
         eventTask = nil
+
+        switch outcome {
+        case .completed:
+            terminationBag.finishAllCompleted()
+        case let .failed(error):
+            terminationBag.finishAllFailed(error, alreadyDeliveredError: alreadyDeliveredError)
+        }
     }
 
     func replayTermination(
@@ -185,4 +230,7 @@ private extension ServerBackedHistoryProvider {
             return []
         }
     }
+    
+// (removed deinitFinish)
+
 }
