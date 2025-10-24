@@ -15,7 +15,7 @@
     {
       "target" : {
         "containerPath" : "container:Valdis.xcodeproj",
-        "identifier" : "BF2078FB2E2BC46300801105",
+        "identifier" : "BFD43F782EAABB2A009EDA89",
         "name" : "ValdisTests"
       }
     }
