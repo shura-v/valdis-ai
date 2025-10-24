@@ -162,7 +162,24 @@ private extension ChatShellPrototype {
     ) -> Effect<Action> {
         guard events.isEmpty == false else { return .none }
 
-        state.historyEvents.append(contentsOf: events)
+        var filteredEvents: [HistorySyncEvent] = []
+        var greatestCursor = state.historyCursor
+
+        for event in events {
+            switch event {
+            case let .cursorAdvanced(cursor):
+                if greatestCursor.isLexicographicallyBefore(cursor) {
+                    greatestCursor = cursor
+                    filteredEvents.append(.cursorAdvanced(cursor))
+                }
+            default:
+                filteredEvents.append(event)
+            }
+        }
+
+        guard filteredEvents.isEmpty == false else { return .none }
+
+        state.historyEvents.append(contentsOf: filteredEvents)
 
         let historySyncStateClient = historySyncStateClient
         let conversationID = state.conversationID
@@ -170,7 +187,7 @@ private extension ChatShellPrototype {
 
         var lastCursor: HistorySyncCursor?
 
-        for event in events {
+        for event in filteredEvents {
             switch event {
             case let .cursorAdvanced(cursor):
                 state.historyCursor = cursor
