@@ -199,7 +199,7 @@ private extension ChatShellPrototype {
                 .run { _ in
                     try await historySyncStateClient.saveCursor(cursor, for: conversationID)
                 }
-                .cancellable(id: CancelID.historyPersistence(conversationID), cancelInFlight: true)
+                .cancellable(id: CancelID.historyPersistence(conversationID))
             )
         }
 
