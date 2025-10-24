@@ -60,4 +60,49 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         XCTAssertEqual(firstEvents, [.failure(expected)])
         XCTAssertEqual(secondEvents, [.failure(expected)])
     }
+
+    func testSessionEventsDrainAfterReleasingStrongReference() async {
+        let errorEvent = ServerBackedErrorEvent(message: "boom", details: ["foo": "bar"])
+        let expected = HistorySyncError(message: errorEvent.message, details: errorEvent.details)
+
+        let (sessionStream, sessionContinuation) = AsyncStream.makeStream(
+            of: ServerBackedSessionEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        var provider: ServerBackedHistoryProvider? = ServerBackedHistoryProvider(
+            workflowStorage: .testNoop,
+            sessionEvents: { sessionStream }
+        )
+
+        weak var weakProvider = provider
+
+        let eventsStream = await provider!.events()
+        var iterator = eventsStream.makeAsyncIterator()
+
+        await Task.yield()
+
+        provider = nil
+
+        let providerHeldBeforeFinish = weakProvider
+        XCTAssertNotNil(providerHeldBeforeFinish)
+
+        sessionContinuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
+        sessionContinuation.finish()
+
+        let firstEvent = await iterator.next()
+        guard let firstEvent else {
+            XCTFail("Expected failure event")
+            return
+        }
+        XCTAssertEqual(firstEvent, .failure(expected))
+
+        let secondEvent = await iterator.next()
+        XCTAssertNil(secondEvent)
+
+        await Task.yield()
+
+        let providerAfterFinish = weakProvider
+        XCTAssertNil(providerAfterFinish)
+    }
 }
