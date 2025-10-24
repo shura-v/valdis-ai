@@ -1,4 +1,5 @@
 import XCTest
+import Foundation
 @testable import Valdis
 
 final class ModelProvisioningRouterTests: XCTestCase {
@@ -43,11 +44,11 @@ final class ModelProvisioningRouterTests: XCTestCase {
 
     func testUnsupportedCombinationThrowsAndLogs() {
         let provisioning = StubProvisioning()
-        var logged: (StorageKind, ConnectionType)?
+        let logged = LockedBox<(StorageKind, ConnectionType)?>(nil)
         let router = ModelProvisioningRouter(
             capability: provisioning,
             logUnsupportedCombination: { storage, connection in
-                logged = (storage, connection)
+                logged.set((storage, connection))
             }
         )
 
@@ -64,8 +65,8 @@ final class ModelProvisioningRouterTests: XCTestCase {
             )
         }
 
-        XCTAssertEqual(logged?.0, .bundled)
-        XCTAssertEqual(logged?.1, .serverBacked)
+        XCTAssertEqual(logged.get()?.0, .bundled)
+        XCTAssertEqual(logged.get()?.1, .serverBacked)
         XCTAssertFalse(provisioning.downloadCalled)
         XCTAssertFalse(provisioning.ensureCalled)
         XCTAssertFalse(provisioning.pullCalled)
@@ -73,23 +74,47 @@ final class ModelProvisioningRouterTests: XCTestCase {
 }
 
 private final class StubProvisioning: ModelProvisioning {
-    var downloadCalled = false
-    var ensureCalled = false
-    var pullCalled = false
+    private let downloadCalledBox = LockedBox(false)
+    private let ensureCalledBox = LockedBox(false)
+    private let pullCalledBox = LockedBox(false)
+
+    var downloadCalled: Bool { downloadCalledBox.get() }
+    var ensureCalled: Bool { ensureCalledBox.get() }
+    var pullCalled: Bool { pullCalledBox.get() }
 
     func downloadModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
-        downloadCalled = true
+        downloadCalledBox.set(true)
         return .empty()
     }
 
     func ensureModelAvailable(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
-        ensureCalled = true
+        ensureCalledBox.set(true)
         return .empty()
     }
 
     func pullModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
-        pullCalled = true
+        pullCalledBox.set(true)
         return .empty()
+    }
+}
+
+private final class LockedBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: T
+
+    init(_ value: T) { self.value = value }
+
+    func set(_ newValue: T) {
+        lock.lock()
+        value = newValue
+        lock.unlock()
+    }
+
+    func get() -> T {
+        lock.lock()
+        let v = value
+        lock.unlock()
+        return v
     }
 }
 
