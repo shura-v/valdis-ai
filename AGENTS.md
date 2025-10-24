@@ -9,6 +9,7 @@
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
 - **Access control.** Default to internal. Avoid `public`/`open`. Use `@testable import` in tests. Discuss exported APIs in review before widening visibility.
 - **Platforms.** Target **macOS 15** / **iOS 17** or newer. Do not use APIs deprecated before these.
+- **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
 
 ---
