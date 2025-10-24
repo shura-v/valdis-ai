@@ -14,7 +14,7 @@ actor LocalHistoryProvider: HistoryProvider {
         return []
     }
 
-    func events() -> AsyncStream<HistorySyncEvent> {
+    func events() async -> AsyncStream<HistorySyncEvent> {
         AsyncStream { continuation in
             continuation.finish()
         }

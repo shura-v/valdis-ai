@@ -36,7 +36,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
         return []
     }
 
-    func events() -> AsyncStream<HistorySyncEvent> {
+    func events() async -> AsyncStream<HistorySyncEvent> {
         let identifier = UUID()
         let (stream, continuation) = AsyncStream.makeStream(
             of: HistorySyncEvent.self,
