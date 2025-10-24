@@ -39,10 +39,6 @@ protocol LLMProvider: Sendable {
 }
 
 extension LLMProvider {
-    func startStreamingCompletion(model: String, prompt: String) -> AsyncThrowingStream<LLMStreamEvent, Error> {
-        startStreamingCompletion(model: model, promptParts: [prompt])
-    }
-
     func complete(model: String, promptParts: [String]) async throws -> String {
         let stream = startStreamingCompletion(model: model, promptParts: promptParts)
         var aggregated = ""
