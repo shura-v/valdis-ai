@@ -13,7 +13,7 @@
 
 ### 1. Selection (Onboarding / Settings / SetupHealthCheck)
 - Перенастроить Selection-флоу на `v2` клиентов (`ChatSelectionClient`, `ModelProvisioningRouter`) и переиспользовать его в трёх местах: экран Onboarding, окно Settings и SetupHealthCheck. Логика одна, отличия только в UI-обёртке.
-- Перенаправить запросы списка моделей через `ServerBackedHistoryProvider`/`ModelProvisioningRouter`, используя storage alignment из Phase 4; для History provider явно фиксируем: ручной настройки нет, выбор делается автоматически по платформенным дефолтам.
+- Перенаправить запросы списка моделей через `ModelProvisioningRouter`, который работает поверх `v2` каталога моделей; `ServerBackedHistoryProvider` отвечает только за выбор источника истории. Для History provider фиксируем: ручной настройки нет, выбор делается автоматически по платформенным дефолтам.
 - В `SelectionBootstrapper` первым действием вызвать `ensureHistorySelection()` и установить `.serverBacked`, чтобы Selection во всех точках входа стартовал с единым провайдером истории без потребности в ручной конфигурации.
 - Закрыть все legacy-зависимости (`RealtimeProviderListService` и т.п.), оставив лишь адаптеры, которые работают поверх `v2`.
 - Чекпойнт: Selection повторно используется в Settings без форков логики; выбор модели в онбординге/настройках/health check опирается только на `v2` клиентов, курсоры загрузки моделей читаются и записываются через историю синка.
