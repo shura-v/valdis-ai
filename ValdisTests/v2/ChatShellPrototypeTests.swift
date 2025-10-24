@@ -937,7 +937,9 @@ final class ChatShellPrototypeTests: XCTestCase {
             state.isHistoryStreaming = true
         }
 
-        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+        await store.receive(.historyCursorLoaded(cursor)) { state in
+            state.historyCursor = cursor
+        }
 
         await store.receive(.historyHydrateResponse(.success(hydrateEventsSecond))) { state in
             let ordered = hydrateEventsSecond.sortedForHydration()
