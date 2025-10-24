@@ -943,10 +943,18 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.receive(.historyHydrateResponse(.success(hydrateEventsSecond))) { state in
             let ordered = hydrateEventsSecond.sortedForHydration()
-            state.historyEvents = ordered
+            let previousCursor = state.historyCursor
+            let filteredEvents: [HistorySyncEvent] = ordered.filter { event in
+                guard case let .cursorAdvanced(eventCursor) = event else {
+                    return true
+                }
+                return previousCursor.isLexicographicallyBefore(eventCursor)
+            }
+
+            state.historyEvents = filteredEvents
             state.historyCursor = cursor
             var projection = state.historyProjection
-            projection.apply(ordered)
+            projection.apply(filteredEvents)
             state.historyProjection = projection
         }
 
