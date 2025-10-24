@@ -105,7 +105,8 @@ final class ServerBackedPhase1Tests: XCTestCase {
             role: .user,
             text: "hello",
             createdAt: Date(),
-            updatedAt: Date()
+            updatedAt: Date(),
+            isDeleted: false
         )
         let responseCreated = ServerBackedLLMResponseCreatedEvent(
             conversationID: message.conversationID,

@@ -130,7 +130,8 @@ private extension LegacyLlmCapabilityAdapter {
                         role: .assistant,
                         text: accumulated,
                         createdAt: now,
-                        updatedAt: now
+                        updatedAt: now,
+                        isDeleted: false
                     )
                     await self.emit(.messageCreated(message))
 
