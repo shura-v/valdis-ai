@@ -8,6 +8,10 @@
 import Foundation
 import SwiftData
 
+enum StorageConfigurationName {
+    static let tempLocal: String = "local-temp"
+}
+
 /// Unified application dependency container.
 /// Holds services/repositories and provider factories.
 
@@ -98,5 +102,131 @@ final class Storage: ObservableObject, @unchecked Sendable {
                 clearParams: clearParams
             )
         }
+    }
+}
+
+// MARK: - Temp storage
+
+extension Storage {
+    enum TempStorageError: Error, Equatable {
+        case identifierMismatch(expected: UUID, actual: UUID)
+    }
+
+    private func performTransaction(_ operation: (ModelContext) throws -> Void) throws {
+        let context = ModelContext(modelContainer)
+        context.autosaveEnabled = false
+        try context.transaction {
+            try operation(context)
+            if context.hasChanges {
+                try context.save()
+            }
+        }
+    }
+
+    func createTempConversation(_ snapshot: TempConversationSnapshot) async throws {
+        try performTransaction { context in
+            let fetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == snapshot.id })
+            if try context.fetch(fetch).isEmpty {
+                context.insert(snapshot.toModel())
+            }
+        }
+    }
+
+    func createTempMessage(_ snapshot: TempMessageSnapshot) async throws {
+        try performTransaction { context in
+            let fetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == snapshot.id })
+            if try context.fetch(fetch).isEmpty {
+                context.insert(snapshot.toModel())
+            }
+        }
+    }
+
+    func deleteTempConversation(_ id: UUID) async throws {
+        try performTransaction { context in
+            let fetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == id })
+            if let record = try context.fetch(fetch).first {
+                context.delete(record)
+            }
+        }
+    }
+
+    func deleteTempMessage(_ id: UUID) async throws {
+        try performTransaction { context in
+            let fetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == id })
+            if let record = try context.fetch(fetch).first {
+                context.delete(record)
+            }
+        }
+    }
+
+    func promoteTempConversation(
+        temp: TempConversationSnapshot,
+        durable: ConversationSnapshot
+    ) async throws {
+        guard temp.id == durable.id else {
+            assertionFailure("Temp conversation id \(temp.id) must match durable id \(durable.id)")
+            throw TempStorageError.identifierMismatch(expected: temp.id, actual: durable.id)
+        }
+
+        try performTransaction { context in
+            let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == temp.id })
+            if let record = try context.fetch(tempFetch).first {
+                context.delete(record)
+            }
+
+            let durableFetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == durable.id })
+            if let existing = try context.fetch(durableFetch).first {
+                existing.title = durable.title
+                existing.createdAt = durable.createdAt
+                existing.lastActivityAt = durable.lastActivityAt
+                existing.state = durable.state
+                existing.isDeleted = durable.isDeleted
+            } else {
+                context.insert(durable.toModel())
+            }
+        }
+    }
+
+    func promoteTempMessage(
+        temp: TempMessageSnapshot,
+        durable: MessageSnapshot
+    ) async throws {
+        guard temp.id == durable.id else {
+            assertionFailure("Temp message id \(temp.id) must match durable id \(durable.id)")
+            throw TempStorageError.identifierMismatch(expected: temp.id, actual: durable.id)
+        }
+
+        try performTransaction { context in
+            let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == temp.id })
+            if let record = try context.fetch(tempFetch).first {
+                context.delete(record)
+            }
+
+            let durableFetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == durable.id })
+            if let existing = try context.fetch(durableFetch).first {
+                existing.conversationId = durable.conversationId
+                existing.role = durable.role
+                existing.text = durable.text
+                existing.seq = durable.seq
+                existing.isDeleted = durable.isDeleted
+                existing.createdAt = durable.createdAt
+                existing.updatedAt = durable.updatedAt
+            } else {
+                let model = durable.toModel()
+                try assignSequenceIfNeeded(model, in: context)
+                context.insert(model)
+            }
+        }
+    }
+
+    private func assignSequenceIfNeeded(_ message: Message, in context: ModelContext) throws {
+        guard message.seq == 0 else { return }
+        var fetch = FetchDescriptor<Message>(
+            predicate: #Predicate { $0.conversationId == message.conversationId },
+            sortBy: [SortDescriptor(\.seq, order: .reverse)]
+        )
+        fetch.fetchLimit = 1
+        let current = try context.fetch(fetch).first?.seq ?? 0
+        message.seq = current + 1
     }
 }

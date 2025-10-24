@@ -401,11 +401,12 @@ follow their own flows and do not rely on this optimistic layer.
 - Maintain two configurations: one for durable models (eligible for iCloud) and
   a local configuration for temps so temporary data never syncs accidentally.
 - In views:
-  - Query `Conversation` and `TempConversation` separately with identical
-    filters/sort order (e.g. by `conversationId`, ordered by `(createdAt, id)`).
-  - Query `Message` and `TempMessage` in the same fashion.
+  - Issue **two** `@Query` requests per list—one for the durable model and one
+    for its temp counterpart—with identical predicates (e.g. filtering by
+    `conversationId`).
   - Merge in memory: build a `Set` of durable IDs, append temps whose IDs are not
-    present, then sort by `(createdAt, id)` to get a stable timeline.
+    present, then sort the merged array by `(createdAt, id)` before rendering so
+    the timeline stays stable even when promotions occur mid-render.
   - Promote temps inside a single transaction (`WorkflowStorageClient`): create
     the durable record with the same ID and delete the temp so intermediate UI
     frames deduplicate correctly. Even if SwiftUI renders during the transition,
