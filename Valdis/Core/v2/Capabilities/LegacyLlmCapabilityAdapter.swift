@@ -194,7 +194,12 @@ private extension LegacyLlmCapabilityAdapter {
         }
 
         if hasEmittedConnected == false {
-            continuation.yield(.connected)
+            if pendingEvents.first == .connected {
+                let event = pendingEvents.removeFirst()
+                continuation.yield(event)
+            } else {
+                continuation.yield(.connected)
+            }
             hasEmittedConnected = true
         }
 
