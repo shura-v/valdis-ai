@@ -5,7 +5,8 @@ import SwiftData
 actor TempConversationRepo {
     func create(_ snapshot: TempConversationSnapshot) async throws {
         try modelContext.transaction {
-            let fetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == snapshot.id })
+            let targetId = snapshot.id
+            let fetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == targetId })
             if try modelContext.fetch(fetch).isEmpty {
                 modelContext.insert(snapshot.toModel())
             }
@@ -17,7 +18,8 @@ actor TempConversationRepo {
 
     func delete(_ id: UUID) async throws {
         try modelContext.transaction {
-            let fetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == id })
+            let targetId = id
+            let fetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == targetId })
             if let record = try modelContext.fetch(fetch).first {
                 modelContext.delete(record)
             }
