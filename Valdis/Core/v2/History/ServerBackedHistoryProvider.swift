@@ -59,7 +59,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
 
 extension ServerBackedHistoryProvider {
     fileprivate func startEventsIfNeeded() {
-        guard eventTask == nil else { return }
+        guard outcome == nil, eventTask == nil else { return }
         eventTask = Task<Void, Never> { [weak self, makeSessionEvents] in
             let stream = makeSessionEvents()
             for await sessionEvent in stream {
