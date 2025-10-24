@@ -407,16 +407,12 @@
    - Deduplicate inbound history by `(updatedAt, id)` before writing; local-only
      providers echo existing data without moving the cursor.
 
-6. **Testability**
+6. **Testability — feature reducer layer (no UI snapshots)**
    When writing tests, refer to [`docs/tests.md`](docs)
    - Reducer tests assert the attach order, `CancelID.history` cancellation, and
      cursor advancement rules.
    - Integration tests for `HistoryProvider` + `WorkflowStorageClient` validate
      deduplication, promotion, and merged `@Query` rendering.
-   - Refer to docs/tests.md to learn from previous mistakes
-   - Add **ChatRootFeatureTests** to cover attach-before-send, cursor load/save, `CancelID.history` cancellation, and reconnect pipeline order (`attach → hydrate → flush`).
-   - Add **ChatListFeatureTests** to assert merged `@Query` rendering and deduplication by `(updatedAt, id)` with final sort by `(createdAt, id)`.
-   - Add **ChatConversationFeatureTests** to verify message ordering `(createdAt asc, seq)`, transactional promotion `TempMessage → Message` with preserved `id`, and that only server-driven events advance the sync cursor.
 
 ## Phase 5 — Feature migration (deferred)
 
@@ -431,6 +427,10 @@
    - **LLMSelectionFeatureTests**: registry resolution for providers, default model persistence, bearer/none auth handling, and disabled actions when provider/facet is unsupported.
    - **TTSSelectionFeatureTests**: voice selection persisted in `RoleSelection.paramsJSON`, availability toggled by Apple TTS voice health checks, and no-voice fallback messaging.
    - **WhisperSelectionFeatureTests**: WhisperKit/on-device model selection, download button flow with progress, health-check gating, and "no network when onDevice" assertions.
+
+4. **Documentation**
+   - Reflect on all phases and confirm migration completed, update acceptance checklist below
+   - Update `docs/architecture.md` to reflect new reality.
 
 ## Acceptance checklist
 
