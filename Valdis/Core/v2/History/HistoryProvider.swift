@@ -2,7 +2,7 @@ import Foundation
 
 protocol HistoryProvider: Sendable {
     func hydrate(since cursor: HistorySyncCursor) async throws -> [HistorySyncEvent]
-    func events() -> AsyncStream<HistorySyncEvent>
+    func events() async -> AsyncStream<HistorySyncEvent>
 }
 
 enum HistoryProviderConfiguration {
