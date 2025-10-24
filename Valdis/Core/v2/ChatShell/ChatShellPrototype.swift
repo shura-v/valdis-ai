@@ -11,6 +11,7 @@ struct ChatShellPrototype {
         var historyError: HistorySyncError?
         var isHistoryAttached: Bool
         var isHistoryStreaming: Bool
+        var historyProjection: ChatHistoryProjection
 
         init(
             conversationID: UUID? = nil,
@@ -18,7 +19,8 @@ struct ChatShellPrototype {
             historyEvents: [HistorySyncEvent] = [],
             historyError: HistorySyncError? = nil,
             isHistoryAttached: Bool = false,
-            isHistoryStreaming: Bool = false
+            isHistoryStreaming: Bool = false,
+            historyProjection: ChatHistoryProjection = ChatHistoryProjection()
         ) {
             self.conversationID = conversationID
             self.historyCursor = historyCursor
@@ -26,6 +28,7 @@ struct ChatShellPrototype {
             self.historyError = historyError
             self.isHistoryAttached = isHistoryAttached
             self.isHistoryStreaming = isHistoryStreaming
+            self.historyProjection = historyProjection
         }
     }
 
@@ -180,6 +183,7 @@ private extension ChatShellPrototype {
         guard filteredEvents.isEmpty == false else { return .none }
 
         state.historyEvents.append(contentsOf: filteredEvents)
+        state.historyProjection.apply(filteredEvents)
 
         let historySyncStateClient = historySyncStateClient
         let conversationID = state.conversationID
@@ -225,5 +229,249 @@ private extension ChatShellPrototype {
         }
 
         return .merge(effects)
+    }
+}
+
+struct ChatHistoryProjection: Equatable, Sendable {
+    private(set) var conversations: [ConversationProjection]
+    private(set) var messagesByConversation: [UUID: [MessageProjection]]
+    private var messageToConversation: [UUID: UUID]
+
+    init(
+        conversations: [ConversationProjection] = [],
+        messagesByConversation: [UUID: [MessageProjection]] = [:],
+        messageToConversation: [UUID: UUID] = [:]
+    ) {
+        self.conversations = conversations
+        self.messagesByConversation = messagesByConversation
+        self.messageToConversation = messageToConversation
+    }
+
+    mutating func apply(_ events: [HistorySyncEvent]) {
+        for event in events {
+            apply(event)
+        }
+    }
+
+    func messages(for conversationID: UUID) -> [MessageProjection] {
+        messagesByConversation[conversationID] ?? []
+    }
+
+    private mutating func apply(_ event: HistorySyncEvent) {
+        switch event {
+        case let .mutation(mutation):
+            apply(mutation)
+
+        case .cursorAdvanced, .completed, .failure:
+            break
+        }
+    }
+
+    private mutating func apply(_ mutation: HistorySyncMutation) {
+        switch mutation {
+        case let .upsertConversation(snapshot):
+            upsertConversation(ConversationProjection(snapshot: snapshot))
+
+        case let .promoteConversation(temp, durable):
+            if temp.id != durable.id {
+                removeConversation(temp.id)
+            }
+            upsertConversation(ConversationProjection(snapshot: durable))
+
+        case let .deleteConversation(identifier):
+            removeConversation(identifier)
+
+        case let .upsertMessage(snapshot):
+            upsertMessage(MessageProjection(snapshot: snapshot))
+
+        case let .promoteMessage(temp, durable):
+            if temp.id != durable.id {
+                removeMessage(temp.id)
+            }
+            upsertMessage(MessageProjection(snapshot: durable))
+
+        case let .deleteMessage(identifier):
+            removeMessage(identifier)
+        }
+    }
+
+    private mutating func upsertConversation(_ projection: ConversationProjection) {
+        if let index = conversations.firstIndex(where: { $0.id == projection.id }) {
+            conversations[index] = projection
+        } else {
+            conversations.append(projection)
+        }
+
+        conversations.sort(by: Self.isConversationBefore)
+    }
+
+    private mutating func removeConversation(_ identifier: UUID) {
+        if let index = conversations.firstIndex(where: { $0.id == identifier }) {
+            conversations.remove(at: index)
+        }
+
+        if let messages = messagesByConversation.removeValue(forKey: identifier) {
+            for message in messages {
+                messageToConversation.removeValue(forKey: message.id)
+            }
+        }
+
+        let keysToRemove = messageToConversation
+            .filter { $0.value == identifier }
+            .map(\.key)
+        for key in keysToRemove {
+            messageToConversation.removeValue(forKey: key)
+        }
+    }
+
+    private mutating func upsertMessage(_ projection: MessageProjection) {
+        if let existingConversation = messageToConversation[projection.id], existingConversation != projection.conversationID {
+            removeMessage(projection.id)
+        }
+
+        var messages = messagesByConversation[projection.conversationID] ?? []
+        if let index = messages.firstIndex(where: { $0.id == projection.id }) {
+            messages.remove(at: index)
+        }
+
+        messages.append(projection)
+        messages.sort(by: Self.isMessageBefore)
+
+        messagesByConversation[projection.conversationID] = messages
+        messageToConversation[projection.id] = projection.conversationID
+    }
+
+    private mutating func removeMessage(_ identifier: UUID) {
+        let conversationID: UUID?
+        if let mapped = messageToConversation[identifier] {
+            conversationID = mapped
+        } else {
+            conversationID = messagesByConversation.first { entry in
+                entry.value.contains(where: { $0.id == identifier })
+            }?.key
+        }
+
+        guard let conversationID else {
+            return
+        }
+
+        var messages = messagesByConversation[conversationID] ?? []
+        if let index = messages.firstIndex(where: { $0.id == identifier }) {
+            messages.remove(at: index)
+        }
+
+        if messages.isEmpty {
+            messagesByConversation.removeValue(forKey: conversationID)
+        } else {
+            messagesByConversation[conversationID] = messages
+        }
+
+        messageToConversation.removeValue(forKey: identifier)
+    }
+
+    private static func isConversationBefore(
+        _ lhs: ConversationProjection,
+        _ rhs: ConversationProjection
+    ) -> Bool {
+        if lhs.lastActivityAt != rhs.lastActivityAt {
+            return lhs.lastActivityAt > rhs.lastActivityAt
+        }
+
+        return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
+    }
+
+    private static func isMessageBefore(
+        _ lhs: MessageProjection,
+        _ rhs: MessageProjection
+    ) -> Bool {
+        if lhs.createdAt != rhs.createdAt {
+            return lhs.createdAt < rhs.createdAt
+        }
+
+        if lhs.seq != rhs.seq {
+            return lhs.seq < rhs.seq
+        }
+
+        return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
+    }
+}
+
+struct ConversationProjection: Equatable, Identifiable, Sendable {
+    var id: UUID
+    var title: String?
+    var createdAt: Date
+    var lastActivityAt: Date
+    var state: ConversationState
+    var isDeleted: Bool
+
+    init(
+        id: UUID,
+        title: String?,
+        createdAt: Date,
+        lastActivityAt: Date,
+        state: ConversationState,
+        isDeleted: Bool
+    ) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.lastActivityAt = lastActivityAt
+        self.state = state
+        self.isDeleted = isDeleted
+    }
+
+    init(snapshot: ConversationSnapshot) {
+        self.init(
+            id: snapshot.id,
+            title: snapshot.title,
+            createdAt: snapshot.createdAt,
+            lastActivityAt: snapshot.lastActivityAt,
+            state: snapshot.state,
+            isDeleted: snapshot.isDeleted
+        )
+    }
+}
+
+struct MessageProjection: Equatable, Identifiable, Sendable {
+    var id: UUID
+    var conversationID: UUID
+    var seq: Int
+    var isDeleted: Bool
+    var role: MessageRole
+    var text: String
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(
+        id: UUID,
+        conversationID: UUID,
+        seq: Int,
+        isDeleted: Bool,
+        role: MessageRole,
+        text: String,
+        createdAt: Date,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.conversationID = conversationID
+        self.seq = seq
+        self.isDeleted = isDeleted
+        self.role = role
+        self.text = text
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    init(snapshot: MessageSnapshot) {
+        self.init(
+            id: snapshot.id,
+            conversationID: snapshot.conversationId,
+            seq: snapshot.seq,
+            isDeleted: snapshot.isDeleted,
+            role: snapshot.role,
+            text: snapshot.text,
+            createdAt: snapshot.createdAt,
+            updatedAt: snapshot.updatedAt
+        )
     }
 }

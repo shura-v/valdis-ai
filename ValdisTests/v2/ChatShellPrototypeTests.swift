@@ -51,6 +51,9 @@ final class ChatShellPrototypeTests: XCTestCase {
         ) { state in
             state.historyEvents = [.cursorAdvanced(hydrateCursor)]
             state.historyCursor = hydrateCursor
+            var projection = state.historyProjection
+            projection.apply([.cursorAdvanced(hydrateCursor)])
+            state.historyProjection = projection
         }
 
         await provider.send(event: .cursorAdvanced(streamCursor))
@@ -58,6 +61,9 @@ final class ChatShellPrototypeTests: XCTestCase {
         await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
             state.historyCursor = streamCursor
+            var projection = state.historyProjection
+            projection.apply([.cursorAdvanced(streamCursor)])
+            state.historyProjection = projection
         }
 
         await provider.finish()
@@ -164,6 +170,9 @@ final class ChatShellPrototypeTests: XCTestCase {
         await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
             state.historyCursor = streamCursor
+            var projection = state.historyProjection
+            projection.apply([.cursorAdvanced(streamCursor)])
+            state.historyProjection = projection
         }
 
         await Task.yield()
@@ -246,6 +255,9 @@ final class ChatShellPrototypeTests: XCTestCase {
                 .cursorAdvanced(highCursor)
             ]
             state.historyCursor = highCursor
+            var projection = state.historyProjection
+            projection.apply(state.historyEvents)
+            state.historyProjection = projection
         }
 
         await Task.yield()
@@ -304,6 +316,9 @@ final class ChatShellPrototypeTests: XCTestCase {
         await store.receive(.historyEvent(.cursorAdvanced(cursor))) { state in
             state.historyEvents.append(.cursorAdvanced(cursor))
             state.historyCursor = cursor
+            var projection = state.historyProjection
+            projection.apply([.cursorAdvanced(cursor)])
+            state.historyProjection = projection
         }
 
         await Task.yield()
@@ -531,6 +546,9 @@ final class ChatShellPrototypeTests: XCTestCase {
                 .cursorAdvanced(conversationCursor)
             ]
             state.historyCursor = conversationCursor
+            var projection = state.historyProjection
+            projection.apply(state.historyEvents)
+            state.historyProjection = projection
         }
 
         await store.send(.detach) { state in
@@ -590,6 +608,9 @@ final class ChatShellPrototypeTests: XCTestCase {
         await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
             state.historyCursor = streamCursor
+            var projection = state.historyProjection
+            projection.apply([.cursorAdvanced(streamCursor)])
+            state.historyProjection = projection
         }
 
         await Task.yield()
@@ -651,6 +672,9 @@ final class ChatShellPrototypeTests: XCTestCase {
         await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
             state.historyCursor = streamCursor
+            var projection = state.historyProjection
+            projection.apply([.cursorAdvanced(streamCursor)])
+            state.historyProjection = projection
         }
 
         await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
@@ -679,6 +703,252 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.receive(.historyCursorLoaded(HistorySyncCursor()))
         await store.receive(.historyHydrateResponse(.success([])))
+
+        await secondProvider.finish()
+
+        await store.receive(.historyStreamCompleted) { state in
+            state.isHistoryStreaming = false
+        }
+
+        await store.finish()
+    }
+
+    func testHistoryProjectionSortsAndDeduplicatesHydrateEvents() async throws {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+
+        let olderConversation = ConversationSnapshot(
+            id: UUID(),
+            title: "older",
+            createdAt: Date(timeIntervalSince1970: 100),
+            lastActivityAt: Date(timeIntervalSince1970: 200),
+            state: .idle,
+            isDeleted: false
+        )
+        let newerConversation = ConversationSnapshot(
+            id: UUID(),
+            title: "newer",
+            createdAt: Date(timeIntervalSince1970: 150),
+            lastActivityAt: Date(timeIntervalSince1970: 350),
+            state: .sending,
+            isDeleted: false
+        )
+        let newerConversationUpdated = ConversationSnapshot(
+            id: newerConversation.id,
+            title: "newer-updated",
+            createdAt: newerConversation.createdAt,
+            lastActivityAt: Date(timeIntervalSince1970: 450),
+            state: .streaming,
+            isDeleted: false
+        )
+
+        let earliestMessage = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 0,
+            role: .user,
+            text: "first",
+            createdAt: Date(timeIntervalSince1970: 100),
+            updatedAt: Date(timeIntervalSince1970: 150)
+        )
+        let tieBreakerUser = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 0,
+            role: .user,
+            text: "user",
+            createdAt: Date(timeIntervalSince1970: 200),
+            updatedAt: Date(timeIntervalSince1970: 250)
+        )
+        let tieBreakerAssistant = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            role: .assistant,
+            text: "assistant",
+            createdAt: Date(timeIntervalSince1970: 200),
+            updatedAt: Date(timeIntervalSince1970: 260)
+        )
+        let tieBreakerAssistantUpdated = MessageSnapshot(
+            id: tieBreakerAssistant.id,
+            conversationId: conversationID,
+            seq: tieBreakerAssistant.seq,
+            role: tieBreakerAssistant.role,
+            text: "assistant-updated",
+            createdAt: tieBreakerAssistant.createdAt,
+            updatedAt: Date(timeIntervalSince1970: 300)
+        )
+
+        let cursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 500),
+            lastMessageID: tieBreakerAssistant.id
+        )
+
+        let hydrateEvents: [HistorySyncEvent] = [
+            .mutation(.upsertConversation(olderConversation)),
+            .mutation(.upsertMessage(tieBreakerAssistant)),
+            .mutation(.upsertConversation(newerConversation)),
+            .mutation(.upsertMessage(earliestMessage)),
+            .mutation(.upsertMessage(tieBreakerUser)),
+            .mutation(.upsertMessage(tieBreakerAssistantUpdated)),
+            .mutation(.upsertConversation(newerConversationUpdated)),
+            .cursorAdvanced(cursor)
+        ]
+
+        let orderedEvents = hydrateEvents.sortedForHydration()
+        let provider = TestHistoryProvider(hydrateResult: hydrateEvents)
+        let historyClient = HistorySyncStateClient(
+            configuration: HistorySyncStateClient.Configuration(
+                baseDirectory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            )
+        )
+
+        let store = TestStore(initialState: ChatShellPrototype.State()) {
+            ChatShellPrototype()
+        } withDependencies: { dependencies in
+            dependencies.historySyncStateClient = historyClient
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
+                provider
+            }
+        }
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+
+        await store.receive(.historyHydrateResponse(.success(hydrateEvents))) { state in
+            state.historyEvents = orderedEvents
+            state.historyCursor = cursor
+            var projection = state.historyProjection
+            projection.apply(orderedEvents)
+            state.historyProjection = projection
+        }
+
+        let projection = store.state.historyProjection
+        XCTAssertEqual(projection.conversations.map(\.id), [newerConversationUpdated.id, olderConversation.id])
+
+        let messages = projection.messages(for: conversationID)
+        XCTAssertEqual(messages.map(\.id), [earliestMessage.id, tieBreakerUser.id, tieBreakerAssistant.id])
+        XCTAssertEqual(messages.last?.text, "assistant-updated")
+        XCTAssertEqual(Set(messages.map(\.id)).count, messages.count)
+
+        await provider.finish()
+
+        await store.receive(.historyStreamCompleted) { state in
+            state.isHistoryStreaming = false
+        }
+
+        await store.finish()
+    }
+
+    func testHistoryProjectionRemainsStableAcrossReattach() async throws {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+
+        let conversation = ConversationSnapshot(
+            id: conversationID,
+            title: "title",
+            createdAt: Date(timeIntervalSince1970: 100),
+            lastActivityAt: Date(timeIntervalSince1970: 200),
+            state: .idle,
+            isDeleted: false
+        )
+        let message = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 0,
+            role: .user,
+            text: "payload",
+            createdAt: Date(timeIntervalSince1970: 150),
+            updatedAt: Date(timeIntervalSince1970: 175)
+        )
+        let cursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 250),
+            lastMessageID: message.id
+        )
+
+        let hydrateEventsFirst: [HistorySyncEvent] = [
+            .mutation(.upsertMessage(message)),
+            .mutation(.upsertConversation(conversation)),
+            .cursorAdvanced(cursor)
+        ]
+        let hydrateEventsSecond: [HistorySyncEvent] = [
+            .mutation(.upsertConversation(conversation)),
+            .mutation(.upsertMessage(message)),
+            .cursorAdvanced(cursor)
+        ]
+
+        let firstProvider = TestHistoryProvider(hydrateResult: hydrateEventsFirst)
+        let secondProvider = TestHistoryProvider(hydrateResult: hydrateEventsSecond)
+        let providerPool = HistoryProviderPool(providers: [firstProvider, secondProvider])
+
+        let historyClient = HistorySyncStateClient(
+            configuration: HistorySyncStateClient.Configuration(
+                baseDirectory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            )
+        )
+
+        let store = TestStore(initialState: ChatShellPrototype.State()) {
+            ChatShellPrototype()
+        } withDependencies: { dependencies in
+            dependencies.historySyncStateClient = historyClient
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
+                try await providerPool.next()
+            }
+        }
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+
+        await store.receive(.historyHydrateResponse(.success(hydrateEventsFirst))) { state in
+            let ordered = hydrateEventsFirst.sortedForHydration()
+            state.historyEvents = ordered
+            state.historyCursor = cursor
+            var projection = state.historyProjection
+            projection.apply(ordered)
+            state.historyProjection = projection
+        }
+
+        let initialProjection = store.state.historyProjection
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+
+        await store.receive(.historyHydrateResponse(.success(hydrateEventsSecond))) { state in
+            let ordered = hydrateEventsSecond.sortedForHydration()
+            state.historyEvents = ordered
+            state.historyCursor = cursor
+            var projection = state.historyProjection
+            projection.apply(ordered)
+            state.historyProjection = projection
+        }
+
+        XCTAssertEqual(store.state.historyProjection, initialProjection)
 
         await secondProvider.finish()
 
