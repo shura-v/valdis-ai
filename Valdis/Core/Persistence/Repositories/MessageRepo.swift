@@ -75,12 +75,6 @@ actor MessageRepo {
         }
 
         try modelContext.transaction {
-            let tempId = temp.id
-            let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == tempId })
-            if let record = try modelContext.fetch(tempFetch).first {
-                modelContext.delete(record)
-            }
-
             let durableFetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == durable.id })
             if let existing = try modelContext.fetch(durableFetch).first {
                 existing.conversationId = durable.conversationId
@@ -97,6 +91,12 @@ actor MessageRepo {
                 let model = durable.toModel()
                 try assignSequenceIfNeeded(model)
                 modelContext.insert(model)
+            }
+
+            let tempId = temp.id
+            let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == tempId })
+            if let record = try modelContext.fetch(tempFetch).first {
+                modelContext.delete(record)
             }
 
             if modelContext.hasChanges {

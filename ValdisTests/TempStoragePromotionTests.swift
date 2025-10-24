@@ -173,4 +173,74 @@ final class TempStoragePromotionTests: XCTestCase {
             XCTAssertEqual(actual, durable.id)
         }
     }
+
+    func testPromoteConversationDeletesTempAfterDurableWrite() async throws {
+        let storage = try makeStorage()
+        let client = WorkflowStorageClient.live(storage: storage)
+
+        let conversationId = UUID()
+        let createdAt = Date()
+        let durableSnapshot = ConversationSnapshot(
+            id: conversationId,
+            title: "Durable",
+            createdAt: createdAt,
+            lastActivityAt: createdAt,
+            state: .idle,
+            isDeleted: false
+        )
+
+        try await storage.conversations.upsert(durableSnapshot)
+
+        let tempSnapshot = TempConversationSnapshot(
+            id: conversationId,
+            title: "Temp",
+            createdAt: createdAt,
+            lastActivityAt: createdAt,
+            state: .idle
+        )
+
+        try await client.tempHistory.createConversation(tempSnapshot)
+        try await client.tempHistory.promoteConversation(tempSnapshot, durableSnapshot)
+
+        let context = ModelContext(storage.modelContainer)
+        let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == conversationId })
+        XCTAssertTrue(try context.fetch(tempFetch).isEmpty)
+    }
+
+    func testPromoteMessageDeletesTempAfterDurableWrite() async throws {
+        let storage = try makeStorage()
+        let client = WorkflowStorageClient.live(storage: storage)
+
+        let conversationId = UUID()
+        let messageId = UUID()
+        let createdAt = Date()
+        let durableSnapshot = MessageSnapshot(
+            id: messageId,
+            conversationId: conversationId,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "Durable",
+            createdAt: createdAt,
+            updatedAt: createdAt
+        )
+
+        try await storage.messages.upsert(durableSnapshot)
+
+        let tempSnapshot = TempMessageSnapshot(
+            id: messageId,
+            conversationId: conversationId,
+            role: .assistant,
+            text: "Temp",
+            createdAt: createdAt,
+            updatedAt: createdAt
+        )
+
+        try await client.tempHistory.createMessage(tempSnapshot)
+        try await client.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
+
+        let context = ModelContext(storage.modelContainer)
+        let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == messageId })
+        XCTAssertTrue(try context.fetch(tempFetch).isEmpty)
+    }
 }
