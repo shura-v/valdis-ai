@@ -317,7 +317,7 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await provider.send(event: .cursorAdvanced(cursor))
 
-        await store.receive(.historyEvent(.cursorAdvanced(cursor))) { _ in }
+        await store.receive(.historyEvent(.cursorAdvanced(cursor)))
 
         await Task.yield()
 
