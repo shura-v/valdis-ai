@@ -471,9 +471,9 @@ When writing tests, refer to [`docs/tests.md`](docs).
    - **LLMSelectionFeatureTests**: registry resolution for providers, default model persistence, bearer/none auth handling, and disabled actions when provider/facet is unsupported.
    - **TTSSelectionFeatureTests**: voice selection persisted in `RoleSelection.paramsJSON`, availability toggled by Apple TTS voice health checks, and no-voice fallback messaging.
    - **WhisperSelectionFeatureTests**: WhisperKit/on-device model selection, download button flow with progress, health-check gating, and "no network when onDevice" assertions.
-   - LLMSelectionFeatureTests
-   - TTSSelectionFeatureTests
-   - WhisperSelectionFeatureTests
+   - ChatRootFeatureTests
+   - ChatListFeatureTests
+   - ChatConversationFeatureTests
 
 4. **Documentation**
    - Reflect on all phases and confirm migration completed, update acceptance checklist below
