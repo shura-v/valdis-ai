@@ -235,19 +235,23 @@ struct ChatListFeature {
                     normalized = nil
                 }
                 return .run { _ in
-                    await chatRealtime.send(
-                        ConversationRenameRequestEvent(
-                            conversation_id: id,
-                            title: normalized
+                    await MainActor.run {
+                        chatRealtime.send(
+                            ConversationRenameRequestEvent(
+                                conversation_id: id,
+                                title: normalized
+                            )
                         )
-                    )
+                    }
                 }
 
             case let .deleteConfirmed(id):
                 return .run { _ in
-                    await chatRealtime.send(
-                        ConversationDeleteRequestEvent(conversation_id: id)
-                    )
+                    await MainActor.run {
+                        chatRealtime.send(
+                            ConversationDeleteRequestEvent(conversation_id: id)
+                        )
+                    }
                 }
 
             case let .timeout(requestId):
@@ -290,9 +294,11 @@ struct ChatListFeature {
 
                 effects.append(
                     .run { _ in
-                        await chatRealtime.send(
-                            ConversationListRequestEvent(request_id: requestId)
-                        )
+                        await MainActor.run {
+                            chatRealtime.send(
+                                ConversationListRequestEvent(request_id: requestId)
+                            )
+                        }
                     }
                     .cancellable(id: CancelID.listRequest, cancelInFlight: true)
                 )

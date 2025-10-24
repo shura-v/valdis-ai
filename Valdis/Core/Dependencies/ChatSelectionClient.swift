@@ -23,6 +23,12 @@ extension ChatSelectionClient {
 }
 
 extension ChatSelectionClient {
+    static let testValue = Self(
+        llmSelection: { nil }
+    )
+}
+
+extension ChatSelectionClient {
     static func live(selection: SelectionContext) -> Self {
         Self(
             llmSelection: {
@@ -34,6 +40,7 @@ extension ChatSelectionClient {
 
 private enum ChatSelectionClientKey: DependencyKey {
     static let liveValue = ChatSelectionClient.unimplemented
+    static let testValue = ChatSelectionClient.testValue
 }
 
 extension DependencyValues {

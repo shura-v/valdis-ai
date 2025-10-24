@@ -56,13 +56,7 @@ final class ProviderInstance {
     }
 
     var authKind: AuthKind {
-        get {
-            let stored = AuthKind(rawValue: authKindRaw) ?? .none
-            if stored == .none, keychainRef.isEmpty == false {
-                return .bearer
-            }
-            return stored
-        }
+        get { AuthKind(rawValue: authKindRaw) ?? .none }
         set { authKindRaw = newValue.rawValue }
     }
 

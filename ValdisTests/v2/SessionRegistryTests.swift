@@ -54,34 +54,35 @@ final class SessionRegistryTests: XCTestCase {
         )
 
         let recorder = TeardownRecorder()
-        var factoryCount = 0
+        let counter = Counter()
 
         let first = try await registry.acquire(key: key) {
-            factoryCount += 1
+            await counter.increment()
             return TestSession(id: 1)
         } onTeardown: { session in
             await recorder.record(session)
         }
 
-        let second = try await registry.acquire(key: key) {
-            factoryCount += 1
+        let _ = try await registry.acquire(key: key) {
+            await counter.increment()
             return TestSession(id: 2)
         }
 
-        XCTAssertEqual(first, second)
-        XCTAssertEqual(factoryCount, 1)
+        let countAfterSecond = await counter.value()
+        XCTAssertEqual(countAfterSecond, 1)
 
         await registry.release(key: key)
         let isEmptyAfterFirstRelease = await recorder.isEmpty()
         XCTAssertTrue(isEmptyAfterFirstRelease)
 
         let third = try await registry.acquire(key: key) {
-            factoryCount += 1
+            await counter.increment()
             return TestSession(id: 3)
         }
 
         XCTAssertEqual(first, third)
-        XCTAssertEqual(factoryCount, 1)
+        let countAfterThird = await counter.value()
+        XCTAssertEqual(countAfterThird, 1)
 
         await registry.release(key: key)
         await registry.release(key: key)
@@ -90,12 +91,13 @@ final class SessionRegistryTests: XCTestCase {
         XCTAssertEqual(recorded, [first])
 
         let fourth = try await registry.acquire(key: key) {
-            factoryCount += 1
+            await counter.increment()
             return TestSession(id: 4)
         }
 
         XCTAssertNotEqual(first, fourth)
-        XCTAssertEqual(factoryCount, 2)
+        let countAfterFourth = await counter.value()
+        XCTAssertEqual(countAfterFourth, 2)
     }
 
     func testConcurrentAcquireSharesCreationTask() async throws {

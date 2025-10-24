@@ -50,21 +50,40 @@ final class TtsSessionTests: XCTestCase {
         let cancellation = TtsSynthesisCancellation(synthesisID: synthesis.synthesisID)
         try await session.cancelSynthesis(cancellation)
 
-        XCTAssertEqual(capability.listModelRequests, [listRequest])
-        XCTAssertEqual(capability.startRequests, [synthesis])
-        XCTAssertEqual(capability.cancellationRequests, [cancellation])
+        let listReqs = await capability.listModelRequests
+        let startReqs = await capability.startRequests
+        let cancelReqs = await capability.cancellationRequests
+
+        XCTAssertEqual(listReqs, [listRequest])
+        XCTAssertEqual(startReqs, [synthesis])
+        XCTAssertEqual(cancelReqs, [cancellation])
     }
 }
 
 private final class TestTtsCapability: TtsCapability {
-    var modelProvisioning: (any Valdis.ModelProvisioning)?
+    var modelProvisioning: (any Valdis.ModelProvisioning)? {
+        get { nil }
+        set { /* ignored in tests */ }
+    }
 
     private let stream: AsyncStream<TtsSessionEvent>
     private let continuation: AsyncStream<TtsSessionEvent>.Continuation
 
-    private var storedListModelRequests: [TtsModelListRequest] = []
-    private var storedStartRequests: [TtsSynthesisRequest] = []
-    private var storedCancellationRequests: [TtsSynthesisCancellation] = []
+    private actor State {
+        var listModelRequests: [TtsModelListRequest] = []
+        var startRequests: [TtsSynthesisRequest] = []
+        var cancellationRequests: [TtsSynthesisCancellation] = []
+
+        func recordList(_ r: TtsModelListRequest) { listModelRequests.append(r) }
+        func recordStart(_ r: TtsSynthesisRequest) { startRequests.append(r) }
+        func recordCancel(_ r: TtsSynthesisCancellation) { cancellationRequests.append(r) }
+
+        func snapshot() -> (list: [TtsModelListRequest], start: [TtsSynthesisRequest], cancel: [TtsSynthesisCancellation]) {
+            (listModelRequests, startRequests, cancellationRequests)
+        }
+    }
+
+    private let state = State()
 
     init() {
         let pair = AsyncStream<TtsSessionEvent>.makeStream(bufferingPolicy: .unbounded)
@@ -73,15 +92,15 @@ private final class TestTtsCapability: TtsCapability {
     }
 
     func listModels(_ request: TtsModelListRequest) async throws {
-        storedListModelRequests.append(request)
+        await state.recordList(request)
     }
 
     func startSynthesis(_ request: TtsSynthesisRequest) async throws {
-        storedStartRequests.append(request)
+        await state.recordStart(request)
     }
 
     func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
-        storedCancellationRequests.append(cancellation)
+        await state.recordCancel(cancellation)
     }
 
     func events() -> AsyncStream<TtsSessionEvent> {
@@ -92,7 +111,7 @@ private final class TestTtsCapability: TtsCapability {
         continuation.yield(event)
     }
 
-    var listModelRequests: [TtsModelListRequest] { storedListModelRequests }
-    var startRequests: [TtsSynthesisRequest] { storedStartRequests }
-    var cancellationRequests: [TtsSynthesisCancellation] { storedCancellationRequests }
+    var listModelRequests: [TtsModelListRequest] { get async { (await state.snapshot()).list } }
+    var startRequests: [TtsSynthesisRequest] { get async { (await state.snapshot()).start } }
+    var cancellationRequests: [TtsSynthesisCancellation] { get async { (await state.snapshot()).cancel } }
 }
