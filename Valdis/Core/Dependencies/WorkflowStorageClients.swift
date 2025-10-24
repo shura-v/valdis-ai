@@ -13,6 +13,7 @@ struct WorkflowStorageClient: Sendable {
     var selections: WorkflowSelectionClient
     var providerInstances: WorkflowProviderInstancesClient
     var installables: WorkflowInstallablesClient
+    var tempHistory: WorkflowTempHistoryClient
 }
 
 struct WorkflowSelectionClient: Sendable {
@@ -57,6 +58,15 @@ struct WorkflowInstallablesClient: Sendable {
     var localURL: @Sendable (_ capability: Capability, _ kind: ProviderKind, _ resourceID: String) async -> URL?
 }
 
+struct WorkflowTempHistoryClient: Sendable {
+    var createConversation: @Sendable (TempConversationSnapshot) async throws -> Void
+    var createMessage: @Sendable (TempMessageSnapshot) async throws -> Void
+    var promoteConversation: @Sendable (TempConversationSnapshot, ConversationSnapshot) async throws -> Void
+    var promoteMessage: @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> Void
+    var deleteConversation: @Sendable (UUID) async throws -> Void
+    var deleteMessage: @Sendable (UUID) async throws -> Void
+}
+
 struct WorkflowInstallableEdit: Equatable, Sendable {
     var capability: Capability
     var kind: ProviderKind
@@ -75,7 +85,8 @@ extension WorkflowStorageClient {
         Self(
             selections: .live(storage: storage),
             providerInstances: .live(storage: storage),
-            installables: .live(storage: storage)
+            installables: .live(storage: storage),
+            tempHistory: .live(storage: storage)
         )
     }
 }
@@ -162,11 +173,37 @@ private extension WorkflowInstallablesClient {
     }
 }
 
+private extension WorkflowTempHistoryClient {
+    static func live(storage: Storage) -> Self {
+        Self(
+            createConversation: { snapshot in
+                try await storage.createTempConversation(snapshot)
+            },
+            createMessage: { snapshot in
+                try await storage.createTempMessage(snapshot)
+            },
+            promoteConversation: { temp, durable in
+                try await storage.promoteTempConversation(temp: temp, durable: durable)
+            },
+            promoteMessage: { temp, durable in
+                try await storage.promoteTempMessage(temp: temp, durable: durable)
+            },
+            deleteConversation: { id in
+                try await storage.deleteTempConversation(id)
+            },
+            deleteMessage: { id in
+                try await storage.deleteTempMessage(id)
+            }
+        )
+    }
+}
+
 extension WorkflowStorageClient {
     static let unimplemented = Self(
         selections: .unimplemented,
         providerInstances: .unimplemented,
-        installables: .unimplemented
+        installables: .unimplemented,
+        tempHistory: .unimplemented
     )
 }
 
@@ -207,6 +244,35 @@ extension WorkflowInstallablesClient {
         localURL: { _, _, _ in
             XCTFail("WorkflowInstallablesClient.localURL is unimplemented")
             return nil
+        }
+    )
+}
+
+extension WorkflowTempHistoryClient {
+    static let unimplemented = Self(
+        createConversation: { _ in
+            XCTFail("WorkflowTempHistoryClient.createConversation is unimplemented")
+            throw XCTUnimplemented("WorkflowTempHistoryClient.createConversation")
+        },
+        createMessage: { _ in
+            XCTFail("WorkflowTempHistoryClient.createMessage is unimplemented")
+            throw XCTUnimplemented("WorkflowTempHistoryClient.createMessage")
+        },
+        promoteConversation: { _, _ in
+            XCTFail("WorkflowTempHistoryClient.promoteConversation is unimplemented")
+            throw XCTUnimplemented("WorkflowTempHistoryClient.promoteConversation")
+        },
+        promoteMessage: { _, _ in
+            XCTFail("WorkflowTempHistoryClient.promoteMessage is unimplemented")
+            throw XCTUnimplemented("WorkflowTempHistoryClient.promoteMessage")
+        },
+        deleteConversation: { _ in
+            XCTFail("WorkflowTempHistoryClient.deleteConversation is unimplemented")
+            throw XCTUnimplemented("WorkflowTempHistoryClient.deleteConversation")
+        },
+        deleteMessage: { _ in
+            XCTFail("WorkflowTempHistoryClient.deleteMessage is unimplemented")
+            throw XCTUnimplemented("WorkflowTempHistoryClient.deleteMessage")
         }
     )
 }

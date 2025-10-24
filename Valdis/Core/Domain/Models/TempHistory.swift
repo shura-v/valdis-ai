@@ -1,0 +1,193 @@
+//
+//  TempHistory.swift
+//  Valdis
+//
+//  Created by ChatGPT on 2025-11-09.
+//
+
+import Foundation
+import SwiftData
+
+@Model
+public final class TempConversation {
+    public var id: UUID = UUID.null
+    public var title: String? = nil
+    public var createdAt: Date = Date()
+    public var lastActivityAt: Date = Date()
+    public var stateRaw: String = ConversationStateCase.idle.rawValue
+    public var stateErrorMessage: String? = nil
+
+    public var state: ConversationState {
+        get {
+            guard let stored = ConversationStateCase(rawValue: stateRaw) else { return .idle }
+            switch stored {
+            case .idle:
+                return .idle
+            case .sending:
+                return .sending
+            case .streaming:
+                return .streaming
+            case .error:
+                return .error(stateErrorMessage ?? "Unknown error")
+            }
+        }
+        set {
+            switch newValue {
+            case .idle:
+                stateRaw = ConversationStateCase.idle.rawValue
+                stateErrorMessage = nil
+            case .sending:
+                stateRaw = ConversationStateCase.sending.rawValue
+                stateErrorMessage = nil
+            case .streaming:
+                stateRaw = ConversationStateCase.streaming.rawValue
+                stateErrorMessage = nil
+            case .error(let message):
+                stateRaw = ConversationStateCase.error.rawValue
+                stateErrorMessage = message
+            }
+        }
+    }
+
+    public init(
+        id: UUID = UUID(),
+        title: String? = nil,
+        createdAt: Date = Date(),
+        lastActivityAt: Date = Date(),
+        state: ConversationState = .idle
+    ) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.lastActivityAt = lastActivityAt
+        self.state = state
+    }
+}
+
+@Model
+public final class TempMessage {
+    public var id: UUID = UUID.null
+    public var conversationId: UUID = UUID.null
+    public var roleRaw: String = MessageRole.user.rawValue
+    public var text: String = ""
+    public var createdAt: Date = Date()
+    public var updatedAt: Date = Date()
+
+    public var role: MessageRole {
+        get { MessageRole(rawValue: roleRaw) ?? .user }
+        set { roleRaw = newValue.rawValue }
+    }
+
+    public init(
+        id: UUID = UUID(),
+        conversationId: UUID,
+        role: MessageRole,
+        text: String,
+        createdAt: Date,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.conversationId = conversationId
+        self.roleRaw = role.rawValue
+        self.text = text
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public struct TempConversationSnapshot: Sendable, Identifiable, Equatable {
+    public let id: UUID
+    public let title: String?
+    public let createdAt: Date
+    public let lastActivityAt: Date
+    public let state: ConversationState
+
+    public init(
+        id: UUID,
+        title: String?,
+        createdAt: Date,
+        lastActivityAt: Date,
+        state: ConversationState
+    ) {
+        self.id = id
+        self.title = title
+        self.createdAt = createdAt
+        self.lastActivityAt = lastActivityAt
+        self.state = state
+    }
+}
+
+public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
+    public let id: UUID
+    public let conversationId: UUID
+    public let role: MessageRole
+    public let text: String
+    public let createdAt: Date
+    public let updatedAt: Date
+
+    public init(
+        id: UUID,
+        conversationId: UUID,
+        role: MessageRole,
+        text: String,
+        createdAt: Date,
+        updatedAt: Date
+    ) {
+        self.id = id
+        self.conversationId = conversationId
+        self.role = role
+        self.text = text
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+}
+
+public extension TempConversation {
+    func toSnapshot() -> TempConversationSnapshot {
+        TempConversationSnapshot(
+            id: id,
+            title: title,
+            createdAt: createdAt,
+            lastActivityAt: lastActivityAt,
+            state: state
+        )
+    }
+}
+
+public extension TempConversationSnapshot {
+    func toModel() -> TempConversation {
+        TempConversation(
+            id: id,
+            title: title,
+            createdAt: createdAt,
+            lastActivityAt: lastActivityAt,
+            state: state
+        )
+    }
+}
+
+public extension TempMessage {
+    func toSnapshot() -> TempMessageSnapshot {
+        TempMessageSnapshot(
+            id: id,
+            conversationId: conversationId,
+            role: role,
+            text: text,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+    }
+}
+
+public extension TempMessageSnapshot {
+    func toModel() -> TempMessage {
+        TempMessage(
+            id: id,
+            conversationId: conversationId,
+            role: role,
+            text: text,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+    }
+}
