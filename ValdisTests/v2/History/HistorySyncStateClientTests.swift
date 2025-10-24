@@ -71,4 +71,31 @@ final class HistorySyncStateClientTests: XCTestCase {
         XCTAssertEqual(loaded.lastUpdatedAt, .distantPast)
         XCTAssertNil(loaded.lastMessageID)
     }
+
+    func testCorruptedStateIsQuarantined() async throws {
+        let conversationID = UUID()
+        let syncDirectory = temporaryDirectory.appendingPathComponent("sync", isDirectory: true)
+        try FileManager.default.createDirectory(at: syncDirectory, withIntermediateDirectories: true, attributes: nil)
+        let originalStateURL = syncDirectory.appendingPathComponent("state.json", isDirectory: false)
+        try Data("{ not json }".utf8).write(to: originalStateURL)
+
+        let client = HistorySyncStateClient(
+            fileManager: .default,
+            configuration: HistorySyncStateClient.Configuration(baseDirectory: temporaryDirectory)
+        )
+
+        let cursor = await client.loadCursor(for: conversationID)
+
+        XCTAssertEqual(cursor.lastUpdatedAt, .distantPast)
+        XCTAssertNil(cursor.lastMessageID)
+
+        let contents = try FileManager.default.contentsOfDirectory(at: syncDirectory, includingPropertiesForKeys: nil)
+        let quarantinedFiles = contents.filter { url in
+            let name = url.lastPathComponent
+            return name.hasPrefix("state.") && name.hasSuffix(".corrupted.json")
+        }
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: originalStateURL.path))
+        XCTAssertEqual(quarantinedFiles.count, 1)
+    }
 }
