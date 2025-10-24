@@ -125,6 +125,73 @@ final class ChatShellPrototypeTests: XCTestCase {
         await store.finish()
     }
 
+    func testHistoryStreamFailureCompletesAndIgnoresSubsequentEvents() async {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let provider = TestHistoryProvider(hydrateResult: [])
+        let historyClient = HistorySyncStateClient(
+            configuration: HistorySyncStateClient.Configuration(
+                baseDirectory: FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            )
+        )
+
+        let store = TestStore(initialState: ChatShellPrototype.State()) {
+            ChatShellPrototype()
+        } withDependencies: { dependencies in
+            dependencies.historySyncStateClient = historyClient
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
+                provider
+            }
+        }
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+        await store.receive(.historyHydrateResponse(.success([])))
+
+        let failure = HistorySyncError(
+            message: "stream-failure",
+            details: ["source": "test"]
+        )
+
+        await provider.send(event: .failure(failure))
+
+        await store.receive(.historyEvent(.failure(failure))) { state in
+            state.historyEvents.append(.failure(failure))
+            state.historyError = failure
+            state.isHistoryStreaming = false
+        }
+
+        await store.receive(.historyStreamCompleted) { state in
+            state.isHistoryStreaming = false
+        }
+
+        let ignoredConversation = ConversationSnapshot(
+            id: UUID(),
+            title: "ignored",
+            createdAt: Date(timeIntervalSince1970: 1_234),
+            lastActivityAt: Date(timeIntervalSince1970: 1_235),
+            state: .idle,
+            isDeleted: false
+        )
+
+        await provider.send(event: .mutation(.upsertConversation(ignoredConversation)))
+        await Task.yield()
+
+        XCTAssertEqual(store.state.historyEvents, [.failure(failure)])
+        XCTAssertTrue(store.state.historyProjection.conversations.isEmpty)
+
+        await provider.finish()
+        await Task.yield()
+
+        await store.finish()
+    }
+
     func testCursorPersistenceWaitsForRemoteConfirmation() async throws {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
