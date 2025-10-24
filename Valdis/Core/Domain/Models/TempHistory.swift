@@ -8,6 +8,10 @@
 import Foundation
 import SwiftData
 
+enum TempPromotionError: Error, Equatable {
+    case identifierMismatch(expected: UUID, actual: UUID)
+}
+
 @Model
 public final class TempConversation {
     public var id: UUID = UUID.null

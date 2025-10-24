@@ -177,22 +177,22 @@ private extension WorkflowTempHistoryClient {
     static func live(storage: Storage) -> Self {
         Self(
             createConversation: { snapshot in
-                try await storage.createTempConversation(snapshot)
+                try await storage.tempConversations.create(snapshot)
             },
             createMessage: { snapshot in
-                try await storage.createTempMessage(snapshot)
+                try await storage.tempMessages.create(snapshot)
             },
             promoteConversation: { temp, durable in
-                try await storage.promoteTempConversation(temp: temp, durable: durable)
+                try await storage.conversations.promote(temp: temp, durable: durable)
             },
             promoteMessage: { temp, durable in
-                try await storage.promoteTempMessage(temp: temp, durable: durable)
+                try await storage.messages.promote(temp: temp, durable: durable)
             },
             deleteConversation: { id in
-                try await storage.deleteTempConversation(id)
+                try await storage.tempConversations.delete(id)
             },
             deleteMessage: { id in
-                try await storage.deleteTempMessage(id)
+                try await storage.tempMessages.delete(id)
             }
         )
     }
