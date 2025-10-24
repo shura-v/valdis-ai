@@ -162,17 +162,13 @@ private extension ChatShellPrototype {
         let conversationID = state.conversationID
         var effects: [Effect<Action>] = []
 
+        var lastCursor: HistorySyncCursor?
+
         for event in events {
             switch event {
             case let .cursorAdvanced(cursor):
                 state.historyCursor = cursor
-                if let conversationID {
-                    effects.append(
-                        .run { _ in
-                            try await historySyncStateClient.saveCursor(cursor, for: conversationID)
-                        }
-                    )
-                }
+                lastCursor = cursor
 
             case let .failure(error):
                 state.historyError = error
@@ -187,6 +183,17 @@ private extension ChatShellPrototype {
             case .mutation:
                 break
             }
+        }
+
+        if
+            let conversationID,
+            let cursor = lastCursor
+        {
+            effects.append(
+                .run { _ in
+                    try await historySyncStateClient.saveCursor(cursor, for: conversationID)
+                }
+            )
         }
 
         if effects.isEmpty {
