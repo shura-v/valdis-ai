@@ -427,11 +427,36 @@
        consistent ordering without moving the remote cursor.
 
 6. **Testability — feature reducer layer (no UI snapshots)**
-   When writing tests, refer to [`docs/tests.md`](docs)
-   - Reducer tests assert the attach order, `CancelID.history` cancellation, and
-     cursor advancement rules.
-   - Integration tests for `HistoryProvider` + `WorkflowStorageClient` validate
-     deduplication, promotion, and merged `@Query` rendering.
+
+When writing tests, refer to [`docs/tests.md`](docs).
+
+1. **Reducer attach & cancellation discipline**
+
+   * Assert the `attach → hydrate → flush` order described in [`docs/architecture.md`](architecture.md) and confirm the reducer keeps history effects isolated behind `CancelID.history`.
+   * Verify reconnect triggers respect the single-writer contract by asserting **no storage mutations** happen **before** the hydrate step completes.
+   * Assert **`CancelID.history` reuse cancels** the previous subscription deterministically (no double streams).
+
+2. **Cursor advancement & idempotency checks**
+
+   * Exercise cursor reads/writes around `HistoryProvider.hydrate(since:)` and confirm advancement happens **only after server-confirmed events** (local edits don’t move the JSON cursor).
+   * Include regression assertions for duplicate batches: repeated deliveries are dropped while preserving the last **lexicographically greatest** `(updatedAt, id)` pair from the batch.
+   * On mixed-order batches, verify advancement uses the **greatest pair**, not “last processed”.
+
+3. **History provider integration surface**
+
+   * Cover the interaction between `HistoryProvider` and `WorkflowStorageClient`, ensuring **deduplication by `(updatedAt, id)`** and **transactional promotions** follow the merge flow (single transaction, then delete temps).
+   * Validate merged `@Query` rendering stays stable when temps promote to durable entities: **final list sorted by `(createdAt, id)`**; no flicker/duplication.
+   * Assert **`id` preservation** on `TempConversation/TempMessage → Conversation/Message` promotions (byte-for-byte).
+
+4. **Projection contract (data, not views)**
+
+   * Assert that reducers expose **projection models (DTO/VM)** with stable order and no duplicates; **no SwiftUI or SwiftData fetches inside Views**.
+   * Negative test: projection stays stable across reconnect (no reorder unless data changed).
+
+5. **Stream/termination semantics (reducer-visible)**
+
+   * Ensure reducer observes **a single terminal `.error` then `finish()`** on fatal failure; subsequent events are ignored.
+   * Cancellation via `CancelID.history` **finishes the stream**; re-attach starts a fresh stream without leaking the old one.
 
 ## Phase 5 — Feature migration (deferred)
 
