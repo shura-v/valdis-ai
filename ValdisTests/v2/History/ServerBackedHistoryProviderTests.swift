@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import Valdis
 
@@ -104,5 +105,63 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         let providerAfterFinish = weakProvider
         XCTAssertNil(providerAfterFinish)
+    }
+
+    func testEventsDoesNotRestartSessionTaskAfterTermination() async {
+        let errorEvent = ServerBackedErrorEvent(message: "boom", details: ["foo": "bar"])
+        let expected = HistorySyncError(message: errorEvent.message, details: errorEvent.details)
+
+        let lock = NSLock()
+        var invocationCount = 0
+
+        func incrementInvocationCount() {
+            lock.lock()
+            invocationCount += 1
+            lock.unlock()
+        }
+
+        func readInvocationCount() -> Int {
+            lock.lock()
+            let value = invocationCount
+            lock.unlock()
+            return value
+        }
+
+        let provider = ServerBackedHistoryProvider(
+            workflowStorage: .testNoop,
+            sessionEvents: {
+                incrementInvocationCount()
+                return AsyncStream { continuation in
+                    continuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
+                    continuation.finish()
+                }
+            }
+        )
+
+        let firstStream = await provider.events()
+        var firstIterator = firstStream.makeAsyncIterator()
+
+        let firstEvent = await firstIterator.next()
+        XCTAssertEqual(firstEvent, .failure(expected))
+
+        let firstCompletion = await firstIterator.next()
+        XCTAssertNil(firstCompletion)
+
+        await Task.yield()
+
+        XCTAssertEqual(readInvocationCount(), 1)
+
+        let secondStream = await provider.events()
+        var secondIterator = secondStream.makeAsyncIterator()
+
+        let secondEvent = await secondIterator.next()
+        XCTAssertEqual(secondEvent, .failure(expected))
+
+        let secondCompletion = await secondIterator.next()
+        XCTAssertNil(secondCompletion)
+
+        await Task.yield()
+
+        XCTAssertEqual(readInvocationCount(), 1)
     }
 }
