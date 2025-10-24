@@ -36,6 +36,14 @@ extension WorkflowStorageClient {
                 edit: { _ in },
                 delete: { _ in false },
                 localURL: { _, _, _ in nil }
+            ),
+            tempHistory: .init(
+                createConversation: { _ async throws in },
+                createMessage: { _ async throws in },
+                promoteConversation: { _, _ async throws in },
+                promoteMessage: { _, _ async throws in },
+                deleteConversation: { _ async throws in },
+                deleteMessage: { _ async throws in }
             )
         )
     }

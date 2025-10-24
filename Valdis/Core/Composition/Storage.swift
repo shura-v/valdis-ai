@@ -8,6 +8,10 @@
 import Foundation
 import SwiftData
 
+enum StorageConfigurationName {
+    static let tempLocal: String = "local-temp"
+}
+
 /// Unified application dependency container.
 /// Holds services/repositories and provider factories.
 
@@ -36,6 +40,8 @@ final class Storage: ObservableObject, @unchecked Sendable {
 
     lazy var conversations = ConversationRepo(modelContainer: modelContainer)
     lazy var messages = MessageRepo(modelContainer: modelContainer)
+    lazy var tempConversations = TempConversationRepo(modelContainer: modelContainer)
+    lazy var tempMessages = TempMessageRepo(modelContainer: modelContainer)
 
     private func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
         let descriptor = ProviderDescriptor(

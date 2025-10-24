@@ -63,6 +63,36 @@ actor ConversationRepo: Sendable {
         }
     }
 
+    func promote(temp: TempConversationSnapshot, durable: ConversationSnapshot) async throws {
+        guard temp.id == durable.id else {
+            throw TempPromotionError.identifierMismatch(expected: temp.id, actual: durable.id)
+        }
+
+        try modelContext.transaction {
+            let tempId = temp.id
+            let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == tempId })
+            if let record = try modelContext.fetch(tempFetch).first {
+                modelContext.delete(record)
+            }
+
+            let durableId = durable.id
+            let durableFetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == durableId })
+            if let existing = try modelContext.fetch(durableFetch).first {
+                existing.title = durable.title
+                existing.createdAt = durable.createdAt
+                existing.lastActivityAt = durable.lastActivityAt
+                existing.state = durable.state
+                existing.isDeleted = durable.isDeleted
+            } else {
+                modelContext.insert(durable.toModel())
+            }
+
+            if modelContext.hasChanges {
+                try modelContext.save()
+            }
+        }
+    }
+
     public func create(
         title: String? = nil,
         createdAt: Date = Date(),

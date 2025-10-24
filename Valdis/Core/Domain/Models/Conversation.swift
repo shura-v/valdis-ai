@@ -164,6 +164,19 @@ public extension Conversation {
     }
 }
 
+public extension ConversationSnapshot {
+    func toModel() -> Conversation {
+        Conversation(
+            id: id,
+            title: title,
+            createdAt: createdAt,
+            lastActivityAt: lastActivityAt,
+            state: state,
+            isDeleted: isDeleted
+        )
+    }
+}
+
 enum ConversationStateCase: String {
     case idle
     case sending
