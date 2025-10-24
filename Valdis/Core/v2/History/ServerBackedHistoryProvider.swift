@@ -1,39 +1,4 @@
-
 import Foundation
-
-fileprivate final class TerminationBag {
-    private let lock = NSLock()
-    private var subs: [UUID: AsyncStream<HistorySyncEvent>.Continuation] = [:]
-
-    func insert(id: UUID, continuation: AsyncStream<HistorySyncEvent>.Continuation) {
-        lock.lock(); subs[id] = continuation; lock.unlock()
-    }
-
-    func remove(id: UUID) {
-        lock.lock(); subs.removeValue(forKey: id); lock.unlock()
-    }
-
-    func finishAllCompleted() {
-        lock.lock();
-        let values = Array(subs.values)
-        subs.removeAll()
-        lock.unlock()
-        for c in values { c.finish() }
-    }
-
-    func finishAllFailed(_ error: HistorySyncError, alreadyDeliveredError: Bool) {
-        lock.lock();
-        let values = Array(subs.values)
-        subs.removeAll()
-        lock.unlock()
-        for c in values {
-            if alreadyDeliveredError == false { c.yield(.failure(error)) }
-            c.finish()
-        }
-    }
-}
-
-extension TerminationBag: @unchecked Sendable {}
 
 actor ServerBackedHistoryProvider: HistoryProvider {
     private struct Subscriber {
@@ -92,8 +57,8 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     }
 }
 
-private extension ServerBackedHistoryProvider {
-    func startEventsIfNeeded() {
+extension ServerBackedHistoryProvider {
+    fileprivate func startEventsIfNeeded() {
         guard eventTask == nil else { return }
         let sessionEvents = makeSessionEvents
         let task = Task<Void, Never> { [weak self] in
@@ -104,7 +69,7 @@ private extension ServerBackedHistoryProvider {
         eventTask = task
     }
 
-    func consume(stream: AsyncStream<ServerBackedSessionEvent>) async {
+    fileprivate func consume(stream: AsyncStream<ServerBackedSessionEvent>) async {
         for await sessionEvent in stream {
             let mapped = await map(sessionEvent: sessionEvent)
             await broadcast(mapped)
@@ -112,12 +77,12 @@ private extension ServerBackedHistoryProvider {
         finish(with: .completed)
     }
 
-    func broadcast(_ events: [HistorySyncEvent]) async {
+    fileprivate func broadcast(_ events: [HistorySyncEvent]) async {
         guard outcome == nil else { return }
         guard events.isEmpty == false else { return }
 
         for event in events {
-            if case let .failure(error) = event {
+            if case .failure(let error) = event {
                 finish(with: .failed(error))
                 return
             }
@@ -128,7 +93,7 @@ private extension ServerBackedHistoryProvider {
         }
     }
 
-    func addSubscriber(id: UUID, continuation: AsyncStream<HistorySyncEvent>.Continuation) {
+    fileprivate func addSubscriber(id: UUID, continuation: AsyncStream<HistorySyncEvent>.Continuation) {
         if let outcome {
             replayTermination(outcome, to: continuation)
             return
@@ -138,12 +103,12 @@ private extension ServerBackedHistoryProvider {
         terminationBag.insert(id: id, continuation: continuation)
     }
 
-    func removeSubscriber(id: UUID) async {
+    fileprivate func removeSubscriber(id: UUID) async {
         subscribers.removeValue(forKey: id)
         terminationBag.remove(id: id)
     }
 
-    func finish(with outcome: TerminationOutcome, alreadyDeliveredError: Bool = false) {
+    fileprivate func finish(with outcome: TerminationOutcome, alreadyDeliveredError: Bool = false) {
         guard self.outcome == nil else { return }
         self.outcome = outcome
 
@@ -154,7 +119,7 @@ private extension ServerBackedHistoryProvider {
             switch outcome {
             case .completed:
                 subscriber.continuation.finish()
-            case let .failed(error):
+            case .failed(let error):
                 if alreadyDeliveredError == false {
                     subscriber.continuation.yield(.failure(error))
                 }
@@ -168,30 +133,30 @@ private extension ServerBackedHistoryProvider {
         switch outcome {
         case .completed:
             terminationBag.finishAllCompleted()
-        case let .failed(error):
+        case .failed(let error):
             terminationBag.finishAllFailed(error, alreadyDeliveredError: alreadyDeliveredError)
         }
     }
 
-    func replayTermination(
+    fileprivate func replayTermination(
         _ outcome: TerminationOutcome,
         to continuation: AsyncStream<HistorySyncEvent>.Continuation
     ) {
         switch outcome {
         case .completed:
             continuation.finish()
-        case let .failed(error):
+        case .failed(let error):
             continuation.yield(.failure(error))
             continuation.finish()
         }
     }
 
-    func map(sessionEvent: ServerBackedSessionEvent) async -> [HistorySyncEvent] {
+    fileprivate func map(sessionEvent: ServerBackedSessionEvent) async -> [HistorySyncEvent] {
         switch sessionEvent {
         case .connected:
             return []
 
-        case let .disconnected(disconnection):
+        case .disconnected(let disconnection):
             let message = disconnection.reason ?? "Session disconnected"
             let error = HistorySyncError(
                 message: message,
@@ -199,21 +164,21 @@ private extension ServerBackedHistoryProvider {
             )
             return disconnection.willRetry ? [] : [.failure(error)]
 
-        case let .failure(failure):
+        case .failure(let failure):
             let error = HistorySyncError(
                 message: failure.error.message,
                 details: failure.error.details
             )
             return [.failure(error)]
 
-        case let .message(message):
+        case .message(let message):
             return await map(serverEvent: message)
         }
     }
 
-    func map(serverEvent: ServerBackedEvent) async -> [HistorySyncEvent] {
+    fileprivate func map(serverEvent: ServerBackedEvent) async -> [HistorySyncEvent] {
         switch serverEvent {
-        case let .error(errorEvent):
+        case .error(let errorEvent):
             let error = HistorySyncError(
                 message: errorEvent.message,
                 details: errorEvent.details
@@ -230,7 +195,42 @@ private extension ServerBackedHistoryProvider {
             return []
         }
     }
-    
-// (removed deinitFinish)
-
 }
+
+private final class TerminationBag {
+    private let lock = NSLock()
+    private var subs: [UUID: AsyncStream<HistorySyncEvent>.Continuation] = [:]
+
+    func insert(id: UUID, continuation: AsyncStream<HistorySyncEvent>.Continuation) {
+        lock.lock()
+        subs[id] = continuation
+        lock.unlock()
+    }
+
+    func remove(id: UUID) {
+        lock.lock()
+        subs.removeValue(forKey: id)
+        lock.unlock()
+    }
+
+    func finishAllCompleted() {
+        lock.lock()
+        let values = Array(subs.values)
+        subs.removeAll()
+        lock.unlock()
+        for c in values { c.finish() }
+    }
+
+    func finishAllFailed(_ error: HistorySyncError, alreadyDeliveredError: Bool) {
+        lock.lock()
+        let values = Array(subs.values)
+        subs.removeAll()
+        lock.unlock()
+        for c in values {
+            if !alreadyDeliveredError { c.yield(.failure(error)) }
+            c.finish()
+        }
+    }
+}
+
+extension TerminationBag: @unchecked Sendable {}
