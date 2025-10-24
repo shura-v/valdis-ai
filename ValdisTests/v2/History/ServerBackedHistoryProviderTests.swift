@@ -416,6 +416,105 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         XCTAssertTrue(remainder.isEmpty)
     }
 
+    func testMessageCreatedWithLowerIdentifierThanCursorIsDropped() async throws {
+        let recorder = PromotionRecorder()
+        let (sessionStream, continuation) = AsyncStream.makeStream(
+            of: ServerBackedSessionEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        let workflowStorage = makeWorkflowStorage { temp, durable in
+            await recorder.record(temp: temp, durable: durable)
+        }
+
+        let provider = ServerBackedHistoryProvider(
+            workflowStorage: workflowStorage,
+            sessionEvents: { sessionStream }
+        )
+
+        _ = try await provider.hydrate(since: HistorySyncCursor())
+
+        let stream = await provider.events()
+        var iterator = stream.makeAsyncIterator()
+
+        let conversationID = UUID()
+        let baseDate = Date(timeIntervalSince1970: 12_000)
+        let higherIdentifier = UUID(uuidString: "00000000-0000-0000-0000-00000000000f")!
+        let lowerIdentifier = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+
+        let higherEvent = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: higherIdentifier,
+            seq: 1,
+            role: .assistant,
+            text: "higher",
+            createdAt: baseDate,
+            updatedAt: baseDate,
+            isDeleted: false
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(higherEvent))))
+
+        let firstMutation = await iterator.next()
+        let firstCursor = await iterator.next()
+
+        let lowerEvent = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: lowerIdentifier,
+            seq: 2,
+            role: .assistant,
+            text: "lower",
+            createdAt: baseDate,
+            updatedAt: baseDate,
+            isDeleted: false
+        )
+
+        continuation.yield(.message(.llm(.messageCreated(lowerEvent))))
+        await Task.yield()
+        continuation.finish()
+
+        var remainder: [HistorySyncEvent] = []
+        while let event = await iterator.next() {
+            remainder.append(event)
+        }
+
+        let promotions = await recorder.values()
+        XCTAssertEqual(promotions.count, 1)
+
+        let expectedTemp = TempMessageSnapshot(
+            id: higherIdentifier,
+            conversationId: conversationID,
+            role: .assistant,
+            text: "higher",
+            createdAt: baseDate,
+            updatedAt: baseDate
+        )
+
+        let expectedDurable = MessageSnapshot(
+            id: higherIdentifier,
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "higher",
+            createdAt: baseDate,
+            updatedAt: baseDate
+        )
+
+        XCTAssertEqual(promotions.first?.0, expectedTemp)
+        XCTAssertEqual(promotions.first?.1, expectedDurable)
+
+        XCTAssertEqual(
+            [firstMutation, firstCursor].compactMap { $0 },
+            [
+                .mutation(.promoteMessage(temp: expectedTemp, durable: expectedDurable)),
+                .cursorAdvanced(HistorySyncCursor(lastUpdatedAt: baseDate, lastMessageID: higherIdentifier))
+            ]
+        )
+
+        XCTAssertTrue(remainder.isEmpty)
+    }
+
     func testDeleteMessageSoftDeletesAndAdvancesCursor() async throws {
         let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
