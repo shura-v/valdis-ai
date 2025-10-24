@@ -84,8 +84,6 @@ private final class TestWebSocketConnection: WebSocketConnection {
     private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
     private let provisioningPair: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
-    private var recordedCommands: [TransportCommand] = []
-    private var cancellations: [TransportCancellation] = []
 
     init(label: String, policy: SessionPolicy = SessionPolicy()) {
         self.label = label
@@ -102,7 +100,7 @@ private final class TestWebSocketConnection: WebSocketConnection {
     }
 
     func send(_ command: TransportCommand) async throws {
-        recordedCommands.append(command)
+        // no-op
     }
 
     func events() -> AsyncStream<ServerBackedSessionEvent> {
@@ -114,7 +112,6 @@ private final class TestWebSocketConnection: WebSocketConnection {
     }
 
     func cancel(id: TransportCancellation) {
-        cancellations.append(id)
         eventContinuation.finish()
         provisioningContinuation.finish()
     }
@@ -128,7 +125,6 @@ private final class TestRestConnection: RestConnection {
     private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
     private let provisioningPair: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
-    private var recordedCommands: [TransportCommand] = []
 
     init(label: String, policy: SessionPolicy = SessionPolicy()) {
         self.label = label
@@ -145,7 +141,6 @@ private final class TestRestConnection: RestConnection {
     }
 
     func send(_ command: TransportCommand) async throws {
-        recordedCommands.append(command)
         guard case let .rest(restCommand) = command.payload else {
             throw TransportError.invalidCommandContext(expected: "rest")
         }

@@ -26,15 +26,6 @@ actor TtsSession {
         self.descriptor = descriptor
         self.capability = capability
         self.policy = policy
-        let sessionCapability = capability
-        let task = Task<Void, Never> { [weak self, sessionCapability] in
-            let stream = sessionCapability.events()
-            guard let self else { return }
-            await self.consume(stream: stream)
-        }
-        Task { [weak self] in
-            await self?.setEventTask(task)
-        }
     }
 
     deinit {
@@ -72,6 +63,7 @@ actor TtsSession {
 
         // Register synchronously on the actor to avoid losing early events
         self.addSubscriber(id: identifier, continuation: continuation)
+        self.startEventsIfNeeded()
         return stream
     }
 
@@ -90,8 +82,15 @@ actor TtsSession {
 }
 
 private extension TtsSession {
-    private func setEventTask(_ task: Task<Void, Never>) {
-        self.eventTask = task
+    func startEventsIfNeeded() {
+        guard eventTask == nil else { return }
+        let sessionCapability = capability
+        let task = Task<Void, Never> { [weak self, sessionCapability] in
+            let stream = sessionCapability.events()
+            guard let self else { return }
+            await self.consume(stream: stream)
+        }
+        eventTask = task
     }
     func consume(stream: AsyncStream<TtsSessionEvent>) async {
         for await event in stream {
