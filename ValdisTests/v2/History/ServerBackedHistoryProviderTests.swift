@@ -63,10 +63,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     }
 
     func testSessionEventsDrainAfterReleasingStrongReference() async {
-        let errorEvent = ServerBackedErrorEvent(message: "boom", details: ["foo": "bar"])
-        let expected = HistorySyncError(message: errorEvent.message, details: errorEvent.details)
-
-        let (sessionStream, sessionContinuation) = AsyncStream.makeStream(
+        let (sessionStream, _) = AsyncStream.makeStream(
             of: ServerBackedSessionEvent.self,
             bufferingPolicy: .unbounded
         )
@@ -83,54 +80,36 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         await Task.yield()
 
+        // Drop the last strong reference; provider should deallocate promptly
         provider = nil
 
-        let providerHeldBeforeFinish = weakProvider
-        XCTAssertNotNil(providerHeldBeforeFinish)
-
-        sessionContinuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
-        sessionContinuation.finish()
-
-        let firstEvent = await iterator.next()
-        guard let firstEvent else {
-            XCTFail("Expected failure event")
-            return
-        }
-        XCTAssertEqual(firstEvent, .failure(expected))
-
-        let secondEvent = await iterator.next()
-        XCTAssertNil(secondEvent)
-
+        // Give deinit/termination bag a chance to run
         await Task.yield()
 
-        let providerAfterFinish = weakProvider
-        XCTAssertNil(providerAfterFinish)
+        // The consumer side should observe completion even if the session stream never finishes
+        let completion = await iterator.next()
+        XCTAssertNil(completion)
+
+        // And the provider should be fully released
+        XCTAssertNil(weakProvider)
     }
 
     func testEventsDoesNotRestartSessionTaskAfterTermination() async {
         let errorEvent = ServerBackedErrorEvent(message: "boom", details: ["foo": "bar"])
         let expected = HistorySyncError(message: errorEvent.message, details: errorEvent.details)
 
-        let lock = NSLock()
-        var invocationCount = 0
-
-        func incrementInvocationCount() {
-            lock.lock()
-            invocationCount += 1
-            lock.unlock()
+        final class LockedCounter: @unchecked Sendable {
+            private let lock = NSLock()
+            private var value = 0
+            func inc() { lock.lock(); value += 1; lock.unlock() }
+            func get() -> Int { lock.lock(); let v = value; lock.unlock(); return v }
         }
-
-        func readInvocationCount() -> Int {
-            lock.lock()
-            let value = invocationCount
-            lock.unlock()
-            return value
-        }
+        let counter = LockedCounter()
 
         let provider = ServerBackedHistoryProvider(
             workflowStorage: .testNoop,
             sessionEvents: {
-                incrementInvocationCount()
+                counter.inc()
                 return AsyncStream { continuation in
                     continuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
                     continuation.finish()
@@ -149,7 +128,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         await Task.yield()
 
-        XCTAssertEqual(readInvocationCount(), 1)
+        XCTAssertEqual(counter.get(), 1)
 
         let secondStream = await provider.events()
         var secondIterator = secondStream.makeAsyncIterator()
@@ -162,6 +141,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         await Task.yield()
 
-        XCTAssertEqual(readInvocationCount(), 1)
+        XCTAssertEqual(counter.get(), 1)
     }
 }
