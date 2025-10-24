@@ -69,12 +69,6 @@ actor ConversationRepo: Sendable {
         }
 
         try modelContext.transaction {
-            let tempId = temp.id
-            let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == tempId })
-            if let record = try modelContext.fetch(tempFetch).first {
-                modelContext.delete(record)
-            }
-
             let durableId = durable.id
             let durableFetch = FetchDescriptor<Conversation>(predicate: #Predicate { $0.id == durableId })
             if let existing = try modelContext.fetch(durableFetch).first {
@@ -85,6 +79,12 @@ actor ConversationRepo: Sendable {
                 existing.isDeleted = durable.isDeleted
             } else {
                 modelContext.insert(durable.toModel())
+            }
+
+            let tempId = temp.id
+            let tempFetch = FetchDescriptor<TempConversation>(predicate: #Predicate { $0.id == tempId })
+            if let record = try modelContext.fetch(tempFetch).first {
+                modelContext.delete(record)
             }
 
             if modelContext.hasChanges {
