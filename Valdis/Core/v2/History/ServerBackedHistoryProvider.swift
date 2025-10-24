@@ -60,21 +60,18 @@ actor ServerBackedHistoryProvider: HistoryProvider {
 extension ServerBackedHistoryProvider {
     fileprivate func startEventsIfNeeded() {
         guard eventTask == nil else { return }
-        let sessionEvents = makeSessionEvents
-        let task = Task<Void, Never> { [weak self] in
-            let stream = sessionEvents()
-            guard let self else { return }
-            await self.consume(stream: stream)
+        eventTask = Task<Void, Never> { [weak self, makeSessionEvents] in
+            let stream = makeSessionEvents()
+            for await sessionEvent in stream {
+                await self?.handle(sessionEvent)
+            }
+            await self?.finish(with: .completed)
         }
-        eventTask = task
     }
 
-    fileprivate func consume(stream: AsyncStream<ServerBackedSessionEvent>) async {
-        for await sessionEvent in stream {
-            let mapped = await map(sessionEvent: sessionEvent)
-            await broadcast(mapped)
-        }
-        finish(with: .completed)
+    fileprivate func handle(_ sessionEvent: ServerBackedSessionEvent) async {
+        let mapped = await map(sessionEvent: sessionEvent)
+        await broadcast(mapped)
     }
 
     fileprivate func broadcast(_ events: [HistorySyncEvent]) async {
@@ -106,6 +103,10 @@ extension ServerBackedHistoryProvider {
     fileprivate func removeSubscriber(id: UUID) async {
         subscribers.removeValue(forKey: id)
         terminationBag.remove(id: id)
+        if subscribers.isEmpty {
+            eventTask?.cancel()
+            eventTask = nil
+        }
     }
 
     fileprivate func finish(with outcome: TerminationOutcome, alreadyDeliveredError: Bool = false) {
