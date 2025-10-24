@@ -120,7 +120,7 @@ final class TempStoragePromotionTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(
             try await client.tempHistory.promoteConversation(temp, durable)
         ) { error in
-            guard case let Storage.TempStorageError.identifierMismatch(expected, actual) = error else {
+            guard case let TempPromotionError.identifierMismatch(expected, actual) = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
             XCTAssertEqual(expected, temp.id)
@@ -193,7 +193,7 @@ final class TempStoragePromotionTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(
             try await client.tempHistory.promoteMessage(temp, durable)
         ) { error in
-            guard case let Storage.TempStorageError.identifierMismatch(expected, actual) = error else {
+            guard case let TempPromotionError.identifierMismatch(expected, actual) = error else {
                 return XCTFail("Unexpected error: \(error)")
             }
             XCTAssertEqual(expected, temp.id)
