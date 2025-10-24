@@ -2,7 +2,13 @@ import Dependencies
 import Foundation
 import Logging
 
-actor HistorySyncStateClient {
+protocol HistorySyncStateClientType: Sendable {
+    func loadCursor(for conversationID: UUID) async -> HistorySyncCursor
+    func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws
+    func removeCursor(for conversationID: UUID) async throws
+}
+
+actor HistorySyncStateClient: HistorySyncStateClientType {
     static let schemaVersion: Int = 1
 
     struct Configuration: Sendable {
@@ -196,19 +202,19 @@ actor HistorySyncStateClient {
 }
 
 private enum HistorySyncStateClientKey: DependencyKey {
-    static let liveValue = HistorySyncStateClient()
-    static let testValue = HistorySyncStateClient(
+    static let liveValue: any HistorySyncStateClientType = HistorySyncStateClient()
+    static let testValue: any HistorySyncStateClientType = HistorySyncStateClient(
         fileManager: .default,
         configuration: HistorySyncStateClient.Configuration(
             baseDirectory: FileManager.default.temporaryDirectory
                 .appendingPathComponent("HistorySyncStateClientTests", isDirectory: true)
         )
     )
-    static let previewValue = HistorySyncStateClient()
+    static let previewValue: any HistorySyncStateClientType = HistorySyncStateClient()
 }
 
 extension DependencyValues {
-    var historySyncStateClient: HistorySyncStateClient {
+    var historySyncStateClient: any HistorySyncStateClientType {
         get { self[HistorySyncStateClientKey.self] }
         set { self[HistorySyncStateClientKey.self] = newValue }
     }
