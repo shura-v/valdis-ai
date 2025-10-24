@@ -26,6 +26,14 @@ We target **Swift 6** across the entire codebase. This unlocks strict `Sendable`
 
 > **P.S.** Swift's type inference for async optionals is fragile. Avoid `onTeardown.map { ... }` or similar helpers when erasing closures; write the closure explicitly so the compiler stays happy.
 
+### Async stream termination bags
+- When an actor fans out the same `AsyncStream` events to multiple consumers, collect each subscriber's continuation in a lock-protected bag that can finish everything on teardown.
+- The bag should live alongside (but outside) the actor so deallocation paths like `deinit` can call into it without violating actor isolation. Mark it `@unchecked Sendable` only after auditing that it never crosses suspension points and protects all shared state with a lock.
+- Ensure every `finish` path drains the bag and respects prior error delivery: yield the failure once, then finish every continuation.
+- Pair each `AsyncStream` continuation's `onTermination` with removal from the bag so cancelled subscribers do not leak.
+
+`ServerBackedHistoryProvider` demonstrates the pattern via a `TerminationBag` helper that stores continuations by `UUID`, clears them under a mutex, and exposes `finishAllCompleted`/`finishAllFailed` helpers for the actor's termination paths.【F:Valdis/Core/v2/History/ServerBackedHistoryProvider.swift†L4-L82】【F:Valdis/Core/v2/History/ServerBackedHistoryProvider.swift†L120-L175】
+
 ### Swift concurrency fix workflow
 - When applying small concurrency fixes, follow the **Swift Concurrency Fixer & Patch Bot** rules:
   1. Make only the smallest necessary edits; no refactors, renames, or new files.
