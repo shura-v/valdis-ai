@@ -54,22 +54,11 @@ struct ValdisApp: App {
             AppSettingsFeature.reset(defaults: defaults)
         }
 
-        let durableSchema = Schema([
+        let schema = Schema([
+            // TODO: later iCloud schema
             Conversation.self,
             Message.self,
-            ProviderInstance.self,
-            RoleSelection.self,
-            LastInstance.self,
-            LastResource.self,
-            InstallableResource.self
-        ])
-        let tempSchema = Schema([
-            TempConversation.self,
-            TempMessage.self
-        ])
-        let unifiedSchema = Schema([
-            Conversation.self,
-            Message.self,
+            // TODO: later local schema
             ProviderInstance.self,
             RoleSelection.self,
             LastInstance.self,
@@ -80,17 +69,7 @@ struct ValdisApp: App {
         ])
 
         do {
-            let container = try ModelContainer(
-                for: unifiedSchema,
-                configurations: [
-                    ModelConfiguration(.default, schema: durableSchema),
-                    ModelConfiguration(
-                        .named(StorageConfigurationName.tempLocal),
-                        schema: tempSchema,
-                        cloudKitDatabase: nil
-                    )
-                ]
-            )
+            let container = try ModelContainer(for: schema)
             self.modelContainer = container
 
             if CommandLine.arguments.contains("--reset-data") {
