@@ -2,7 +2,6 @@ import XCTest
 import SwiftData
 @testable import Valdis
 
-@discardableResult
 func XCTAssertThrowsErrorAsync<T>(
     _ expression: @autoclosure () async throws -> T,
     _ message: @autoclosure () -> String = "",
