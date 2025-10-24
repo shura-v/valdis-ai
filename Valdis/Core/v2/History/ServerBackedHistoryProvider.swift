@@ -27,7 +27,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     }
 
     deinit {
-        terminationBag.finishAllCompleted()
+        finish(with: .completed)
     }
 
     func hydrate(since cursor: HistorySyncCursor) async throws -> [HistorySyncEvent] {
@@ -63,8 +63,7 @@ extension ServerBackedHistoryProvider {
         let sessionEvents = makeSessionEvents
         let task = Task<Void, Never> { [weak self] in
             let stream = sessionEvents()
-            guard let self else { return }
-            await self.consume(stream: stream)
+            await self?.consume(stream: stream)
         }
         eventTask = task
     }
@@ -83,7 +82,7 @@ extension ServerBackedHistoryProvider {
 
         for event in events {
             if case .failure(let error) = event {
-                finish(with: .failed(error))
+                finish(with: .failed(error), alreadyDeliveredError: false)
                 return
             }
 
