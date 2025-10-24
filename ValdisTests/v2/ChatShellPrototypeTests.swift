@@ -167,9 +167,9 @@ final class ChatShellPrototypeTests: XCTestCase {
             state.isHistoryStreaming = false
         }
 
-        await store.receive(.historyStreamCompleted) { state in
-            state.isHistoryStreaming = false
-        }
+        await store.receive(.historyStreamCompleted)
+
+        XCTAssertFalse(store.state.isHistoryStreaming)
 
         let ignoredConversation = ConversationSnapshot(
             id: UUID(),
