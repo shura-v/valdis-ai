@@ -3,7 +3,7 @@ import Foundation
 import Logging
 
 actor HistorySyncStateClient {
-    nonisolated(unsafe) static let schemaVersion: Int = 1
+    static let schemaVersion: Int = 1
 
     struct Configuration: Sendable {
         var baseDirectory: URL?
