@@ -69,28 +69,36 @@ struct ChatShellPrototype {
                 effects.append(
                     .run { [conversationID] send in
                         let cursor = await historySyncStateClient.loadCursor(for: conversationID)
+                        guard Task.isCancelled == false else { return }
                         await send(.historyCursorLoaded(cursor))
 
                         let provider: any HistoryProvider
                         do {
                             provider = try await historyProviderFactory.make(conversationID, descriptor)
+                            guard Task.isCancelled == false else { return }
                         } catch {
+                            guard Task.isCancelled == false else { return }
                             await send(.historyHydrateResponse(.failure(error)))
                             return
                         }
 
                         do {
                             let events = try await provider.hydrate(since: cursor)
+                            guard Task.isCancelled == false else { return }
                             await send(.historyHydrateResponse(.success(events)))
                         } catch {
+                            guard Task.isCancelled == false else { return }
                             await send(.historyHydrateResponse(.failure(error)))
                             return
                         }
 
                         let stream = await provider.events()
+                        guard Task.isCancelled == false else { return }
                         for await event in stream {
+                            guard Task.isCancelled == false else { return }
                             await send(.historyEvent(event))
                         }
+                        guard Task.isCancelled == false else { return }
                         await send(.historyStreamCompleted)
                     }
                     .cancellable(id: CancelID.history(conversationID), cancelInFlight: true)
