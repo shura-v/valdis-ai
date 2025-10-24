@@ -148,6 +148,14 @@ struct ChatShellPrototype {
                 }
 
             case let .historyEvent(event):
+                if state.isHistoryStreaming == false {
+                    switch event {
+                    case .failure, .completed:
+                        break
+                    case .mutation, .cursorAdvanced:
+                        return .none
+                    }
+                }
                 return processHistoryEvents([event], state: &state)
 
             case .historyStreamCompleted:
@@ -167,6 +175,10 @@ private extension ChatShellPrototype {
 
         var filteredEvents: [HistorySyncEvent] = []
         var greatestCursor = state.historyCursor
+        let historySyncStateClient = historySyncStateClient
+        let conversationID = state.conversationID
+        var effects: [Effect<Action>] = []
+        var lastCursor: HistorySyncCursor?
 
         for event in events {
             switch event {
@@ -174,48 +186,53 @@ private extension ChatShellPrototype {
                 if greatestCursor.isLexicographicallyBefore(cursor) {
                     greatestCursor = cursor
                     filteredEvents.append(.cursorAdvanced(cursor))
+                    state.historyCursor = cursor
+                    lastCursor = cursor
                 }
-            default:
+
+            case let .failure(error):
+                let wasStreaming = state.isHistoryStreaming
+                if wasStreaming == false, state.historyError != nil {
+                    continue
+                }
+
+                filteredEvents.append(.failure(error))
+                state.historyError = error
+                state.isHistoryStreaming = false
+
+                if let conversationID, wasStreaming {
+                    effects.append(.cancel(id: CancelID.history(conversationID)))
+                    effects.append(
+                        .run { send in
+                            await send(.historyStreamCompleted)
+                        }
+                    )
+                }
+
+            case .completed:
+                guard state.isHistoryStreaming else { continue }
+
+                filteredEvents.append(.completed)
+                state.isHistoryStreaming = false
+
+            case .mutation:
+                guard state.isHistoryStreaming else { continue }
+
                 filteredEvents.append(event)
             }
         }
 
-        guard filteredEvents.isEmpty == false else { return .none }
+        guard filteredEvents.isEmpty == false else {
+            if effects.isEmpty {
+                return .none
+            }
+            return .merge(effects)
+        }
 
         state.historyEvents.append(contentsOf: filteredEvents)
         state.historyProjection.apply(filteredEvents)
 
-        let historySyncStateClient = historySyncStateClient
-        let conversationID = state.conversationID
-        var effects: [Effect<Action>] = []
-
-        var lastCursor: HistorySyncCursor?
-
-        for event in filteredEvents {
-            switch event {
-            case let .cursorAdvanced(cursor):
-                state.historyCursor = cursor
-                lastCursor = cursor
-
-            case let .failure(error):
-                state.historyError = error
-                state.isHistoryStreaming = false
-                if let conversationID {
-                    effects.append(.cancel(id: CancelID.history(conversationID)))
-                }
-
-            case .completed:
-                state.isHistoryStreaming = false
-
-            case .mutation:
-                break
-            }
-        }
-
-        if
-            let conversationID,
-            let cursor = lastCursor
-        {
+        if let conversationID, let cursor = lastCursor {
             effects.append(
                 .run { _ in
                     try await historySyncStateClient.saveCursor(cursor, for: conversationID)
