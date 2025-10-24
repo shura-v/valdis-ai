@@ -44,6 +44,7 @@ struct ChatShellPrototype {
 
     private enum CancelID: Hashable {
         case history(UUID)
+        case historyPersistence(UUID)
     }
 
     var body: some ReducerOf<Self> {
@@ -54,6 +55,7 @@ struct ChatShellPrototype {
 
                 if let previous = state.conversationID {
                     effects.append(.cancel(id: CancelID.history(previous)))
+                    effects.append(.cancel(id: CancelID.historyPersistence(previous)))
                 }
 
                 state.conversationID = conversationID
@@ -118,7 +120,10 @@ struct ChatShellPrototype {
                 state.isHistoryAttached = false
                 state.isHistoryStreaming = false
 
-                return .cancel(id: CancelID.history(conversationID))
+                return .merge([
+                    .cancel(id: CancelID.history(conversationID)),
+                    .cancel(id: CancelID.historyPersistence(conversationID))
+                ])
 
             case let .historyCursorLoaded(cursor):
                 state.historyCursor = cursor
@@ -194,7 +199,7 @@ private extension ChatShellPrototype {
                 .run { _ in
                     try await historySyncStateClient.saveCursor(cursor, for: conversationID)
                 }
-                .cancellable(id: CancelID.history(conversationID), cancelInFlight: true)
+                .cancellable(id: CancelID.historyPersistence(conversationID), cancelInFlight: true)
             )
         }
 
