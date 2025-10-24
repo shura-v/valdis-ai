@@ -401,11 +401,30 @@
      durable write.
 
 5. **Cover transport nuances**
-   - Pass `(sinceTimestamp, lastMessageID)` pairs to websocket handshakes and
-     server-backed REST requests. Ollama / client-owned REST integrations skip
-     hydration entirely.
-   - Deduplicate inbound history by `(updatedAt, id)` before writing; local-only
-     providers echo existing data without moving the cursor.
+   - **Cursor propagation**
+     - WebSocket handshakes include the persisted `(sinceTimestamp,
+       lastMessageID)` pair so reconnects resume from the precise
+       `(updatedAt, id)` tuple captured in
+       [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md). REST
+       transports owned by the server pass the same tuple as query parameters or
+       request headers. Ollama / other client-owned REST integrations do not
+       hydrate from the server, so they omit the cursor entirely and rely on
+       local storage.
+   - **Deduplication + ordering**
+     - Before writing inbound history, providers compare payloads against the
+       `(updatedAt, id)` cursor and drop anything that is older or equal so
+       duplicate deliveries stay idempotent. Successful inserts advance the
+       cursor using the lexicographically greatest pair from the batch to match
+       the sync plan’s ordering guarantees.
+   - **Transport-specific behaviour**
+     - WebSocket transports replay the hydration batch immediately after
+       `attach` using the cursor-aware handshake, then stream live events without
+       re-sending the cursor until the next reconnect.
+     - Server-backed REST fetches include the cursor on every request so stateless
+       polling keeps the same resume semantics as the WebSocket path.
+     - Local-only providers skip remote hydration entirely but still emit
+       `HistorySyncEvent` values so reducers can promote temps and maintain
+       consistent ordering without moving the remote cursor.
 
 6. **Testability**
    When writing tests, refer to [`docs/tests.md`](docs)
