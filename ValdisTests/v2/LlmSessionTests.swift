@@ -87,20 +87,20 @@ final class LlmSessionTests: XCTestCase {
     }
 }
 
-private final class TestLlmCapability: LlmCapability {
-    private let stream: AsyncStream<LlmSessionEvent>
-    nonisolated(unsafe) private let continuation: AsyncStream<LlmSessionEvent>.Continuation
-
+private actor TestLlmCapability: LlmCapability {
+    nonisolated let stream: AsyncStream<LlmSessionEvent>
+    let continuation: AsyncStream<LlmSessionEvent>.Continuation
+    
     private var storedListModelRequests: [LlmModelListRequest] = []
     private var storedInferenceRequests: [LlmInferenceRequest] = []
     private var storedCancellationRequests: [LlmResponseCancellation] = []
-    private let facet: LlmConversationsFacet?
+    nonisolated let facet: LlmConversationsFacet?
 
     init(conversationsFacet: LlmConversationsFacet? = nil) {
         let pair = AsyncStream<LlmSessionEvent>.makeStream(bufferingPolicy: .unbounded)
-        stream = pair.stream
-        continuation = pair.continuation
-        facet = conversationsFacet
+        self.stream = pair.stream
+        self.continuation = pair.continuation
+        self.facet = conversationsFacet
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
@@ -118,23 +118,10 @@ private final class TestLlmCapability: LlmCapability {
         storedCancellationRequests.append(cancellation)
     }
 
-    func events() -> AsyncStream<LlmSessionEvent> {
-        stream
-    }
-
-    func send(_ event: LlmSessionEvent) {
-        continuation.yield(event)
-    }
-
-    nonisolated var listModelRequests: [LlmModelListRequest] {
-        get async { storedListModelRequests }
-    }
-
-    nonisolated var inferenceRequests: [LlmInferenceRequest] {
-        get async { storedInferenceRequests }
-    }
-
-    nonisolated var cancellationRequests: [LlmResponseCancellation] {
-        get async { storedCancellationRequests }
-    }
+    nonisolated func events() -> AsyncStream<LlmSessionEvent> { stream }
+    func send(_ event: LlmSessionEvent) { continuation.yield(event) }
+    
+    var listModelRequests: [LlmModelListRequest] { get async { storedListModelRequests } }
+    var inferenceRequests: [LlmInferenceRequest] { get async { storedInferenceRequests } }
+    var cancellationRequests: [LlmResponseCancellation] { get async { storedCancellationRequests } }
 }

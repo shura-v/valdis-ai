@@ -24,6 +24,12 @@ extension ChatClockClient {
 }
 
 extension ChatClockClient {
+    static let testValue = Self(
+        sleep: { _ in }
+    )
+}
+
+extension ChatClockClient {
     static func live(clock: ContinuousClock = ContinuousClock()) -> Self {
         Self(
             sleep: { duration in try await clock.sleep(for: duration) }
@@ -33,6 +39,7 @@ extension ChatClockClient {
 
 private enum ChatClockClientKey: DependencyKey {
     static let liveValue = ChatClockClient.unimplemented
+    static let testValue = ChatClockClient.testValue
 }
 
 extension DependencyValues {

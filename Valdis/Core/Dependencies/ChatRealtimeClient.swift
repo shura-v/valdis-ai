@@ -60,6 +60,32 @@ extension ChatRealtimeClient {
 }
 
 extension ChatRealtimeClient {
+    static let testValue = Self(
+        connectionState: { .disconnected },
+        connect: { _ in },
+        disconnect: {},
+        send: { _ in },
+        events: {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
+        opened: {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
+        closed: {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
+        waitUntilConnected: { _ in false },
+        emitWithAck: { request, _, _, _ in request }
+    )
+}
+
+extension ChatRealtimeClient {
     static func live(agent: some RealtimeAgentProtocol) -> Self {
         Self(
             connectionState: { agent.connectionState },
@@ -84,6 +110,7 @@ extension ChatRealtimeClient {
 
 private enum ChatRealtimeClientKey: DependencyKey {
     static let liveValue = ChatRealtimeClient.unimplemented
+    static let testValue = ChatRealtimeClient.testValue
 }
 
 extension DependencyValues {

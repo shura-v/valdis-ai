@@ -25,7 +25,8 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
         )
 
         let snapshot = await repo.snapshot(id: identifier)
-        XCTAssertEqual(snapshot?.authKind, .none)
+        XCTAssertNotNil(snapshot)
+        XCTAssertEqual(snapshot!.authKind, .none)
     }
 
     func testRepositoryCreateRespectsExplicitAuthKind() async throws {

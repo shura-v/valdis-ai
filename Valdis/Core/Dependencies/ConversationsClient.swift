@@ -108,8 +108,27 @@ extension ConversationsClient {
     }
 }
 
+extension ConversationsClient {
+    static let testValue = Self(
+        importConversation: { _ in },
+        importConversations: { _ in },
+        create: { _, _, _ in UUID() },
+        createWithId: { _, _, _, _ in },
+        upsert: { _ in },
+        rename: { _, _ in nil },
+        delete: { _ in nil },
+        markActivity: { _, _ in },
+        updateState: { _, _ in },
+        setDeletionState: { _, _ in },
+        deletionState: { _ in nil },
+        snapshot: { _ in nil },
+        listOrderedByActivity: { [] }
+    )
+}
+
 private enum ConversationsClientKey: DependencyKey {
     static let liveValue = ConversationsClient.unimplemented
+    static let testValue = ConversationsClient.testValue
 }
 
 extension DependencyValues {
