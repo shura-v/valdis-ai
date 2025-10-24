@@ -132,7 +132,27 @@ actor HistorySyncStateClient {
             cachedState = decoded
             return decoded
         } catch {
-            logger.error("Failed to decode history sync state", metadata: ["error": "\(error)"])
+            logger.error(
+                "Failed to decode history sync state",
+                metadata: ["error": .string(String(describing: error))]
+            )
+            let timestamp = Int(Date().timeIntervalSince1970)
+            let backupURL = directoryURL.appendingPathComponent(
+                "state.\(timestamp).corrupted.json",
+                isDirectory: false
+            )
+            do {
+                if fileManager.fileExists(atPath: fileURL.path) {
+                    _ = try? fileManager.removeItem(at: backupURL)
+                    try fileManager.moveItem(at: fileURL, to: backupURL)
+                }
+            } catch let moveError {
+                logger.warning(
+                    "Failed to quarantine corrupted state; removing original",
+                    metadata: ["error": .string(String(describing: moveError))]
+                )
+                _ = try? fileManager.removeItem(at: fileURL)
+            }
             let fallback = FilePayload()
             cachedState = fallback
             return fallback
@@ -143,7 +163,10 @@ actor HistorySyncStateClient {
         do {
             try ensureDirectoryExists()
         } catch {
-            logger.error("Failed to create sync directory", metadata: ["error": "\(error)"])
+            logger.error(
+                "Failed to create sync directory",
+                metadata: ["error": .string(String(describing: error))]
+            )
             throw HistorySyncStateClientError.failedToEnsureDirectory(message: String(describing: error))
         }
 
@@ -152,7 +175,10 @@ actor HistorySyncStateClient {
             try data.write(to: fileURL, options: [.atomic])
             cachedState = state
         } catch {
-            logger.error("Failed to write history sync state", metadata: ["error": "\(error)"])
+            logger.error(
+                "Failed to write history sync state",
+                metadata: ["error": .string(String(describing: error))]
+            )
             throw HistorySyncStateClientError.failedToWriteState(message: String(describing: error))
         }
     }
