@@ -1,6 +1,6 @@
 1) Executive summary
 
-Go-with-risks — тесты подтверждают, что флоу attach → hydrate → stream соблюдает дисциплины Phase 4/4b (гидратация, дедупликация курсоров, промоушен темпов и отмена CancelID) и что проекции остаются стабильными при повторном подключении.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L38-L417】【F:ValdisTests/v2/History/ServerBackedHistoryProviderTests.swift†L147-L281】【F:ValdisTests/TempStoragePromotionTests.swift†L37-L244】 Основной риск перед Phase 5 — отсутствует loopback-guard для выбора истории, поэтому готовность отмечаем с риском.
+Go-with-risks — canonical boot sequence `attach → hydrate → flush → subscribe` соблюдается частично: очередь подтверждает `attach → hydrate → flush`, а история — `attach → hydrate → stream`, покрывая гидратацию, дедупликацию курсоров, промоушен темпов и дисциплину `CancelID.history` при повторном подключении.【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L9-L189】【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L38-L417】【F:ValdisTests/v2/History/ServerBackedHistoryProviderTests.swift†L147-L281】【F:ValdisTests/TempStoragePromotionTests.swift†L37-L244】 Проекции истории остаются стабильными при повторном подключении на зафиксированных данных.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L783-L1036】 Phase 5 добавит интеграционный тест, который свяжет `flush` с `subscribe` и проверит повторное использование `CancelID.history`, а пока основной риск — отсутствует loopback-guard для выбора истории, поэтому фиксируем готовность с риском.
 
 2) Матрица «план → фактические тесты»
 
@@ -27,7 +27,7 @@ Go-with-risks — тесты подтверждают, что флоу attach �
 5) Готовность по подпроектам Фазы 5
 
 • Selection: есть гэп — требуется loopback-guard и сценарии выбора истории.【F:Valdis/Runtime/SelectionBootstrapper.swift†L11-L124】
-• Root: дисциплина attach → hydrate → stream подтверждена историями (`ChatShellPrototypeTests`), а очередь разговоров `LlmSession` выполняет attach → hydrate → flush перед выдачей операций.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L9-L104】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L1-L74】 Комбинированный сценарий `flush → subscribe` остаётся пробелом для Phase 5.
+• Root: каноническая последовательность `attach → hydrate → flush → subscribe` разбита тестами — `LlmSessionServerBackedQueueTests` покрывает `attach → hydrate → flush`, а `ChatShellPrototypeTests` подтверждают `attach → hydrate → stream`; интеграционный тест, который свяжет `flush` с `subscribe`, запланирован на Phase 5.【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L9-L189】【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L9-L417】
 • List: проекции истории отсортированы и детерминированы при промоушенах и повторных attach.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L498-L1036】
 • Conversation: cancel/stream/promote проверены на серверных событиях и дедупликации.【F:ValdisTests/v2/History/ServerBackedHistoryProviderTests.swift†L147-L400】
 
