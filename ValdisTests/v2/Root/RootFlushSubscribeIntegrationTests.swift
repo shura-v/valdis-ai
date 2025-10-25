@@ -172,12 +172,12 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
             ChatShellPrototype()
         } withDependencies: { dependencies in
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
-                try providerPool.next()
+                try await providerPool.next()
             }
             dependencies.historySyncStateClient = historyClient
         }
 
-        facet.resetForNextFlush()
+        await facet.resetForNextFlush()
         let firstFlush = try await session.performServerBackedLifecycle(
             attach: {
                 await timeline.append("attach(h)")
@@ -219,7 +219,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         }
 
         await session.enqueueConversationOperation(.edit(id: conversationID, title: "Rename"))
-        facet.resetForNextFlush()
+        await facet.resetForNextFlush()
         let secondFlush = try await session.performServerBackedLifecycle(
             attach: {
                 await timeline.append("attach(h)")
@@ -404,7 +404,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
     func testFlushFailureSkipsSubscribeAndLogsWarning() async throws {
         let timeline = TimelineRecorder()
         let facet = ControlledConversationsFacet(timeline: timeline)
-        facet.setResults([.failure(RootTestError.flushFailed)])
+        await facet.setResults([.failure(RootTestError.flushFailed)])
         let recorder = LogRecorder()
         let logger = Logger(label: "Sessions.Queue.RootTests") { _ in
             TestLogHandler(recorder: recorder)
@@ -472,7 +472,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
     func testReattachAfterFailureRecoversAndSubscribes() async throws {
         let timeline = TimelineRecorder()
         let facet = ControlledConversationsFacet(timeline: timeline)
-        facet.setResults([.failure(RootTestError.flushFailed)])
+        await facet.setResults([.failure(RootTestError.flushFailed)])
         let capability = IntegrationTestLlmCapability(conversationsFacet: facet)
         let descriptor = ProviderDescriptor(
             id: UUID(),
@@ -529,7 +529,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         XCTAssertEqual(firstResult, .some(.stalled))
 
         await session.enqueueConversationOperation(.edit(id: conversationID, title: "Retry"))
-        facet.resetForNextFlush()
+        await facet.resetForNextFlush()
         let secondResult = try await session.performServerBackedLifecycle(
             attach: {
                 await timeline.append("attach(h)")
