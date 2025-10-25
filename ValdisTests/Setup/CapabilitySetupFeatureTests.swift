@@ -17,7 +17,12 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             )
         ]
 
-        let store = TestStore(initialState: CapabilitySetupFeature.State(capability: .llm)) {
+        let store = TestStore(
+            initialState: CapabilitySetupFeature.State(
+                capability: .llm,
+                lastHydration: .apple(UUID())
+            )
+        ) {
             CapabilitySetupFeature()
         }
 
