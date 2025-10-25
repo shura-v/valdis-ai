@@ -565,7 +565,7 @@ phases.
 
 ## Phase 5 acceptance checklist
 
-- [ ] Selection flow uses only `v2` clients, powers Settings via reuse, and
+- [x] Selection flow uses only `v2` clients, powers Settings via reuse, and
       drops legacy services.
 - [ ] Root reducer creates/destroys sessions through `SessionRegistry` and
       honours `attach → hydrate → flush → subscribe` with `CancelID.history`,
