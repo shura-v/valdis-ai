@@ -1,6 +1,5 @@
 @testable import Valdis
 import Foundation
-import SwiftData
 import XCTest
 
 final class SelectionBootstrapperTests: XCTestCase {
@@ -71,13 +70,7 @@ private extension SelectionBootstrapperTests {
         connectionType: ConnectionType,
         baseURL: String
     ) async throws -> (Storage, SelectionBootstrapper) {
-        let schema = Schema([
-            ProviderInstance.self,
-            RoleSelection.self
-        ])
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(for: schema, configurations: configuration)
-        let storage = Storage(container: container)
+        let storage = try Storage.makeInMemoryTestStorage()
 
         let llmId = await storage.providerInstances.create(
             capability: .llm,
