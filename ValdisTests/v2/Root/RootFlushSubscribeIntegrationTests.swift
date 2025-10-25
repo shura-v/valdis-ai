@@ -493,7 +493,10 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
             .create(id: conversationID, title: "Conversation")
         )
 
-        let initialCursor = HistorySyncCursor()
+        let initialCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 1_900_000_000),
+            lastMessageID: UUID()
+        )
         let hydrateCursor = HistorySyncCursor(
             lastUpdatedAt: Date(timeIntervalSince1970: 1_900_000_100),
             lastMessageID: UUID()
