@@ -188,6 +188,9 @@ struct ValdisApp: App {
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(selection: selection)
                 $0.chatWorkflow = .live(manager: workflowManager)
+                $0.historyProviderFactory = HistoryProviderFactory { _, _ in
+                    LocalHistoryProvider(workflowStorage: workflowStorageClient)
+                }
             }
             _chatRootStore = StateObject(wrappedValue: chatRootStore)
 
