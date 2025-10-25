@@ -614,12 +614,12 @@ private actor ControlledConversationsFacet: LlmConversationsFacet {
         hasLoggedFlush = false
     }
 
-    func blockFlush() {
-        gate.block()
+    func blockFlush() async {
+        await gate.block()
     }
 
-    func allowFlush() {
-        gate.allow()
+    func allowFlush() async {
+        await gate.allow()
     }
 
     func setResults(_ results: [Result<Void, Error>]) {
