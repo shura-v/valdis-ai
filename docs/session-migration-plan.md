@@ -386,6 +386,8 @@
    - Expose load/save APIs so reducers can read the cursor before attach and
      advance it only after confirmed server updates.
 
+   - When the active LLM or history provider changes, wipe `sync/state.json` and trigger a fresh conversation list + active history sync so reconnects start from a neutral cursor before hydrating again; server-backed history also resynchronises on reconnect and after app activation to keep cursors current.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L20-L197】
+
 3. **Attach before sending commands**
    - Update the `ChatShell` prototype to read the cursor, call
      `HistoryProvider.hydrate(since:)`, and subscribe with `CancelID.history`
@@ -502,8 +504,8 @@ phases.
 
 - Connect `RootFeature` to `SessionRegistry` so attach/detach flows run entirely
   through the `v2` factories.
-- Enforce the canonical boot sequence `attach → hydrate → flush → subscribe` and
-  cover it with tests that assert `CancelID.history` usage.
+- Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`). Phase 5 связывает flush и subscribe интеграционным тестом и подтверждает повторное использование `CancelID.history`.
+- Шаг `reconcile(up)` между `hydrate` и `flush`, поднимающий локальные create/edit/delete перед подпиской, вынесен в Phase 6 (см. ниже). Phase 5 фиксирует существующую дисциплину без upstream sync.
 - Checkpoint: Root no longer calls legacy services; cancelling the Root scope
   tears down registry subscriptions cleanly.
 
@@ -556,7 +558,8 @@ phases.
 - [ ] Selection flow uses only `v2` clients, powers Settings via reuse, and
       drops legacy services.
 - [ ] Root reducer creates/destroys sessions through `SessionRegistry` and
-      honours `attach → hydrate → flush → subscribe` with `CancelID.history`.
+      honours `attach → hydrate → flush → subscribe` with `CancelID.history`,
+      добавляя покрытие, которое связывает flush очереди и подписку истории.
 - [ ] List feature reads merged history projections, preserves `(createdAt, id)`
       ordering, dedupes by `(updatedAt, id)`, and relies on `WorkflowStorageClient`
       as the single writer.
@@ -601,3 +604,36 @@ phases.
   stream.
 - Loopback guard: loopback `baseURL` forces `.local` history; tests cover the
   guard and prove server-backed history is disabled in that scenario.
+
+## Phase 6 — Bidirectional history reconcile
+
+Phase 6 extends the Root bootstrapping flow with upstream reconciliation so
+local drafts reach the server before history subscriptions resume. The detailed
+checklist lives in [`docs/tasks/v2-phase6.md`](tasks/v2-phase6.md).
+
+### Scope
+
+- Build on the Phase 5 boot sequence. The canonical order becomes
+  `attach → hydrate → reconcile(up) → flush → subscribe` for both the conversation
+  queue and history subscription.
+- Keep Selection/List/Conversation reducers unchanged aside from the new
+  reconcile triggers; UI remains untouched.
+
+### Goals
+
+- Diff local conversations/messages against server snapshots and enqueue
+  `create*`/`edit*`/`delete*` operations with client IDs before subscribing to
+  history events.
+- Maintain `no pre-hydrate writes`: storage mutations occur only after hydrate
+  completes and reconciliation determines the delta.
+- Preserve single-stream discipline by reusing `CancelID.history` across
+  triggers and finishing prior subscriptions before the new one starts.
+
+### Acceptance
+
+- Root integration tests confirm the full sequence, warn-only logging on flush
+  failures, and recovery after retries.
+- Diff helpers remain idempotent; repeated triggers do not recreate server
+  records or duplicate UI entries.
+- Subscribers never see history events before flush completes, even when flush
+  is delayed or fails.

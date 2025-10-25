@@ -6,6 +6,7 @@ protocol HistorySyncStateClientType: Sendable {
     func loadCursor(for conversationID: UUID) async -> HistorySyncCursor
     func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws
     func removeCursor(for conversationID: UUID) async throws
+    func resetState() async throws
 }
 
 actor HistorySyncStateClient: HistorySyncStateClientType {
@@ -22,6 +23,7 @@ actor HistorySyncStateClient: HistorySyncStateClientType {
     enum HistorySyncStateClientError: Error, Sendable {
         case failedToEnsureDirectory(message: String)
         case failedToWriteState(message: String)
+        case failedToResetState(message: String)
     }
 
     private struct FilePayload: Codable, Equatable, Sendable {
@@ -119,6 +121,24 @@ actor HistorySyncStateClient: HistorySyncStateClientType {
         state.version = Self.schemaVersion
         state.sync.conversations.removeValue(forKey: self.key(for: conversationID))
         try persist(state: state)
+    }
+
+    func resetState() async throws {
+        cachedState = nil
+
+        guard fileManager.fileExists(atPath: fileURL.path) else {
+            return
+        }
+
+        do {
+            try fileManager.removeItem(at: fileURL)
+        } catch {
+            logger.error(
+                "Failed to reset history sync state",
+                metadata: ["error": .string(String(describing: error))]
+            )
+            throw HistorySyncStateClientError.failedToResetState(message: String(describing: error))
+        }
     }
 
     private func loadState() -> FilePayload {

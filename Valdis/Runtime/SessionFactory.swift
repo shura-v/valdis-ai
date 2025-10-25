@@ -221,6 +221,15 @@ actor SessionFactory {
                     return nil
                 }
                 return provider
+            case .history:
+                logger.error(
+                    "History capability is not supported via SessionFactory",
+                    metadata: [
+                        "capability": .string(capability.rawValue),
+                        "kind": .string(descriptor.kind.rawValue)
+                    ]
+                )
+                return nil
             }
         } catch {
             logger.error(

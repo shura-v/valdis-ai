@@ -473,6 +473,17 @@ final class RealtimeRoutes: @unchecked Sendable {
                 metadata: ["requestId": .string(req.request_id)]
             )
             try await ws.send(RealtimeEventCodec.encodeString(out))
+        case .history:
+            let out = ProviderProbeResponseEvent(
+                request_id: req.request_id,
+                capability: req.capability,
+                ok: true
+            )
+            logger.debug(
+                "Sending provider probe response",
+                metadata: ["requestId": .string(req.request_id), "capability": .string(req.capability)]
+            )
+            try await ws.send(RealtimeEventCodec.encodeString(out))
         }
     }
 
