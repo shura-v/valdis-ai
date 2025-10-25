@@ -17,7 +17,7 @@ protocol ChatRootActionDispatching: AnyObject {
 @MainActor
 final class SelectionChangeMonitor: ObservableObject {
     private var historyClient: (any HistorySyncStateClientType)?
-    private weak var dispatcher: (any ChatRootActionDispatching)?
+    private var dispatcher: (any ChatRootActionDispatching)?
     private var lastLLMInstanceId: UUID?
     private var lastHistoryMode: HistorySelectionMode?
     private var pendingTask: Task<Void, Never>?
@@ -105,4 +105,14 @@ private extension SelectionChangeMonitor {
 }
 
 @MainActor
-extension Store: ChatRootActionDispatching where State == ChatRootFeature.State, Action == ChatRootFeature.Action {}
+final class ChatRootStoreDispatcher: ChatRootActionDispatching {
+    private weak var store: StoreOf<ChatRootFeature>?
+
+    init(store: StoreOf<ChatRootFeature>) {
+        self.store = store
+    }
+
+    func send(_ action: ChatRootFeature.Action) {
+        store?.send(action)
+    }
+}

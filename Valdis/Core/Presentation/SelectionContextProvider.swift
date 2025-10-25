@@ -90,7 +90,7 @@ struct SelectionContextProvider<Content: View>: View {
     private func sync() {
         selectionMonitor.configure(
             historyClient: historySyncStateClient,
-            dispatcher: chatRootStore
+            dispatcher: ChatRootStoreDispatcher(store: chatRootStore)
         )
 
         store.llm = llmSel.first.flatMap { rs in
