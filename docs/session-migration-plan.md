@@ -487,6 +487,11 @@ phases.
   `SetupHealthCheck`, all powered by `v2` clients (`ChatSelectionClient`,
   `ModelProvisioningRouter`). UI wrappers differ, but the reducer logic stays
   identical.
+- `InitialSetupFeature` / `CapabilitySetupFeature` already target the new
+  abstractions (`ModelProvisioningRouter`, shared `SelectionContext`) thanks to
+  the Phase 4 foundation. Phase 5 confirms the wiring and surfaces provisioning
+  errors, but wholesale reducer rewrites wait for the later Settings/List
+  follow-ups.
 - Model lists and progress events come exclusively from
   `ModelProvisioningRouter` and `ProvisionEvent`/`InstallableResource`; the
   history provider never influences model choices.
