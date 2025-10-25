@@ -112,6 +112,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         await store.receive(.validateSelection)
 
+        await store.receive(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+
         await store.receive(
             .runtimeEvent(
                 .sttSelectionValidated(
@@ -125,8 +127,6 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             state.isSelectionValid = true
             state.statusText = "Idle"
         }
-
-        await store.receive(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
         await store.finish()
 
         let writes = await selectionRecorder.snapshot()
