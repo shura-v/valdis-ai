@@ -42,10 +42,13 @@ final class ChatListFeatureTests: XCTestCase {
         await store.send(.onAppear)
 
         await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: false)) { state in
-            XCTAssertEqual(state.pendingRequestId, expectedRequestId)
             state.pendingRequestId = expectedRequestId
             state.status = .loading
             state.hasLoadedConversationList = false
+        }
+
+        await store.withState { state in
+            XCTAssertEqual(state.pendingRequestId, expectedRequestId)
         }
 
         await listContinuation.resume(returning: snapshots)
@@ -96,10 +99,13 @@ final class ChatListFeatureTests: XCTestCase {
         await store.send(.onAppear)
 
         await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: false)) { state in
-            XCTAssertEqual(state.pendingRequestId, expectedRequestId)
             state.pendingRequestId = expectedRequestId
             state.status = .loading
             state.hasLoadedConversationList = false
+        }
+
+        await store.withState { state in
+            XCTAssertEqual(state.pendingRequestId, expectedRequestId)
         }
 
         await listContinuation.resume(throwing: TestError())
