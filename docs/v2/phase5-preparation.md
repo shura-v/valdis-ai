@@ -24,6 +24,7 @@ Go-with-risks — canonical boot sequence `attach → hydrate → flush → subs
 4) Риски для Фазы 5 и митигации
 
 • Риск: интеграционный тест, связывающий `flush → subscribe` и повторное использование `CancelID.history`, ещё не реализован. → План: написать при старте Phase 5. → Срок: Фаза 5, неделя 1. → Ответственный: команда Root/History.
+• Снят: риск loopback guard для history. Митигация: SelectionBootstrapper принудительно ставит `.local` на macOS и проверяет loopback на iOS, что покрыто тестами `SelectionBootstrapperTests`.
 
 5) Готовность по подпроектам Фазы 5
 
