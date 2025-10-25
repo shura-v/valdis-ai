@@ -357,6 +357,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
             )
         }
 
+        await Task.yield()
         let interimSteps = await timeline.value()
         XCTAssertEqual(interimSteps, ["attach(h)", "hydrate(h)"])
 
