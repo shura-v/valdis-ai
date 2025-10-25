@@ -85,25 +85,26 @@ extension ConversationsClient {
 }
 
 extension ConversationsClient {
-    static func live(repo: ConversationRepo) -> Self {
-        Self(
-            importConversation: { dto in try await repo.importConversation(dto) },
-            importConversations: { dtos in try await repo.importConversations(dtos) },
+    static func live(workflowStorage: WorkflowStorageClient) -> Self {
+        let client = workflowStorage.conversations
+        return Self(
+            importConversation: { dto in try await client.importConversation(dto) },
+            importConversations: { dtos in try await client.importConversations(dtos) },
             create: { title, createdAt, state in
-                try await repo.create(title: title, createdAt: createdAt, state: state)
+                try await client.create(title, createdAt, state)
             },
             createWithId: { id, title, createdAt, state in
-                try await repo.create(id: id, title: title, createdAt: createdAt, state: state)
+                try await client.createWithId(id, title, createdAt, state)
             },
-            upsert: { conversation in try await repo.upsert(conversation.toSnapshot()) },
-            rename: { id, title in try await repo.rename(id, title: title) },
-            delete: { id in try await repo.delete(id) },
-            markActivity: { id, date in try await repo.markActivity(conversationId: id, at: date) },
-            updateState: { id, state in try await repo.updateState(conversationId: id, state: state) },
-            setDeletionState: { isDeleted, ids in try await repo.setDeletionState(isDeleted, for: ids) },
-            deletionState: { id in try await repo.deletionState(for: id) },
-            snapshot: { id in try await repo.snapshot(id) },
-            listOrderedByActivity: { try await repo.listOrderedByActivity() }
+            upsert: { conversation in try await client.upsert(conversation.toSnapshot()) },
+            rename: { id, title in try await client.rename(id, title) },
+            delete: { id in try await client.delete(id) },
+            markActivity: { id, date in try await client.markActivity(id, date) },
+            updateState: { id, state in try await client.updateState(id, state) },
+            setDeletionState: { isDeleted, ids in try await client.setDeletionState(isDeleted, ids) },
+            deletionState: { id in try await client.deletionState(id) },
+            snapshot: { id in try await client.snapshot(id) },
+            listOrderedByActivity: { try await client.listOrderedByActivity() }
         )
     }
 }
