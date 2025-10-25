@@ -3,6 +3,7 @@ import ComposableArchitecture
 import XCTest
 
 final class CapabilitySetupFeatureTests: XCTestCase {
+    @MainActor
     func testTaskLoadsProviderSnapshotsAndHydrates() async throws {
         let snapshots = [
             ProviderSnapshot(
@@ -57,6 +58,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testSelectProviderUpdatesSelectionAndInvokesStorage() async throws {
         let providerID = UUID()
         let snapshot = ProviderSnapshot(

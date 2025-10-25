@@ -3,6 +3,7 @@ import ComposableArchitecture
 import XCTest
 
 final class InitialSetupFeatureTests: XCTestCase {
+    @MainActor
     func testNextAdvancesWhenCurrentStepValid() async {
         var state = InitialSetupFeature.State(isLocalRealtimeServerEnabled: true)
         let firstStep = state.steps[state.safeIndex]
@@ -18,6 +19,7 @@ final class InitialSetupFeatureTests: XCTestCase {
         XCTAssertEqual(store.state.navDirection, .forward)
     }
 
+    @MainActor
     func testNextDoesNotAdvanceWhenInvalid() async {
         var state = InitialSetupFeature.State(isLocalRealtimeServerEnabled: true)
         let firstStep = state.steps[state.safeIndex]
@@ -32,6 +34,7 @@ final class InitialSetupFeatureTests: XCTestCase {
         XCTAssertEqual(store.state.currentIndex, previousIndex)
     }
 
+    @MainActor
     func testPreviousMovesBackward() async {
         var state = InitialSetupFeature.State(isLocalRealtimeServerEnabled: true)
         if state.steps.count > 1 {
