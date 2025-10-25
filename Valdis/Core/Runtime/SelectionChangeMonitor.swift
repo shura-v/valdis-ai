@@ -104,4 +104,5 @@ private extension SelectionChangeMonitor {
     }
 }
 
+@MainActor
 extension Store: ChatRootActionDispatching where State == ChatRootFeature.State, Action == ChatRootFeature.Action {}
