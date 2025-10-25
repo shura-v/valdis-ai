@@ -168,6 +168,17 @@ public extension TempConversationSnapshot {
             state: state
         )
     }
+
+    func toConversationSnapshot(isDeleted: Bool = false) -> ConversationSnapshot {
+        ConversationSnapshot(
+            id: id,
+            title: title,
+            createdAt: createdAt,
+            lastActivityAt: lastActivityAt,
+            state: state,
+            isDeleted: isDeleted
+        )
+    }
 }
 
 public extension TempMessage {

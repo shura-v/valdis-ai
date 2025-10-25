@@ -36,6 +36,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             CapabilitySetupFeature()
         }
 
+        store.dependencies.uuid = .init { UUID() }
         store.dependencies.workflowStorage = WorkflowStorageClient(
             selections: WorkflowSelectionClient(apply: { _ in }),
             providerInstances: WorkflowProviderInstancesClient(
@@ -48,6 +49,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
                 kind: { _ in nil }
             ),
             installables: .unimplemented,
+            conversations: .unimplemented,
             tempHistory: .unimplemented
         )
 
@@ -100,6 +102,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             CapabilitySetupFeature()
         }
 
+        store.dependencies.uuid = .init { UUID() }
         store.dependencies.workflowStorage = storage.client()
 
         await store.send(.selectProvider(providerID)) { state in
@@ -149,6 +152,7 @@ private final class WorkflowStorageSpy: @unchecked Sendable {
                 kind: { _ in nil }
             ),
             installables: .unimplemented,
+            conversations: .unimplemented,
             tempHistory: .unimplemented
         )
     }

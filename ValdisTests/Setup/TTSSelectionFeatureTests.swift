@@ -52,6 +52,7 @@ final class TTSSelectionFeatureTests: XCTestCase {
             }),
             providerInstances: .unimplemented,
             installables: .unimplemented,
+            conversations: .unimplemented,
             tempHistory: .unimplemented
         )
         store.dependencies.appleTTSVoices = AppleTTSVoicesClient(

@@ -13,6 +13,7 @@ struct WorkflowStorageClient: Sendable {
     var selections: WorkflowSelectionClient
     var providerInstances: WorkflowProviderInstancesClient
     var installables: WorkflowInstallablesClient
+    var conversations: WorkflowConversationsClient
     var tempHistory: WorkflowTempHistoryClient
 }
 
@@ -67,6 +68,22 @@ struct WorkflowTempHistoryClient: Sendable {
     var deleteMessage: @Sendable (UUID) async throws -> Void
 }
 
+struct WorkflowConversationsClient: Sendable {
+    var importConversation: @Sendable (ConversationDTO) async throws -> Void
+    var importConversations: @Sendable ([ConversationDTO]) async throws -> Void
+    var create: @Sendable (String?, Date, ConversationState) async throws -> UUID
+    var createWithId: @Sendable (UUID, String?, Date, ConversationState) async throws -> Void
+    var upsert: @Sendable (ConversationSnapshot) async throws -> Void
+    var rename: @Sendable (UUID, String?) async throws -> ConversationSnapshot?
+    var delete: @Sendable (UUID) async throws -> ConversationSnapshot?
+    var markActivity: @Sendable (UUID, Date) async throws -> Void
+    var updateState: @Sendable (UUID, ConversationState) async throws -> Void
+    var setDeletionState: @Sendable (Bool, [UUID]) async throws -> Void
+    var deletionState: @Sendable (UUID) async throws -> Bool?
+    var snapshot: @Sendable (UUID) async throws -> ConversationSnapshot?
+    var listOrderedByActivity: @Sendable () async throws -> [ConversationSnapshot]
+}
+
 struct WorkflowInstallableEdit: Equatable, Sendable {
     var capability: Capability
     var kind: ProviderKind
@@ -86,6 +103,7 @@ extension WorkflowStorageClient {
             selections: .live(storage: storage),
             providerInstances: .live(storage: storage),
             installables: .live(storage: storage),
+            conversations: .live(storage: storage),
             tempHistory: .live(storage: storage)
         )
     }
@@ -198,12 +216,101 @@ private extension WorkflowTempHistoryClient {
     }
 }
 
+private extension WorkflowConversationsClient {
+    static func live(storage: Storage) -> Self {
+        Self(
+            importConversation: { dto in try await storage.conversations.importConversation(dto) },
+            importConversations: { dtos in try await storage.conversations.importConversations(dtos) },
+            create: { title, createdAt, state in
+                try await storage.conversations.create(title: title, createdAt: createdAt, state: state)
+            },
+            createWithId: { id, title, createdAt, state in
+                try await storage.conversations.create(id: id, title: title, createdAt: createdAt, state: state)
+            },
+            upsert: { snapshot in try await storage.conversations.upsert(snapshot) },
+            rename: { id, title in try await storage.conversations.rename(id, title: title) },
+            delete: { id in try await storage.conversations.delete(id) },
+            markActivity: { id, date in try await storage.conversations.markActivity(conversationId: id, at: date) },
+            updateState: { id, state in try await storage.conversations.updateState(conversationId: id, state: state) },
+            setDeletionState: { isDeleted, ids in try await storage.conversations.setDeletionState(isDeleted, for: ids) },
+            deletionState: { id in try await storage.conversations.deletionState(for: id) },
+            snapshot: { id in try await storage.conversations.snapshot(id) },
+            listOrderedByActivity: {
+                let durable = try await storage.conversations.listOrderedByActivity()
+                let temps = try await storage.tempConversations.listOrderedByActivity()
+                return Self.mergeConversations(durable: durable, temps: temps)
+            }
+        )
+    }
+
+    static func mergeConversations(
+        durable: [ConversationSnapshot],
+        temps: [TempConversationSnapshot]
+    ) -> [ConversationSnapshot] {
+        var merged: [UUID: ConversationSnapshot] = [:]
+        merged.reserveCapacity(durable.count + temps.count)
+
+        func merge(_ snapshot: ConversationSnapshot) {
+            guard let existing = merged[snapshot.id] else {
+                merged[snapshot.id] = snapshot
+                return
+            }
+
+            if snapshot.lastActivityAt > existing.lastActivityAt {
+                merged[snapshot.id] = snapshot
+                return
+            }
+
+            if snapshot.lastActivityAt < existing.lastActivityAt {
+                return
+            }
+
+            if snapshot.createdAt > existing.createdAt {
+                merged[snapshot.id] = snapshot
+                return
+            }
+
+            if snapshot.createdAt < existing.createdAt {
+                return
+            }
+
+            if existing.isDeleted, snapshot.isDeleted == false {
+                merged[snapshot.id] = snapshot
+            }
+        }
+
+        for snapshot in durable {
+            merge(snapshot)
+        }
+
+        for temp in temps {
+            merge(temp.toConversationSnapshot())
+        }
+
+        var combined = Array(merged.values)
+        combined.sort { lhs, rhs in
+            if lhs.lastActivityAt != rhs.lastActivityAt {
+                return lhs.lastActivityAt > rhs.lastActivityAt
+            }
+
+            if lhs.createdAt != rhs.createdAt {
+                return lhs.createdAt > rhs.createdAt
+            }
+
+            return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
+        }
+
+        return combined
+    }
+}
+
 extension WorkflowStorageClient {
     static var unimplemented: Self {
         Self(
             selections: .unimplemented,
             providerInstances: .unimplemented,
             installables: .unimplemented,
+            conversations: .unimplemented,
             tempHistory: .unimplemented
         )
     }
@@ -265,6 +372,44 @@ extension WorkflowTempHistoryClient {
             promoteMessage: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.promoteMessage"),
             deleteConversation: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.deleteConversation"),
             deleteMessage: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.deleteMessage")
+        )
+    }
+}
+
+extension WorkflowConversationsClient {
+    static var unimplemented: Self {
+        Self(
+            importConversation: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.importConversation"),
+            importConversations: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.importConversations"),
+            create: { _, _, _ in
+                XCTFail("WorkflowConversationsClient.create is unimplemented")
+                return UUID()
+            },
+            createWithId: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.createWithId"),
+            upsert: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.upsert"),
+            rename: { _, _ in
+                XCTFail("WorkflowConversationsClient.rename is unimplemented")
+                return nil
+            },
+            delete: { _ in
+                XCTFail("WorkflowConversationsClient.delete is unimplemented")
+                return nil
+            },
+            markActivity: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.markActivity"),
+            updateState: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.updateState"),
+            setDeletionState: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.setDeletionState"),
+            deletionState: { _ in
+                XCTFail("WorkflowConversationsClient.deletionState is unimplemented")
+                return nil
+            },
+            snapshot: { _ in
+                XCTFail("WorkflowConversationsClient.snapshot is unimplemented")
+                return nil
+            },
+            listOrderedByActivity: {
+                XCTFail("WorkflowConversationsClient.listOrderedByActivity is unimplemented")
+                return []
+            }
         )
     }
 }

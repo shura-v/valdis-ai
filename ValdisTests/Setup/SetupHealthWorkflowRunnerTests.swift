@@ -124,6 +124,7 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
                     return sttFileURL
                 }
             ),
+            conversations: .unimplemented,
             tempHistory: WorkflowTempHistoryClient(
                 createConversation: { _ in },
                 createMessage: { _ in },
@@ -269,6 +270,7 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
                 delete: { _ in false },
                 localURL: { _, _, _ in nil }
             ),
+            conversations: .unimplemented,
             tempHistory: WorkflowTempHistoryClient(
                 createConversation: { _ in },
                 createMessage: { _ in },

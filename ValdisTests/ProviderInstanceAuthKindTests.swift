@@ -1,5 +1,4 @@
 @testable import Valdis
-import SwiftData
 import XCTest
 
 final class ProviderInstanceAuthKindTests: XCTestCase {
@@ -14,8 +13,8 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
     }
 
     func testRepositoryCreateDefaultsToNone() async throws {
-        let container = try makeContainer()
-        let repo = ProviderInstanceRepo(modelContainer: container)
+        let storage = try Storage.makeInMemoryTestStorage()
+        let repo = ProviderInstanceRepo(modelContainer: storage.modelContainer)
 
         let identifier = await repo.create(
             capability: .llm,
@@ -30,8 +29,8 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
     }
 
     func testRepositoryCreateRespectsExplicitAuthKind() async throws {
-        let container = try makeContainer()
-        let repo = ProviderInstanceRepo(modelContainer: container)
+        let storage = try Storage.makeInMemoryTestStorage()
+        let repo = ProviderInstanceRepo(modelContainer: storage.modelContainer)
 
         let identifier = await repo.create(
             capability: .llm,
@@ -43,15 +42,5 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
 
         let snapshot = await repo.snapshot(id: identifier)
         XCTAssertEqual(snapshot?.authKind, .bearer)
-    }
-}
-
-private extension ProviderInstanceAuthKindTests {
-    func makeContainer() throws -> ModelContainer {
-        let schema = Schema([
-            ProviderInstance.self
-        ])
-        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
-        return try ModelContainer(for: schema, configurations: configuration)
     }
 }
