@@ -28,4 +28,15 @@ actor TempConversationRepo {
             }
         }
     }
+
+    func listOrderedByActivity() async throws -> [TempConversationSnapshot] {
+        let fetch = FetchDescriptor<TempConversation>(
+            sortBy: [
+                SortDescriptor(\TempConversation.lastActivityAt, order: .reverse),
+                SortDescriptor(\TempConversation.createdAt, order: .reverse),
+                SortDescriptor(\TempConversation.id, order: .forward)
+            ]
+        )
+        return try modelContext.fetch(fetch).map { $0.toSnapshot() }
+    }
 }

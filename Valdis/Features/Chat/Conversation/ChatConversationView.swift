@@ -58,6 +58,8 @@ struct ChatConversationView: View {
                 .font(.system(size: 15))
             }
         }
+        .appConversationMaxWidth()
+        .appConversationPaddingHorizontal()
     }
 
     private var conversations: some View {
@@ -79,8 +81,6 @@ struct ChatConversationView: View {
             )
             .animation(.easeInOut(duration: 0.3), value: conversationState)
         }
-        .appConversationMaxWidth()
-        .appConversationPaddingHorizontal()
         .onAppear {
             Task {
                 proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)

@@ -19,19 +19,7 @@ func XCTAssertThrowsErrorAsync<T>(
 
 final class TempStoragePromotionTests: XCTestCase {
     private func makeStorage() throws -> Storage {
-        let schema = Schema([
-            Conversation.self,
-            Message.self,
-            ProviderInstance.self,
-            RoleSelection.self,
-            LastInstance.self,
-            LastResource.self,
-            InstallableResource.self,
-            TempConversation.self,
-            TempMessage.self
-        ])
-        let container = try ModelContainer(for: schema)
-        return Storage(container: container)
+        try Storage.makeInMemoryTestStorage()
     }
 
     func testPromoteConversationPreservesIdentifier() async throws {

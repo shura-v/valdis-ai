@@ -132,3 +132,6 @@ We are standardizing on [The Composable Architecture (TCA)](https://github.com/p
 - **Bridge settings through the store.** Views should observe `StoreOf<AppSettingsFeature>` directly, deriving bindings from state and sending actions for every mutation. Persisted values flow through the feature’s `DefaultsClient` dependency, keeping `UserDefaults` IO out of SwiftUI and preventing property-wrapper feedback loops. 【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L220】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L1-L120】【F:Valdis/Core/Dependencies/DefaultsClient.swift†L1-L116】
 
 Document any additional migration findings here so we can prevent regressions in future TCA work.
+
+### Test dependency overrides
+- `UUIDGenerator` is wired with a deterministic `TestDependencyKey` default that always returns `00000000-0000-0000-0000-000000000001`. Override `dependencies.uuid` in tests that care about specific identifiers, but the shared default keeps host-app bootstrapping from touching the live implementation during test execution.

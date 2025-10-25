@@ -1,5 +1,17 @@
+import Dependencies
 import Foundation
+import SwiftData
 @testable import Valdis
+
+extension UUIDGenerator: TestDependencyKey {
+    public static let testValue = UUIDGenerator {
+        UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    }
+
+    public static let previewValue = UUIDGenerator {
+        UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    }
+}
 
 actor CallCounter {
     private var value = 0
@@ -37,6 +49,21 @@ extension WorkflowStorageClient {
                 delete: { _ in false },
                 localURL: { _, _, _ in nil }
             ),
+            conversations: .init(
+                importConversation: { _ in },
+                importConversations: { _ in },
+                create: { _, _, _ in UUID() },
+                createWithId: { _, _, _, _ in },
+                upsert: { _ in },
+                rename: { _, _ in nil },
+                delete: { _ in nil },
+                markActivity: { _, _ in },
+                updateState: { _, _ in },
+                setDeletionState: { _, _ in },
+                deletionState: { _ in nil },
+                snapshot: { _ in nil },
+                listOrderedByActivity: { [] }
+            ),
             tempHistory: .init(
                 createConversation: { _ async throws in },
                 createMessage: { _ async throws in },
@@ -46,5 +73,30 @@ extension WorkflowStorageClient {
                 deleteMessage: { _ async throws in }
             )
         )
+    }
+}
+
+extension Storage {
+    /// Builds an in-memory SwiftData container configured with every workflow storage model.
+    ///
+    /// Tests can call this helper to ensure each run starts from a clean persistence layer.
+    static func makeInMemoryTestStorage() throws -> Storage {
+        let schema: Schema = Schema([
+            Conversation.self,
+            Message.self,
+            ProviderInstance.self,
+            RoleSelection.self,
+            LastInstance.self,
+            LastResource.self,
+            InstallableResource.self,
+            TempConversation.self,
+            TempMessage.self
+        ])
+        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [configuration]
+        )
+        return Storage(container: container)
     }
 }

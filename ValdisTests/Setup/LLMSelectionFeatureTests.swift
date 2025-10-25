@@ -123,6 +123,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             }),
             providerInstances: .unimplemented,
             installables: .unimplemented,
+            conversations: .unimplemented,
             tempHistory: .unimplemented
         )
         store.dependencies.workflowSessions = WorkflowSessionsClient(
