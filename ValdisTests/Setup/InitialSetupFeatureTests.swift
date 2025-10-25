@@ -31,10 +31,10 @@ final class InitialSetupFeatureTests: XCTestCase {
         }
 
         let previousIndex = store.state.currentIndex
-        await store.send(.goNext) { state in
-            state.currentIndex = previousIndex
-            state.navDirection = .forward
-        }
+        let previousDirection = store.state.navDirection
+        await store.send(.goNext)
+        XCTAssertEqual(store.state.currentIndex, previousIndex)
+        XCTAssertEqual(store.state.navDirection, previousDirection)
     }
 
     @MainActor
