@@ -45,7 +45,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         await store.send(.task(payload)) { state in
             state.currentProviderId = nil
             state.selectedProviderId = nil
-            state.lastHydration = .none
+            state.lastHydration = .some(.none)
         }
 
         await store.receive(.hydrate(.none)) { state in
