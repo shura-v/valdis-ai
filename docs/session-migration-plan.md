@@ -458,44 +458,146 @@ When writing tests, refer to [`docs/tests.md`](docs).
    * Ensure reducer observes **a single terminal `.error` then `finish()`** on fatal failure; subsequent events are ignored.
    * Cancellation via `CancelID.history` **finishes the stream**; re-attach starts a fresh stream without leaking the old one.
 
-## Phase 5 — Feature migration (deferred)
+## Phase 5 — Feature migration (Selection → Root → List → Conversation)
 
-1. Wire new dependency clients (`llm`, `stt`, `tts`) to resolve sessions through
-   the registry while keeping existing reducers untouched.
-2. Provide feature-specific facades that map `LlmSessionEvent` streams to
-   reducer actions. Only after the new sessions are feature-complete do we
-   retire the legacy runtime-backed clients.
+Phase 5 migrates the production features to the `v2` session stack without
+touching SwiftUI components. We reshape dependencies, storage access, and
+`ViewState` while preserving the rendered UI. The detailed marching order lives
+in [`docs/tasks/v2-phase5.md`](tasks/v2-phase5.md); the highlights below mirror
+that document so Phase 5 stays aligned with the plan executed in previous
+phases.
 
-3. **Testability**
-   When writing tests, refer to [`docs/tests.md`](docs)
-   - **LLMSelectionFeatureTests**: registry resolution for providers, default model persistence, bearer/none auth handling, and disabled actions when provider/facet is unsupported.
-   - **TTSSelectionFeatureTests**: voice selection persisted in `RoleSelection.paramsJSON`, availability toggled by Apple TTS voice health checks, and no-voice fallback messaging.
-   - **WhisperSelectionFeatureTests**: WhisperKit/on-device model selection, download button flow with progress, health-check gating, and "no network when onDevice" assertions.
-   - ChatRootFeatureTests
-   - ChatListFeatureTests
-   - ChatConversationFeatureTests
+### Scope and constraints
 
-4. **Documentation**
-   - Reflect on all phases and confirm migration completed, update acceptance checklist below
-   - Update `docs/architecture.md` to reflect new reality.
+- Work inside existing reducers, clients, and dependency wiring. `ViewState` can
+  expand to surface new loading/progress state, but SwiftUI components and copy
+  remain unchanged.
+- Phase 5 builds on the storage alignment and history sync delivered in Phase 4;
+  no feature should regress to legacy storage paths or reintroduce manual
+  history configuration.
+- Every step should avoid backtracking: finish Selection before promoting Root,
+  then List, then Conversation, with a continuous inference flow spanning all
+  subphases.
 
-## Acceptance checklist
+### 1. Selection (Onboarding / Settings / SetupHealthCheck)
 
-- [ ] WebSocket prototype streams `ServerBackedSessionEvent` via async sequences.
-- [ ] LLM reducers observe the new event enum without referencing legacy DTOs.
-- [ ] Storage promotions keep temp IDs identical to durable records.
-- [ ] Servers never re-key client identifiers; commands and promotions remain
-      idempotent by identifier.
-- [ ] UI renders messages via `@Query` merge (no arrays cached in TCA stores).
-- [ ] Existing UI continues to compile and run against legacy clients until the
-      migration toggles over to the new stack.
-- [ ] Automated tests cover registry ref-counting, CancelID reuse, facet
-      idempotence, stream termination semantics, and the
-      `.unsupportedCombination` failure path.
-- [ ] Server-driven events echo the original client identifier and repeated
-      deliveries remain safe.
-- [ ] Reconnect pipeline triggers on iOS/macOS wake, active scene, and network
-      satisfaction signals; order stays `attach → hydrate → flush`.
-- [ ] WebSocket heartbeat treats two missed pongs as fatal: disconnect and
-      immediately restart the reconnect pipeline.
+- Reuse a single Selection flow across Onboarding, Settings, and
+  `SetupHealthCheck`, all powered by `v2` clients (`ChatSelectionClient`,
+  `ModelProvisioningRouter`). UI wrappers differ, but the reducer logic stays
+  identical.
+- Model lists and progress events come exclusively from
+  `ModelProvisioningRouter` and `ProvisionEvent`/`InstallableResource`; the
+  history provider never influences model choices.
+- In `SelectionBootstrapper`, set LLM defaults first (model profile and inference
+  parameters), then call `ensureHistorySelection()` and apply the guard
+  `history = (providerKind == .serverBacked && connectionType == .remote &&
+  !isLoopback(baseURL)) ? .serverBacked : .local`. Loopback URLs stay local and
+  the guard is covered by tests.
+- Retire legacy selection services (`RealtimeProviderListService`, etc.);
+  adapters talk only to `v2` clients.
+- Checkpoint: Settings reuses the Selection flow without divergent logic, and
+  Selection never reads/writes history sync cursors (those land in Root/List).
 
+### 2. Root (Session bootstrapping)
+
+- Connect `RootFeature` to `SessionRegistry` so attach/detach flows run entirely
+  through the `v2` factories.
+- Enforce the canonical boot sequence `attach → hydrate → flush → subscribe` and
+  cover it with tests that assert `CancelID.history` usage.
+- Checkpoint: Root no longer calls legacy services; cancelling the Root scope
+  tears down registry subscriptions cleanly.
+
+### 3. List (History surface)
+
+- Migrate list reducers to read merged Temp + Durable projections built in Phase
+  4. Views continue reading from `ViewState`, so changes stay in storage clients
+  and dependencies.
+- Route all storage access through the `v2` `ConversationsClient` and
+  `ChatWorkflowClient`, which in turn rely on `WorkflowStorageClient` as the
+  single writer while preserving `(createdAt, id)` ordering and deduplicating on
+  `(updatedAt, id)`.
+- Checkpoint: list features no longer touch legacy services directly and honour
+  the shared storage/history alignment.
+
+### 4. Conversation (Runtime session)
+
+- Plug the active conversation reducer into `LlmSession` and
+  `ConversationOperationQueue`, consuming `AsyncStream<LlmSessionEvent>` for
+  runtime updates.
+- Perform message promotions inside the Phase 4 transactions and advance history
+  cursors only on confirmed events.
+- Handle error/fallback logic locally inside the Conversation feature. No
+  feature flags: fallbacks are additive adapters only.
+- Checkpoint: the runtime conversation is fully `v2` powered with legacy code
+  limited to local adapters.
+
+### Cross-cutting: Inference flow discipline
+
+- Maintain a single inference flow across all phases: request composition in
+  Selection, session boot and hydration in Root, history projection in List, and
+  event handling/promotion in Conversation.
+- Enforce the event order `message.created → response.created → response.completed | response.failed | response.cancelled`. A new
+  `message.created` immediately cancels the in-flight inference via
+  `CancelID.llmStream(conversationID)`; the old stream emits a single
+  `response.cancelled` followed by `finish()`.
+- Guarantee concurrency hygiene: callbacks annotated `@Sendable`,
+  `AsyncStream(bufferingOldest:)` with explicit termination handling, no
+  non-`Sendable` crossings over `await`, and terminal `.error`/`response.cancelled`
+  each leading to exactly one `finish()`.
+
+### Documentation
+
+- Keep `docs/tasks/v2-phase5.md` as the authoritative checklist and update this
+  plan once subphases complete.
+- Reflect final architecture in `docs/architecture.md` when the migration wraps.
+
+## Phase 5 acceptance checklist
+
+- [ ] Selection flow uses only `v2` clients, powers Settings via reuse, and
+      drops legacy services.
+- [ ] Root reducer creates/destroys sessions through `SessionRegistry` and
+      honours `attach → hydrate → flush → subscribe` with `CancelID.history`.
+- [ ] List feature reads merged history projections, preserves `(createdAt, id)`
+      ordering, dedupes by `(updatedAt, id)`, and relies on `WorkflowStorageClient`
+      as the single writer.
+- [ ] Conversation feature consumes `AsyncStream<LlmSessionEvent>`, performs
+      promotions/history cursor updates per Phase 4, and keeps fallbacks local
+      without feature flags.
+- [ ] Inference flow is documented and integration-tested for event order and
+      cancellation discipline.
+- [ ] Concurrency rules match `docs/codestyle.md`: callbacks `@Sendable`,
+      `AsyncStream(bufferingOldest:)`, no non-`Sendable` values across `await`,
+      terminal `response.cancelled`/`.error` each finish the stream once.
+- [ ] No feature flags introduced for the migration.
+- [ ] Event order verified: `message.created → response.created → response.completed | response.failed | response.cancelled`.
+- [ ] Non-blocking send confirmed: the send button stays enabled and new user
+      messages render immediately.
+- [ ] Single active response guaranteed: a new `message.created` cancels the
+      prior inference via `CancelID.llmStream(conversationID)` and the old stream
+      ends with one `response.cancelled → finish()`.
+- [ ] Storage discipline on cancellation: temporary assistant messages never
+      promote, and cleanup happens transactionally.
+- [ ] Never more than one stream per conversation; actor/session guards enforce
+      single concurrency.
+- [ ] Projections, no cached arrays: features rely on `@Query` merges plus
+      DTO/ViewModel projections rather than storing message arrays in TCA.
+- [ ] DI without new singletons: dependencies arrive via `@Dependency`/DI
+      plumbing only.
+- [ ] No pre-hydrate writes: tests confirm storage stays untouched until hydrate
+      completes.
+
+## Phase 5 test focus
+
+- Rapid-fire sends: three quick sends yield `response.cancelled` for the first
+  two, with a single active stream and no token interleaving.
+- Non-blocking UX: the send control stays active and user messages render
+  instantly even if a prior cancellation is still in flight.
+- Termination semantics: prior streams emit exactly one terminal
+  `response.cancelled` and `finish()`, and `.error` is singular before finish.
+- Promotion/cursor guarantees: cancellations never promote assistant temps, and
+  history cursors advance only on confirmed server events.
+- Sendable/CancelID discipline: callbacks carry `@Sendable`, streams use
+  `bufferingOldest:`, and reusing `CancelID.llmStream` cleanly cancels the prior
+  stream.
+- Loopback guard: loopback `baseURL` forces `.local` history; tests cover the
+  guard and prove server-backed history is disabled in that scenario.
