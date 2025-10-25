@@ -10,10 +10,12 @@ import Logging
 
 actor SelectionBootstrapper {
     private let storage: Storage
+    private let platform: Platform
     private let log = Logger(label: "SelectionBootstrapper")
 
-    init(storage: Storage) {
+    init(storage: Storage, platform: Platform = .current) {
         self.storage = storage
+        self.platform = platform
     }
 
     func bootstrapSelectionsIfNeeded() async {
@@ -21,6 +23,7 @@ actor SelectionBootstrapper {
         await ensureLLMSelection()
         await ensureSTTSelection()
         await ensureTTSSelection()
+        await ensureHistorySelection()
     }
 
     private func ensureLLMSelection() async {
@@ -122,4 +125,97 @@ actor SelectionBootstrapper {
             instanceId: ttsId
         )
     }
+
+    private func ensureHistorySelection() async {
+        guard let llmSelection = await storage.roleSelection.snapshot(capability: .llm) else {
+            log.warning("Skipping history bootstrap: missing LLM selection")
+            return
+        }
+
+        guard let llmProvider = await storage.providerInstances.snapshot(id: llmSelection.instanceId) else {
+            log.warning(
+                "Skipping history bootstrap: missing LLM provider",
+                metadata: ["instanceId": .stringConvertible(llmSelection.instanceId)]
+            )
+            return
+        }
+
+        let desiredMode = desiredHistoryMode(for: llmProvider)
+        let existingRecord = await storage.roleSelection.snapshot(capability: .history)
+        let existingMode = existingRecord.flatMap { record in
+            HistorySelectionParams.from(data: record.paramsJSON)?.mode
+        }
+
+        guard existingMode != desiredMode else {
+            log.debug("History selection already matches desired mode", metadata: ["mode": .string(desiredMode.rawValue)])
+            return
+        }
+
+        log.debug(
+            "Applying history selection",
+            metadata: [
+                "mode": .string(desiredMode.rawValue),
+                "baseURL": .string(llmProvider.baseURL)
+            ]
+        )
+
+        await storage.roleSelection.apply(
+            capability: .history,
+            instanceId: UUID.null,
+            resourceID: desiredMode.rawValue,
+            params: HistorySelectionParams(mode: desiredMode),
+            clearParams: false
+        )
+    }
+
+    private func desiredHistoryMode(for provider: ProviderInstanceSnapshot) -> HistorySelectionMode {
+        switch platform {
+        case .macOS:
+            return .local
+        case .iOS:
+            guard provider.providerKind == .serverBacked,
+                  provider.connectionType == .serverBacked,
+                  isLoopback(baseURL: provider.baseURL) == false else {
+                return .local
+            }
+            return .serverBacked
+        }
+    }
+
+    private func isLoopback(baseURL: String) -> Bool {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false else { return false }
+
+        if let components = URLComponents(string: trimmed), let host = components.host?.lowercased() {
+            return Self.loopbackHosts.contains(host)
+        }
+
+        let lowercased = trimmed.lowercased()
+        return Self.loopbackHosts.contains(lowercased)
+    }
+}
+
+extension SelectionBootstrapper {
+    enum Platform: Sendable {
+        case macOS
+        case iOS
+    }
+}
+
+private extension SelectionBootstrapper.Platform {
+    static var current: Self {
+        #if os(macOS)
+            return .macOS
+        #else
+            return .iOS
+        #endif
+    }
+}
+
+private extension SelectionBootstrapper {
+    static let loopbackHosts: Set<String> = [
+        "localhost",
+        "127.0.0.1",
+        "::1"
+    ]
 }
