@@ -149,6 +149,161 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         await store.finish()
     }
+
+    func testBootstrapUsesOverrideConversationID() async throws {
+        let fallbackConversationID = UUID()
+        let overrideConversationID = UUID()
+        XCTAssertNotEqual(fallbackConversationID, overrideConversationID)
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            connectionType: .serverBacked
+        )
+
+        let historyProvider = RecordingHistoryProvider()
+        let historyClient = StaticHistorySyncStateClient()
+
+        let store = TestStore(initialState: ChatRootFeature.State()) {
+            ChatRootFeature()
+        } withDependencies: { dependencies in
+            dependencies.chatSelection = ChatSelectionClient(
+                llmSelection: { nil },
+                llmProviderDescriptor: { descriptor },
+                historySelection: {
+                    RoleSelectionSnapshot(
+                        instanceId: UUID(),
+                        resourceID: "server",
+                        params: HistorySelectionParams(mode: .serverBacked),
+                        updatedAt: Date()
+                    )
+                }
+            )
+            dependencies.chatSettings = ChatSettingsClient(
+                activeConversationId: { fallbackConversationID },
+                setActiveConversationId: { _ in }
+            )
+            dependencies.sessionRegistry = SessionRegistry()
+            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in
+                TestLlmCapability()
+            }
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
+                historyProvider
+            }
+            dependencies.historySyncStateClient = historyClient
+        }
+
+        await store.send(.session(.conversationChanged(overrideConversationID)))
+
+        await store.receive(.session(.bootstrap(conversationID: overrideConversationID)))
+
+        await store.receive(
+            .session(
+                .attach(
+                    conversationID: overrideConversationID,
+                    descriptor: descriptor,
+                    historyMode: .serverBacked
+                )
+            )
+        ) { state in
+            state.session.activeConversationID = overrideConversationID
+            state.session.activeDescriptor = descriptor
+            state.session.historyMode = .serverBacked
+            state.session.isBootstrapping = true
+            state.session.lifecycleSteps = []
+        }
+
+        await store.receive(.session(.history(.detach)))
+        XCTAssertEqual(store.state.session.shell, ChatShellPrototype.State())
+
+        await store.receive(.session(.lifecycleStep(.attach(overrideConversationID)))) { state in
+            state.session.lifecycleSteps = [.attach(overrideConversationID)]
+        }
+
+        await store.receive(.session(.lifecycleStep(.hydrate(overrideConversationID)))) { state in
+            state.session.lifecycleSteps.append(.hydrate(overrideConversationID))
+        }
+
+        await store.receive(
+            .session(
+                .lifecycleStep(.flush(overrideConversationID, .some(.completed)))
+            )
+        ) { state in
+            state.session.lifecycleSteps.append(.flush(overrideConversationID, .some(.completed)))
+        }
+
+        await store.receive(
+            .session(
+                .lifecycleResponse(
+                    .success(
+                        ChatRootFeature.SessionCoordinator.LifecycleCompletion(
+                            conversationID: overrideConversationID,
+                            descriptor: descriptor,
+                            flushResult: .some(.completed)
+                        )
+                    )
+                )
+            )
+        ) { state in
+            state.session.isBootstrapping = false
+        }
+
+        await store.receive(
+            .session(
+                .history(
+                    .attach(
+                        conversationID: overrideConversationID,
+                        descriptor: descriptor
+                    )
+                )
+            )
+        ) { state in
+            state.session.shell.conversationID = overrideConversationID
+            state.session.shell.historyCursor = HistorySyncCursor()
+            state.session.shell.historyEvents = []
+            state.session.shell.historyError = nil
+            state.session.shell.isHistoryAttached = true
+            state.session.shell.isHistoryStreaming = true
+        }
+
+        await store.receive(
+            .session(
+                .history(
+                    .historyCursorLoaded(HistorySyncCursor())
+                )
+            )
+        )
+
+        await store.receive(
+            .session(
+                .history(
+                    .historyHydrateResponse(.success([]))
+                )
+            )
+        )
+
+        await store.receive(
+            .session(
+                .history(.historyStreamCompleted)
+            )
+        ) { state in
+            state.session.shell.isHistoryStreaming = false
+        }
+
+        let didSubscribe = await historyProvider.didSubscribe()
+        XCTAssertTrue(didSubscribe)
+        XCTAssertEqual(
+            store.state.session.lifecycleSteps,
+            [
+                .attach(overrideConversationID),
+                .hydrate(overrideConversationID),
+                .flush(overrideConversationID, .some(.completed))
+            ]
+        )
+        XCTAssertNotEqual(store.state.session.activeConversationID, fallbackConversationID)
+
+        await store.finish()
+    }
 }
 
 private struct TestLlmCapability: LlmCapability {
