@@ -30,6 +30,7 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
+        store.dependencies.chatRealtime.connectionState = { .disconnected }
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
                 Task<Void, Never> { @Sendable () async -> Void in
@@ -45,6 +46,8 @@ final class ChatListFeatureTests: XCTestCase {
             state.pendingRequestId = expectedRequestId
             state.status = .loading
             state.hasLoadedConversationList = false
+            state.shouldRequestOnConnect = true
+            state.isAgentConnected = false
         }
 
         XCTAssertEqual(store.state.pendingRequestId, expectedRequestId)
@@ -73,6 +76,8 @@ final class ChatListFeatureTests: XCTestCase {
             state.hasLoadedConversationList = true
             state.status = .idle
             state.conversations = IdentifiedArray(uniqueElements: expectedSummaries)
+            state.shouldRequestOnConnect = true
+            state.isAgentConnected = false
         }
     }
 
@@ -85,6 +90,7 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
+        store.dependencies.chatRealtime.connectionState = { .disconnected }
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
                 Task<Void, Never> { @Sendable () async -> Void in
@@ -100,6 +106,8 @@ final class ChatListFeatureTests: XCTestCase {
             state.pendingRequestId = expectedRequestId
             state.status = .loading
             state.hasLoadedConversationList = false
+            state.shouldRequestOnConnect = true
+            state.isAgentConnected = false
         }
 
         XCTAssertEqual(store.state.pendingRequestId, expectedRequestId)
@@ -116,7 +124,55 @@ final class ChatListFeatureTests: XCTestCase {
             state.pendingRequestId = nil
             state.hasLoadedConversationList = false
             state.status = .error("Failed to load chats. Please try again.")
+            state.shouldRequestOnConnect = true
+            state.isAgentConnected = false
         }
+    }
+
+    func testLoadConversationsSendsRealtimeRequestWhenConnected() async {
+        let expectedRequestId = UUID(uuidString: "30000000-0000-0000-0000-000000000000")!
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+
+        store.dependencies.chatRealtime.connectionState = { .connected }
+        var capturedEvent: ConversationListRequestEvent?
+        store.dependencies.chatRealtime.send = { event in
+            guard let request = event as? ConversationListRequestEvent else {
+                XCTFail("Unexpected event type: \(event)")
+                return
+            }
+            capturedEvent = request
+        }
+        store.dependencies.conversations.listOrderedByActivity = {
+            []
+        }
+        store.dependencies.uuid = .init { expectedRequestId }
+
+        await store.send(.onAppear)
+
+        await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: true)) { state in
+            state.pendingRequestId = expectedRequestId
+            state.status = .loading
+            state.hasLoadedConversationList = false
+            state.shouldRequestOnConnect = false
+            state.isAgentConnected = true
+        }
+
+        let expectedResponse = ChatListFeature.ConversationListResponse(
+            requestId: expectedRequestId,
+            conversations: []
+        )
+
+        await store.receive(.listResponse(expectedResponse)) { state in
+            state.pendingRequestId = nil
+            state.hasLoadedConversationList = true
+            state.shouldRequestOnConnect = false
+            state.status = .idle
+            state.conversations = []
+        }
+
+        XCTAssertEqual(capturedEvent?.request_id, expectedRequestId)
     }
 }
 
