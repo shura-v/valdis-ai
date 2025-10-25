@@ -179,6 +179,8 @@ extension CapabilitySetupView {
                     resourceValidity: \.isSelectionValid,
                     sync: syncValidity
                 )
+        case .history:
+            EmptyView()
         }
     }
 }
@@ -202,6 +204,8 @@ extension CapabilitySetupView {
             return "Teach it to listen"
         case (.tts, _):
             return "Give it a voice"
+        case (.history, _):
+            return "History source"
         }
     }
 
@@ -224,6 +228,8 @@ extension CapabilitySetupView {
             whisperFooter
         case (.tts, _):
             appleFooter
+        case (.history, _):
+            EmptyView()
         default:
             EmptyView()
         }
@@ -252,6 +258,8 @@ extension CapabilitySetupView {
             default:
                 return ""
             }
+        case .history:
+            return ""
         }
     }
 
@@ -294,6 +302,8 @@ extension CapabilitySetupView {
         case .tts:
             let providerId = await MainActor.run { selection.ttsProvider?.id }
             return .apple(providerId)
+        case .history:
+            return .none
         }
     }
 
@@ -305,6 +315,8 @@ extension CapabilitySetupView {
             return selection.sttProvider?.id
         case .tts:
             return selection.ttsProvider?.id
+        case .history:
+            return nil
         }
     }
 
@@ -398,6 +410,8 @@ extension CapabilitySetupView {
                 return state.stt.isSelectionValid
             case .tts:
                 return state.tts.isSelectionValid
+            case .history:
+                return true
             }
         }
     }
@@ -473,6 +487,9 @@ private struct CapabilitySelectionIdentity: Equatable {
         case .tts:
             providerId = selection.ttsProvider?.id
             updatedAt = selection.ttsProvider?.updatedAt
+        case .history:
+            providerId = selection.history?.instanceId
+            updatedAt = selection.history?.updatedAt
         }
     }
 }

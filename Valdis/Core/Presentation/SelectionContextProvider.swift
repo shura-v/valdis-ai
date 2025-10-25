@@ -12,6 +12,7 @@ import SwiftData
 fileprivate let __llmRaw = Capability.llm.rawValue
 fileprivate let __sttRaw = Capability.stt.rawValue
 fileprivate let __ttsRaw = Capability.tts.rawValue
+fileprivate let __historyRaw = Capability.history.rawValue
 
 struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
@@ -30,6 +31,10 @@ struct SelectionContextProvider<Content: View>: View {
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __ttsRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var ttsSel: [RoleSelection]
+
+    @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __historyRaw },
+           sort: [SortDescriptor(\.updatedAt, order: .reverse)])
+    private var historySel: [RoleSelection]
 
     let content: Content
     private let runInitEnvironment: @Sendable () async -> Void
@@ -61,9 +66,11 @@ struct SelectionContextProvider<Content: View>: View {
         .onChange(of: llmSel.count) { sync() }
         .onChange(of: sttSel.count) { sync() }
         .onChange(of: ttsSel.count) { sync() }
+        .onChange(of: historySel.count) { sync() }
         .onChange(of: llmSel.first?.updatedAt) { sync() }
         .onChange(of: sttSel.first?.updatedAt) { sync() }
         .onChange(of: ttsSel.first?.updatedAt) { sync() }
+        .onChange(of: historySel.first?.updatedAt) { sync() }
     }
 
     @MainActor
@@ -100,6 +107,15 @@ struct SelectionContextProvider<Content: View>: View {
                 updatedAt: rs.updatedAt
             )
         }
+
+        store.history = historySel.first.flatMap { rs in
+            RoleSelectionSnapshot(
+                instanceId: rs.instanceId,
+                resourceID: rs.resourceID,
+                params: HistorySelectionParams.from(data: rs.paramsJSON),
+                updatedAt: rs.updatedAt
+            )
+        }
         
         store.llmProvider = llmSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
@@ -111,10 +127,10 @@ struct SelectionContextProvider<Content: View>: View {
             fetchProvider(rs.instanceId)
         }
     }
-    
+
     @MainActor
     private func fetchProvider(_ id: UUID?) -> ProviderInstance? {
-        guard let id else { return nil }
+        guard let id, id != UUID.null else { return nil }
         var fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         fd.fetchLimit = 1
         return try? modelContext.fetch(fd).first

@@ -9,10 +9,10 @@ import SwiftData
 import Foundation
 
 
-/// RoleSelection — активная конфигурация выбранной роли (LLM/STT/TTS).
+/// RoleSelection — активная конфигурация выбранной роли (LLM/STT/TTS/History).
 /// Зачем нужна:
 /// - единый источник правды для запуска (какой instance + какой ресурс + параметры)
-/// - одна запись на каждую capability (llm, stt, tts)
+/// - одна запись на каждую capability (llm, stt, tts, history)
 /// Поля:
 /// - instanceId — ссылочный идентификатор на ProviderInstance.id (UUID)
 /// - resourceID — стабильный ID ресурса у провайдера (модель/язык TTS), а не локальный путь
