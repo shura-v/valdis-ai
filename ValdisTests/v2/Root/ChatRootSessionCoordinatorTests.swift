@@ -45,7 +45,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             dependencies.historySyncStateClient = historyClient
         }
 
-        await store.send(.session(.bootstrap))
+        await store.send(.session(.bootstrap(conversationID: nil)))
 
         await store.receive(
             .session(
