@@ -14,9 +14,10 @@ final class InitialSetupFeatureTests: XCTestCase {
         }
 
         let expectedIndex = min(state.safeIndex + 1, max(state.steps.count - 1, 0))
-        await store.send(.goNext)
-        XCTAssertEqual(store.state.currentIndex, expectedIndex)
-        XCTAssertEqual(store.state.navDirection, .forward)
+        await store.send(.goNext) { state in
+            state.currentIndex = expectedIndex
+            state.navDirection = .forward
+        }
     }
 
     @MainActor
@@ -30,8 +31,10 @@ final class InitialSetupFeatureTests: XCTestCase {
         }
 
         let previousIndex = store.state.currentIndex
-        await store.send(.goNext)
-        XCTAssertEqual(store.state.currentIndex, previousIndex)
+        await store.send(.goNext) { state in
+            state.currentIndex = previousIndex
+            state.navDirection = .forward
+        }
     }
 
     @MainActor
@@ -46,8 +49,9 @@ final class InitialSetupFeatureTests: XCTestCase {
             InitialSetupFeature()
         }
 
-        await store.send(.goPrevious)
-        XCTAssertEqual(store.state.currentIndex, 0)
-        XCTAssertEqual(store.state.navDirection, .backward)
+        await store.send(.goPrevious) { state in
+            state.currentIndex = 0
+            state.navDirection = .backward
+        }
     }
 }
