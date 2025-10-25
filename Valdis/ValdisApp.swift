@@ -110,11 +110,13 @@ struct ValdisApp: App {
             _selection = StateObject(wrappedValue: selection)
 
             let sessionFactory = SessionFactory(storage: storage)
+            let workflowSessionsClient = WorkflowSessionsClient.live(sessionFactory: sessionFactory)
+            let workflowStorageClient = WorkflowStorageClient.live(storage: storage)
             let healthRunner = SetupHealthWorkflowRunner(
-                storage: storage,
                 settingsStore: appSettingsStore,
                 selection: selection,
-                sessionFactory: sessionFactory
+                workflowSessions: workflowSessionsClient,
+                workflowStorage: workflowStorageClient
             )
             self.setupHealthRunner = healthRunner
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
@@ -190,8 +192,6 @@ struct ValdisApp: App {
             _chatRootStore = StateObject(wrappedValue: chatRootStore)
 
             let selectionBootstrapper = SelectionBootstrapper(storage: storage)
-            let workflowSessionsClient = WorkflowSessionsClient.live(sessionFactory: sessionFactory)
-            let workflowStorageClient = WorkflowStorageClient.live(storage: storage)
             let workflowSecretsClient = WorkflowSecretsClient.live()
             let appleTTSVoicesClient = AppleTTSVoicesClient.live()
             let realtimeServerWorkflowClient = RealtimeServerWorkflowClient.live(runner: serverRunner)
