@@ -28,7 +28,14 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
-        store.dependencies.conversations.listOrderedByActivity = { snapshots }
+        let listContinuation = ContinuationBox<[ConversationSnapshot]>()
+        store.dependencies.conversations.listOrderedByActivity = {
+            try await withCheckedThrowingContinuation { continuation in
+                Task<Void, Never> { @Sendable in
+                    await listContinuation.store(continuation)
+                }
+            }
+        }
         let expectedRequestId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
         store.dependencies.uuid = .init { expectedRequestId }
 
@@ -40,6 +47,8 @@ final class ChatListFeatureTests: XCTestCase {
             state.status = .loading
             state.hasLoadedConversationList = false
         }
+
+        await listContinuation.resume(returning: snapshots)
 
         let expectedResponse = ChatListFeature.ConversationListResponse(
             requestId: expectedRequestId,
@@ -73,7 +82,14 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
-        store.dependencies.conversations.listOrderedByActivity = { throw TestError() }
+        let listContinuation = ContinuationBox<[ConversationSnapshot]>()
+        store.dependencies.conversations.listOrderedByActivity = {
+            try await withCheckedThrowingContinuation { continuation in
+                Task<Void, Never> { @Sendable in
+                    await listContinuation.store(continuation)
+                }
+            }
+        }
         let expectedRequestId = UUID(uuidString: "20000000-0000-0000-0000-000000000000")!
         store.dependencies.uuid = .init { expectedRequestId }
 
@@ -85,6 +101,8 @@ final class ChatListFeatureTests: XCTestCase {
             state.status = .loading
             state.hasLoadedConversationList = false
         }
+
+        await listContinuation.resume(throwing: TestError())
 
         let expectedError = ChatListFeature.ConversationListError(
             requestId: expectedRequestId,
@@ -103,5 +121,25 @@ final class ChatListFeatureTests: XCTestCase {
 private extension ConversationSnapshot {
     func toDTO() -> ConversationDTO {
         ConversationDTO(snapshot: self)
+    }
+}
+
+private actor ContinuationBox<Value: Sendable> {
+    private var continuation: CheckedContinuation<Value, Error>?
+
+    func store(_ continuation: CheckedContinuation<Value, Error>) {
+        self.continuation = continuation
+    }
+
+    func resume(returning value: Value) {
+        guard let continuation else { return }
+        self.continuation = nil
+        continuation.resume(returning: value)
+    }
+
+    func resume(throwing error: Error) {
+        guard let continuation else { return }
+        self.continuation = nil
+        continuation.resume(throwing: error)
     }
 }
