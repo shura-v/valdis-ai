@@ -11,6 +11,8 @@
 
 ## Подфазы
 
+> Тестирование обязательно для всех фич, которые меняются или создаются в рамках фазы: Selection (включая Onboarding/Settings/SetupHealthCheck), Root, List, Conversation. Каждый этап сопровождаем добавлением или обновлением модульных/интеграционных тестов, фиксирующих новые зависимости и сценарии happy-path/ошибок согласно `docs/tests.md`.
+
 ### 1. Selection (Onboarding / Settings / SetupHealthCheck)
 - Перенастроить Selection-флоу на `v2` клиентов (`ChatSelectionClient`, `ModelProvisioningRouter`) и переиспользовать его в трёх местах: экран Onboarding, окно Settings и SetupHealthCheck. Логика одна, отличия только в UI-обёртке.
 - Запросы списка моделей идут только через `ModelProvisioningRouter`, прогресс и загрузки отображаются по `ProvisionEvent`/`InstallableResource`; `ServerBackedHistoryProvider` не участвует в выборе модели и фиксирует лишь источник истории.
@@ -55,6 +57,7 @@
 - Прописать гарантии по конкурентности: все коллбеки `@Sendable`, `AsyncStream` создаётся с `bufferingOldest`, не передавать non-`Sendable` через `await`, терминальные `response.cancelled` и `.error` завершают стрим ровно одним `finish()`.
 
 ## Чек-лист готовности
+- [ ] Для каждой изменённой фичи (Selection, Root, List, Conversation, SetupHealthCheck) обновлены или добавлены тесты, покрывающие happy-path и негативные сценарии на новых зависимостях.
 - [ ] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет legacy сервисы.
 - [ ] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Phase 6.
 - [ ] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `WorkflowStorageClient` остаётся single-writer.
