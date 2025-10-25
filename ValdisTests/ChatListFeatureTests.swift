@@ -47,9 +47,7 @@ final class ChatListFeatureTests: XCTestCase {
             state.hasLoadedConversationList = false
         }
 
-        await store.withState { state in
-            XCTAssertEqual(state.pendingRequestId, expectedRequestId)
-        }
+        XCTAssertEqual(store.state.pendingRequestId, expectedRequestId)
 
         await listContinuation.resume(returning: snapshots)
 
@@ -104,9 +102,7 @@ final class ChatListFeatureTests: XCTestCase {
             state.hasLoadedConversationList = false
         }
 
-        await store.withState { state in
-            XCTAssertEqual(state.pendingRequestId, expectedRequestId)
-        }
+        XCTAssertEqual(store.state.pendingRequestId, expectedRequestId)
 
         await listContinuation.resume(throwing: TestError())
 
