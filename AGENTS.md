@@ -93,8 +93,9 @@ final class GraphRunner {
 - Presentation: use `@Presents` with native SwiftUI (`sheet(item:)`, `alert(_:)`).
 
 **Threading & updates**
-- Send actions on the **main actor**.  
-- Prepare initial view payloads on the main actor before `.task(id:)`.  
+- Send actions on the **main actor**.
+- Do **not** annotate `Store`/`StoreOf` with `@MainActor`; wrap the store in a main-actor adapter when you need that isolation.
+- Prepare initial view payloads on the main actor before `.task(id:)`.
 - Use modern `.onChange(of:_:)` (two-argument) to access the new value directly.  
 - Avoid unnecessary main-actor hops for read-only access.
 
