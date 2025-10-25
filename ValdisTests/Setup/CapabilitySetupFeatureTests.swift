@@ -17,10 +17,20 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             )
         ]
 
+        let initialProviderID = UUID()
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
                 capability: .llm,
-                lastHydration: .apple(UUID())
+                providerKind: .apple,
+                mode: .apple(
+                    AppleProviderSetupFeature.State(
+                        instanceId: initialProviderID,
+                        isValid: true
+                    )
+                ),
+                selectedProviderId: initialProviderID,
+                currentProviderId: initialProviderID,
+                lastHydration: .apple(initialProviderID)
             )
         ) {
             CapabilitySetupFeature()
@@ -47,13 +57,11 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             hydration: .none
         )
 
-        let previousHydration = store.state.lastHydration
-
-        await store.send(.task(payload))
-
-        let updatedHydration = store.state.lastHydration
-        XCTAssertNotEqual(updatedHydration, previousHydration)
-        XCTAssertEqual(updatedHydration, payload.hydration)
+        await store.send(.task(payload)) { state in
+            state.currentProviderId = payload.currentProviderId
+            state.selectedProviderId = payload.currentProviderId
+            state.lastHydration = payload.hydration
+        }
 
         await store.receive(.hydrate(.none)) { state in
             state.providerKind = nil
