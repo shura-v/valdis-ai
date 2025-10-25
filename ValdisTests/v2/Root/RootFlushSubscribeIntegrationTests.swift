@@ -257,7 +257,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         }
 
         let termination = await firstProvider.recordedTermination()
-        XCTAssertEqual(termination, .finished)
+        XCTAssertEqual(termination, .cancelled)
 
         let recordedAfterTermination = store.state.historyEvents
         await firstProvider.emitLive(.cursorAdvanced(firstLiveCursor))
