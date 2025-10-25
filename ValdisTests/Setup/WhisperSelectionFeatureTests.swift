@@ -65,6 +65,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                     return nil
                 }
             ),
+            conversations: .unimplemented,
             tempHistory: .unimplemented
         )
 

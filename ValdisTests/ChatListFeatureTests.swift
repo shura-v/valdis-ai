@@ -41,8 +41,13 @@ final class ChatListFeatureTests: XCTestCase {
             state.hasLoadedConversationList = false
         }
 
+        guard let requestId = capturedRequestId else {
+            XCTFail("Missing pending request identifier")
+            return
+        }
+
         let expectedResponse = ChatListFeature.ConversationListResponse(
-            requestId: try XCTUnwrap(capturedRequestId),
+            requestId: requestId,
             conversations: snapshots.map(ConversationDTO.init)
         )
 
@@ -86,8 +91,13 @@ final class ChatListFeatureTests: XCTestCase {
             state.hasLoadedConversationList = false
         }
 
+        guard let requestId = capturedRequestId else {
+            XCTFail("Missing pending request identifier")
+            return
+        }
+
         let expectedError = ChatListFeature.ConversationListError(
-            requestId: try XCTUnwrap(capturedRequestId),
+            requestId: requestId,
             message: "Failed to load chats. Please try again.",
             type: RealtimeEventType.conversationListRequest.rawValue
         )
