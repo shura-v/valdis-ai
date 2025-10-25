@@ -15,7 +15,14 @@ final class WorkflowConversationsClientTests: XCTestCase {
             TempConversation.self,
             TempMessage.self
         ])
-        let container = try ModelContainer(for: schema)
+        let configuration = ModelConfiguration(
+            schema: schema,
+            isStoredInMemoryOnly: true
+        )
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [configuration]
+        )
         return Storage(container: container)
     }
 
