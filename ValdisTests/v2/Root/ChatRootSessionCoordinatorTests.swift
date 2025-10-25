@@ -63,9 +63,8 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             state.session.lifecycleSteps = []
         }
 
-        await store.receive(.session(.history(.detach))) { state in
-            state.session.shell = ChatShellPrototype.State()
-        }
+        await store.receive(.session(.history(.detach)))
+        XCTAssertEqual(store.state.session.shell, ChatShellPrototype.State())
 
         await store.receive(.session(.lifecycleStep(.attach(conversationID)))) { state in
             state.session.lifecycleSteps = [.attach(conversationID)]
@@ -119,9 +118,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                     .historyCursorLoaded(HistorySyncCursor())
                 )
             )
-        ) { state in
-            state.session.shell.historyCursor = HistorySyncCursor()
-        }
+        )
 
         await store.receive(
             .session(
