@@ -426,7 +426,7 @@
 		BF2079112E2BC46300801105 /* Debug configuration for PBXNativeTarget "Valdis" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconOrb;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconLotus;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Valdis/Valdis.entitlements;
@@ -475,7 +475,7 @@
 		BF2079122E2BC46300801105 /* Release configuration for PBXNativeTarget "Valdis" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconOrb;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconLotus;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Valdis/Valdis.entitlements;
