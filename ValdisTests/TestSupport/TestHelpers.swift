@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 @testable import Valdis
 
 actor CallCounter {
@@ -61,5 +62,33 @@ extension WorkflowStorageClient {
                 deleteMessage: { _ async throws in }
             )
         )
+    }
+}
+
+extension Storage {
+    /// Builds an in-memory SwiftData container configured with every workflow storage model.
+    ///
+    /// Tests can call this helper to ensure each run starts from a clean persistence layer.
+    static func makeInMemoryTestStorage() throws -> Storage {
+        let schema: Schema = Schema([
+            Conversation.self,
+            Message.self,
+            ProviderInstance.self,
+            RoleSelection.self,
+            LastInstance.self,
+            LastResource.self,
+            InstallableResource.self,
+            TempConversation.self,
+            TempMessage.self
+        ])
+        let configuration = ModelConfiguration(
+            schema: schema,
+            isStoredInMemoryOnly: true
+        )
+        let container = try ModelContainer(
+            for: schema,
+            configurations: [configuration]
+        )
+        return Storage(container: container)
     }
 }
