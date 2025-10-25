@@ -183,7 +183,7 @@ struct ValdisApp: App {
             } withDependencies: {
                 $0.chatRealtime = .live(agent: realtimeAgent)
                 $0.chatClock = .live()
-                $0.conversations = .live(repo: storage.conversations)
+                $0.conversations = .live(workflowStorage: workflowStorageClient)
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(selection: selection)
