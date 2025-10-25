@@ -247,29 +247,47 @@ private extension WorkflowConversationsClient {
         durable: [ConversationSnapshot],
         temps: [TempConversationSnapshot]
     ) -> [ConversationSnapshot] {
-        struct OrderingKey: Hashable {
-            var lastActivityAt: Date
-            var id: UUID
-        }
+        var merged: [UUID: ConversationSnapshot] = [:]
+        merged.reserveCapacity(durable.count + temps.count)
 
-        var seen: Set<OrderingKey> = []
-        var combined: [ConversationSnapshot] = []
+        func merge(_ snapshot: ConversationSnapshot) {
+            guard let existing = merged[snapshot.id] else {
+                merged[snapshot.id] = snapshot
+                return
+            }
 
-        func append(_ snapshot: ConversationSnapshot) {
-            let key = OrderingKey(lastActivityAt: snapshot.lastActivityAt, id: snapshot.id)
-            if seen.insert(key).inserted {
-                combined.append(snapshot)
+            if snapshot.lastActivityAt > existing.lastActivityAt {
+                merged[snapshot.id] = snapshot
+                return
+            }
+
+            if snapshot.lastActivityAt < existing.lastActivityAt {
+                return
+            }
+
+            if snapshot.createdAt > existing.createdAt {
+                merged[snapshot.id] = snapshot
+                return
+            }
+
+            if snapshot.createdAt < existing.createdAt {
+                return
+            }
+
+            if existing.isDeleted, snapshot.isDeleted == false {
+                merged[snapshot.id] = snapshot
             }
         }
 
         for snapshot in durable {
-            append(snapshot)
+            merge(snapshot)
         }
 
         for temp in temps {
-            append(temp.toConversationSnapshot())
+            merge(temp.toConversationSnapshot())
         }
 
+        var combined = Array(merged.values)
         combined.sort { lhs, rhs in
             if lhs.lastActivityAt != rhs.lastActivityAt {
                 return lhs.lastActivityAt > rhs.lastActivityAt

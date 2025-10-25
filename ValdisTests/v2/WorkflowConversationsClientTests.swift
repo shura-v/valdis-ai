@@ -64,4 +64,38 @@ final class WorkflowConversationsClientTests: XCTestCase {
         XCTAssertEqual(snapshots.map(\.id), [identifier])
         XCTAssertEqual(snapshots.first?.title, durable.title)
     }
+
+    func testListOrderedByActivityPrefersNewerSnapshotForDuplicateIdentifiers() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let workflowStorage = WorkflowStorageClient.live(storage: storage)
+
+        let identifier = UUID()
+        let durableCreatedAt = Date(timeIntervalSince1970: 1_700_200_000)
+        let durableLastActivity = Date(timeIntervalSince1970: 1_700_200_100)
+        let tempLastActivity = Date(timeIntervalSince1970: 1_700_200_200)
+
+        let durable = ConversationSnapshot(
+            id: identifier,
+            title: "Durable",
+            createdAt: durableCreatedAt,
+            lastActivityAt: durableLastActivity,
+            state: .idle,
+            isDeleted: false
+        )
+        try await storage.conversations.upsert(durable)
+
+        let temp = TempConversationSnapshot(
+            id: identifier,
+            title: "Temp",
+            createdAt: durableCreatedAt,
+            lastActivityAt: tempLastActivity,
+            state: .sending
+        )
+        try await storage.tempConversations.create(temp)
+
+        let snapshots = try await workflowStorage.conversations.listOrderedByActivity()
+        XCTAssertEqual(snapshots.map(\.id), [identifier])
+        XCTAssertEqual(snapshots.first?.title, temp.title)
+        XCTAssertEqual(snapshots.first?.lastActivityAt, tempLastActivity)
+    }
 }
