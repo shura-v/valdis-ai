@@ -14,6 +14,7 @@ struct ChatListFeature {
         var status: Status
         var conversations: IdentifiedArrayOf<ConversationSummary>
         var pendingRequestId: UUID?
+        var shouldRequestOnConnect: Bool
         var hasLoadedConversationList: Bool
         var isAgentConnected: Bool
 
@@ -21,12 +22,14 @@ struct ChatListFeature {
             status: Status = .idle,
             conversations: IdentifiedArrayOf<ConversationSummary> = [],
             pendingRequestId: UUID? = nil,
+            shouldRequestOnConnect: Bool = false,
             hasLoadedConversationList: Bool = false,
             isAgentConnected: Bool = false
         ) {
             self.status = status
             self.conversations = conversations
             self.pendingRequestId = pendingRequestId
+            self.shouldRequestOnConnect = shouldRequestOnConnect
             self.hasLoadedConversationList = hasLoadedConversationList
             self.isAgentConnected = isAgentConnected
         }
@@ -137,13 +140,16 @@ struct ChatListFeature {
 
             case .agent(.didOpen):
                 state.isAgentConnected = true
-                guard state.pendingRequestId == nil, state.hasLoadedConversationList == false else {
+                guard state.pendingRequestId == nil,
+                      (state.shouldRequestOnConnect || state.hasLoadedConversationList == false)
+                else {
                     return .none
                 }
                 return requestConversationList(state: &state, forceLoadingState: false)
 
             case .agent(.didClose):
                 state.isAgentConnected = false
+                state.shouldRequestOnConnect = false
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = false
                 state.status = .idle
@@ -155,6 +161,9 @@ struct ChatListFeature {
                 }
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = true
+                if state.isAgentConnected {
+                    state.shouldRequestOnConnect = false
+                }
                 state.status = .idle
                 let summaries = response.conversations
                     .map(ConversationSummary.init)
@@ -169,6 +178,9 @@ struct ChatListFeature {
                 }
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = false
+                if state.isAgentConnected {
+                    state.shouldRequestOnConnect = false
+                }
                 state.status = .error(error.message)
                 return .cancel(id: CancelID.listRequest)
 
@@ -233,6 +245,7 @@ struct ChatListFeature {
 
             case let ._startListRequest(forceLoadingState, isAgentConnected):
                 state.isAgentConnected = isAgentConnected
+                state.shouldRequestOnConnect = isAgentConnected == false
                 let requestId = uuid()
                 state.pendingRequestId = requestId
                 if forceLoadingState || state.status == .idle {
@@ -240,35 +253,53 @@ struct ChatListFeature {
                 }
                 state.hasLoadedConversationList = false
 
-                let conversations = conversations
-                return .run { send in
-                    do {
-                        let snapshots = try await conversations.listOrderedByActivity()
-                        guard Task.isCancelled == false else { return }
-                        let dtos = snapshots.map(ConversationDTO.init)
-                        await send(
-                            .listResponse(
-                                ConversationListResponse(
-                                    requestId: requestId,
-                                    conversations: dtos
+                var effects: [Effect<Action>] = []
+
+                if isAgentConnected {
+                    effects.append(
+                        .run { _ in
+                            await MainActor.run {
+                                chatRealtime.send(
+                                    ConversationListRequestEvent(request_id: requestId)
                                 )
-                            )
-                        )
-                    } catch {
-                        guard Task.isCancelled == false else { return }
-                        let message = "Failed to load chats. Please try again."
-                        await send(
-                            .listError(
-                                ConversationListError(
-                                    requestId: requestId,
-                                    message: message,
-                                    type: RealtimeEventType.conversationListRequest.rawValue
-                                )
-                            )
-                        )
-                    }
+                            }
+                        }
+                    )
                 }
-                .cancellable(id: CancelID.listRequest, cancelInFlight: true)
+
+                let conversations = conversations
+                effects.append(
+                    .run { send in
+                        do {
+                            let snapshots = try await conversations.listOrderedByActivity()
+                            guard Task.isCancelled == false else { return }
+                            let dtos = snapshots.map(ConversationDTO.init)
+                            await send(
+                                .listResponse(
+                                    ConversationListResponse(
+                                        requestId: requestId,
+                                        conversations: dtos
+                                    )
+                                )
+                            )
+                        } catch {
+                            guard Task.isCancelled == false else { return }
+                            let message = "Failed to load chats. Please try again."
+                            await send(
+                                .listError(
+                                    ConversationListError(
+                                        requestId: requestId,
+                                        message: message,
+                                        type: RealtimeEventType.conversationListRequest.rawValue
+                                    )
+                                )
+                            )
+                        }
+                    }
+                    .cancellable(id: CancelID.listRequest, cancelInFlight: true)
+                )
+
+                return .merge(effects)
             }
         }
     }
@@ -277,12 +308,15 @@ struct ChatListFeature {
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
-        .send(
-            ._startListRequest(
-                forceLoadingState: forceLoadingState,
-                isAgentConnected: state.isAgentConnected
+        .run { send in
+            let connectionState = await MainActor.run { chatRealtime.connectionState() }
+            await send(
+                ._startListRequest(
+                    forceLoadingState: forceLoadingState,
+                    isAgentConnected: connectionState == .connected
+                )
             )
-        )
+        }
     }
 
     private func upsertConversation(
