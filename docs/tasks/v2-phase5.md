@@ -58,7 +58,7 @@
 
 ## Чек-лист готовности
 - [ ] Для каждой изменённой фичи (Selection, Root, List, Conversation, SetupHealthCheck) обновлены или добавлены тесты, покрывающие happy-path и негативные сценарии на новых зависимостях.
-- [ ] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет legacy сервисы.
+- [x] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет legacy сервисы.
 - [ ] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Phase 6.
 - [ ] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `WorkflowStorageClient` остаётся single-writer.
 - [ ] Conversation-фича потребляет `AsyncStream<LlmSessionEvent>`, выполняет промоушены и обновляет курсоры в соответствии с Phase 4/History sync; fallback реализован локальным адаптером без фичфлагов.
