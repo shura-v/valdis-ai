@@ -81,10 +81,7 @@ extension Storage {
             TempConversation.self,
             TempMessage.self
         ])
-        let configuration = ModelConfiguration(
-            schema: schema,
-            isStoredInMemoryOnly: true
-        )
+        let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(
             for: schema,
             configurations: [configuration]
