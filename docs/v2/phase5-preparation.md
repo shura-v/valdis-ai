@@ -2,6 +2,8 @@
 
 Go-with-risks — canonical boot sequence `attach → hydrate → flush → subscribe` соблюдается частично: очередь подтверждает `attach → hydrate → flush`, а история — `attach → hydrate → stream`, покрывая гидратацию, дедупликацию курсоров, промоушен темпов и дисциплину `CancelID.history` при повторном подключении.【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L9-L189】【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L38-L417】【F:ValdisTests/v2/History/ServerBackedHistoryProviderTests.swift†L147-L281】【F:ValdisTests/TempStoragePromotionTests.swift†L37-L244】 Проекции истории остаются стабильными при повторном подключении на зафиксированных данных.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L783-L1036】 SelectionBootstrapper автоматически проставляет history-mode с loopback-guard'ом, прежний риск снят.【F:Valdis/Runtime/SelectionBootstrapper.swift†L11-L142】【F:ValdisTests/SelectionBootstrapperTests.swift†L1-L94】 Двусторонний синк (`reconcile(up)` между `hydrate` и `flush`) признан отдельной задачей Phase 6 и не блокирует старт Phase 5, но остаётся приоритетным фоллоу-апом.【F:docs/tasks/v2-phase6.md†L1-L38】
 
+• Known deferred (Phase 6): upstream reconcile между `hydrate` и `flush` остаётся задачей Фазы 6 (см. `docs/tasks/v2-phase6.md`). Не блокер Фазы 5; текущие инварианты покрыты тестами.
+
 2) Матрица «план → фактические тесты»
 
 | План (docs/tasks/v2-phase4.md) | Тест(ы) | Статус | Действие |
@@ -16,6 +18,10 @@ Go-with-risks — canonical boot sequence `attach → hydrate → flush → subs
 | Loopback guard (history) | SelectionBootstrapperTests.testBootstrapUsesServerBackedHistoryOnIOSForRemoteServer; testBootstrapFallsBackToLocalHistoryOnIOSLoopback【F:ValdisTests/SelectionBootstrapperTests.swift†L21-L66】 | Covered | — |
 | Sendable discipline | Audit: ChatShellPrototype reducer cancels on reuse и не пропускает события после окончания; ServerBackedHistoryProvider — actor, `AsyncStream.bufferingOldest`, @Sendable фабрика событий【F:Valdis/Core/v2/ChatShell/ChatShellPrototype.swift†L48-L200】【F:Valdis/Core/v2/History/ServerBackedHistoryProvider.swift†L3-L140】 | Covered | — |
 
+**Deferred scope (Phase 6)**
+
+• Upstream reconcile & pre-subscribe flush: интеграционный тест и внедрение в Root — deferred, owner: Root/History, ссылка: `docs/tasks/v2-phase6.md`.
+
 3) Найденные разрывы и фиксы
 
 • ☑ Пункт: Loopback guard (history) → Фикс: SelectionBootstrapper вычисляет history-mode по провайдеру LLM и форсирует `.local` для loopback либо не-remote подключений; покрыто SelectionBootstrapperTests для веток `.serverBacked`/`.local`.【F:Valdis/Runtime/SelectionBootstrapper.swift†L11-L142】【F:ValdisTests/SelectionBootstrapperTests.swift†L21-L66】 → Ссылка на коммит/PR: (этот PR)
@@ -24,7 +30,6 @@ Go-with-risks — canonical boot sequence `attach → hydrate → flush → subs
 
 4) Риски для Фазы 5 и митигации
 
-• Риск (Phase 6 scope): отсутствует шаг `reconcile(up)` между `hydrate` и `flush`, локальные изменения не поднимаются до подписки. → План: реализовать reconcile и покрыть интеграционным тестом в Phase 6 (`docs/tasks/v2-phase6.md`). → Срок: Phase 6 kick-off. → Ответственный: команда Root/History.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L35-L143】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L60-L121】【F:docs/tasks/v2-phase6.md†L1-L49】
 • Риск: интеграционный тест, связывающий `flush → subscribe` и повторное использование `CancelID.history`, ещё не реализован. → План: написать при старте Phase 5. → Срок: Фаза 5, неделя 1. → Ответственный: команда Root/History.
 • Снят: риск loopback guard для history. Митигация: SelectionBootstrapper принудительно ставит `.local` на macOS и проверяет loopback на iOS, что покрыто тестами `SelectionBootstrapperTests`.
 
@@ -35,7 +40,15 @@ Go-with-risks — canonical boot sequence `attach → hydrate → flush → subs
 • List: проекции истории отсортированы и детерминированы при промоушенах и повторных attach.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L498-L1036】
 • Conversation: cancel/stream/promote проверены на серверных событиях и дедупликации.【F:ValdisTests/v2/History/ServerBackedHistoryProviderTests.swift†L147-L400】
 
+• Не входит в Phase 5: upstream reconcile; см. Phase 6 entry criteria.
+
 6) Решение
 
 • Итог: Go-with-risks
 • Блокеры (если есть): — (двусторонний синк перенесён в Phase 6).
+
+7) Phase 6 entry criteria
+
+• Внедрён `attach → hydrate → reconcile(up) → flush → subscribe` на Root-уровне.
+• Есть интеграционный тест, связывающий `flush → subscribe` и повторное использование `CancelID.history`.
+• Настроены метрики/логи для наблюдения за `reconcile/flush`.
