@@ -490,11 +490,16 @@ phases.
 - Model lists and progress events come exclusively from
   `ModelProvisioningRouter` and `ProvisionEvent`/`InstallableResource`; the
   history provider never influences model choices.
+- Validation focuses on the handshake between `CapabilitySetupFeature` /
+  `InitialSetupFeature` and `ModelProvisioningRouter`: hydration runs through
+  the router task, selected providers surface via the shared `SelectionContext`,
+  and provisioning errors surface without breaking the existing SwiftUI
+  navigation stack.
 - In `SelectionBootstrapper`, set LLM defaults first (model profile and inference
   parameters), then call `ensureHistorySelection()` and apply the guard
   `history = (providerKind == .serverBacked && connectionType == .remote &&
-  !isLoopback(baseURL)) ? .serverBacked : .local`. Loopback URLs stay local and
-  the guard is covered by tests.
+  !isLoopback(baseURL)) ? .serverBacked : .local`. Loopback URLs stay local; we
+  document the guard now and defer explicit coverage to Phase 7.
 - Retire legacy selection services (`RealtimeProviderListService`, etc.);
   adapters talk only to `v2` clients.
 - Checkpoint: Settings reuses the Selection flow without divergent logic, and
@@ -602,8 +607,9 @@ phases.
 - Sendable/CancelID discipline: callbacks carry `@Sendable`, streams use
   `bufferingOldest:`, and reusing `CancelID.llmStream` cleanly cancels the prior
   stream.
-- Loopback guard: loopback `baseURL` forces `.local` history; tests cover the
-  guard and prove server-backed history is disabled in that scenario.
+- Loopback guard: loopback `baseURL` still forces `.local` history, but coverage
+  moves to Phase 7 because the current product configuration never exposes a
+  loopback override in Phase 5.
 
 ## Phase 6 — Bidirectional history reconcile
 
