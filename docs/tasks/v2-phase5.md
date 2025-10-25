@@ -17,6 +17,19 @@
 - В `SelectionBootstrapper` сначала проставить дефолты для LLM (профиль модели, параметры инференса), затем вызвать `ensureHistorySelection()` и применить правило: `history = (providerKind == .serverBacked && connectionType == .remote && !isLoopback(baseURL)) ? .serverBacked : .local`. Гард исключает loopback из серверного режима и покрывается тестом, Selection во всех точках входа стартует с согласованными настройками без ручного вмешательства.
 - При смене LLM или history провайдера SelectionContext сбрасывает `sync/state.json` и инициирует повторную синхронизацию списка и активного разговора; при серверном провайдере история автоматически повторно синхронизируется при переподключении и после активации приложения.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L20-L197】
 - Закрыть все legacy-зависимости (`RealtimeProviderListService` и т.п.), оставив лишь адаптеры, которые работают поверх `v2`.
+
+#### 1.1 Onboarding (InitialSetup + CapabilitySetupView)
+- Обновить `CapabilitySetupFeature` и вложенные step views так, чтобы они брали данные и прогресс только из `ModelProvisioningRouter`, публикуя единый `SelectionContext` для последующего переиспользования в Settings.
+- Перенести валидации и переходы между шагами на `SelectionContext` и новые provisioning события, убедившись, что completion `InitialSetupFeature` возвращает целостный снапшот выбора.
+
+#### 1.2 Settings (SetupTabsView)
+- Подключить `SetupTabsView` и связанные редьюсеры к тому же `SelectionContext`, что и онбординг, исключив дублирование логики и сохранив различия только в обёртках SwiftUI.
+- Проверить работу на macOS/iOS, чтобы табы корректно получают provisioning прогресс и статус history guard без отдельных сторы.
+
+#### 1.3 SetupHealthCheck
+- Переписать `SetupHealthWorkflowRunner` на `ModelProvisioningRouter` и новые selection клиенты, обеспечив, что health check читает те же снапшоты, что и основное приложение.
+- В тестах зафиксировать последовательность `ProvisionEvent` и корректную синхронизацию с bootstrapper'ом без обращения к legacy `SessionFactory`.
+
 - Чекпойнт: Selection повторно используется в Settings без форков логики; выбор модели и прогрессы в онбординге/настройках/health check опираются только на `v2` клиентов. История синхронизируется позже (Root/List), поэтому Selection не читает и не пишет курсоры.
 
 ### 2. Root (Session bootstrapping)
