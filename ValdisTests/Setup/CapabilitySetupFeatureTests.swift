@@ -47,9 +47,13 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             hydration: .none
         )
 
-        await store.send(.task(payload)) { state in
-            state.lastHydration = payload.hydration
-        }
+        let previousHydration = store.state.lastHydration
+
+        await store.send(.task(payload))
+
+        let updatedHydration = store.state.lastHydration
+        XCTAssertNotEqual(updatedHydration, previousHydration)
+        XCTAssertEqual(updatedHydration, payload.hydration)
 
         await store.receive(.hydrate(.none)) { state in
             state.providerKind = nil
