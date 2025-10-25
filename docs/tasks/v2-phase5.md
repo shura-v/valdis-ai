@@ -22,6 +22,7 @@
 ### 2. Root (Session bootstrapping)
 - Подключить `RootFeature` к `SessionRegistry` (`docs/session-migration-plan.md`, Phase 3), гарантируя, что создание и уничтожение корневой сессии проходит через `v2` фабрики.
 - Перенести запуск гидратации/подписок на строгую последовательность `attach → hydrate → flush → subscribe`, не трогая UI. Root отвечает за корректную настройку `HistorySyncStateClient` и покрывается тестами, которые проверяют использование `CancelID.history`.
+- 🔴 Outstanding: вставить `reconcile(up)` между `hydrate` и `flush`, чтобы перед подпиской в очередь ушли локальные `create/edit/delete`. Сейчас монитор вызывает только перезагрузку истории (`.list(.reload)`/`.conversation(.requestHistory)`) без подъёма локальных диффов, а интеграционный тест покрывает лишь `attach → hydrate → flush → subscribe`.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L35-L143】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L60-L121】
 - Чекпойнт: Root-редьюсер инициирует attach/hydrate/flush/subscribe без обращения к legacy сервисам; отмена Root-скоупа завершает `SessionRegistry` подписки.
 
 ### 3. List (History surface)
@@ -42,7 +43,7 @@
 
 ## Чек-лист готовности
 - [ ] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет legacy сервисы.
-- [ ] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, гидратация повторяет контракт `attach → hydrate → flush → subscribe`.
+- [ ] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → reconcile(up) → flush → subscribe`.
 - [ ] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `WorkflowStorageClient` остаётся single-writer.
 - [ ] Conversation-фича потребляет `AsyncStream<LlmSessionEvent>`, выполняет промоушены и обновляет курсоры в соответствии с Phase 4/History sync; fallback реализован локальным адаптером без фичфлагов.
 - [ ] Инференс-поток документирован и покрыт интеграционными тестами, подтверждён порядок событий и дисциплина отмен.

@@ -506,6 +506,7 @@ phases.
   through the `v2` factories.
 - Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`).
   Phase 5 добавит интеграционный тест, который связывает flush с подпиской и проверяет `CancelID.history` usage.
+- 🔴 Outstanding: перед стартом подписки нужно вставить `reconcile(up)` между `hydrate` и `flush`, чтобы локальные правки (новые/обновлённые/удалённые разговоры) попадали в очередь до подписки. Сейчас монитор выборов лишь вызывает перезагрузку истории без подъёма локальных диффов, а интеграционный тест фиксирует только последовательность `attach → hydrate → flush → subscribe` без шага `reconcile` — это риск Phase 5, требующий реализации ранним шагом фазы.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L35-L143】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L60-L121】
 - Checkpoint: Root no longer calls legacy services; cancelling the Root scope
   tears down registry subscriptions cleanly.
 
