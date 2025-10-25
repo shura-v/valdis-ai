@@ -20,6 +20,7 @@ final class SelectionChangeMonitor: ObservableObject {
     private var dispatcher: (any ChatRootActionDispatching)?
     private var lastLLMInstanceId: UUID?
     private var lastHistoryMode: HistorySelectionMode?
+    private var hasCapturedInitialSelection = false
     private var pendingTask: Task<Void, Never>?
     private let logger = Logger(label: "SelectionChangeMonitor")
 
@@ -42,8 +43,17 @@ final class SelectionChangeMonitor: ObservableObject {
         let currentLLMInstanceId = llm?.instanceId
         let currentHistoryMode = Self.historyMode(from: history)
 
-        let llmChanged = currentLLMInstanceId != lastLLMInstanceId
-        let historyChanged = currentHistoryMode != lastHistoryMode
+        let llmChanged: Bool
+        let historyChanged: Bool
+
+        if hasCapturedInitialSelection {
+            llmChanged = currentLLMInstanceId != lastLLMInstanceId
+            historyChanged = currentHistoryMode != lastHistoryMode
+        } else {
+            llmChanged = false
+            historyChanged = false
+            hasCapturedInitialSelection = true
+        }
 
         lastLLMInstanceId = currentLLMInstanceId
         lastHistoryMode = currentHistoryMode
