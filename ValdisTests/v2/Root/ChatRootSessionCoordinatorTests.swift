@@ -63,7 +63,9 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             state.session.lifecycleSteps = []
         }
 
-        await store.receive(.session(.history(.detach)))
+        await store.receive(.session(.history(.detach))) { state in
+            state.session.shell = ChatShellPrototype.State()
+        }
 
         await store.receive(.session(.lifecycleStep(.attach(conversationID)))) { state in
             state.session.lifecycleSteps = [.attach(conversationID)]
@@ -102,7 +104,40 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                     )
                 )
             )
+        ) { state in
+            state.session.shell.conversationID = conversationID
+            state.session.shell.historyCursor = HistorySyncCursor()
+            state.session.shell.historyEvents = []
+            state.session.shell.historyError = nil
+            state.session.shell.isHistoryAttached = true
+            state.session.shell.isHistoryStreaming = true
+        }
+
+        await store.receive(
+            .session(
+                .history(
+                    .historyCursorLoaded(HistorySyncCursor())
+                )
+            )
+        ) { state in
+            state.session.shell.historyCursor = HistorySyncCursor()
+        }
+
+        await store.receive(
+            .session(
+                .history(
+                    .historyHydrateResponse(.success([]))
+                )
+            )
         )
+
+        await store.receive(
+            .session(
+                .history(.historyStreamCompleted)
+            )
+        ) { state in
+            state.session.shell.isHistoryStreaming = false
+        }
 
         let didSubscribe = await historyProvider.didSubscribe()
         XCTAssertTrue(didSubscribe)
