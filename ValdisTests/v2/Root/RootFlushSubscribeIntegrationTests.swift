@@ -67,14 +67,14 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
 
         XCTAssertEqual(flushResult, .some(.completed))
 
-        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
-            state.conversationID = conversationID
-            state.historyCursor = HistorySyncCursor()
-            state.historyEvents = []
-            state.historyError = nil
-            state.isHistoryAttached = true
-            state.isHistoryStreaming = true
-        }
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor))
+
+        XCTAssertEqual(store.state.conversationID, conversationID)
+        XCTAssertEqual(store.state.historyCursor, HistorySyncCursor())
+        XCTAssertEqual(store.state.historyEvents, [])
+        XCTAssertNil(store.state.historyError)
+        XCTAssertTrue(store.state.isHistoryAttached)
+        XCTAssertTrue(store.state.isHistoryStreaming)
 
         await store.receive(.historyCursorLoaded(initialCursor)) { state in
             state.historyCursor = initialCursor
