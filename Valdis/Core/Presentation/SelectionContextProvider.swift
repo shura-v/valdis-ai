@@ -10,6 +10,11 @@ import Dependencies
 import Foundation
 import SwiftData
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 fileprivate let __llmRaw = Capability.llm.rawValue
 fileprivate let __sttRaw = Capability.stt.rawValue
@@ -23,7 +28,11 @@ struct SelectionContextProvider<Content: View>: View {
     @State private var isReady = false
     @State private var didRunInitialization = false
     @StateObject private var selectionMonitor = SelectionChangeMonitor()
+    @State private var didStartObservers = false
+    @State private var realtimeObserver: Task<Void, Never>?
+    @State private var activationObserver: Task<Void, Never>?
     @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
+    @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
@@ -66,6 +75,9 @@ struct SelectionContextProvider<Content: View>: View {
             }
             // 2) Then perform bootstrap; changes will retrigger sync via onChange
             await runInitEnvironmentIfNeeded()
+            await MainActor.run {
+                startObserversIfNeeded()
+            }
         }
         // React both to insertion (count change) and updates (updatedAt change)
         .onChange(of: llmSel.count) { sync() }
@@ -76,6 +88,9 @@ struct SelectionContextProvider<Content: View>: View {
         .onChange(of: sttSel.first?.updatedAt) { sync() }
         .onChange(of: ttsSel.first?.updatedAt) { sync() }
         .onChange(of: historySel.first?.updatedAt) { sync() }
+        .onDisappear {
+            cancelObservers()
+        }
     }
 
     @MainActor
@@ -149,5 +164,51 @@ struct SelectionContextProvider<Content: View>: View {
         var fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         fd.fetchLimit = 1
         return try? modelContext.fetch(fd).first
+    }
+
+    @MainActor
+    private func startObserversIfNeeded() {
+        guard didStartObservers == false else { return }
+        didStartObservers = true
+
+        let isConnected = chatRealtime.connectionState() == .connected
+        if isConnected {
+            selectionMonitor.handleServerBackedConnectionOpened()
+        }
+
+        realtimeObserver = Task { [chatRealtime, selectionMonitor] in
+            let opened = await MainActor.run { chatRealtime.opened() }
+            for await _ in opened {
+                await MainActor.run {
+                    selectionMonitor.handleServerBackedConnectionOpened()
+                }
+            }
+        }
+
+        activationObserver = Task { [selectionMonitor] in
+#if os(iOS)
+            let notifications = NotificationCenter.default.notifications(
+                named: UIApplication.didBecomeActiveNotification
+            )
+#elseif os(macOS)
+            let notifications = NotificationCenter.default.notifications(
+                named: NSApplication.didBecomeActiveNotification
+            )
+#endif
+            for await _ in notifications {
+                await MainActor.run {
+                    selectionMonitor.handleAppActivation()
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func cancelObservers() {
+        realtimeObserver?.cancel()
+        realtimeObserver = nil
+        activationObserver?.cancel()
+        activationObserver = nil
+        didStartObservers = false
     }
 }

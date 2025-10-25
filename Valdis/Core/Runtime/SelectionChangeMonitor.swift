@@ -60,12 +60,40 @@ final class SelectionChangeMonitor: ObservableObject {
 
         guard llmChanged || historyChanged else { return }
 
-        scheduleReset(historyClient: historyClient, dispatcher: dispatcher)
+        scheduleSync(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            resetState: true
+        )
     }
 
     func drain() async {
         let task = pendingTask
         await task?.value
+    }
+
+    func handleServerBackedConnectionOpened() {
+        guard let historyClient, let dispatcher else { return }
+        guard hasCapturedInitialSelection else { return }
+        guard lastHistoryMode == .serverBacked else { return }
+
+        scheduleSync(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            resetState: false
+        )
+    }
+
+    func handleAppActivation() {
+        guard let historyClient, let dispatcher else { return }
+        guard hasCapturedInitialSelection else { return }
+        guard lastLLMInstanceId != nil || lastHistoryMode != nil else { return }
+
+        scheduleSync(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            resetState: false
+        )
     }
 
     deinit {
@@ -86,21 +114,24 @@ private extension SelectionChangeMonitor {
         return nil
     }
 
-    func scheduleReset(
+    func scheduleSync(
         historyClient: any HistorySyncStateClientType,
-        dispatcher: any ChatRootActionDispatching
+        dispatcher: any ChatRootActionDispatching,
+        resetState: Bool
     ) {
         pendingTask?.cancel()
 
-        pendingTask = Task {
-            do {
-                try await historyClient.resetState()
-            } catch {
-                if Task.isCancelled { return }
-                logger.error(
-                    "Failed to reset history sync state",
-                    metadata: ["error": .string(String(describing: error))]
-                )
+        pendingTask = Task { [logger] in
+            if resetState {
+                do {
+                    try await historyClient.resetState()
+                } catch {
+                    if Task.isCancelled { return }
+                    logger.error(
+                        "Failed to reset history sync state",
+                        metadata: ["error": .string(String(describing: error))]
+                    )
+                }
             }
 
             guard Task.isCancelled == false else { return }

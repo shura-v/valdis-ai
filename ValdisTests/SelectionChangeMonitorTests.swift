@@ -67,6 +67,82 @@ final class SelectionChangeMonitorTests: XCTestCase {
         XCTAssertEqual(resetCallCountAfterHistoryChange, 1)
         XCTAssertEqual(dispatcher.recordedActions.count, 2)
     }
+
+    func testServerBackedConnectionOpenedTriggersSyncWithoutReset() async {
+        let historyClient = SpyHistorySyncStateClient()
+        let dispatcher = SpyChatRootDispatcher()
+        let monitor = SelectionChangeMonitor()
+        monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
+
+        let history = RoleSelectionSnapshot<HistorySelectionParams>(
+            instanceId: UUID.null,
+            resourceID: HistorySelectionMode.serverBacked.rawValue,
+            params: HistorySelectionParams(mode: .serverBacked),
+            updatedAt: .now
+        )
+
+        monitor.update(llm: nil, history: history)
+        monitor.handleServerBackedConnectionOpened()
+        await monitor.drain()
+
+        let resetCallCount = await historyClient.resetCallCount
+        XCTAssertEqual(resetCallCount, 0)
+        XCTAssertEqual(dispatcher.recordedActions.count, 2)
+        XCTAssertEqual(dispatcher.recordedActions[0], .list(.reload))
+        XCTAssertEqual(
+            dispatcher.recordedActions[1],
+            .conversation(.requestHistory(shouldFlush: false))
+        )
+    }
+
+    func testServerBackedConnectionOpenedIgnoredWhenHistoryLocal() async {
+        let historyClient = SpyHistorySyncStateClient()
+        let dispatcher = SpyChatRootDispatcher()
+        let monitor = SelectionChangeMonitor()
+        monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
+
+        let history = RoleSelectionSnapshot<HistorySelectionParams>(
+            instanceId: UUID.null,
+            resourceID: HistorySelectionMode.local.rawValue,
+            params: HistorySelectionParams(mode: .local),
+            updatedAt: .now
+        )
+
+        monitor.update(llm: nil, history: history)
+        monitor.handleServerBackedConnectionOpened()
+        await monitor.drain()
+
+        let resetCallCount = await historyClient.resetCallCount
+        XCTAssertEqual(resetCallCount, 0)
+        XCTAssertEqual(dispatcher.recordedActions.count, 0)
+    }
+
+    func testAppActivationTriggersSyncAfterInitialSelection() async {
+        let historyClient = SpyHistorySyncStateClient()
+        let dispatcher = SpyChatRootDispatcher()
+        let monitor = SelectionChangeMonitor()
+        monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
+
+        let history = RoleSelectionSnapshot<HistorySelectionParams>(
+            instanceId: UUID.null,
+            resourceID: HistorySelectionMode.local.rawValue,
+            params: HistorySelectionParams(mode: .local),
+            updatedAt: .now
+        )
+
+        monitor.update(llm: nil, history: history)
+        monitor.handleAppActivation()
+        await monitor.drain()
+
+        let resetCallCount = await historyClient.resetCallCount
+        XCTAssertEqual(resetCallCount, 0)
+        XCTAssertEqual(dispatcher.recordedActions.count, 2)
+        XCTAssertEqual(dispatcher.recordedActions[0], .list(.reload))
+        XCTAssertEqual(
+            dispatcher.recordedActions[1],
+            .conversation(.requestHistory(shouldFlush: false))
+        )
+    }
 }
 
 private actor SpyHistorySyncStateClient: HistorySyncStateClientType {
