@@ -24,20 +24,20 @@ final class ChatListFeatureTests: XCTestCase {
             )
         ]
 
+        let listContinuation = ContinuationBox<[ConversationSnapshot]>()
+        let expectedRequestId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
-        }
-
-        let listContinuation = ContinuationBox<[ConversationSnapshot]>()
-        store.dependencies.conversations.listOrderedByActivity = {
-            try await withCheckedThrowingContinuation { continuation in
-                Task<Void, Never> { @Sendable in
-                    await listContinuation.store(continuation)
+        } withDependencies: { dependencies in
+            dependencies.conversations.listOrderedByActivity = {
+                try await withCheckedThrowingContinuation { continuation in
+                    Task<Void, Never> { @Sendable () async -> Void in
+                        await listContinuation.store(continuation)
+                    }
                 }
             }
+            dependencies.uuid = .init { expectedRequestId }
         }
-        let expectedRequestId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
-        store.dependencies.uuid = .init { expectedRequestId }
 
         await store.send(.onAppear)
 
@@ -78,20 +78,20 @@ final class ChatListFeatureTests: XCTestCase {
     func testLoadConversationsFailure() async {
         struct TestError: Error {}
 
+        let listContinuation = ContinuationBox<[ConversationSnapshot]>()
+        let expectedRequestId = UUID(uuidString: "20000000-0000-0000-0000-000000000000")!
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
-        }
-
-        let listContinuation = ContinuationBox<[ConversationSnapshot]>()
-        store.dependencies.conversations.listOrderedByActivity = {
-            try await withCheckedThrowingContinuation { continuation in
-                Task<Void, Never> { @Sendable in
-                    await listContinuation.store(continuation)
+        } withDependencies: { dependencies in
+            dependencies.conversations.listOrderedByActivity = {
+                try await withCheckedThrowingContinuation { continuation in
+                    Task<Void, Never> { @Sendable () async -> Void in
+                        await listContinuation.store(continuation)
+                    }
                 }
             }
+            dependencies.uuid = .init { expectedRequestId }
         }
-        let expectedRequestId = UUID(uuidString: "20000000-0000-0000-0000-000000000000")!
-        store.dependencies.uuid = .init { expectedRequestId }
 
         await store.send(.onAppear)
 
