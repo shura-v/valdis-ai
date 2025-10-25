@@ -11,6 +11,8 @@ import XCTestDynamicOverlay
 
 struct ChatSelectionClient: Sendable {
     var llmSelection: @Sendable () async -> RoleSelectionSnapshot<LLMParams>?
+    var llmProviderDescriptor: @Sendable () async -> ProviderDescriptor?
+    var historySelection: @Sendable () async -> RoleSelectionSnapshot<HistorySelectionParams>?
 }
 
 extension ChatSelectionClient {
@@ -18,13 +20,23 @@ extension ChatSelectionClient {
         llmSelection: {
             XCTFail("ChatSelectionClient.llmSelection is unimplemented")
             return nil
+        },
+        llmProviderDescriptor: {
+            XCTFail("ChatSelectionClient.llmProviderDescriptor is unimplemented")
+            return nil
+        },
+        historySelection: {
+            XCTFail("ChatSelectionClient.historySelection is unimplemented")
+            return nil
         }
     )
 }
 
 extension ChatSelectionClient {
     static let testValue = Self(
-        llmSelection: { nil }
+        llmSelection: { nil },
+        llmProviderDescriptor: { nil },
+        historySelection: { nil }
     )
 }
 
@@ -33,6 +45,14 @@ extension ChatSelectionClient {
         Self(
             llmSelection: {
                 await MainActor.run { selection.llm }
+            },
+            llmProviderDescriptor: {
+                await MainActor.run {
+                    ProviderDescriptor(provider: selection.llmProvider)
+                }
+            },
+            historySelection: {
+                await MainActor.run { selection.history }
             }
         )
     }
