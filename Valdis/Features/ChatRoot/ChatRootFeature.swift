@@ -231,7 +231,7 @@ extension ChatRootFeature {
             case flush(UUID, ConversationQueueFlushResult?)
         }
 
-        struct SessionError: Equatable {
+        struct SessionError: Error, Equatable {
             var conversationID: UUID?
             var message: String
         }
@@ -254,7 +254,7 @@ extension ChatRootFeature {
             Reduce { state, action in
                 switch action {
                 case .conversationChanged:
-                    return .send(.bootstrap)
+                    return Effect<Action>.send(.bootstrap)
 
                 case .bootstrap:
                     return bootstrapEffect()
@@ -275,7 +275,7 @@ extension ChatRootFeature {
                     }
 
                     return .merge([
-                        .send(.history(.detach)),
+                        Effect<Action>.send(.history(.detach)),
                         lifecycleEffect(conversationID: conversationID, descriptor: descriptor)
                     ])
 
@@ -299,7 +299,7 @@ extension ChatRootFeature {
                         return .none
                     }
 
-                    return .send(
+                    return Effect<Action>.send(
                         .history(
                             .attach(
                                 conversationID: completion.conversationID,
@@ -325,7 +325,7 @@ extension ChatRootFeature {
                     state.historyMode = nil
                     state.isBootstrapping = false
                     state.lifecycleSteps.removeAll()
-                    return .send(.history(.detach))
+                    return Effect<Action>.send(.history(.detach))
 
                 case .history:
                     return .none
@@ -391,7 +391,7 @@ extension ChatRootFeature {
                                 policy: sessionPolicy
                             )
                         },
-                        onTeardown: { session in
+                        onTeardown: { (session: LlmSession) async in
                             await session.teardown()
                         }
                     ) { session in
