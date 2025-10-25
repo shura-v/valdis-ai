@@ -104,7 +104,8 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             )
         )
 
-        XCTAssertTrue(await historyProvider.didSubscribe())
+        let didSubscribe = await historyProvider.didSubscribe()
+        XCTAssertTrue(didSubscribe)
         XCTAssertEqual(
             store.state.session.lifecycleSteps,
             [
