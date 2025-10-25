@@ -27,7 +27,7 @@ Go-with-risks — тесты подтверждают, что флоу attach �
 5) Готовность по подпроектам Фазы 5
 
 • Selection: есть гэп — требуется loopback-guard и сценарии выбора истории.【F:Valdis/Runtime/SelectionBootstrapper.swift†L11-L124】
-• Root: контракт attach → hydrate → flush → subscribe покрыт сценариями happy-path, отменой и ошибками.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L38-L417】
+• Root: дисциплина attach → hydrate → stream подтверждена историями (`ChatShellPrototypeTests`), а очередь разговоров `LlmSession` выполняет attach → hydrate → flush перед выдачей операций.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L9-L104】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L1-L74】 Комбинированный сценарий `flush → subscribe` остаётся пробелом для Phase 5.
 • List: проекции истории отсортированы и детерминированы при промоушенах и повторных attach.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L498-L1036】
 • Conversation: cancel/stream/promote проверены на серверных событиях и дедупликации.【F:ValdisTests/v2/History/ServerBackedHistoryProviderTests.swift†L147-L400】
 

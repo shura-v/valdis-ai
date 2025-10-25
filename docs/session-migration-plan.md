@@ -502,8 +502,8 @@ phases.
 
 - Connect `RootFeature` to `SessionRegistry` so attach/detach flows run entirely
   through the `v2` factories.
-- Enforce the canonical boot sequence `attach → hydrate → flush → subscribe` and
-  cover it with tests that assert `CancelID.history` usage.
+- Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`).
+  Phase 5 добавит интеграционный тест, который связывает flush с подпиской и проверяет `CancelID.history` usage.
 - Checkpoint: Root no longer calls legacy services; cancelling the Root scope
   tears down registry subscriptions cleanly.
 
@@ -556,7 +556,8 @@ phases.
 - [ ] Selection flow uses only `v2` clients, powers Settings via reuse, and
       drops legacy services.
 - [ ] Root reducer creates/destroys sessions through `SessionRegistry` and
-      honours `attach → hydrate → flush → subscribe` with `CancelID.history`.
+      honours `attach → hydrate → flush → subscribe` with `CancelID.history`,
+      добавляя покрытие, которое связывает flush очереди и подписку истории.
 - [ ] List feature reads merged history projections, preserves `(createdAt, id)`
       ordering, dedupes by `(updatedAt, id)`, and relies on `WorkflowStorageClient`
       as the single writer.

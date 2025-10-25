@@ -40,3 +40,5 @@
 - [x] Редьюсер соблюдает дисциплину `attach → hydrate → stream`, повторное подключение отменяет предыдущий `CancelID.history` и не мутирует сторедж до завершения гидратации.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L9-L207】【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L576-L691】
 - [x] Курсор в JSON двигается только на подтверждённых сервером событиях, дубликаты и «низкие» пары игнорируются в гидрации и стриме.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L199-L358】【F:ValdisTests/v2/History/HistorySyncStateClientTests.swift†L1-L88】
 - [x] Проекции истории остаются стабильными и без дублей даже после повторного attach при неизменных данных.【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L476-L1080】
+
+> Примечание: очередь разговоров в `LlmSession` подтверждает дисциплину `attach → hydrate → flush` отдельно от истории.【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L1-L189】 Подписка на события (`attach → hydrate → stream`) покрыта `ChatShellPrototypeTests`; единый тест для `flush → subscribe` намечен на Phase 5.
