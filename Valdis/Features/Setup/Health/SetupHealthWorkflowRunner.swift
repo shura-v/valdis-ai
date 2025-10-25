@@ -9,14 +9,14 @@ import ComposableArchitecture
 import Foundation
 import Logging
 
+fileprivate typealias ProvisioningHandler = @Sendable (ModelProvisioningRequest) async throws -> Void
+
 @MainActor
 final class SetupHealthWorkflowRunner {
     private struct RunnerError: LocalizedError, Equatable {
         let message: String
         var errorDescription: String? { message }
     }
-
-    private typealias ProvisioningHandler = @Sendable (ModelProvisioningRequest) async throws -> Void
 
     private let selection: SelectionContext
     private let settingsStore: StoreOf<AppSettingsFeature>
@@ -379,7 +379,7 @@ private extension SetupHealthWorkflowRunner {
         private let ensureHandler: ProvisioningHandler?
         private let pullHandler: ProvisioningHandler?
 
-        private init(
+        init(
             download: ProvisioningHandler? = nil,
             ensure: ProvisioningHandler? = nil,
             pull: ProvisioningHandler? = nil

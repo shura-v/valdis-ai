@@ -70,30 +70,38 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
         let sttFileURL = tempDirectory.appendingPathComponent("model.bin")
         try Data(repeating: 0x01, count: 4).write(to: sttFileURL)
 
+        let llmProviderID = llmProvider.id
+        let ttsProviderID = ttsProvider.id
+        let sttProviderID = sttProvider.id
+        let llmModelIDCapture = llmModelID
+        let sttModelIDCapture = sttModelID
+        let ttsLanguageCapture = ttsLanguage
+        let ttsVoiceIDCapture = ttsVoiceID
+
         let workflowSessionsClient = WorkflowSessionsClient(
-            resolveLLM: { request in
-                XCTAssertEqual(request.descriptor.id, llmProvider.id)
+            resolveLLM: { [llmProviderID, llmModelIDCapture] request in
+                XCTAssertEqual(request.descriptor.id, llmProviderID)
                 return WorkflowLLMSession(
-                    listModels: { [llmModelID, "fallback"] },
+                    listModels: { [llmModelIDCapture, "fallback"] },
                     probeConnection: {}
                 )
             },
-            resolveTTS: { request in
-                XCTAssertEqual(request.descriptor.id, ttsProvider.id)
+            resolveTTS: { [ttsProviderID, ttsLanguageCapture, ttsVoiceIDCapture] request in
+                XCTAssertEqual(request.descriptor.id, ttsProviderID)
                 return WorkflowTTSSession(
                     listVoices: {
                         [
-                            TTSVoice(id: ttsVoiceID, name: "Voice", language: ttsLanguage),
+                            TTSVoice(id: ttsVoiceIDCapture, name: "Voice", language: ttsLanguageCapture),
                             TTSVoice(id: "alt", name: "Alt", language: "en-GB")
                         ]
                     }
                 )
             },
-            resolveSTT: { request in
-                XCTAssertEqual(request.descriptor.id, sttProvider.id)
+            resolveSTT: { [sttProviderID, sttModelIDCapture, sttFileURL] request in
+                XCTAssertEqual(request.descriptor.id, sttProviderID)
                 return WorkflowSTTSession(
                     loadModelSupport: {
-                        STTModelSupport(defaultModel: sttModelID, supportedModels: [sttModelID])
+                        STTModelSupport(defaultModel: sttModelIDCapture, supportedModels: [sttModelIDCapture])
                     },
                     download: { _, _, _ in sttFileURL }
                 )
@@ -159,7 +167,7 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
             }
         }
 
-        XCTAssertEqual(Set(latestStatuses.values), [.ok])
+        XCTAssertTrue(latestStatuses.values.allSatisfy { $0 == .ok })
         XCTAssertEqual(finished, true)
     }
 
@@ -219,24 +227,29 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
             )
         }
 
+        let llmModelIDCapture = llmModelID
+        let sttModelIDCapture = sttModelID
+        let ttsLanguageCapture = ttsLanguage
+        let ttsVoiceIDCapture = ttsVoiceID
+
         let workflowSessionsClient = WorkflowSessionsClient(
-            resolveLLM: { _ in
+            resolveLLM: { [llmModelIDCapture] _ in
                 WorkflowLLMSession(
-                    listModels: { [llmModelID] },
+                    listModels: { [llmModelIDCapture] },
                     probeConnection: {}
                 )
             },
-            resolveTTS: { _ in
+            resolveTTS: { [ttsLanguageCapture, ttsVoiceIDCapture] _ in
                 WorkflowTTSSession(
                     listVoices: {
-                        [TTSVoice(id: ttsVoiceID, name: "Voice", language: ttsLanguage)]
+                        [TTSVoice(id: ttsVoiceIDCapture, name: "Voice", language: ttsLanguageCapture)]
                     }
                 )
             },
-            resolveSTT: { _ in
+            resolveSTT: { [sttModelIDCapture] _ in
                 WorkflowSTTSession(
                     loadModelSupport: {
-                        STTModelSupport(defaultModel: sttModelID, supportedModels: [sttModelID])
+                        STTModelSupport(defaultModel: sttModelIDCapture, supportedModels: [sttModelIDCapture])
                     },
                     download: { _, _, _ in URL(fileURLWithPath: "/tmp/unused") }
                 )
