@@ -21,7 +21,8 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.update(llm: newSelection, history: nil)
         await monitor.drain()
 
-        XCTAssertEqual(await historyClient.resetCallCount, 1)
+        let resetCallCountAfterFirstUpdate = await historyClient.resetCallCount
+        XCTAssertEqual(resetCallCountAfterFirstUpdate, 1)
         XCTAssertEqual(dispatcher.recordedActions.count, 2)
         XCTAssertEqual(dispatcher.recordedActions[0], .list(.reload))
         XCTAssertEqual(
@@ -32,7 +33,8 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.update(llm: newSelection, history: nil)
         await monitor.drain()
 
-        XCTAssertEqual(await historyClient.resetCallCount, 1)
+        let resetCallCountAfterSecondUpdate = await historyClient.resetCallCount
+        XCTAssertEqual(resetCallCountAfterSecondUpdate, 1)
         XCTAssertEqual(dispatcher.recordedActions.count, 2)
     }
 
@@ -61,7 +63,8 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.update(llm: nil, history: updatedHistory)
         await monitor.drain()
 
-        XCTAssertEqual(await historyClient.resetCallCount, 1)
+        let resetCallCountAfterHistoryChange = await historyClient.resetCallCount
+        XCTAssertEqual(resetCallCountAfterHistoryChange, 1)
         XCTAssertEqual(dispatcher.recordedActions.count, 2)
     }
 }
