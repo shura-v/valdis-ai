@@ -1,33 +1,9 @@
 import XCTest
-import SwiftData
 @testable import Valdis
 
 final class WorkflowConversationsClientTests: XCTestCase {
-    private func makeStorage() throws -> Storage {
-        let schema = Schema([
-            Conversation.self,
-            Message.self,
-            ProviderInstance.self,
-            RoleSelection.self,
-            LastInstance.self,
-            LastResource.self,
-            InstallableResource.self,
-            TempConversation.self,
-            TempMessage.self
-        ])
-        let configuration = ModelConfiguration(
-            schema: schema,
-            isStoredInMemoryOnly: true
-        )
-        let container = try ModelContainer(
-            for: schema,
-            configurations: [configuration]
-        )
-        return Storage(container: container)
-    }
-
     func testListOrderedByActivityMergesTempAndDurable() async throws {
-        let storage = try makeStorage()
+        let storage = try Storage.makeInMemoryTestStorage()
         let workflowStorage = WorkflowStorageClient.live(storage: storage)
 
         let earlier = Date(timeIntervalSince1970: 1_700_000_000)
@@ -59,7 +35,7 @@ final class WorkflowConversationsClientTests: XCTestCase {
     }
 
     func testListOrderedByActivityDeduplicatesByLastActivityAndIdentifier() async throws {
-        let storage = try makeStorage()
+        let storage = try Storage.makeInMemoryTestStorage()
         let workflowStorage = WorkflowStorageClient.live(storage: storage)
 
         let timestamp = Date(timeIntervalSince1970: 1_700_100_000)
