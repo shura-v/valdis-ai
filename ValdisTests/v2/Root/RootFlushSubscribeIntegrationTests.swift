@@ -661,7 +661,7 @@ private actor ControlledConversationsFacet: LlmConversationsFacet {
     }
 
     private func perform(_ operation: ConversationOp) async throws {
-        try await gate.waitIfBlocked()
+        await gate.waitIfBlocked()
         let result = results.isEmpty ? Result<Void, Error>.success(()) : results.removeFirst()
         switch result {
         case .success:
