@@ -504,9 +504,8 @@ phases.
 
 - Connect `RootFeature` to `SessionRegistry` so attach/detach flows run entirely
   through the `v2` factories.
-- Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`).
-  Phase 5 добавит интеграционный тест, который связывает flush с подпиской и проверяет `CancelID.history` usage.
-- 🔴 Outstanding: перед стартом подписки нужно вставить `reconcile(up)` между `hydrate` и `flush`, чтобы локальные правки (новые/обновлённые/удалённые разговоры) попадали в очередь до подписки. Сейчас монитор выборов лишь вызывает перезагрузку истории без подъёма локальных диффов, а интеграционный тест фиксирует только последовательность `attach → hydrate → flush → subscribe` без шага `reconcile` — это риск Phase 5, требующий реализации ранним шагом фазы.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L35-L143】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L60-L121】
+- Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`). Phase 5 связывает flush и subscribe интеграционным тестом и подтверждает повторное использование `CancelID.history`.
+- Шаг `reconcile(up)` между `hydrate` и `flush`, поднимающий локальные create/edit/delete перед подпиской, вынесен в Phase 6 (см. ниже). Phase 5 фиксирует существующую дисциплину без upstream sync.
 - Checkpoint: Root no longer calls legacy services; cancelling the Root scope
   tears down registry subscriptions cleanly.
 
@@ -605,3 +604,36 @@ phases.
   stream.
 - Loopback guard: loopback `baseURL` forces `.local` history; tests cover the
   guard and prove server-backed history is disabled in that scenario.
+
+## Phase 6 — Bidirectional history reconcile
+
+Phase 6 extends the Root bootstrapping flow with upstream reconciliation so
+local drafts reach the server before history subscriptions resume. The detailed
+checklist lives in [`docs/tasks/v2-phase6.md`](tasks/v2-phase6.md).
+
+### Scope
+
+- Build on the Phase 5 boot sequence. The canonical order becomes
+  `attach → hydrate → reconcile(up) → flush → subscribe` for both the conversation
+  queue and history subscription.
+- Keep Selection/List/Conversation reducers unchanged aside from the new
+  reconcile triggers; UI remains untouched.
+
+### Goals
+
+- Diff local conversations/messages against server snapshots and enqueue
+  `create*`/`edit*`/`delete*` operations with client IDs before subscribing to
+  history events.
+- Maintain `no pre-hydrate writes`: storage mutations occur only after hydrate
+  completes and reconciliation determines the delta.
+- Preserve single-stream discipline by reusing `CancelID.history` across
+  triggers and finishing prior subscriptions before the new one starts.
+
+### Acceptance
+
+- Root integration tests confirm the full sequence, warn-only logging on flush
+  failures, and recovery after retries.
+- Diff helpers remain idempotent; repeated triggers do not recreate server
+  records or duplicate UI entries.
+- Subscribers never see history events before flush completes, even when flush
+  is delayed or fails.
