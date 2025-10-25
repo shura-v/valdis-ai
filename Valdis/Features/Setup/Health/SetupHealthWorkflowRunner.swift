@@ -271,7 +271,13 @@ private extension SetupHealthWorkflowRunner {
             }
         }
 
-        let ensureHandler: ProvisioningHandler? = storageKind == .system ? { _ in } : nil
+        let ensureHandler: ProvisioningHandler?
+        if storageKind == .system {
+            let handler: ProvisioningHandler = { _ in }
+            ensureHandler = handler
+        } else {
+            ensureHandler = nil
+        }
 
         let provisioning = HealthCheckProvisioning(
             download: downloadHandler,
