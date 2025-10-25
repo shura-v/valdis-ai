@@ -28,16 +28,16 @@ final class ChatListFeatureTests: XCTestCase {
         let expectedRequestId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
-        } withDependencies: { dependencies in
-            dependencies.conversations.listOrderedByActivity = {
-                try await withCheckedThrowingContinuation { continuation in
-                    Task<Void, Never> { @Sendable () async -> Void in
-                        await listContinuation.store(continuation)
-                    }
+        }
+
+        store.dependencies.conversations.listOrderedByActivity = {
+            try await withCheckedThrowingContinuation { continuation in
+                Task<Void, Never> { @Sendable () async -> Void in
+                    await listContinuation.store(continuation)
                 }
             }
-            dependencies.uuid = .init { expectedRequestId }
         }
+        store.dependencies.uuid = .init { expectedRequestId }
 
         await store.send(.onAppear)
 
@@ -83,16 +83,16 @@ final class ChatListFeatureTests: XCTestCase {
         let expectedRequestId = UUID(uuidString: "20000000-0000-0000-0000-000000000000")!
         let store = TestStore(initialState: ChatListFeature.State()) {
             ChatListFeature()
-        } withDependencies: { dependencies in
-            dependencies.conversations.listOrderedByActivity = {
-                try await withCheckedThrowingContinuation { continuation in
-                    Task<Void, Never> { @Sendable () async -> Void in
-                        await listContinuation.store(continuation)
-                    }
+        }
+
+        store.dependencies.conversations.listOrderedByActivity = {
+            try await withCheckedThrowingContinuation { continuation in
+                Task<Void, Never> { @Sendable () async -> Void in
+                    await listContinuation.store(continuation)
                 }
             }
-            dependencies.uuid = .init { expectedRequestId }
         }
+        store.dependencies.uuid = .init { expectedRequestId }
 
         await store.send(.onAppear)
 
