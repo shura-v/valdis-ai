@@ -19,6 +19,7 @@ Go-with-risks — canonical boot sequence `attach → hydrate → flush → subs
 3) Найденные разрывы и фиксы
 
 • ☐ Пункт: Loopback guard (history) → Что не так: SelectionBootstrapper пока не устанавливает режим истории и не проверяет loopback URL, из-за чего серверный провайдер может остаться активным при локальном подключении.【F:Valdis/Runtime/SelectionBootstrapper.swift†L11-L124】 → Фикс/тест: реализовать guard `(providerKind == .serverBacked && connectionType == .remote && !isLoopback(baseURL))` и покрыть Selection-тестом. → Ссылка на коммит/PR: —
+• ☐ Пункт: History bootstrap (SelectionBootstrapper.ensureHistorySelection) → Что не так: сторедж публикует только RoleSelection для LLM/STT/TTS и не содержит отдельного репозитория/снапшота для истории, поэтому SelectionContext тоже не имеет `history`-состояния, а бутстраппер заканчивает работу на `ensureTTSSelection()` без шага `ensureHistorySelection()`.【F:Valdis/Core/Composition/Storage.swift†L24-L107】【F:Valdis/Core/Presentation/SelectionContext.swift†L10-L25】【F:Valdis/Runtime/SelectionBootstrapper.swift†L19-L124】 → Фикс/тест: добавить персистентный history-selection (repo + снапшот + паблишер в SelectionContext), реализовать `ensureHistorySelection()` с guard из плана фазы и покрыть Selection-тестом, подтверждающим ветки `.serverBacked`/`.local`.【F:docs/tasks/v2-phase5.md†L14-L65】 → Ссылка на коммит/PR: —
 
 4) Риски для Фазы 5 и митигации
 
