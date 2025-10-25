@@ -51,7 +51,7 @@ struct ChatRootFeature {
             case .onAppear:
                 var effects: [Effect<Action>] = [
                     .send(.list(.onAppear)),
-                    .send(.session(.bootstrap))
+                    .send(.session(.bootstrap(conversationID: nil)))
                 ]
 
                 if state.isObservingRealtime == false {
@@ -158,7 +158,11 @@ struct ChatRootFeature {
 
             case .conversation(.requestHistory(let shouldFlush)):
                 _ = shouldFlush
-                return .send(.session(.bootstrap))
+                return .send(
+                    .session(
+                        .bootstrap(conversationID: state.session.activeConversationID)
+                    )
+                )
 
             case .list, .conversation:
                 return .none
@@ -210,7 +214,7 @@ extension ChatRootFeature {
         }
 
         enum Action: Equatable {
-            case bootstrap
+            case bootstrap(conversationID: UUID?)
             case conversationChanged(UUID?)
             case attach(conversationID: UUID, descriptor: ProviderDescriptor, historyMode: HistorySelectionMode)
             case lifecycleStep(SessionLifecycleStep)
@@ -253,11 +257,11 @@ extension ChatRootFeature {
 
             Reduce { state, action in
                 switch action {
-                case .conversationChanged:
-                    return Effect<Action>.send(.bootstrap)
+                case let .conversationChanged(conversationID):
+                    return Effect<Action>.send(.bootstrap(conversationID: conversationID))
 
-                case .bootstrap:
-                    return bootstrapEffect()
+                case let .bootstrap(conversationID):
+                    return bootstrapEffect(conversationID: conversationID)
 
                 case let .attach(conversationID, descriptor, historyMode):
                     let isSameTarget = state.activeConversationID == conversationID &&
@@ -343,15 +347,20 @@ extension ChatRootFeature {
             }
         }
 
-        private func bootstrapEffect() -> Effect<Action> {
-            .run { send in
-                async let descriptor = selection.llmProviderDescriptor()
-                async let historySnapshot = selection.historySelection()
-                async let conversationID = settings.activeConversationId()
+        private func bootstrapEffect(conversationID overrideConversationID: UUID?) -> Effect<Action> {
+            .run { [selection, settings] send in
+                async let descriptorTask = selection.llmProviderDescriptor()
+                async let historyTask = selection.historySelection()
 
-                let resolvedDescriptor = await descriptor
-                let resolvedHistory = await historySnapshot
-                let resolvedConversationID = await conversationID
+                let resolvedDescriptor = await descriptorTask
+                let resolvedHistory = await historyTask
+
+                let resolvedConversationID: UUID?
+                if let overrideConversationID {
+                    resolvedConversationID = overrideConversationID
+                } else {
+                    resolvedConversationID = await settings.activeConversationId()
+                }
 
                 guard let descriptor = resolvedDescriptor,
                       let conversationID = resolvedConversationID
