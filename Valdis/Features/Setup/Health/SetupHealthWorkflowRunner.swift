@@ -38,7 +38,7 @@ final class SetupHealthWorkflowRunner {
 
     func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
         AsyncStream { continuation in
-            let task = Task { [weak self] in
+            let task = Task<Void, Never> { @MainActor [weak self] in
                 guard let self else { return }
                 await self.execute(request: request, continuation: continuation)
             }
@@ -253,7 +253,7 @@ private extension SetupHealthWorkflowRunner {
             let session = try await sessions.resolveSTT(
                 WorkflowSTTSessionRequest(descriptor: descriptor)
             )
-            let support = await session.loadModelSupport()
+            let support = try await session.loadModelSupport()
             if support.supportedModels.isEmpty == false,
                support.supportedModels.contains(request.modelID) == false {
                 throw RunnerError(message: "Selected STT model is not supported")
@@ -264,7 +264,7 @@ private extension SetupHealthWorkflowRunner {
                 guard let url else {
                     throw RunnerError(message: "STT model is missing")
                 }
-                let size = try await Self.fileSize(at: url)
+                let size = await healthCheckFileSize(at: url)
                 guard size > 0 else {
                     throw RunnerError(message: "STT model is empty")
                 }
@@ -306,15 +306,18 @@ private extension SetupHealthWorkflowRunner {
         let connectionType = provider.connectionType
         let sessions = workflowSessions
 
+        let normalizedLanguage = baseLanguageCode(from: language)
+
         let ensureHandler: ProvisioningHandler = { _ in
             let session = try await sessions.resolveTTS(
                 WorkflowTTSSessionRequest(descriptor: descriptor)
             )
             let voices = try await session.listVoices()
-            let base = Self.baseLang(language)
-            let matching = voices.filter { Self.baseLang($0.language) == base }
+            let matching = voices.filter { voice in
+                baseLanguageCode(from: voice.language) == normalizedLanguage
+            }
             guard matching.isEmpty == false else {
-                throw RunnerError(message: "No TTS voices for language \(base)")
+                throw RunnerError(message: "No TTS voices for language \(normalizedLanguage)")
             }
             if let voiceID, matching.contains(where: { $0.id == voiceID }) == false {
                 throw RunnerError(message: "Selected TTS voice is not installed")
@@ -371,26 +374,12 @@ private extension SetupHealthWorkflowRunner {
         throw RunnerError(message: "Provisioning stream finished without completion")
     }
 
-    static func fileSize(at url: URL) async throws -> Int64 {
-        try await Task.detached(priority: .utility) {
-            url.size()
-        }.value
-    }
-
-    static func baseLang(_ code: String) -> String {
-        let lower = code.lowercased()
-        if let idx = lower.firstIndex(where: { $0 == "-" || $0 == "_" }) {
-            return String(lower[..<idx])
-        }
-        return lower
-    }
-
     struct HealthCheckProvisioning: ModelProvisioning, Sendable {
         private let downloadHandler: ProvisioningHandler?
         private let ensureHandler: ProvisioningHandler?
         private let pullHandler: ProvisioningHandler?
 
-        init(
+        fileprivate init(
             download: ProvisioningHandler? = nil,
             ensure: ProvisioningHandler? = nil,
             pull: ProvisioningHandler? = nil
@@ -418,7 +407,7 @@ private extension SetupHealthWorkflowRunner {
             missingReason: String
         ) -> AsyncStream<ProvisionEvent> {
             AsyncStream { continuation in
-                let task = Task {
+                let task = Task<Void, Never> {
                     continuation.yield(.started)
                     do {
                         guard let handler else {
@@ -443,4 +432,18 @@ private extension SetupHealthWorkflowRunner {
             }
         }
     }
+}
+
+private func healthCheckFileSize(at url: URL) async -> Int64 {
+    await Task<Int64, Never>.detached(priority: .utility) {
+        url.size()
+    }.value
+}
+
+private func baseLanguageCode(from code: String) -> String {
+    let lowercased = code.lowercased()
+    if let index = lowercased.firstIndex(where: { $0 == "-" || $0 == "_" }) {
+        return String(lowercased[..<index])
+    }
+    return lowercased
 }
