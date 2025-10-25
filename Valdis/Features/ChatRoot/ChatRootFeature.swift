@@ -310,13 +310,23 @@ extension ChatRootFeature {
 
                 case let .lifecycleResponse(.failure(error)):
                     state.isBootstrapping = false
-                    logger.error(
-                        "Failed to bootstrap session",
-                        metadata: [
-                            "conversationID": .string(error.conversationID?.uuidString ?? "nil"),
-                            "error": .string(error.message)
-                        ]
-                    )
+                    if let sessionError = error as? SessionError {
+                        logger.error(
+                            "Failed to bootstrap session",
+                            metadata: [
+                                "conversationID": .string(sessionError.conversationID?.uuidString ?? "nil"),
+                                "error": .string(sessionError.message)
+                            ]
+                        )
+                    } else {
+                        logger.error(
+                            "Failed to bootstrap session",
+                            metadata: [
+                                "conversationID": .string("nil"),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                    }
                     return .none
 
                 case .detach:
