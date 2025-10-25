@@ -92,10 +92,9 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             .runtimeEvent(
                 .sttSelectionValidated(instanceId: instanceId, installedSize: 0, isValid: false)
             )
-        ) { state in
-            state.installedSize = 0
-            state.isSelectionValid = false
-        }
+        )
+        XCTAssertEqual(store.state.installedSize, 0)
+        XCTAssertFalse(store.state.isSelectionValid)
 
         await store.receive(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
 

@@ -160,9 +160,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.missingPreviouslySelectedModel = nil
         }
 
-        await store.receive(.validateSelection) { state in
-            state.isSelectionValid = true
-        }
+        await store.receive(.validateSelection)
+        XCTAssertTrue(store.state.isSelectionValid)
 
         await store.receive(
             .runtimeEvent(.llmModelSelected(instanceId: instanceId, modelId: models[1]))
@@ -172,6 +171,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.pendingSelection = nil
             state.missingPreviouslySelectedModel = nil
         }
+        await store.receive(.validateSelection)
+        XCTAssertTrue(store.state.isSelectionValid)
+
         await store.finish()
 
         let writes = await selectionRecorder.snapshot()
