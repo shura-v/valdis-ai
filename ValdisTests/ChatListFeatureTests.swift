@@ -29,25 +29,20 @@ final class ChatListFeatureTests: XCTestCase {
         }
 
         store.dependencies.conversations.listOrderedByActivity = { snapshots }
-        store.dependencies.uuid = .init { UUID(uuidString: "10000000-0000-0000-0000-000000000000")! }
+        let expectedRequestId = UUID(uuidString: "10000000-0000-0000-0000-000000000000")!
+        store.dependencies.uuid = .init { expectedRequestId }
 
-        var capturedRequestId: UUID?
+        await store.send(.onAppear)
 
-        await store.send(.onAppear) { state in
-            capturedRequestId = state.pendingRequestId
-            XCTAssertNotNil(capturedRequestId)
-            state.pendingRequestId = capturedRequestId
+        await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: false)) { state in
+            XCTAssertEqual(state.pendingRequestId, expectedRequestId)
+            state.pendingRequestId = expectedRequestId
             state.status = .loading
             state.hasLoadedConversationList = false
         }
 
-        guard let requestId = capturedRequestId else {
-            XCTFail("Missing pending request identifier")
-            return
-        }
-
         let expectedResponse = ChatListFeature.ConversationListResponse(
-            requestId: requestId,
+            requestId: expectedRequestId,
             conversations: snapshots.map(ConversationDTO.init)
         )
 
@@ -79,25 +74,20 @@ final class ChatListFeatureTests: XCTestCase {
         }
 
         store.dependencies.conversations.listOrderedByActivity = { throw TestError() }
-        store.dependencies.uuid = .init { UUID(uuidString: "20000000-0000-0000-0000-000000000000")! }
+        let expectedRequestId = UUID(uuidString: "20000000-0000-0000-0000-000000000000")!
+        store.dependencies.uuid = .init { expectedRequestId }
 
-        var capturedRequestId: UUID?
+        await store.send(.onAppear)
 
-        await store.send(.onAppear) { state in
-            capturedRequestId = state.pendingRequestId
-            XCTAssertNotNil(capturedRequestId)
-            state.pendingRequestId = capturedRequestId
+        await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: false)) { state in
+            XCTAssertEqual(state.pendingRequestId, expectedRequestId)
+            state.pendingRequestId = expectedRequestId
             state.status = .loading
             state.hasLoadedConversationList = false
         }
 
-        guard let requestId = capturedRequestId else {
-            XCTFail("Missing pending request identifier")
-            return
-        }
-
         let expectedError = ChatListFeature.ConversationListError(
-            requestId: requestId,
+            requestId: expectedRequestId,
             message: "Failed to load chats. Please try again.",
             type: RealtimeEventType.conversationListRequest.rawValue
         )
