@@ -98,4 +98,30 @@ final class HistorySyncStateClientTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: originalStateURL.path))
         XCTAssertEqual(quarantinedFiles.count, 1)
     }
+
+    func testResetStateRemovesFile() async throws {
+        let conversationID = UUID()
+        let cursor = HistorySyncCursor(lastUpdatedAt: Date(), lastMessageID: UUID())
+
+        let client = HistorySyncStateClient(
+            fileManager: .default,
+            configuration: HistorySyncStateClient.Configuration(baseDirectory: temporaryDirectory)
+        )
+
+        try await client.saveCursor(cursor, for: conversationID)
+
+        let stateURL = temporaryDirectory
+            .appendingPathComponent("sync", isDirectory: true)
+            .appendingPathComponent("state.json", isDirectory: false)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stateURL.path))
+
+        try await client.resetState()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path))
+
+        let reloaded = await client.loadCursor(for: conversationID)
+        XCTAssertEqual(reloaded.lastUpdatedAt, .distantPast)
+        XCTAssertNil(reloaded.lastMessageID)
+    }
 }
