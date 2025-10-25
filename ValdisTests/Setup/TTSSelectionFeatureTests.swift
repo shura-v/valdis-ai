@@ -104,12 +104,18 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.receive(.validateSelection)
         XCTAssertTrue(store.state.isSelectionValid)
 
+        await store.receive(.applySelection)
+
         await store.receive(
             .runtimeEvent(.ttsSelectionValidated(instanceId: instanceId, isValid: true))
         )
         XCTAssertTrue(store.state.isSelectionValid)
 
-        await store.receive(.applySelection)
+        await store.receive(
+            .runtimeEvent(.progress(instanceId: instanceId, isActive: false))
+        ) { state in
+            state.isBusy = false
+        }
 
         await store.receive(
             .runtimeEvent(.ttsLanguageSelected(instanceId: instanceId, languageCode: "en"))
@@ -120,10 +126,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
             .runtimeEvent(.ttsVoiceSelected(instanceId: instanceId, voiceID: "ava"))
         )
         XCTAssertEqual(store.state.selectedVoiceID, "ava")
-
-        await store.receive(.runtimeEvent(.progress(instanceId: instanceId, isActive: false))) { state in
-            state.isBusy = false
-        }
         await store.finish()
 
         let writes = await selectionRecorder.snapshot()
