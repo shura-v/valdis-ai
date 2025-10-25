@@ -386,6 +386,8 @@
    - Expose load/save APIs so reducers can read the cursor before attach and
      advance it only after confirmed server updates.
 
+   - When the active LLM or history provider changes, wipe `sync/state.json` and trigger a fresh conversation list + active history sync so reconnects start from a neutral cursor before hydrating again.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L9-L108】【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L20-L116】
+
 3. **Attach before sending commands**
    - Update the `ChatShell` prototype to read the cursor, call
      `HistoryProvider.hydrate(since:)`, and subscribe with `CancelID.history`

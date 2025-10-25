@@ -1119,6 +1119,8 @@ private actor TestHistorySyncStateClient: HistorySyncStateClientType {
         _ = conversationID
     }
 
+    func resetState() async throws {}
+
     func recordedSaveCalls() async -> [(cursor: HistorySyncCursor, conversationID: UUID)] {
         saves
     }

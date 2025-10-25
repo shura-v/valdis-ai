@@ -809,6 +809,8 @@ private actor ControlledHistorySyncStateClient: HistorySyncStateClientType {
         _ = conversationID
     }
 
+    func resetState() async throws {}
+
     func savedCursors() async -> [HistorySyncCursor] {
         saved
     }

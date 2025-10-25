@@ -1,0 +1,107 @@
+//
+//  SelectionChangeMonitor.swift
+//  Valdis
+//
+//  Created by OpenAI Assistant on 2025-11-23.
+//
+
+import ComposableArchitecture
+import Foundation
+import Logging
+
+@MainActor
+protocol ChatRootActionDispatching: AnyObject {
+    func send(_ action: ChatRootFeature.Action)
+}
+
+@MainActor
+final class SelectionChangeMonitor: ObservableObject {
+    private var historyClient: (any HistorySyncStateClientType)?
+    private weak var dispatcher: (any ChatRootActionDispatching)?
+    private var lastLLMInstanceId: UUID?
+    private var lastHistoryMode: HistorySelectionMode?
+    private var pendingTask: Task<Void, Never>?
+    private let logger = Logger(label: "SelectionChangeMonitor")
+
+    func configure(
+        historyClient: any HistorySyncStateClientType,
+        dispatcher: any ChatRootActionDispatching
+    ) {
+        self.historyClient = historyClient
+        self.dispatcher = dispatcher
+    }
+
+    func update(
+        llm: RoleSelectionSnapshot<LLMParams>?,
+        history: RoleSelectionSnapshot<HistorySelectionParams>?
+    ) {
+        guard let historyClient, let dispatcher else {
+            return
+        }
+
+        let currentLLMInstanceId = llm?.instanceId
+        let currentHistoryMode = Self.historyMode(from: history)
+
+        let llmChanged = currentLLMInstanceId != lastLLMInstanceId
+        let historyChanged = currentHistoryMode != lastHistoryMode
+
+        lastLLMInstanceId = currentLLMInstanceId
+        lastHistoryMode = currentHistoryMode
+
+        guard llmChanged || historyChanged else { return }
+
+        scheduleReset(historyClient: historyClient, dispatcher: dispatcher)
+    }
+
+    func drain() async {
+        let task = pendingTask
+        await task?.value
+    }
+
+    deinit {
+        pendingTask?.cancel()
+    }
+}
+
+private extension SelectionChangeMonitor {
+    static func historyMode(
+        from selection: RoleSelectionSnapshot<HistorySelectionParams>?
+    ) -> HistorySelectionMode? {
+        if let params = selection?.params {
+            return params.mode
+        }
+        if let raw = selection?.resourceID, raw.isEmpty == false {
+            return HistorySelectionMode(rawValue: raw)
+        }
+        return nil
+    }
+
+    func scheduleReset(
+        historyClient: any HistorySyncStateClientType,
+        dispatcher: any ChatRootActionDispatching
+    ) {
+        pendingTask?.cancel()
+
+        pendingTask = Task {
+            do {
+                try await historyClient.resetState()
+            } catch {
+                if Task.isCancelled { return }
+                logger.error(
+                    "Failed to reset history sync state",
+                    metadata: ["error": .string(String(describing: error))]
+                )
+            }
+
+            guard Task.isCancelled == false else { return }
+
+            await MainActor.run { [weak dispatcher] in
+                guard let dispatcher else { return }
+                dispatcher.send(.list(.reload))
+                dispatcher.send(.conversation(.requestHistory(shouldFlush: false)))
+            }
+        }
+    }
+}
+
+extension Store: ChatRootActionDispatching where State == ChatRootFeature.State, Action == ChatRootFeature.Action {}

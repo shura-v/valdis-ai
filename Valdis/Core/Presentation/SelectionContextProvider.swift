@@ -5,9 +5,11 @@
 //  Created by Alexander Vlasov on 16. 8. 2025..
 //
 
+import ComposableArchitecture
+import Dependencies
 import Foundation
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 fileprivate let __llmRaw = Capability.llm.rawValue
 fileprivate let __sttRaw = Capability.stt.rawValue
@@ -16,9 +18,12 @@ fileprivate let __historyRaw = Capability.history.rawValue
 
 struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
+    @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
     @Environment(\.modelContext) private var modelContext
     @State private var isReady = false
     @State private var didRunInitialization = false
+    @StateObject private var selectionMonitor = SelectionChangeMonitor()
+    @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
@@ -83,6 +88,11 @@ struct SelectionContextProvider<Content: View>: View {
 
     @MainActor
     private func sync() {
+        selectionMonitor.configure(
+            historyClient: historySyncStateClient,
+            dispatcher: chatRootStore
+        )
+
         store.llm = llmSel.first.flatMap { rs in
             RoleSelectionSnapshot(
                 instanceId: rs.instanceId,
@@ -116,7 +126,12 @@ struct SelectionContextProvider<Content: View>: View {
                 updatedAt: rs.updatedAt
             )
         }
-        
+
+        selectionMonitor.update(
+            llm: store.llm,
+            history: store.history
+        )
+
         store.llmProvider = llmSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
