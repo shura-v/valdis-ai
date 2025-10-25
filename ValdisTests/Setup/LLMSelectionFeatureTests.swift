@@ -109,9 +109,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
                 provider: provider,
                 models: models,
                 selectedModel: models[0],
-                lastPersistedModel: models[0],
                 isLoading: false,
-                isSelectionValid: true
+                isSelectionValid: true,
+                lastPersistedModel: models[0]
             )
         ) {
             LLMSelectionFeature()
