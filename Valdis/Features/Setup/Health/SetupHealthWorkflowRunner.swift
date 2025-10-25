@@ -379,7 +379,7 @@ private extension SetupHealthWorkflowRunner {
         private let ensureHandler: ProvisioningHandler?
         private let pullHandler: ProvisioningHandler?
 
-        fileprivate init(
+        private init(
             download: ProvisioningHandler? = nil,
             ensure: ProvisioningHandler? = nil,
             pull: ProvisioningHandler? = nil
