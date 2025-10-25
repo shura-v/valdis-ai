@@ -670,6 +670,7 @@ private func makeWorkflowStorage(
             delete: { _ in false },
             localURL: { _, _, _ in nil }
         ),
+        conversations: .unimplemented,
         tempHistory: .init(
             createConversation: { _ in },
             createMessage: { _ in },

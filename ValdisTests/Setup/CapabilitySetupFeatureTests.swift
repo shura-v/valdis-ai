@@ -48,6 +48,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
                 kind: { _ in nil }
             ),
             installables: .unimplemented,
+            conversations: .unimplemented,
             tempHistory: .unimplemented
         )
 
@@ -149,6 +150,7 @@ private final class WorkflowStorageSpy: @unchecked Sendable {
                 kind: { _ in nil }
             ),
             installables: .unimplemented,
+            conversations: .unimplemented,
             tempHistory: .unimplemented
         )
     }
