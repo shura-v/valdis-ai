@@ -480,9 +480,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             updatedAt: Date()
         )
 
-        await store.send(.sessionEvent(.responseCancelled(payload))) { state in
-            state.mode = .idle
-        }
+        await store.send(.sessionEvent(.responseCancelled(payload)))
+
+        XCTAssertEqual(store.state.mode, .idle)
 
         await store.finish()
 
