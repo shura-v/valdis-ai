@@ -743,7 +743,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let idGenerator = IdGenerator { [file = #fileID, line = #line] in
             uuidSequence.withValue { storage in
                 guard storage.isEmpty == false else {
-                    XCTFail("UUID sequence exhausted", file: file, line: line)
+                    XCTFail("UUID sequence exhausted", file: file, line: UInt(line))
                     return UUID()
                 }
 
@@ -755,7 +755,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let provider = ImmediateLLMProvider(responseText: "Hi from provider") { [file = #fileID, line = #line] in
             providerUUIDs.withValue { storage in
                 guard storage.isEmpty == false else {
-                    XCTFail("Provider UUID sequence exhausted", file: file, line: line)
+                    XCTFail("Provider UUID sequence exhausted", file: file, line: UInt(line))
                     return UUID()
                 }
 
