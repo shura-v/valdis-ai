@@ -38,7 +38,7 @@ final class ChatListFeatureTests: XCTestCase {
                 }
             }
         }
-        store.dependencies.uuid = .init { expectedRequestId }
+        store.dependencies.uuid = UUIDGenerator { expectedRequestId }
 
         await store.send(.onAppear)
 
@@ -98,7 +98,7 @@ final class ChatListFeatureTests: XCTestCase {
                 }
             }
         }
-        store.dependencies.uuid = .init { expectedRequestId }
+        store.dependencies.uuid = UUIDGenerator { expectedRequestId }
 
         await store.send(.onAppear)
 
@@ -147,7 +147,7 @@ final class ChatListFeatureTests: XCTestCase {
         store.dependencies.conversations.listOrderedByActivity = {
             []
         }
-        store.dependencies.uuid = .init { expectedRequestId }
+        store.dependencies.uuid = UUIDGenerator { expectedRequestId }
 
         await store.send(.onAppear)
 

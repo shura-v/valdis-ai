@@ -121,7 +121,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 }
             }
             dependencies.chatWorkflow.requiresConnection = { false }
-            dependencies.uuid = { uuidIterator.next() ?? UUID() }
+            dependencies.uuid = UUIDGenerator { uuidIterator.next() ?? UUID() }
             dependencies.date = { fixedDate }
         }
 
