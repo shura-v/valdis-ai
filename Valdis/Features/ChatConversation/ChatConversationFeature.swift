@@ -101,7 +101,7 @@ struct ChatConversationFeature {
             switch action {
             case let .setActiveConversation(id):
                 if state.activeConversationId == id {
-                    if let id, case .error = state.mode {
+                    if let _ = id, case .error = state.mode {
                         // Allow retrying the errored conversation by re-running bootstrap.
                     } else {
                         return .none
