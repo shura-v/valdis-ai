@@ -210,18 +210,12 @@ actor MessageRepo {
     }
 
     private func assignSequenceIfNeeded(_ message: Message) throws {
-        guard message.seq == 0 else { return }
-        message.seq = try nextSequence(for: message.conversationId)
-    }
-
-    private func nextSequence(for conversationId: UUID) throws -> Int {
-        var fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId },
-            sortBy: [SortDescriptor(\.seq, order: .reverse)],
+        guard message.seq <= 0 else { return }
+        message.seq = try Self.normalizedSequence(
+            candidate: message.seq,
+            conversationId: message.conversationId,
+            in: modelContext
         )
-        fetch.fetchLimit = 1
-        let current = try modelContext.fetch(fetch).first?.seq ?? 0
-        return current + 1
     }
 
     private static func compareBySequence(_ lhs: Message, _ rhs: Message) -> Bool {
@@ -257,7 +251,7 @@ actor MessageRepo {
 
     private static func apply(dto: MessageDTO, in context: ModelContext) throws -> Message {
         if let byId = try context.fetch(FetchDescriptor<Message>(predicate: #Predicate { $0.id == dto.id })).first {
-            update(byId, with: dto)
+            try update(byId, with: dto, in: context)
             return byId
         }
 
@@ -265,18 +259,24 @@ actor MessageRepo {
             FetchDescriptor<Message>(
                 predicate: #Predicate { $0.conversationId == dto.conversation_id && $0.seq == dto.seq }
             )
-        ).first {
+        ).first, bySeq.role == dto.role {
             if bySeq.id != dto.id {
                 bySeq.id = dto.id
             }
-            update(bySeq, with: dto)
+            try update(bySeq, with: dto, in: context)
             return bySeq
         }
+
+        let normalizedSeq = try normalizedSequence(
+            candidate: dto.seq,
+            conversationId: dto.conversation_id,
+            in: context
+        )
 
         let message = Message(
             id: dto.id,
             conversationId: dto.conversation_id,
-            seq: dto.seq,
+            seq: normalizedSeq,
             isDeleted: dto.is_deleted,
             role: dto.role,
             text: dto.text,
@@ -287,12 +287,23 @@ actor MessageRepo {
         return message
     }
 
-    private static func update(_ message: Message, with dto: MessageDTO) {
+    private static func update(
+        _ message: Message,
+        with dto: MessageDTO,
+        in context: ModelContext
+    ) throws {
         if message.conversationId != dto.conversation_id {
             message.conversationId = dto.conversation_id
         }
         if message.seq != dto.seq {
             message.seq = dto.seq
+        }
+        if message.seq <= 0 {
+            message.seq = try normalizedSequence(
+                candidate: message.seq,
+                conversationId: message.conversationId,
+                in: context
+            )
         }
         if message.role != dto.role {
             message.role = dto.role
@@ -309,5 +320,35 @@ actor MessageRepo {
         if message.isDeleted != dto.is_deleted {
             message.isDeleted = dto.is_deleted
         }
+    }
+
+    private static func normalizedSequence(
+        candidate: Int,
+        conversationId: UUID,
+        in context: ModelContext
+    ) throws -> Int {
+        let highest = try highestSequence(
+            for: conversationId,
+            in: context
+        )
+        if candidate > highest {
+            return candidate
+        }
+        return highest + 1
+    }
+
+    private static func highestSequence(
+        for conversationId: UUID,
+        in context: ModelContext
+    ) throws -> Int {
+        var fetch = FetchDescriptor<Message>(
+            predicate: #Predicate {
+                $0.conversationId == conversationId &&
+                    $0.isDeleted == false
+            },
+            sortBy: [SortDescriptor(\.seq, order: .reverse)]
+        )
+        fetch.fetchLimit = 1
+        return try context.fetch(fetch).first?.seq ?? 0
     }
 }
