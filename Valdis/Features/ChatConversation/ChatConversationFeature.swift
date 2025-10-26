@@ -582,7 +582,8 @@ struct ChatConversationFeature {
             )
             do {
                 try await chatWorkflow.submit(event, descriptor)
-                let currentState = (try? await conversations.snapshot(conversationId))??.state
+                let snapshotResult = try? await conversations.snapshot(conversationId)
+                let currentState = (snapshotResult ?? nil)?.state
                 if currentState == nil || currentState == .sending {
                     await updateConversationState(
                         conversations: conversations,
