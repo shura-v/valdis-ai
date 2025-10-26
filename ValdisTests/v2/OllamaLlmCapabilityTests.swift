@@ -5,11 +5,11 @@ final class OllamaLlmCapabilityTests: XCTestCase {
     func testListModelsEmitsProviderResponse() async throws {
         let expectation = XCTestExpectation(description: "Received provider model list response")
         expectation.assertForOverFulfill = false
-
+        
         let modelsPayload = """
         {"models":[{"name":"mistral"},{"name":"llama"}]}
         """.data(using: .utf8)!
-
+        
         let capability = OllamaLlmCapability(
             descriptor: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost"),
             networkClient: .init(
@@ -38,7 +38,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                 }
             )
         )
-
+        
         let eventsTask = Task<[LlmSessionEvent], Never> {
             var collected: [LlmSessionEvent] = []
             for await event in capability.events() {
@@ -51,20 +51,20 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             }
             return collected
         }
-
+        
         try await capability.listModels(LlmModelListRequest(requestID: UUID()))
         await fulfillment(of: [expectation], timeout: 1.0)
         eventsTask.cancel()
         let events = await eventsTask.value
-
+        
         XCTAssertFalse(events.isEmpty)
         if let first = events.first, case .connected = first { }
-
+        
         guard let last = events.last else {
             XCTFail("No events emitted")
             return
         }
-
+        
         if case let .providerModelListResponse(response) = last {
             let ids = response.models.map(\.id)
             XCTAssertEqual(Set(ids), Set(["llama", "mistral"]))
@@ -72,16 +72,16 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             XCTFail("Expected provider model list response event")
         }
     }
-
+    
     func testCreateResponseEmitsLifecycleEvents() async throws {
         let expectation = XCTestExpectation(description: "Collected response events")
         expectation.expectedFulfillmentCount = 1
-
+        
         let streamLines: [Data] = [
             "{\"response\":\"Hello\"}".data(using: .utf8)!,
             "{\"response\":\" world\",\"done\":true}".data(using: .utf8)!
         ]
-
+        
         let capability = OllamaLlmCapability(
             descriptor: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost"),
             networkClient: .init(
@@ -116,7 +116,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                 }
             )
         )
-
+        
         let stream = capability.events()
         let collector = Task<[LlmSessionEvent], Never> {
             var collected: [LlmSessionEvent] = []
@@ -129,7 +129,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             }
             return collected
         }
-
+        
         let request = LlmInferenceRequest(
             conversationID: UUID(),
             responseID: UUID(),
@@ -137,15 +137,15 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             modelID: "llama"
         )
         try await capability.createResponse(request)
-
+        
         await fulfillment(of: [expectation], timeout: 1.0)
         let events = await collector.value
-
+        
         XCTAssertEqual(events.count, 4)
         XCTAssertEqual(events[0], .connected)
-
+        
         guard events.count >= 4 else { return }
-
+        
         if case let .responseCreated(created) = events[1] {
             XCTAssertEqual(created.conversationID, request.conversationID)
             XCTAssertEqual(created.responseID, request.responseID)
@@ -153,7 +153,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         } else {
             XCTFail("Expected response created event")
         }
-
+        
         if case let .messageCreated(message) = events[2] {
             XCTAssertEqual(message.conversationID, request.conversationID)
             XCTAssertEqual(message.role, .assistant)
@@ -161,7 +161,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         } else {
             XCTFail("Expected message created event")
         }
-
+        
         if case let .responseCompleted(completed) = events[3] {
             XCTAssertEqual(completed.conversationID, request.conversationID)
             XCTAssertEqual(completed.responseID, request.responseID)
@@ -169,10 +169,10 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             XCTFail("Expected response completed event")
         }
     }
-
+    
     func testCancelResponseEmitsCancelledEvent() async throws {
         let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost")
-
+        
         let capability = OllamaLlmCapability(
             descriptor: descriptor,
             networkClient: .init(
@@ -208,7 +208,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                 }
             )
         )
-
+        
         let stream = capability.events()
         let collector = Task<[LlmSessionEvent], Never> {
             var collected: [LlmSessionEvent] = []
@@ -220,14 +220,14 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             }
             return collected
         }
-
+        
         let request = LlmInferenceRequest(
             conversationID: UUID(),
             responseID: UUID(),
             prompt: "Cancel",
             modelID: "llama"
         )
-
+        
         let createTask = Task<Void, Error> {
             try await capability.createResponse(request)
         }
@@ -239,24 +239,24 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             )
         )
         _ = await createTask.result
-
+        
         let events = await collector.value
         XCTAssertEqual(events.count, 3)
         XCTAssertEqual(events[0], .connected)
-
+        
         if case let .responseCreated(created) = events[1] {
             XCTAssertEqual(created.responseID, request.responseID)
         } else {
             XCTFail("Expected response created event")
         }
-
+        
         if case let .responseCancelled(cancelled) = events[2] {
             XCTAssertEqual(cancelled.responseID, request.responseID)
         } else {
             XCTFail("Expected response cancelled event")
         }
     }
-
+    
     func testLiveFactoryReturnsOllamaCapabilityForHTTPDescriptor() async throws {
         let descriptor = ProviderDescriptor(
             id: UUID(),
@@ -264,7 +264,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             baseURL: "http://localhost",
             connectionType: .http
         )
-
+        
         let fallbackURL = URL(string: "http://localhost")!
         let factory = LlmCapabilityFactory.live(
             networkClient: .init(
@@ -294,7 +294,9 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             ),
             eventBufferLimit: 4
         )
-
+        
         let capability = try await factory.make(descriptor)
         XCTAssertTrue(capability is OllamaLlmCapability)
     }
+}
+
