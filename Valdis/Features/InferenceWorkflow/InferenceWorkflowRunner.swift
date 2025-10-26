@@ -260,7 +260,7 @@ final class InferenceWorkflowRunner: InferenceWorkflowRunning {
                 await inferenceStore.cancel(conversationId: conversationId)
             }
 
-            let inferenceId = context.uuidGenerator.next()
+            let inferenceId = context.idGenerator.next()
             logger.debug(
                 "Starting new inference",
                 metadata: [
@@ -348,7 +348,7 @@ final class InferenceWorkflowRunner: InferenceWorkflowRunning {
     ) async throws {
         let now = context.dateProvider.now()
         let assistantMessage = MessageSnapshot(
-            id: context.uuidGenerator.next(),
+            id: context.idGenerator.next(),
             conversationId: conversationId,
             seq: 0,
             role: .assistant,

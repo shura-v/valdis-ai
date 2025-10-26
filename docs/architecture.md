@@ -63,6 +63,23 @@ connections, or download resources. Because the sessions are still actors, they
 preserve transport ordering and reuse while keeping TCA reducers free of transport
 state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
 
+### Transitional LLM adapter
+
+`LlmCapabilityFactory.liveValue` currently points at `legacyBridged`: we reuse the
+production `LLMProvider` implementations while the realtime-aware v2 capabilities
+are still under construction. `LegacyLlmCapabilityAdapter` wraps the provider and
+emits the new `LlmSessionEvent` values so chat flows can run entirely through the
+v2 session pipeline without touching the deprecated runtime. Once bespoke
+capabilities exist for every provider kind we can drop the adapter and switch the
+factory over provider-by-provider.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L41】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】
+
+> **Ollama roadmap.** HTTP-провайдеры в итоге получат собственные реализации
+> `LlmCapability`. Первый кандидат — `OllamaCapability`, который перенесёт код
+> `OllamaProvider.startStreamingCompletion` в v2-формат: напрямую стримит токены,
+> публикует `LlmSessionEvent`, формирует `CapabilityMetadata` и больше не зависит
+> от legacy-протокола. После его появления фабрика сможет возвращать
+> `OllamaCapability` без `legacyBridged`, а сам `OllamaProvider` станет не нужен.
+
 > **Migration note:** the incremental rollout of the next-generation session stack
 > is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
 > plan keeps the new transports and codecs in a parallel pipeline until the UI can
@@ -586,25 +603,24 @@ concrete storage or realtime types. `ChatRealtimeClient`, `ChatClockClient`,
 and `ChatWorkflowClient` expose the exact behaviours required by the existing
 services while conforming to TCA's dependency model. The live implementations
 bridge to `RealtimeAgentProtocol`, SwiftData repositories, the `AppSettingsFeature`
-store, `SelectionContext`, and `InferenceWorkflowManaging` so future reducers can share
-the same transport and persistence logic via `DependencyValues`. 【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
+store, `SelectionContext`, and `SessionRegistry` so future reducers can share
+the same transport and persistence logic via `DependencyValues`. `ChatWorkflowClient`
+now orchestrates inference directly through `SessionPolicy`, ensuring cancellation
+discipline and stream hand-off without a legacy workflow manager in the middle.
+【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
 
-### Provider session façade reuse
+### Session-coordinated inference reuse
 
 `ChatRootFeature` resolves the active provider through `ChatSelectionClient` and
-then requests a transport-aware façade (via
-`ChatWorkflowClient.providerSessions()`). The façade vends
-`ChatWorkflowProviderSession` handles for any
-`InferenceWorkflowTransport`, caching realtime directory streams, conversation
-history channels, or offline polling contexts so downstream reducers reuse the
-existing handshake rather than negotiating their own. Both `ChatListFeature` and
-`ChatConversationFeature` read the façade from dependencies, allowing them to
-share subscriptions while still observing the cancellation and lifecycle rules
-defined earlier in this document. When a transport demands separate channels,
-the façade should vend typed factory methods (e.g.
-`makeDirectoryStream()` / `conversationStream(conversationId:)`) while carrying
-the capability lease state needed to keep reconnect logic consistent with the
-rest of the capability-session guidance.
+initialises runtime sessions via `SessionRegistry`. `ChatWorkflowClient` uses the
+same registry to coordinate inference requests, guaranteeing that a new
+submission cancels any in-flight response and waits for the terminal
+`response.cancelled` event before launching the next stream. Both
+`ChatListFeature` and `ChatConversationFeature` depend on this client so they
+share cancellation, buffering, and session lifecycle semantics without managing
+transport details directly. When reconnections occur, the registry rehydrates
+providers according to `SessionPolicy`, keeping history and runtime streams in
+sync without leaking legacy cancel identifiers or workflow managers.
 
 Incoming websocket messages now surface through `RealtimeEventEnvelope`, a tiny
 type-erased container that records the event's `RealtimeEventType` alongside the

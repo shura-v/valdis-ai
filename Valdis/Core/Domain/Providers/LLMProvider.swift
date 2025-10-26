@@ -13,7 +13,7 @@ struct LLMProviderRealtimeContext {
     let messageRepo: MessageRepo
     let inferenceStore: InferenceContextStore
     let graphRunner: GraphRunner
-    let uuidGenerator: UUIDGenerator
+    let idGenerator: IdGenerator
     let dateProvider: DateProvider
     let eventEmitter: any RealtimeEventEmitting
 }
