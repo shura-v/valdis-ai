@@ -52,6 +52,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.mode = .idle
             state.hasRequestedPrimarySync = true
         }
+        await store.receive(ChatConversationFeature.Action.delegate(.requestPrimarySync))
         await store.receive(ChatConversationFeature.Action.flushBufferedMessages)
 
         await capability.finish()
