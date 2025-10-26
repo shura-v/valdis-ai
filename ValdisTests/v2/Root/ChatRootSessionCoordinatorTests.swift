@@ -343,21 +343,35 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             )
         }
 
+        XCTAssertEqual(store.state.session.activeConversationID, conversationID)
+        XCTAssertEqual(store.state.session.activeDescriptor, descriptor)
+        XCTAssertEqual(store.state.session.historyMode, .serverBacked)
+        XCTAssertTrue(store.state.session.isBootstrapping)
+        XCTAssertEqual(store.state.session.lifecycleSteps, [.attach(conversationID)])
+        XCTAssertEqual(
+            store.state.session.shell,
+            ChatShellPrototype.State(
+                conversationID: conversationID,
+                isHistoryAttached: true,
+                isHistoryStreaming: true
+            )
+        )
+
         await store.send(.conversation(.requestHistory(shouldFlush: false)))
 
         await store.receive(.session(.bootstrap(conversationID: .some(conversationID))))
 
-        await store.receive(.session(.detach)) { state in
-            state.session.activeConversationID = nil
-            state.session.activeDescriptor = nil
-            state.session.historyMode = nil
-            state.session.isBootstrapping = false
-            state.session.lifecycleSteps = []
-        }
+        await store.receive(.session(.detach))
 
-        await store.receive(.session(.history(.detach))) { state in
-            state.session.shell = ChatShellPrototype.State()
-        }
+        XCTAssertNil(store.state.session.activeConversationID)
+        XCTAssertNil(store.state.session.activeDescriptor)
+        XCTAssertNil(store.state.session.historyMode)
+        XCTAssertFalse(store.state.session.isBootstrapping)
+        XCTAssertTrue(store.state.session.lifecycleSteps.isEmpty)
+
+        await store.receive(.session(.history(.detach)))
+
+        XCTAssertEqual(store.state.session.shell, ChatShellPrototype.State())
 
         await store.finish()
     }
