@@ -299,7 +299,7 @@ private extension ChatWorkflowCoordinator {
         activeResponses.removeValue(forKey: conversationID)
     }
 
-    func withSession<R>(
+    func withSession<R: Sendable>(
         descriptor: ProviderDescriptor,
         _ body: @Sendable (LlmSession) async throws -> R
     ) async throws -> R {
