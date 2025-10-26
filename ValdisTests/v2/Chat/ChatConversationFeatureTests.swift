@@ -61,7 +61,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.hasRequestedPrimarySync = true
         }
         await store.receive(.delegate(.requestPrimarySync))
-        await store.receive(.flushBufferedMessages)
+        await store.receive(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+        }
 
         await capability.finish()
         await store.finish()
@@ -268,7 +270,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.activeDescriptor = descriptor
         }
 
-        await store.receive(.flushBufferedMessages)
+        await store.receive(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+        }
 
         let key = SessionKey(
             capability: .llm,
@@ -376,7 +380,9 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
         store.dependencies.conversations.updateState = { _, _ in }
 
-        await store.send(.flushBufferedMessages)
+        await store.send(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+        }
         await store.finish()
 
         XCTAssertEqual(submittedConversationIDs.get(), [activeConversation])
@@ -665,7 +671,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.activeDescriptor = descriptor
         }
 
-        await store.receive(.flushBufferedMessages)
+        await store.receive(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+        }
 
         try await Task.sleep(nanoseconds: 10_000_000)
 
@@ -695,7 +703,9 @@ final class ChatConversationFeatureTests: XCTestCase {
         )
         await capability.send(.responseCompleted(completedEvent))
 
-        await store.receive(.sessionEvent(.responseCompleted(completedEvent)))
+        await store.receive(.sessionEvent(.responseCompleted(completedEvent))) { state in
+            state.isFlushInFlight = false
+        }
 
         await store.finish()
 
@@ -918,7 +928,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.activeDescriptor = descriptor
         }
 
-        await store.receive(.flushBufferedMessages)
+        await store.receive(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+        }
 
         await store.receive(.sessionEvent(.connected)) { state in
             state.isSessionConnected = true
@@ -929,7 +941,6 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
 
         await store.receive(.delegate(.requestPrimarySync))
-        await store.receive(.flushBufferedMessages)
 
         await store.receive(.sessionEvent(.responseCreated(.init(
             conversationID: conversationID,
@@ -960,7 +971,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             conversationID: conversationID,
             responseID: responseID,
             updatedAt: fixedDate
-        ))))
+        )))) { state in
+            state.isFlushInFlight = false
+        }
 
         await store.finish()
 
