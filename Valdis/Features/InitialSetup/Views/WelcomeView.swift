@@ -18,18 +18,3 @@ struct WelcomeView: View {
         }
     }
 }
-
-#Preview {
-    let settingsStore = Store(initialState: AppSettingsFeature.State()) {
-        AppSettingsFeature()
-    }
-    WelcomeView()
-        .environmentObject(
-            Store(initialState: RootFeature.State(route: .welcome)) {
-                RootFeature()
-            } withDependencies: {
-                $0.appSettings = .live(store: settingsStore)
-                $0.appSettingsClient = .live(store: settingsStore)
-            }
-        )
-}
