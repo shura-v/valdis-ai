@@ -246,7 +246,7 @@ struct ChatListFeature {
             case let ._startListRequest(forceLoadingState, isAgentConnected):
                 state.isAgentConnected = isAgentConnected
                 state.shouldRequestOnConnect = isAgentConnected == false
-                let requestId = uuid()
+                let requestId = uuid.next()
                 state.pendingRequestId = requestId
                 if forceLoadingState || state.status == .idle {
                     state.status = .loading

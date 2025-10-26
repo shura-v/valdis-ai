@@ -122,7 +122,7 @@ struct ChatConversationFeature {
                 var createdConversationId: UUID?
 
                 if conversationId == nil {
-                    let newId = uuid()
+                    let newId = uuid.next()
                     conversationId = newId
                     createdConversationId = newId
                     state.activeConversationId = newId
@@ -135,7 +135,7 @@ struct ChatConversationFeature {
                 guard let conversationId else { return .none }
 
                 state.nextBufferedOrder += 1
-                let messageId = uuid()
+                let messageId = uuid.next()
                 let now = date()
                 state.bufferedMessages[messageId] = .init(
                     id: messageId,
