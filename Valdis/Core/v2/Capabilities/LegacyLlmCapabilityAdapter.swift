@@ -1,4 +1,5 @@
 import Foundation
+import Logging
 
 final actor LegacyLlmCapabilityAdapter: LlmCapability {
     private let descriptor: ProviderDescriptor
@@ -6,6 +7,7 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
     private let dateProvider: @Sendable () -> Date
     private let uuidProvider: @Sendable () -> UUID
     private let eventBufferLimit: Int
+    private let logger = Logger(label: "Core.LegacyLlmCapabilityAdapter")
 
     private var continuation: AsyncStream<LlmSessionEvent>.Continuation?
     private var continuationIdentifier: ObjectIdentifier?
@@ -61,7 +63,15 @@ final actor LegacyLlmCapabilityAdapter: LlmCapability {
 private extension LegacyLlmCapabilityAdapter {
     func performListModels(_ request: LlmModelListRequest) async throws {
         try Task.checkCancellation()
+        logger.debug(
+            "Listing models",
+            metadata: metadata()
+        )
         let models = try await provider.listModels()
+        logger.debug(
+            "Models received",
+            metadata: metadata(["modelCount": .stringConvertible(models.count)])
+        )
         let response = ServerBackedProviderModelListResponseEvent(
             requestID: request.requestID.uuidString,
             models: models.map { ServerBackedProviderModelListResponseEvent.Model(id: $0) }
@@ -72,8 +82,27 @@ private extension LegacyLlmCapabilityAdapter {
     func performCreateResponse(_ request: LlmInferenceRequest) async throws {
         try Task.checkCancellation()
         guard responseTasks[request.responseID] == nil else {
+            logger.warning(
+                "Duplicate createResponse invocation",
+                metadata: metadata(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                )
+            )
             throw ProviderError.operationFailed("Response already in flight for \(request.responseID)")
         }
+
+        logger.info(
+            "Starting provider streaming completion",
+            metadata: metadata(
+                [
+                    "model": .string(request.modelID),
+                    "promptLength": .stringConvertible(request.prompt.count)
+                ],
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            )
+        )
 
         let stream = provider.startStreamingCompletion(
             model: request.modelID,
@@ -84,6 +113,13 @@ private extension LegacyLlmCapabilityAdapter {
         let uuidProvider = self.uuidProvider
         let task = Task<Void, Never> { [weak self, descriptor, dateProvider, uuidProvider, request] in
             guard let self else { return }
+            self.logger.debug(
+                "Emitting responseCreated",
+                metadata: self.metadata(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                )
+            )
             await self.emit(
                 .responseCreated(
                     ServerBackedLLMResponseCreatedEvent(
@@ -97,6 +133,7 @@ private extension LegacyLlmCapabilityAdapter {
 
             var accumulated = ""
             var didComplete = false
+            var tokenCount = 0
 
             do {
                 responseLoop: for try await chunk in stream {
@@ -104,8 +141,28 @@ private extension LegacyLlmCapabilityAdapter {
                     switch chunk {
                     case let .token(token):
                         accumulated.append(token.textChunk)
+                        tokenCount += 1
+                        self.logger.trace(
+                            "Token received",
+                            metadata: self.metadata(
+                                [
+                                    "tokenIndex": .stringConvertible(tokenCount),
+                                    "chunkLength": .stringConvertible(token.textChunk.count)
+                                ],
+                                conversationID: request.conversationID,
+                                responseID: request.responseID
+                            )
+                        )
                     case .done:
                         didComplete = true
+                        self.logger.debug(
+                            "Provider signalled completion",
+                            metadata: self.metadata(
+                                ["tokenCount": .stringConvertible(tokenCount)],
+                                conversationID: request.conversationID,
+                                responseID: request.responseID
+                            )
+                        )
                         break responseLoop
                     }
                 }
@@ -113,6 +170,13 @@ private extension LegacyLlmCapabilityAdapter {
                 try Task.checkCancellation()
 
                 if Task.isCancelled {
+                    self.logger.debug(
+                        "Task cancelled before completion",
+                        metadata: self.metadata(
+                            conversationID: request.conversationID,
+                            responseID: request.responseID
+                        )
+                    )
                     throw CancellationError()
                 }
 
@@ -134,6 +198,17 @@ private extension LegacyLlmCapabilityAdapter {
                         isDeleted: false
                     )
                     await self.emit(.messageCreated(message))
+                    self.logger.info(
+                        "Message emitted",
+                        metadata: self.metadata(
+                            [
+                                "sequence": .stringConvertible(sequence),
+                                "tokenCount": .stringConvertible(tokenCount)
+                            ],
+                            conversationID: request.conversationID,
+                            responseID: request.responseID
+                        )
+                    )
 
                     let completed = ServerBackedLLMResponseCompletedEvent(
                         conversationID: request.conversationID,
@@ -141,6 +216,13 @@ private extension LegacyLlmCapabilityAdapter {
                         updatedAt: now
                     )
                     await self.emit(.responseCompleted(completed))
+                    self.logger.info(
+                        "Response completed",
+                        metadata: self.metadata(
+                            conversationID: request.conversationID,
+                            responseID: request.responseID
+                        )
+                    )
                 }
             } catch is CancellationError {
                 let cancelled = ServerBackedLLMResponseCancelledEvent(
@@ -149,6 +231,13 @@ private extension LegacyLlmCapabilityAdapter {
                     updatedAt: dateProvider()
                 )
                 await self.emit(.responseCancelled(cancelled))
+                self.logger.info(
+                    "Response cancelled",
+                    metadata: self.metadata(
+                        conversationID: request.conversationID,
+                        responseID: request.responseID
+                    )
+                )
             } catch {
                 let failure = ServerBackedLLMResponseFailedEvent(
                     conversationID: request.conversationID,
@@ -163,19 +252,55 @@ private extension LegacyLlmCapabilityAdapter {
                     updatedAt: dateProvider()
                 )
                 await self.emit(.responseFailed(failure))
+                self.logger.error(
+                    "Response failed",
+                    metadata: self.metadata(
+                        ["error": .string(String(describing: error))],
+                        conversationID: request.conversationID,
+                        responseID: request.responseID
+                    )
+                )
             }
 
             await self.finishResponse(responseID: request.responseID)
+            self.logger.debug(
+                "Response task finished",
+                metadata: self.metadata(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                )
+            )
         }
 
         responseTasks[request.responseID] = task
+        logger.debug(
+            "Streaming task registered",
+            metadata: metadata(
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            )
+        )
     }
 
     func performCancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try Task.checkCancellation()
         guard let task = responseTasks[cancellation.responseID] else {
+            logger.debug(
+                "No streaming task to cancel",
+                metadata: metadata(
+                    conversationID: cancellation.conversationID,
+                    responseID: cancellation.responseID
+                )
+            )
             return
         }
+        logger.info(
+            "Cancelling streaming task",
+            metadata: metadata(
+                conversationID: cancellation.conversationID,
+                responseID: cancellation.responseID
+            )
+        )
         task.cancel()
     }
 
@@ -183,6 +308,7 @@ private extension LegacyLlmCapabilityAdapter {
         if continuationIdentifier != nil {
             continuationIdentifier = nil
             self.continuation?.finish()
+            logger.debug("Replacing existing continuation", metadata: metadata())
         }
 
         let identifier = ObjectIdentifier(continuation as AnyObject)
@@ -193,6 +319,8 @@ private extension LegacyLlmCapabilityAdapter {
                 await self?.handleTermination(for: identifier)
             }
         }
+
+        logger.debug("Continuation installed", metadata: metadata())
 
         if hasEmittedConnected == false {
             if pendingEvents.first == .connected {
@@ -207,6 +335,10 @@ private extension LegacyLlmCapabilityAdapter {
         if pendingEvents.isEmpty == false {
             let events = pendingEvents
             pendingEvents.removeAll(keepingCapacity: true)
+            logger.debug(
+                "Flushing pending events",
+                metadata: metadata(["count": .stringConvertible(events.count)])
+            )
             for event in events {
                 continuation.yield(event)
             }
@@ -217,15 +349,24 @@ private extension LegacyLlmCapabilityAdapter {
         continuation?.finish()
         continuation = nil
         handleTermination()
+        logger.debug("Teardown invoked", metadata: metadata())
     }
 
     func emit(_ event: LlmSessionEvent) {
         if let continuation {
             continuation.yield(event)
+            logger.trace(
+                "Event emitted",
+                metadata: metadata(["event": .string(String(describing: event))])
+            )
             return
         }
 
         pendingEvents.append(event)
+        logger.trace(
+            "Event buffered",
+            metadata: metadata(["event": .string(String(describing: event)), "bufferSize": .stringConvertible(pendingEvents.count)])
+        )
         if pendingEvents.count > eventBufferLimit {
             pendingEvents.removeFirst(pendingEvents.count - eventBufferLimit)
         }
@@ -239,6 +380,10 @@ private extension LegacyLlmCapabilityAdapter {
 
     func finishResponse(responseID: UUID) {
         responseTasks.removeValue(forKey: responseID)
+        logger.debug(
+            "Cleared response task",
+            metadata: metadata(responseID: responseID)
+        )
     }
 
     func handleTermination(for terminatedIdentifier: ObjectIdentifier? = nil) {
@@ -254,5 +399,26 @@ private extension LegacyLlmCapabilityAdapter {
         continuationIdentifier = nil
         hasEmittedConnected = false
         pendingEvents.removeAll(keepingCapacity: true)
+        logger.debug("Continuation terminated", metadata: metadata())
+    }
+
+    func metadata(
+        _ extra: Logger.Metadata = [:],
+        conversationID: UUID? = nil,
+        responseID: UUID? = nil
+    ) -> Logger.Metadata {
+        var metadata = extra
+        if let conversationID {
+            metadata["conversationId"] = .string(conversationID.uuidString)
+        }
+        if let responseID {
+            metadata["responseId"] = .string(responseID.uuidString)
+        }
+        metadata["providerKind"] = .string(descriptor.kind.rawValue)
+        metadata["connectionType"] = .string(descriptor.connectionType.rawValue)
+        if descriptor.baseURL.isEmpty == false {
+            metadata["baseURL"] = .string(descriptor.baseURL)
+        }
+        return metadata
     }
 }
