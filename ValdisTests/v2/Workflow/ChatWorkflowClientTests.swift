@@ -292,17 +292,3 @@ private actor State {
     }
 }
 
-private final class LockedValue<Value: Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Value
-
-    init(_ value: Value) {
-        self.value = value
-    }
-
-    func withValue<T>(_ operation: (inout Value) -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return operation(&value)
-    }
-}

@@ -98,18 +98,14 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         let errorEvent = ServerBackedErrorEvent(message: "boom", details: ["foo": "bar"])
         let expected = HistorySyncError(message: errorEvent.message, details: errorEvent.details)
 
-        final class LockedCounter: @unchecked Sendable {
-            private let lock = NSLock()
-            private var value = 0
-            func inc() { lock.lock(); value += 1; lock.unlock() }
-            func get() -> Int { lock.lock(); let v = value; lock.unlock(); return v }
-        }
-        let counter = LockedCounter()
+        let counter = LockedValue(0)
 
         let provider = ServerBackedHistoryProvider(
             workflowStorage: .testNoop,
             sessionEvents: {
-                counter.inc()
+                counter.withValue { value in
+                    value += 1
+                }
                 return AsyncStream { continuation in
                     continuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
                     continuation.finish()

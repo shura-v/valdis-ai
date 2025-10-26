@@ -44,7 +44,7 @@ final class ModelProvisioningRouterTests: XCTestCase {
 
     func testUnsupportedCombinationThrowsAndLogs() {
         let provisioning = StubProvisioning()
-        let logged = LockedBox<(StorageKind, ConnectionType)?>(nil)
+        let logged = LockedValue<(StorageKind, ConnectionType)?>(nil)
         let router = ModelProvisioningRouter(
             capability: provisioning,
             logUnsupportedCombination: { storage, connection in
@@ -74,9 +74,9 @@ final class ModelProvisioningRouterTests: XCTestCase {
 }
 
 private final class StubProvisioning: ModelProvisioning {
-    private let downloadCalledBox = LockedBox(false)
-    private let ensureCalledBox = LockedBox(false)
-    private let pullCalledBox = LockedBox(false)
+    private let downloadCalledBox = LockedValue(false)
+    private let ensureCalledBox = LockedValue(false)
+    private let pullCalledBox = LockedValue(false)
 
     var downloadCalled: Bool { downloadCalledBox.get() }
     var ensureCalled: Bool { ensureCalledBox.get() }
@@ -95,26 +95,6 @@ private final class StubProvisioning: ModelProvisioning {
     func pullModel(_ request: ModelProvisioningRequest) -> AsyncStream<ProvisionEvent> {
         pullCalledBox.set(true)
         return .empty()
-    }
-}
-
-private final class LockedBox<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: T
-
-    init(_ value: T) { self.value = value }
-
-    func set(_ newValue: T) {
-        lock.lock()
-        value = newValue
-        lock.unlock()
-    }
-
-    func get() -> T {
-        lock.lock()
-        let v = value
-        lock.unlock()
-        return v
     }
 }
 
