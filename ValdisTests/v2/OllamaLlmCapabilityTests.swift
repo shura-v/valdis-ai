@@ -256,4 +256,92 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             XCTFail("Expected response cancelled event")
         }
     }
+
+    func testLiveFactoryReturnsOllamaCapabilityForHTTPDescriptor() async throws {
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .ollama,
+            baseURL: "http://localhost",
+            connectionType: .http
+        )
+
+        let fallbackURL = URL(string: "http://localhost")!
+        let factory = LlmCapabilityFactory.live(
+            networkClient: .init(
+                data: { request in
+                    XCTFail("Unexpected data request: \(String(describing: request.url))")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? fallbackURL,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (Data(), response)
+                },
+                stream: { request in
+                    XCTFail("Unexpected stream request: \(String(describing: request.url))")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? fallbackURL,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            ),
+            eventBufferLimit: 4
+        )
+
+        let capability = try await factory.make(descriptor)
+        XCTAssertTrue(capability is OllamaLlmCapability)
+    }
+
+    func testLiveFactoryFallsBackToLegacyAdapterForUnsupportedDescriptor() async throws {
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "wss://example.com",
+            connectionType: .serverBacked
+        )
+
+        let stubProvider = StubLegacyProvider()
+        var invokedLegacyFactory = false
+        let factory = LlmCapabilityFactory.live(
+            eventBufferLimit: 5,
+            legacyProviderFactory: { incoming in
+                invokedLegacyFactory = true
+                XCTAssertEqual(incoming.kind, descriptor.kind)
+                XCTAssertEqual(incoming.connectionType, descriptor.connectionType)
+                return stubProvider
+            }
+        )
+
+        let capability = try await factory.make(descriptor)
+        XCTAssertTrue(invokedLegacyFactory)
+        XCTAssertTrue(capability is LegacyLlmCapabilityAdapter)
+    }
+}
+
+private struct StubLegacyProvider: LLMProvider {
+    func probeConnection() async throws {}
+
+    func listModels() async throws -> [String] { [] }
+
+    func startStreamingCompletion(
+        model: String,
+        promptParts: [String]
+    ) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    func handleProviderResponseCreate(
+        _ event: ProviderResponseCreateEvent,
+        connectionId: UUID,
+        context: LLMProviderRealtimeContext
+    ) async {}
 }

@@ -40,6 +40,38 @@ extension LlmCapabilityFactory {
         }
     }
 
+    static func live(
+        keychain: KeychainClient = .live,
+        networkClient: OllamaLlmCapability.NetworkClient = .live(),
+        eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
+        dateProvider: @escaping @Sendable () -> Date = Date.init,
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
+        legacyProviderFactory: @escaping @Sendable (ProviderDescriptor) throws -> any LLMProvider = ProviderFactory.makeLLM
+    ) -> Self {
+        let ollamaHTTPFactory = Self.ollamaHTTP(
+            keychain: keychain,
+            networkClient: networkClient,
+            eventBufferLimit: eventBufferLimit,
+            dateProvider: dateProvider,
+            uuidProvider: uuidProvider
+        )
+        let legacyFactory = Self.legacyBridged(
+            providerFactory: legacyProviderFactory,
+            eventBufferLimit: eventBufferLimit,
+            dateProvider: dateProvider,
+            uuidProvider: uuidProvider
+        )
+
+        return Self { descriptor in
+            switch (descriptor.kind, descriptor.connectionType) {
+            case (.ollama, .http):
+                return try await ollamaHTTPFactory.make(descriptor)
+            default:
+                return try await legacyFactory.make(descriptor)
+            }
+        }
+    }
+
     /// Produces a capability backed by the legacy `LLMProvider` stack so the
     /// new session pipeline can reuse existing HTTP integrations until native
     /// v2 capabilities ship.
