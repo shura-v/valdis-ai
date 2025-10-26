@@ -93,20 +93,20 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
         var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
     }
 
-    private let state = ManagedCriticalState(State())
+    private let state = LockedValue(State())
 
     func listModels(_ request: LlmModelListRequest) async throws {
         _ = request
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws {
-        state.withCriticalRegion { storage in
+        state.withValue { storage in
             storage.inferenceRequests.append(request)
         }
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        state.withCriticalRegion { storage in
+        state.withValue { storage in
             storage.cancellations.append(cancellation)
         }
     }
@@ -115,7 +115,7 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
         AsyncStream { continuation in
             let identifier = UUID()
 
-            state.withCriticalRegion { storage in
+            state.withValue { storage in
                 storage.continuations[identifier] = continuation
             }
 
@@ -127,7 +127,7 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
 
     func awaitCancellation() async throws -> LlmResponseCancellation {
         while true {
-            let cancellation = state.withCriticalRegion { storage in
+            let cancellation = state.withValue { storage in
                 storage.cancellations.last
             }
 
@@ -141,14 +141,14 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
 
     var inferenceRequests: [LlmInferenceRequest] {
         get async {
-            state.withCriticalRegion { storage in
+            state.withValue { storage in
                 storage.inferenceRequests
             }
         }
     }
 
     func send(_ event: LlmSessionEvent) async {
-        let continuations = state.withCriticalRegion { storage in
+        let continuations = state.withValue { storage in
             Array(storage.continuations.values)
         }
 
@@ -160,7 +160,7 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
     }
 
     private func removeContinuation(id: UUID) {
-        state.withCriticalRegion { storage in
+        state.withValue { storage in
             storage.continuations.removeValue(forKey: id)
         }
     }
