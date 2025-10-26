@@ -57,7 +57,7 @@ final class ChatWorkflowClientTests: XCTestCase {
             params: nil
         )
 
-        let submitTask = Task {
+        let submitTask = Task<Void, Error> {
             try await client.submit(secondEvent, descriptor)
         }
 
@@ -149,7 +149,7 @@ final class ChatWorkflowClientTests: XCTestCase {
             params: nil
         )
 
-        let submitTask = Task {
+        let submitTask = Task<Void, Error> {
             try await client.submit(secondEvent, descriptor)
         }
 
@@ -177,95 +177,132 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
 
-    private struct State: @unchecked Sendable {
-        var inferenceRequests: [LlmInferenceRequest] = []
-        var cancellations: [LlmResponseCancellation] = []
-        var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
-    }
-
-    private let state = LockedValue(State())
+    private let state = State()
 
     func listModels(_ request: LlmModelListRequest) async throws {
         _ = request
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws {
-        state.withValue { storage in
-            storage.inferenceRequests.append(request)
-        }
+        await state.recordInferenceRequest(request)
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        state.withValue { storage in
-            storage.cancellations.append(cancellation)
-        }
+        await state.recordCancellation(cancellation)
     }
 
     func events() -> AsyncStream<LlmSessionEvent> {
         AsyncStream { continuation in
             let identifier = UUID()
 
-            state.withValue { storage in
-                storage.continuations[identifier] = continuation
+            Task<Void, Never> {
+                await state.storeContinuation(continuation, id: identifier)
             }
 
-            continuation.onTermination = { [weak self] _ in
-                self?.removeContinuation(id: identifier)
+            continuation.onTermination = { [state] _ in
+                Task<Void, Never> {
+                    await state.removeContinuation(id: identifier)
+                }
             }
         }
     }
 
     func awaitCancellation() async throws -> LlmResponseCancellation {
-        while true {
-            let cancellation = state.withValue { storage in
-                storage.cancellations.last
-            }
-
-            if let cancellation {
-                return cancellation
-            }
-
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
+        try await state.nextCancellation()
     }
 
     var inferenceRequests: [LlmInferenceRequest] {
         get async {
-            state.withValue { storage in
-                storage.inferenceRequests
-            }
+            await state.inferenceRequestsSnapshot()
         }
     }
 
     func send(_ event: LlmSessionEvent) async {
-        let continuations = state.withValue { storage in
-            Array(storage.continuations.values)
-        }
-
-        for continuation in continuations {
-            continuation.yield(event)
-        }
-
+        await state.yield(event)
         await Task.yield()
     }
+}
 
-    private func removeContinuation(id: UUID) {
-        state.withValue { storage in
-            storage.continuations.removeValue(forKey: id)
+private actor State {
+    typealias CancellationContinuation = CheckedContinuation<LlmResponseCancellation, Error>
+
+    private var inferenceRequests: [LlmInferenceRequest] = []
+    private var cancellations: [LlmResponseCancellation] = []
+    private var cancellationWaiters: [(UUID, CancellationContinuation)] = []
+    private var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
+
+    func recordInferenceRequest(_ request: LlmInferenceRequest) {
+        inferenceRequests.append(request)
+    }
+
+    func recordCancellation(_ cancellation: LlmResponseCancellation) {
+        if cancellationWaiters.isEmpty == false {
+            let (_, continuation) = cancellationWaiters.removeFirst()
+            continuation.resume(returning: cancellation)
+        } else {
+            cancellations.append(cancellation)
         }
+    }
+
+    func storeContinuation(
+        _ continuation: AsyncStream<LlmSessionEvent>.Continuation,
+        id: UUID
+    ) {
+        continuations[id] = continuation
+    }
+
+    func removeContinuation(id: UUID) {
+        continuations.removeValue(forKey: id)
+    }
+
+    func inferenceRequestsSnapshot() -> [LlmInferenceRequest] {
+        inferenceRequests
+    }
+
+    func nextCancellation() async throws -> LlmResponseCancellation {
+        if cancellations.isEmpty == false {
+            return cancellations.removeFirst()
+        }
+
+        let identifier = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                cancellationWaiters.append((identifier, continuation))
+            }
+        } onCancel: { [self] in
+            _ = Task.detached(priority: nil) { @Sendable () async -> Void in
+                await self.cancelWaiter(id: identifier)
+            }
+        }
+    }
+
+    func yield(_ event: LlmSessionEvent) {
+        for continuation in continuations.values {
+            continuation.yield(event)
+        }
+    }
+
+    private func cancelWaiter(id: UUID) {
+        guard let index = cancellationWaiters.firstIndex(where: { $0.0 == id }) else {
+            return
+        }
+
+        let (_, continuation) = cancellationWaiters.remove(at: index)
+        continuation.resume(throwing: CancellationError())
     }
 }
 
 private final class LockedValue<Value: Sendable>: @unchecked Sendable {
-    private let state: ManagedCriticalState<Value>
+    private let lock = NSLock()
+    private var value: Value
 
     init(_ value: Value) {
-        self.state = ManagedCriticalState(value)
+        self.value = value
     }
 
     func withValue<T>(_ operation: (inout Value) -> T) -> T {
-        state.withCriticalRegion { storage in
-            operation(&storage)
-        }
+        lock.lock()
+        defer { lock.unlock() }
+        return operation(&value)
     }
 }
