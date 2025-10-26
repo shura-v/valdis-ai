@@ -506,7 +506,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let messageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000CC")!
         let responseID = UUID(uuidString: "00000000-0000-0000-0000-0000000000DD")!
         let uuidSequence = LockedValue([conversationID, messageID, responseID])
-        let idGenerator = IdGenerator { [file: StaticString = #fileID, line: UInt = UInt(#line)] in
+        let idGenerator = IdGenerator { [file = #fileID, line = UInt(#line)] in
             uuidSequence.withValue { storage in
                 guard storage.isEmpty == false else {
                     XCTFail("UUID sequence exhausted", file: file, line: line)
@@ -740,7 +740,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let providerMessageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000E1")!
 
         let uuidSequence = LockedValue([conversationID, userMessageID, responseID])
-        let idGenerator = IdGenerator { [file: StaticString = #fileID, line: UInt = UInt(#line)] in
+        let idGenerator = IdGenerator { [file = #fileID, line = UInt(#line)] in
             uuidSequence.withValue { storage in
                 guard storage.isEmpty == false else {
                     XCTFail("UUID sequence exhausted", file: file, line: line)
@@ -752,7 +752,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
 
         let providerUUIDs = LockedValue([providerMessageID])
-        let provider = ImmediateLLMProvider(responseText: "Hi from provider") { [file: StaticString = #fileID, line: UInt = UInt(#line)] in
+        let provider = ImmediateLLMProvider(responseText: "Hi from provider") { [file = #fileID, line = UInt(#line)] in
             providerUUIDs.withValue { storage in
                 guard storage.isEmpty == false else {
                     XCTFail("Provider UUID sequence exhausted", file: file, line: line)
