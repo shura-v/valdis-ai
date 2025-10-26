@@ -582,6 +582,11 @@ struct ChatConversationFeature {
             )
             do {
                 try await chatWorkflow.submit(event, descriptor)
+                await updateConversationState(
+                    conversations: conversations,
+                    conversationId: conversationId,
+                    state: .streaming
+                )
             } catch {
                 let payload = ServerBackedErrorEvent(message: String(describing: error))
                 await send(.sessionEvent(.error(payload)))

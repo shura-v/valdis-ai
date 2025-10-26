@@ -195,7 +195,7 @@ private actor ChatWorkflowCoordinator {
     }
 
     nonisolated func requiresConnection(descriptor: ProviderDescriptor) -> Bool {
-        descriptor.connectionType != .onDevice
+        descriptor.connectionType == .serverBacked
     }
 
     func reset() {
