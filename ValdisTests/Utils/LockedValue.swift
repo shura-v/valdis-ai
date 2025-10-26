@@ -1,32 +1,40 @@
 import _Concurrency
+import os.lock
 
-/// A thread-safe container that synchronizes access to a mutable value using `ManagedCriticalState`.
+/// A tiny, Swift 6–friendly, thread-safe container for tests.
+/// Uses `os_unfair_lock` under the hood; avoids extra package deps.
 ///
-/// The container is intentionally minimal and synchronous so tests can share mutable state across
-/// asynchronous contexts without tripping Swift 6's sendability checks.
+/// Notes:
+/// - Critical sections must be short and never `await`.
+/// - `Value` should be `Sendable` if shared across tasks.
 final class LockedValue<Value: Sendable>: @unchecked Sendable {
-    private let storage: ManagedCriticalState<Value>
+    private var value: Value
+    private var lock = os_unfair_lock()
 
     init(_ value: Value) {
-        storage = ManagedCriticalState(value)
+        self.value = value
     }
 
+    /// Execute `operation` while holding the lock, allowing in-place mutation.
     @discardableResult
     func withValue<Result>(_ operation: (inout Value) -> Result) -> Result {
-        storage.withCriticalRegion { value in
-            operation(&value)
-        }
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        return operation(&value)
     }
 
+    /// Overwrite the stored value.
     func set(_ newValue: Value) {
-        storage.withCriticalRegion { value in
-            value = newValue
-        }
+        os_unfair_lock_lock(&lock)
+        value = newValue
+        os_unfair_lock_unlock(&lock)
     }
 
+    /// Snapshot the current value.
     func get() -> Value {
-        storage.withCriticalRegion { value in
-            value
-        }
+        os_unfair_lock_lock(&lock)
+        let snapshot = value
+        os_unfair_lock_unlock(&lock)
+        return snapshot
     }
 }
