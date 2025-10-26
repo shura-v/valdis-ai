@@ -150,6 +150,8 @@ private actor ChatWorkflowCoordinator {
         submitMetadata["responseId"] = .string(responseID.uuidString)
         logger.debug("Acquiring session", metadata: submitMetadata)
 
+        let sessionMetadata = submitMetadata
+
         let didCreateResponse = try await withSession(descriptor: descriptor) { session in
             try await cancelIfNeeded(
                 conversationID: event.conversation_id,
@@ -165,10 +167,10 @@ private actor ChatWorkflowCoordinator {
                 params: event.params
             )
 
-            logger.info("Dispatching inference request", metadata: submitMetadata)
+            logger.info("Dispatching inference request", metadata: sessionMetadata)
 
             try await session.createResponse(request)
-            logger.info("Inference accepted", metadata: submitMetadata)
+            logger.info("Inference accepted", metadata: sessionMetadata)
             return true
         }
 
