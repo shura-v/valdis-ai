@@ -157,8 +157,10 @@ struct ValdisApp: App {
                 settingsStore: appSettingsStore
             )
             let sessionRegistry = SessionRegistry()
-            let llmCapabilityFactory = LlmCapabilityFactory.legacyBridged()
             let sessionPolicy = SessionPolicy()
+            let llmCapabilityFactory = LlmCapabilityFactory.live(
+                eventBufferLimit: sessionPolicy.eventBufferLimit
+            )
 
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(
