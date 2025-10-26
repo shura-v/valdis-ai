@@ -729,6 +729,264 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(store.state.mode, .idle)
         XCTAssertTrue(store.state.bufferedMessages.isEmpty)
     }
+
+    func testLocalHttpProviderImmediateCompletionDeliversResponse() async throws {
+        let providerID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
+        let conversationID = UUID(uuidString: "00000000-0000-0000-0000-0000000000B1")!
+        let userMessageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000C1")!
+        let responseID = UUID(uuidString: "00000000-0000-0000-0000-0000000000D1")!
+        let providerMessageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000E1")!
+
+        let uuidSequence = LockedValue([conversationID, userMessageID, responseID])
+        let uuidGenerator = UUIDGenerator {
+            uuidSequence.withValue { storage in
+                precondition(storage.isEmpty == false, "UUID sequence exhausted")
+                return storage.removeFirst()
+            }
+        }
+
+        let providerUUIDs = LockedValue([providerMessageID])
+        let provider = ImmediateLLMProvider(responseText: "Hi from provider") {
+            providerUUIDs.withValue { storage in
+                precondition(storage.isEmpty == false, "Provider UUID sequence exhausted")
+                return storage.removeFirst()
+            }
+        }
+
+        let submittedEvents = LockedValue<[ProviderResponseCreateEvent]>([])
+        let updatedStates = LockedValue<[(UUID, ConversationState)]>([])
+        let importedMessages = LockedValue<[MessageDTO]>([])
+        let createdConversations = LockedValue<[(UUID, Date, ConversationState)]>([])
+        let recordedTerminalEvents = LockedValue<[LlmSessionEvent]>([])
+        let recordedActiveAssignments = LockedValue<[UUID?]>([])
+        let markedActivity = LockedValue<[(UUID, Date)]>([])
+        let latestStates = LockedValue<[UUID: ConversationState]>([:])
+
+        let registry = SessionRegistry()
+        let policy = SessionPolicy(eventBufferLimit: 8)
+        let descriptor = ProviderDescriptor(
+            id: providerID,
+            kind: .ollama,
+            baseURL: "http://localhost:11434",
+            connectionType: .http
+        )
+
+        let capabilityFactory = LlmCapabilityFactory { descriptor in
+            LegacyLlmCapabilityAdapter(
+                descriptor: descriptor,
+                provider: provider,
+                eventBufferLimit: policy.eventBufferLimit,
+                dateProvider: { Date(timeIntervalSince1970: 1_700_000_000) },
+                uuidProvider: provider.uuidProvider
+            )
+        }
+
+        let liveWorkflow = ChatWorkflowClient.live(
+            registry: registry,
+            capabilityFactory: capabilityFactory,
+            policy: policy,
+            uuid: uuidGenerator
+        )
+
+        let submit = liveWorkflow.submit
+        let cancel = liveWorkflow.cancelActive
+        let register = liveWorkflow.registerTerminalEvent
+        let requiresConnection = liveWorkflow.requiresConnection
+        let reset = liveWorkflow.reset
+
+        let selectionSnapshot = RoleSelectionSnapshot(
+            instanceId: providerID,
+            resourceID: "gemma3",
+            params: LLMParams(),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(),
+            reducer: ChatConversationFeature()
+        ) { } withDependencies: { dependencies in
+            dependencies.uuid = uuidGenerator
+            dependencies.date = DateGenerator { fixedDate }
+            dependencies.chatWorkflow = ChatWorkflowClient(
+                submit: { event, descriptor in
+                    submittedEvents.withValue { $0.append(event) }
+                    try await submit(event, descriptor)
+                },
+                cancelActive: { conversationID, descriptor in
+                    await cancel(conversationID, descriptor)
+                },
+                registerTerminalEvent: { event in
+                    recordedTerminalEvents.withValue { $0.append(event) }
+                    await register(event)
+                },
+                requiresConnection: { descriptor in
+                    requiresConnection(descriptor)
+                },
+                reset: {
+                    await reset()
+                }
+            )
+            dependencies.sessionRegistry = registry
+            dependencies.llmCapabilityFactory = capabilityFactory
+            dependencies.sessionPolicy = policy
+            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+            dependencies.chatSelection.llmSelection = { selectionSnapshot }
+            dependencies.chatSettings.activeConversationId = { nil }
+            dependencies.chatSettings.setActiveConversationId = { id in
+                recordedActiveAssignments.withValue { $0.append(id) }
+            }
+            dependencies.conversations.createWithId = { id, _, createdAt, state in
+                createdConversations.withValue { storage in
+                    storage.append((id, createdAt, state))
+                }
+                latestStates.withValue { storage in
+                    storage[id] = state
+                }
+            }
+            dependencies.conversations.updateState = { id, state in
+                updatedStates.withValue { storage in
+                    storage.append((id, state))
+                }
+                latestStates.withValue { storage in
+                    storage[id] = state
+                }
+            }
+            dependencies.conversations.markActivity = { id, date in
+                markedActivity.withValue { storage in
+                    storage.append((id, date))
+                }
+            }
+            dependencies.conversations.snapshot = { id in
+                let state = latestStates.withValue { storage in
+                    storage[id]
+                } ?? .idle
+                return ConversationSnapshot(
+                    id: id,
+                    title: nil,
+                    createdAt: fixedDate,
+                    lastActivityAt: fixedDate,
+                    state: state
+                )
+            }
+            dependencies.messages.upsert = { _ in }
+            dependencies.messages.importMessages = { dtos in
+                importedMessages.withValue { storage in
+                    storage.append(contentsOf: dtos)
+                }
+            }
+        }
+
+        await store.send(.sendText("Hello")) { state in
+            state.activeConversationId = conversationID
+            state.mode = .loading
+            state.isSessionConnected = false
+            state.hasRequestedPrimarySync = false
+            state.activeDescriptor = nil
+            state.nextBufferedOrder = 1
+            state.bufferedMessages = [
+                userMessageID: .init(
+                    id: userMessageID,
+                    conversationId: conversationID,
+                    payload: .init(text: "Hello", id: userMessageID),
+                    order: 1,
+                    createdAt: fixedDate
+                )
+            ]
+        }
+
+        await store.receive(
+            ._startSession(
+                conversationId: conversationID,
+                descriptor: descriptor,
+                startup: .init(
+                    queueOperations: [.create(id: conversationID, title: nil)],
+                    recovery: .init(conversationId: conversationID)
+                )
+            )
+        ) { state in
+            state.activeDescriptor = descriptor
+        }
+
+        await store.receive(.flushBufferedMessages)
+
+        await store.receive(.sessionEvent(.connected)) { state in
+            state.isSessionConnected = true
+            if state.mode == .loading {
+                state.mode = .idle
+            }
+            state.hasRequestedPrimarySync = true
+        }
+
+        await store.receive(.delegate(.requestPrimarySync))
+        await store.receive(.flushBufferedMessages)
+
+        await store.receive(.sessionEvent(.responseCreated(.init(
+            conversationID: conversationID,
+            responseID: responseID,
+            createdAt: fixedDate,
+            model: selectionSnapshot.resourceID
+        )))) { state in
+            state.mode = .idle
+        }
+
+        await store.receive(.sessionEvent(.messageCreated(.init(
+            conversationID: conversationID,
+            messageID: providerMessageID,
+            seq: 0,
+            role: .assistant,
+            text: "Hi from provider",
+            createdAt: fixedDate,
+            updatedAt: fixedDate,
+            isDeleted: false
+        )))) { state in
+            state.bufferedMessages.removeAll()
+            if state.mode == .loading {
+                state.mode = .idle
+            }
+        }
+
+        await store.receive(.sessionEvent(.responseCompleted(.init(
+            conversationID: conversationID,
+            responseID: responseID,
+            updatedAt: fixedDate
+        ))))
+
+        await store.finish()
+
+        XCTAssertEqual(submittedEvents.get().count, 1)
+        XCTAssertEqual(submittedEvents.get().first?.conversation_id, conversationID)
+
+        XCTAssertEqual(recordedActiveAssignments.get(), [conversationID])
+
+        XCTAssertEqual(createdConversations.get().count, 1)
+        XCTAssertEqual(createdConversations.get().first?.0, conversationID)
+        XCTAssertEqual(createdConversations.get().first?.1, fixedDate)
+        XCTAssertEqual(createdConversations.get().first?.2, .sending)
+
+        let states = updatedStates.get()
+        XCTAssertEqual(states.map(\.0), Array(repeating: conversationID, count: states.count))
+        XCTAssertEqual(states.map(\.1), [.sending, .sending, .streaming, .streaming, .idle])
+
+        XCTAssertEqual(markedActivity.get().count, 1)
+        XCTAssertEqual(markedActivity.get().first?.0, conversationID)
+        XCTAssertEqual(markedActivity.get().first?.1, fixedDate)
+
+        XCTAssertEqual(importedMessages.get().count, 1)
+        XCTAssertEqual(importedMessages.get().first?.conversation_id, conversationID)
+        XCTAssertEqual(importedMessages.get().first?.text, "Hi from provider")
+
+        XCTAssertEqual(recordedTerminalEvents.get(), [.responseCompleted(.init(
+            conversationID: conversationID,
+            responseID: responseID,
+            updatedAt: fixedDate
+        ))])
+
+        XCTAssertEqual(store.state.activeConversationId, conversationID)
+        XCTAssertEqual(store.state.mode, .idle)
+        XCTAssertTrue(store.state.bufferedMessages.isEmpty)
+    }
 }
 
 private actor TestLlmCapability: LlmCapability {
@@ -765,6 +1023,39 @@ private actor TestLlmCapability: LlmCapability {
 
     func finish() {
         continuation.finish()
+    }
+}
+
+private struct ImmediateLLMProvider: LLMProvider {
+    let responseText: String
+    let uuidProvider: @Sendable () -> UUID
+
+    init(responseText: String, uuidProvider: @escaping @Sendable () -> UUID) {
+        self.responseText = responseText
+        self.uuidProvider = uuidProvider
+    }
+
+    nonisolated func probeConnection() async throws {}
+
+    nonisolated func listModels() async throws -> [String] { ["gemma3"] }
+
+    nonisolated func startStreamingCompletion(
+        model _: String,
+        promptParts _: [String]
+    ) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.yield(.token(LLMStreamToken(textChunk: responseText)))
+            continuation.yield(.done)
+            continuation.finish()
+        }
+    }
+
+    nonisolated func handleProviderResponseCreate(
+        _ event: ProviderResponseCreateEvent,
+        connectionId _: UUID,
+        context _: LLMProviderRealtimeContext
+    ) async {
+        _ = event
     }
 }
 

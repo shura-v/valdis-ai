@@ -97,9 +97,11 @@ private actor ChatWorkflowCoordinator {
     private struct ActiveResponse: Sendable {
         var responseID: UUID
         var descriptor: ProviderDescriptor
+        var sessionKey: SessionKey
     }
 
-    private var activeResponses: [UUID: ActiveResponse] = [:]
+    private var activeResponses: [UUID: UUID] = [:]
+    private var responses: [UUID: ActiveResponse] = [:]
 
     init(
         registry: SessionRegistry,
@@ -150,9 +152,51 @@ private actor ChatWorkflowCoordinator {
         submitMetadata["responseId"] = .string(responseID.uuidString)
         logger.debug("Acquiring session", metadata: submitMetadata)
 
+        let key = SessionKey(
+            capability: .llm,
+            providerID: descriptor.id,
+            descriptor: descriptor
+        )
+
+        let session: LlmSession
+        do {
+            session = try await registry.acquire(
+                key: key,
+                create: {
+                    self.logger.debug(
+                        "Creating new LLM session",
+                        metadata: self.metadata(descriptor: descriptor)
+                    )
+                    let capability = try await capabilityFactory.make(descriptor)
+                    return LlmSession(
+                        descriptor: descriptor,
+                        capability: capability,
+                        policy: policy
+                    )
+                },
+                onTeardown: { session in
+                    self.logger.debug(
+                        "Tearing down LLM session",
+                        metadata: self.metadata(descriptor: descriptor)
+                    )
+                    await session.teardown()
+                }
+            )
+        } catch {
+            logger.error(
+                "Failed to acquire session",
+                metadata: metadata(
+                    conversationID: event.conversation_id,
+                    descriptor: descriptor,
+                    extra: ["error": .string(String(describing: error))]
+                )
+            )
+            throw error
+        }
+
         let sessionMetadata = submitMetadata
 
-        let didCreateResponse = try await withSession(descriptor: descriptor) { session in
+        do {
             try await cancelIfNeeded(
                 conversationID: event.conversation_id,
                 descriptor: descriptor,
@@ -171,17 +215,17 @@ private actor ChatWorkflowCoordinator {
 
             try await session.createResponse(request)
             logger.info("Inference accepted", metadata: sessionMetadata)
-            return true
-        }
 
-        if didCreateResponse {
-            activeResponses[event.conversation_id] = ActiveResponse(
+            storeActiveResponse(
+                conversationID: event.conversation_id,
                 responseID: responseID,
-                descriptor: descriptor
+                descriptor: descriptor,
+                sessionKey: key,
+                metadata: submitMetadata
             )
-            logger.debug("Tracking active response", metadata: submitMetadata)
-        } else {
-            logger.warning("Session refused to create response", metadata: submitMetadata)
+        } catch {
+            Task { await registry.release(key: key) }
+            throw error
         }
     }
 
@@ -201,7 +245,7 @@ private actor ChatWorkflowCoordinator {
     func register(event: LlmSessionEvent) {
         switch event {
         case let .responseCompleted(payload):
-            let descriptor = activeResponses[payload.conversationID]?.descriptor
+            let descriptor = responses[payload.responseID]?.descriptor
             logger.info(
                 "Response completed",
                 metadata: metadata(
@@ -212,7 +256,7 @@ private actor ChatWorkflowCoordinator {
             )
             clear(conversationID: payload.conversationID, responseID: payload.responseID)
         case let .responseFailed(payload):
-            let descriptor = activeResponses[payload.conversationID]?.descriptor
+            let descriptor = responses[payload.responseID]?.descriptor
             logger.error(
                 "Response failed",
                 metadata: metadata(
@@ -224,7 +268,7 @@ private actor ChatWorkflowCoordinator {
             )
             clear(conversationID: payload.conversationID, responseID: payload.responseID)
         case let .responseCancelled(payload):
-            let descriptor = activeResponses[payload.conversationID]?.descriptor
+            let descriptor = responses[payload.responseID]?.descriptor
             logger.info(
                 "Response cancelled",
                 metadata: metadata(
@@ -244,7 +288,12 @@ private actor ChatWorkflowCoordinator {
     }
 
     func reset() {
+        let retained = responses.values
         activeResponses.removeAll()
+        responses.removeAll()
+        for response in retained {
+            Task { await registry.release(key: response.sessionKey) }
+        }
     }
 }
 
@@ -257,10 +306,16 @@ private extension ChatWorkflowCoordinator {
     }
 
     func clear(conversationID: UUID, responseID: UUID) {
-        guard let stored = activeResponses[conversationID], stored.responseID == responseID else {
+        guard let response = responses.removeValue(forKey: responseID) else {
+            if let stored = activeResponses[conversationID], stored == responseID {
+                activeResponses.removeValue(forKey: conversationID)
+            }
             return
         }
-        activeResponses.removeValue(forKey: conversationID)
+        if let stored = activeResponses[conversationID], stored == responseID {
+            activeResponses.removeValue(forKey: conversationID)
+        }
+        Task { await registry.release(key: response.sessionKey) }
     }
 
     func cancelIfNeeded(
@@ -268,7 +323,9 @@ private extension ChatWorkflowCoordinator {
         descriptor: ProviderDescriptor,
         session: LlmSession
     ) async {
-        guard let active = activeResponses[conversationID] else {
+        guard let responseID = activeResponses[conversationID],
+              let tracked = responses[responseID]
+        else {
             logger.debug(
                 "No active response to cancel",
                 metadata: metadata(
@@ -283,20 +340,20 @@ private extension ChatWorkflowCoordinator {
             "Cancelling active inference",
             metadata: metadata(
                 conversationID: conversationID,
-                descriptor: descriptor,
-                responseID: active.responseID
+                descriptor: tracked.descriptor,
+                responseID: tracked.responseID
             )
         )
 
         let cancellation = LlmResponseCancellation(
             conversationID: conversationID,
-            responseID: active.responseID
+            responseID: tracked.responseID
         )
 
         let events = await session.events()
 
         guard let preflight = activeResponses[conversationID],
-              preflight.responseID == active.responseID
+              preflight == tracked.responseID
         else {
             return
         }
@@ -310,24 +367,25 @@ private extension ChatWorkflowCoordinator {
                 "Failed to cancel inference",
                 metadata: metadata(
                     conversationID: conversationID,
-                    descriptor: descriptor,
-                    responseID: active.responseID,
+                    descriptor: tracked.descriptor,
+                    responseID: tracked.responseID,
                     extra: ["error": .string(String(describing: error))]
                 )
             )
             activeResponses.removeValue(forKey: conversationID)
+            responses.removeValue(forKey: tracked.responseID)
             return
         }
 
         guard let pending = activeResponses[conversationID],
-              pending.responseID == active.responseID
+              pending == tracked.responseID
         else {
             return
         }
 
         await waitForTermination(
             conversationID: conversationID,
-            responseID: active.responseID,
+            responseID: tracked.responseID,
             events: events
         )
     }
@@ -338,7 +396,7 @@ private extension ChatWorkflowCoordinator {
         events: AsyncStream<LlmSessionEvent>
     ) async {
         var iterator = events.makeAsyncIterator()
-        let descriptor = activeResponses[conversationID]?.descriptor
+        let descriptor = responses[responseID]?.descriptor
 
         while let event = await iterator.next() {
             switch event {
@@ -392,6 +450,9 @@ private extension ChatWorkflowCoordinator {
                     )
                 )
                 activeResponses.removeValue(forKey: conversationID)
+                if let tracked = responses.removeValue(forKey: responseID) {
+                    Task { await registry.release(key: tracked.sessionKey) }
+                }
                 return
 
             default:
@@ -408,6 +469,25 @@ private extension ChatWorkflowCoordinator {
             )
         )
         activeResponses.removeValue(forKey: conversationID)
+        if let tracked = responses.removeValue(forKey: responseID) {
+            Task { await registry.release(key: tracked.sessionKey) }
+        }
+    }
+
+    func storeActiveResponse(
+        conversationID: UUID,
+        responseID: UUID,
+        descriptor: ProviderDescriptor,
+        sessionKey: SessionKey,
+        metadata: Logger.Metadata
+    ) {
+        responses[responseID] = ActiveResponse(
+            responseID: responseID,
+            descriptor: descriptor,
+            sessionKey: sessionKey
+        )
+        activeResponses[conversationID] = responseID
+        logger.debug("Tracking active response", metadata: metadata)
     }
 
     func withSession<R: Sendable>(
