@@ -462,7 +462,9 @@ struct ChatConversationFeature {
             }
 
         case let .messageCreated(message):
-            state.bufferedMessages.removeValue(forKey: message.messageID)
+            state.bufferedMessages = state.bufferedMessages.filter { _, buffered in
+                buffered.conversationId != message.conversationID
+            }
             if state.activeConversationId == message.conversationID,
                state.mode == .loading {
                 state.mode = .idle
