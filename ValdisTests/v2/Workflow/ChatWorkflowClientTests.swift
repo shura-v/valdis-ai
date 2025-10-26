@@ -269,10 +269,9 @@ private actor State {
             try await withCheckedThrowingContinuation { continuation in
                 cancellationWaiters.append((identifier, continuation))
             }
-        } onCancel: {
-            if let index = cancellationWaiters.firstIndex(where: { $0.0 == identifier }) {
-                let (_, continuation) = cancellationWaiters.remove(at: index)
-                continuation.resume(throwing: CancellationError())
+        } onCancel: { [self] in
+            _ = Task.detached(priority: nil) { @Sendable () async -> Void in
+                await self.cancelWaiter(id: identifier)
             }
         }
     }
@@ -281,6 +280,15 @@ private actor State {
         for continuation in continuations.values {
             continuation.yield(event)
         }
+    }
+
+    private func cancelWaiter(id: UUID) {
+        guard let index = cancellationWaiters.firstIndex(where: { $0.0 == id }) else {
+            return
+        }
+
+        let (_, continuation) = cancellationWaiters.remove(at: index)
+        continuation.resume(throwing: CancellationError())
     }
 }
 
