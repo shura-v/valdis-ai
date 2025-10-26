@@ -147,6 +147,19 @@ struct ChatRootFeature {
                     return .send(.list(.listError(error)))
                 }
 
+            case let .conversation(.requestHistory(shouldFlush)):
+                var effects: [Effect<Action>] = [
+                    .send(
+                        .session(
+                            .bootstrap(conversationID: state.conversation.activeConversationId)
+                        )
+                    )
+                ]
+                if shouldFlush {
+                    effects.append(.send(.conversation(.flushBufferedMessages)))
+                }
+                return .merge(effects)
+
             case let .conversation(.setActiveConversation(conversationID)):
                 return .send(.session(.conversationChanged(conversationID)))
 
