@@ -100,7 +100,13 @@ struct ChatConversationFeature {
         Reduce { state, action in
             switch action {
             case let .setActiveConversation(id):
-                guard state.activeConversationId != id else { return .none }
+                if state.activeConversationId == id {
+                    if let id, case .error = state.mode {
+                        // Allow retrying the errored conversation by re-running bootstrap.
+                    } else {
+                        return .none
+                    }
+                }
 
                 let previous = state.activeConversationId
                 state.activeConversationId = id
@@ -286,20 +292,17 @@ struct ChatConversationFeature {
                 return .none
 
             case .flushBufferedMessages:
-                let groups = Dictionary(grouping: state.bufferedMessages.values, by: \.conversationId)
-                var effects: [Effect<Action>] = []
-                for (conversationId, messages) in groups {
-                    let sorted = messages.sorted(by: { $0.order < $1.order })
-                    guard sorted.isEmpty == false else { continue }
-                    effects.append(
-                        flushEffect(
-                            conversationId: conversationId,
-                            messages: sorted.map(\.payload),
-                            isConnected: state.isSessionConnected
-                        )
-                    )
-                }
-                return .merge(effects)
+                guard let activeConversationId = state.activeConversationId else { return .none }
+                let messages = state.bufferedMessages
+                    .values
+                    .filter { $0.conversationId == activeConversationId }
+                    .sorted(by: { $0.order < $1.order })
+                guard messages.isEmpty == false else { return .none }
+                return flushEffect(
+                    conversationId: activeConversationId,
+                    messages: messages.map(\.payload),
+                    isConnected: state.isSessionConnected
+                )
 
             case .delegate:
                 return .none

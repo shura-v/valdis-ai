@@ -65,6 +65,59 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testReselectErroredConversationRetriesBootstrap() async throws {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
+        let capability = TestLlmCapability()
+        let registry = SessionRegistry()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .error("Failed."),
+                activeConversationId: conversationID,
+                activeDescriptor: nil,
+                bufferedMessages: [:],
+                nextBufferedOrder: 0,
+                isSessionConnected: false,
+                hasRequestedPrimarySync: false
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: { dependencies in
+            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+            dependencies.chatSettings.setActiveConversationId = { _ in }
+            dependencies.sessionRegistry = registry
+            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
+            dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
+        }
+
+        await store.send(ChatConversationFeature.Action.setActiveConversation(conversationID)) { state in
+            state.activeConversationId = conversationID
+            state.activeDescriptor = nil
+            state.isSessionConnected = false
+            state.mode = .loading
+            state.hasRequestedPrimarySync = false
+        }
+
+        await store.receive(
+            ChatConversationFeature.Action._startSession(
+                conversationId: conversationID,
+                descriptor: descriptor,
+                startup: nil
+            )
+        ) { state in
+            state.activeDescriptor = descriptor
+        }
+
+        await capability.finish()
+        await store.finish()
+    }
+
     func testSessionErrorResetsConnectionFlags() async {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(
@@ -251,6 +304,59 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await capability.finish()
         await store.finish()
+    }
+
+    func testFlushBufferedMessagesSkipsInactiveConversations() async {
+        let activeConversation = UUID()
+        let otherConversation = UUID()
+        let activeMessageID = UUID()
+        let otherMessageID = UUID()
+        let submittedConversationIDs = LockedValue<[UUID]>([])
+
+        let activeBuffered = ChatConversationFeature.State.BufferedMessage(
+            id: activeMessageID,
+            conversationId: activeConversation,
+            payload: .init(text: "Hi", id: activeMessageID),
+            order: 1,
+            createdAt: Date(timeIntervalSince1970: 1_700_200_000)
+        )
+        let otherBuffered = ChatConversationFeature.State.BufferedMessage(
+            id: otherMessageID,
+            conversationId: otherConversation,
+            payload: .init(text: "There", id: otherMessageID),
+            order: 2,
+            createdAt: Date(timeIntervalSince1970: 1_700_200_100)
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .idle,
+                activeConversationId: activeConversation,
+                bufferedMessages: [
+                    activeMessageID: activeBuffered,
+                    otherMessageID: otherBuffered
+                ],
+                nextBufferedOrder: 2,
+                isSessionConnected: false,
+                hasRequestedPrimarySync: false
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: { dependencies in
+            dependencies.chatWorkflow.requiresConnection = { false }
+            dependencies.chatWorkflow.submit = { event in
+                submittedConversationIDs.withValue { storage in
+                    storage.append(event.conversation_id)
+                }
+            }
+            dependencies.chatSelection.llmSelection = { nil }
+            dependencies.conversations.updateState = { _, _ in }
+        }
+
+        await store.send(ChatConversationFeature.Action.flushBufferedMessages)
+        await store.finish()
+
+        XCTAssertEqual(submittedConversationIDs.get(), [activeConversation])
     }
 
     func testRequestHistoryDoesNotTriggerFlush() async {
