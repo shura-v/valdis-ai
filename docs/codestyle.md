@@ -135,3 +135,10 @@ Document any additional migration findings here so we can prevent regressions in
 
 ### Test dependency overrides
 - `UUIDGenerator` is wired with a deterministic `TestDependencyKey` default that always returns `00000000-0000-0000-0000-000000000001`. Override `dependencies.uuid` in tests that care about specific identifiers, but the shared default keeps host-app bootstrapping from touching the live implementation during test execution.
+
+### TCA testing expectations
+- **Avoid exhaustive expectations by default.** Treat `TestStore`'s exhaustive mode as an opt-in tool. Prefer verifying only the state mutations and effects that matter for the behavior under test so features stay decoupled from unrelated bookkeeping.
+- **One behavior, one assertion cluster.** Split analytics tracking, navigation updates, and other side effects into focused tests. This eliminates "assertion roulette" and keeps failures actionable.
+- **Prefer small tests over mega-scenarios.** When a reducer gains additional branches or effects, factor new tests instead of expanding an existing one. This prevents the "giant test" antipattern and keeps maintenance cost low.
+- **Stabilize dependencies through targeted overrides.** Override only the clients each test needs. Broad dependency fixtures invite brittle failures whenever an implementation detail changes.
+- **Guard against fragility.** If a reducer begins emitting new actions or mutations that are irrelevant to a scenario, your test should continue to pass. Use `.send`/`.receive` expectations sparingly and reach for helpers (e.g. `XCTAssertNoDifference`) to validate analytics payloads or similar side effects.
