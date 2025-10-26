@@ -506,9 +506,13 @@ final class ChatConversationFeatureTests: XCTestCase {
         let messageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000CC")!
         let responseID = UUID(uuidString: "00000000-0000-0000-0000-0000000000DD")!
         let uuidSequence = LockedValue([conversationID, messageID, responseID])
-        let idGenerator = IdGenerator {
+        let idGenerator = IdGenerator { [file = #fileID, line = #line] in
             uuidSequence.withValue { storage in
-                precondition(storage.isEmpty == false, "UUID sequence exhausted")
+                guard storage.isEmpty == false else {
+                    XCTFail("UUID sequence exhausted", file: file, line: line)
+                    return UUID()
+                }
+
                 return storage.removeFirst()
             }
         }
@@ -736,17 +740,25 @@ final class ChatConversationFeatureTests: XCTestCase {
         let providerMessageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000E1")!
 
         let uuidSequence = LockedValue([conversationID, userMessageID, responseID])
-        let idGenerator = IdGenerator {
+        let idGenerator = IdGenerator { [file = #fileID, line = #line] in
             uuidSequence.withValue { storage in
-                precondition(storage.isEmpty == false, "UUID sequence exhausted")
+                guard storage.isEmpty == false else {
+                    XCTFail("UUID sequence exhausted", file: file, line: line)
+                    return UUID()
+                }
+
                 return storage.removeFirst()
             }
         }
 
         let providerUUIDs = LockedValue([providerMessageID])
-        let provider = ImmediateLLMProvider(responseText: "Hi from provider") {
+        let provider = ImmediateLLMProvider(responseText: "Hi from provider") { [file = #fileID, line = #line] in
             providerUUIDs.withValue { storage in
-                precondition(storage.isEmpty == false, "Provider UUID sequence exhausted")
+                guard storage.isEmpty == false else {
+                    XCTFail("Provider UUID sequence exhausted", file: file, line: line)
+                    return UUID()
+                }
+
                 return storage.removeFirst()
             }
         }
