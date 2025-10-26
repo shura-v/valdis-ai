@@ -382,6 +382,22 @@ struct ChatConversationFeature {
                             await session.enqueueConversationOperation(operation)
                         }
                     }
+                    if descriptor.conversationAuthority.requiresQueueing {
+                        let flushResult = try await session.performServerBackedLifecycle(
+                            attach: {},
+                            hydrate: {}
+                        )
+
+                        if let flushResult, flushResult == .stalled, let recovery {
+                            await send(
+                                ._conversationCreationFailed(
+                                    recovery.conversationId,
+                                    "Conversation queue flush stalled"
+                                )
+                            )
+                            return
+                        }
+                    }
                     let events = await session.events()
                     for await event in events {
                         await send(.sessionEvent(event))
