@@ -22,9 +22,9 @@ import Foundation
 /// - UI может предзаполнять выбор через LastInstance/LastResource, но RoleSelection меняется
 ///   только по явному действию пользователя (Apply/Start).
 @Model final class RoleSelection {
-    var id: UUID = UUID.null
+    var id: UUID = UUIDGenerator.null
     var capabilityRaw: String = Capability.llm.rawValue   // одна запись на роль
-    var instanceId: UUID = UUID.null                      // ProviderInstance.id
+    var instanceId: UUID = UUIDGenerator.null                      // ProviderInstance.id
     var resourceID: String = ""                           // модель/язык TTS
     var paramsJSON: Data = Data.init()                    // длина контекста/текущий голос итд.
     var updatedAt: Date = Date.init()
