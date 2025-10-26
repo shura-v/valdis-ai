@@ -33,7 +33,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             dependencies.chatSelection.llmSelection = { nil }
         }
 
-        await store.send(.setActiveConversation(conversationID)) { state in
+        await store.send(ChatConversationFeature.Action.setActiveConversation(conversationID)) { state in
             state.activeConversationId = conversationID
             state.activeDescriptor = nil
             state.isSessionConnected = false
@@ -41,18 +41,18 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.hasRequestedPrimarySync = false
         }
 
-        await store.receive(._startSession(conversationId: conversationID, descriptor: descriptor)) { state in
+        await store.receive(ChatConversationFeature.Action._startSession(conversationId: conversationID, descriptor: descriptor)) { state in
             state.activeDescriptor = descriptor
         }
 
         await capability.send(.connected)
 
-        await store.receive(.sessionEvent(.connected)) { state in
+        await store.receive(ChatConversationFeature.Action.sessionEvent(.connected)) { state in
             state.isSessionConnected = true
             state.mode = .idle
             state.hasRequestedPrimarySync = true
         }
-        await store.receive(.flushBufferedMessages)
+        await store.receive(ChatConversationFeature.Action.flushBufferedMessages)
 
         await capability.finish()
         await store.finish()
@@ -72,11 +72,11 @@ final class ChatConversationFeatureTests: XCTestCase {
         let generatedUUIDs = [conversationID, messageID]
         var uuidIterator = generatedUUIDs.makeIterator()
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
-        var savedSnapshots: [MessageSnapshot] = []
-        var createdConversations: [(UUID, Date, ConversationState)] = []
-        var submittedEvents: [ProviderResponseCreateEvent] = []
-        var storedConversationStates: [(UUID, ConversationState)] = []
-        var activeConversationAssignments: [UUID?] = []
+        let savedSnapshots = LockedValue<[MessageSnapshot]>([])
+        let createdConversations = LockedValue<[(UUID, Date, ConversationState)]>([])
+        let submittedEvents = LockedValue<[ProviderResponseCreateEvent]>([])
+        let storedConversationStates = LockedValue<[(UUID, ConversationState)]>([])
+        let activeConversationAssignments = LockedValue<[UUID?]>([])
 
         let store = TestStore(initialState: ChatConversationFeature.State()) {
             ChatConversationFeature()
@@ -91,31 +91,41 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             }
             dependencies.chatSettings.setActiveConversationId = { value in
-                activeConversationAssignments.append(value)
+                activeConversationAssignments.withValue { storage in
+                    storage.append(value)
+                }
             }
             dependencies.sessionRegistry = registry
             dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
             dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
             dependencies.conversations.createWithId = { id, _, createdAt, state in
-                createdConversations.append((id, createdAt, state))
+                createdConversations.withValue { storage in
+                    storage.append((id, createdAt, state))
+                }
             }
             dependencies.conversations.markActivity = { _, _ in }
             dependencies.conversations.updateState = { id, state in
-                storedConversationStates.append((id, state))
+                storedConversationStates.withValue { storage in
+                    storage.append((id, state))
+                }
             }
             dependencies.messages.upsert = { snapshot in
-                savedSnapshots.append(snapshot)
+                savedSnapshots.withValue { storage in
+                    storage.append(snapshot)
+                }
             }
             dependencies.messages.importMessages = { _ in }
             dependencies.chatWorkflow.submit = { event in
-                submittedEvents.append(event)
+                submittedEvents.withValue { storage in
+                    storage.append(event)
+                }
             }
             dependencies.chatWorkflow.requiresConnection = { false }
             dependencies.uuid = { uuidIterator.next() ?? UUID() }
             dependencies.date = { fixedDate }
         }
 
-        await store.send(.sendText(" Hello ")) { state in
+        await store.send(ChatConversationFeature.Action.sendText(" Hello ")) { state in
             state.activeConversationId = conversationID
             state.activeDescriptor = nil
             state.isSessionConnected = false
@@ -133,11 +143,11 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.nextBufferedOrder = 1
         }
 
-        await store.receive(._startSession(conversationId: conversationID, descriptor: descriptor)) { state in
+        await store.receive(ChatConversationFeature.Action._startSession(conversationId: conversationID, descriptor: descriptor)) { state in
             state.activeDescriptor = descriptor
         }
 
-        await store.receive(.flushBufferedMessages)
+        await store.receive(ChatConversationFeature.Action.flushBufferedMessages)
 
         let key = SessionKey(
             capability: .llm,
@@ -162,12 +172,12 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
 
         XCTAssertEqual(operations, [.create(id: conversationID, title: nil)])
-        XCTAssertEqual(activeConversationAssignments, [conversationID])
-        XCTAssertEqual(createdConversations.count, 1)
-        XCTAssertEqual(createdConversations.first?.0, conversationID)
-        XCTAssertEqual(savedSnapshots.map(\.id), [messageID])
-        XCTAssertEqual(submittedEvents.count, 1)
-        XCTAssertEqual(submittedEvents.first?.conversation_id, conversationID)
+        XCTAssertEqual(activeConversationAssignments.get(), [conversationID])
+        XCTAssertEqual(createdConversations.get().count, 1)
+        XCTAssertEqual(createdConversations.get().first?.0, conversationID)
+        XCTAssertEqual(savedSnapshots.get().map(\.id), [messageID])
+        XCTAssertEqual(submittedEvents.get().count, 1)
+        XCTAssertEqual(submittedEvents.get().first?.conversation_id, conversationID)
 
         await capability.finish()
         await store.finish()
@@ -178,16 +188,16 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        await store.send(.requestHistory(shouldFlush: true))
-        await store.send(.requestHistory(shouldFlush: false))
+        await store.send(ChatConversationFeature.Action.requestHistory(shouldFlush: true))
+        await store.send(ChatConversationFeature.Action.requestHistory(shouldFlush: false))
         await store.finish()
     }
 
     func testSessionMessageCreatedRemovesBufferedAndImports() async throws {
         let messageID = UUID()
         let conversationID = UUID()
-        var imported: [MessageDTO] = []
-        var markedActivity: [(UUID, Date)] = []
+        let imported = LockedValue<[MessageDTO]>([])
+        let markedActivity = LockedValue<[(UUID, Date)]>([])
         let fixedDate = Date(timeIntervalSince1970: 1_700_100_000)
 
         let initialBuffered = ChatConversationFeature.State.BufferedMessage(
@@ -208,11 +218,15 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         } withDependencies: { dependencies in
             dependencies.messages.importMessages = { dtos in
-                imported.append(contentsOf: dtos)
+                imported.withValue { storage in
+                    storage.append(contentsOf: dtos)
+                }
             }
             dependencies.messages.upsert = { _ in }
             dependencies.conversations.markActivity = { id, date in
-                markedActivity.append((id, date))
+                markedActivity.withValue { storage in
+                    storage.append((id, date))
+                }
             }
             dependencies.conversations.updateState = { _, _ in }
             dependencies.chatWorkflow.submit = { _ in }
@@ -233,15 +247,15 @@ final class ChatConversationFeatureTests: XCTestCase {
             isDeleted: false
         )
 
-        await store.send(.sessionEvent(.messageCreated(event))) { state in
+        await store.send(ChatConversationFeature.Action.sessionEvent(.messageCreated(event))) { state in
             state.bufferedMessages = [:]
             state.mode = .idle
         }
 
-        XCTAssertEqual(imported.count, 1)
-        XCTAssertEqual(imported.first?.id, messageID)
-        XCTAssertEqual(markedActivity.count, 1)
-        XCTAssertEqual(markedActivity.first?.0, conversationID)
+        XCTAssertEqual(imported.get().count, 1)
+        XCTAssertEqual(imported.get().first?.id, messageID)
+        XCTAssertEqual(markedActivity.get().count, 1)
+        XCTAssertEqual(markedActivity.get().first?.0, conversationID)
     }
 }
 
@@ -279,5 +293,27 @@ private actor TestLlmCapability: LlmCapability {
 
     func finish() {
         continuation.finish()
+    }
+}
+
+private final class LockedValue<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    func withValue<T>(_ operation: (inout Value) -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return operation(&value)
+    }
+
+    func get() -> Value {
+        lock.lock()
+        let snapshot = value
+        lock.unlock()
+        return snapshot
     }
 }

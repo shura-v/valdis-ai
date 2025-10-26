@@ -19,6 +19,7 @@ actor LlmSession {
     private let conversationQueue: ConversationOperationQueue?
 
     private var subscribers: [UUID: Subscriber] = [:]
+    private var isConnected = false
     private var outcome: TerminationOutcome?
     private var eventTask: Task<Void, Never>?
 
@@ -163,6 +164,26 @@ private extension LlmSession {
     func broadcast(_ event: LlmSessionEvent) async {
         guard outcome == nil else { return }
 
+        switch event {
+        case .connected:
+            isConnected = true
+
+        case .disconnected:
+            isConnected = false
+
+        case .error:
+            isConnected = false
+
+        case .providerModelListResponse,
+             .messageCreated,
+             .responseCreated,
+             .responseCompleted,
+             .responseFailed,
+             .responseCancelled,
+             .unknown:
+            break
+        }
+
         for id in subscribers.keys {
             subscribers[id]?.continuation.yield(event)
         }
@@ -182,6 +203,10 @@ private extension LlmSession {
         }
 
         subscribers[id] = Subscriber(continuation: continuation)
+
+        if isConnected {
+            continuation.yield(.connected)
+        }
     }
 
     func removeSubscriber(id: UUID) async {
@@ -200,11 +225,13 @@ private extension LlmSession {
 
         switch outcome {
         case .completed:
+            isConnected = false
             for subscriber in localSubscribers.values {
                 subscriber.continuation.finish()
             }
 
         case let .failed(error):
+            isConnected = false
             if !alreadyDeliveredError {
                 for subscriber in localSubscribers.values {
                     subscriber.continuation.yield(.error(error))
