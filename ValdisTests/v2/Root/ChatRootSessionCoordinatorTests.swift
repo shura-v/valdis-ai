@@ -370,7 +370,12 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         }
 
         await store.receive(.session(.history(.detach))) { state in
-            state.session.shell = ChatShellPrototype.State()
+            state.session.shell.conversationID = nil
+            state.session.shell.historyCursor = HistorySyncCursor()
+            state.session.shell.historyEvents = []
+            state.session.shell.historyError = nil
+            state.session.shell.isHistoryAttached = false
+            state.session.shell.isHistoryStreaming = false
         }
 
         await store.finish()
