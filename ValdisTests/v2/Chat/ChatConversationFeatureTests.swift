@@ -1083,3 +1083,36 @@ private actor TestLlmCapability: LlmCapability {
         continuation.finish()
     }
 }
+
+#if !SWIFTPM
+import os.lock
+
+private final class LockedValue<Value: Sendable>: @unchecked Sendable {
+    private var value: Value
+    private var lock = os_unfair_lock()
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    @discardableResult
+    func withValue<Result>(_ operation: (inout Value) -> Result) -> Result {
+        os_unfair_lock_lock(&lock)
+        defer { os_unfair_lock_unlock(&lock) }
+        return operation(&value)
+    }
+
+    func set(_ newValue: Value) {
+        os_unfair_lock_lock(&lock)
+        value = newValue
+        os_unfair_lock_unlock(&lock)
+    }
+
+    func get() -> Value {
+        os_unfair_lock_lock(&lock)
+        let snapshot = value
+        os_unfair_lock_unlock(&lock)
+        return snapshot
+    }
+}
+#endif
