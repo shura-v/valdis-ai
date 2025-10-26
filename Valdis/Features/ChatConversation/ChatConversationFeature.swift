@@ -163,10 +163,6 @@ struct ChatConversationFeature {
 
                 var effects: [Effect<Action>] = []
 
-                if let createdConversationID {
-                    effects.append(bootstrapSessionEffect(conversationId: createdConversationID))
-                }
-
                 effects.append(
                     .run { [
                         chatSettings,
@@ -197,6 +193,12 @@ struct ChatConversationFeature {
                             }
 
                             if let descriptor = await chatSelection.llmProviderDescriptor() {
+                                await send(
+                                    ._startSession(
+                                        conversationId: createdConversationID,
+                                        descriptor: descriptor
+                                    )
+                                )
                                 do {
                                     try await withSession(
                                         registry: sessionRegistry,
@@ -217,6 +219,12 @@ struct ChatConversationFeature {
                                     )
                                     return
                                 }
+                            } else {
+                                let payload = ServerBackedErrorEvent(
+                                    message: "Missing provider descriptor"
+                                )
+                                await send(.sessionEvent(.error(payload)))
+                                return
                             }
                         }
 
