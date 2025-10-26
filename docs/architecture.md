@@ -63,6 +63,16 @@ connections, or download resources. Because the sessions are still actors, they
 preserve transport ordering and reuse while keeping TCA reducers free of transport
 state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
 
+### Transitional LLM adapter
+
+`LlmCapabilityFactory.liveValue` currently points at `legacyBridged`: we reuse the
+production `LLMProvider` implementations while the realtime-aware v2 capabilities
+are still under construction. `LegacyLlmCapabilityAdapter` wraps the provider and
+emits the new `LlmSessionEvent` values so chat flows can run entirely through the
+v2 session pipeline without touching the deprecated runtime. Once bespoke
+capabilities exist for every provider kind we can drop the adapter and switch the
+factory over provider-by-provider.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L41】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】
+
 > **Migration note:** the incremental rollout of the next-generation session stack
 > is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
 > plan keeps the new transports and codecs in a parallel pipeline until the UI can

@@ -23,6 +23,13 @@ private struct LegacyLlmLogMetadataContext: Sendable {
     }
 }
 
+/// Bridges the existing `LLMProvider` API surface into the v2 `LlmCapability`
+/// contract.
+///
+/// The realtime stack is still under construction, so HTTP-bound providers
+/// continue to speak through `LLMProvider`. The adapter keeps those
+/// implementations usable inside the new session pipeline until bespoke v2
+/// capabilities land for every provider.
 final actor LegacyLlmCapabilityAdapter: LlmCapability {
     private let descriptor: ProviderDescriptor
     private let provider: any LLMProvider
