@@ -33,3 +33,13 @@
 2. Каждое событие `messageCreated` импортирует DTO в репозиторий сообщений и обновляет `lastActivity`, сохраняя последовательность и порядок сообщений в БД.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L464-L481】
 3. Терминальные события (`responseCreated`, `responseCompleted`, `responseFailed`, `responseCancelled`) меняют `ConversationState` (`streaming`, `idle`, `error`) и одновременно регистрируют событие в workflow, чтобы координатор очистил `activeResponses`.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L484-L547】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L609-L616】
 4. Вспомогательные функции `markActivity` и `updateConversationState` выполняют запись через соответствующие клиенты, проглатывая сбои, чтобы UI оставался отзывчивым даже при временных ошибках БД.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L627-L645】
+
+## Полный переход на v2
+
+Переход не требует поддержки production или сохранения обратной совместимости, поэтому план можно выполнить последовательными PR без параллельной поддержки legacy-пути:
+
+1. **Выделить нативные v2-капакабилити для HTTP-провайдеров.** Логика `OllamaProvider.startStreamingCompletion` и связанные с ней DTO переезжают в новую реализацию `LlmCapability`, которая напрямую публикует `LlmSessionEvent` и больше не завязана на `LLMProvider`.
+2. **Переключить фабрику на новые реализации.** `LlmCapabilityFactory.liveValue` начинает возвращать нативные капабилити вместо `legacyBridged`, а `SessionRegistry` создает `LlmSession` с ними по умолчанию.
+3. **Удалить переходный адаптер.** После того как все поставщики покрыты v2, удалить `LegacyLlmCapabilityAdapter` и все пути, которые его конструируют, включая вспомогательный контекст логов.
+4. **Упростить workflow-клиент.** Очистить `ChatWorkflowClient` от веток и телеметрии, которые существовали ради legacy-моста, и обновить тесты, чтобы они ожидали только v2-события.
+5. **Снести legacy-интерфейсы провайдера.** После очистки клиентского слоя удалить протокол `LLMProvider`, его реализации, а также кодеки/DTO, которые использовались только мостом.
