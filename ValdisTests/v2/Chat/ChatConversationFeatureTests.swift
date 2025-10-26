@@ -305,6 +305,13 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(savedSnapshots.get().map(\.id), [messageID])
         XCTAssertEqual(submittedEvents.get().count, 1)
         XCTAssertEqual(submittedEvents.get().first?.conversation_id, conversationID)
+        XCTAssertEqual(
+            storedConversationStates.get(),
+            [
+                (conversationID, ConversationState.sending),
+                (conversationID, ConversationState.streaming)
+            ]
+        )
 
         await capability.finish()
         await store.finish()
