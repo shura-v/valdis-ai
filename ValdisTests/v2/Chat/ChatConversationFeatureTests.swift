@@ -65,6 +65,47 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testSessionErrorResetsConnectionFlags() async {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
+        let capability = TestLlmCapability()
+        let registry = SessionRegistry()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .idle,
+                activeConversationId: conversationID,
+                activeDescriptor: descriptor,
+                bufferedMessages: [:],
+                nextBufferedOrder: 0,
+                isSessionConnected: true,
+                hasRequestedPrimarySync: true
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: { dependencies in
+            dependencies.conversations.updateState = { _, _ in }
+            dependencies.sessionRegistry = registry
+            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
+            dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
+        }
+
+        let payload = ServerBackedErrorEvent(message: "Failed")
+
+        await store.send(ChatConversationFeature.Action.sessionEvent(.error(payload))) { state in
+            state.isSessionConnected = false
+            state.hasRequestedPrimarySync = false
+            state.mode = .error("Failed.")
+        }
+
+        await store.finish()
+    }
+
     func testSendTextCreatesConversationQueuesOperationAndFlushes() async throws {
         let descriptor = ProviderDescriptor(
             id: UUID(),
