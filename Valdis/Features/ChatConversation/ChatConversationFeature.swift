@@ -11,12 +11,6 @@ struct ChatConversationFeature {
             case error(String)
         }
 
-        struct PendingHistory: Equatable {
-            var id: UUID
-            var conversationId: UUID
-            var fromSeq: Int?
-        }
-
         struct BufferedMessage: Equatable {
             var id: UUID
             var conversationId: UUID
@@ -27,37 +21,29 @@ struct ChatConversationFeature {
 
         var mode: Mode
         var activeConversationId: UUID?
-        var pendingHistory: PendingHistory?
+        var activeDescriptor: ProviderDescriptor?
         var bufferedMessages: [UUID: BufferedMessage]
         var nextBufferedOrder: Int
-        var shouldFlushBufferAfterHistory: Bool
-        var awaitingConversationCreation: Set<UUID>
+        var isSessionConnected: Bool
         var hasRequestedPrimarySync: Bool
 
         init(
             mode: Mode = .idle,
             activeConversationId: UUID? = nil,
-            pendingHistory: PendingHistory? = nil,
+            activeDescriptor: ProviderDescriptor? = nil,
             bufferedMessages: [UUID: BufferedMessage] = [:],
             nextBufferedOrder: Int = 0,
-            shouldFlushBufferAfterHistory: Bool = false,
-            awaitingConversationCreation: Set<UUID> = [],
+            isSessionConnected: Bool = false,
             hasRequestedPrimarySync: Bool = false
         ) {
             self.mode = mode
             self.activeConversationId = activeConversationId
-            self.pendingHistory = pendingHistory
+            self.activeDescriptor = activeDescriptor
             self.bufferedMessages = bufferedMessages
             self.nextBufferedOrder = nextBufferedOrder
-            self.shouldFlushBufferAfterHistory = shouldFlushBufferAfterHistory
-            self.awaitingConversationCreation = awaitingConversationCreation
+            self.isSessionConnected = isSessionConnected
             self.hasRequestedPrimarySync = hasRequestedPrimarySync
         }
-    }
-
-    enum AgentAction: Equatable {
-        case didOpen
-        case didClose
     }
 
     enum DelegateAction: Equatable {
@@ -73,17 +59,26 @@ struct ChatConversationFeature {
         case sendText(String)
         case retryActiveInference
         case requestHistory(shouldFlush: Bool)
-        case agent(AgentAction)
-        case realtimeEvent(RealtimeEventEnvelope)
-        case historySequenceResponse(conversationId: UUID, sequence: Int?)
         case flushBufferedMessages
         case delegate(DelegateAction)
+        case sessionEvent(LlmSessionEvent)
+        case _startSession(
+            conversationId: UUID,
+            descriptor: ProviderDescriptor,
+            startup: SessionStartup?
+        )
         case _conversationCreationFailed(UUID, String)
-        case _beginHistoryRequest(conversationId: UUID, shouldFlush: Bool)
-        case _didOpenReady
     }
 
-    @Dependency(\.chatRealtime) var chatRealtime
+    struct SessionStartup: Equatable, Sendable {
+        struct Recovery: Equatable, Sendable {
+            var conversationId: UUID
+        }
+
+        var queueOperations: [ConversationOp]
+        var recovery: Recovery?
+    }
+
     @Dependency(\.conversations) var conversations
     @Dependency(\.messages) var messages
     @Dependency(\.chatSettings) var chatSettings
@@ -91,52 +86,49 @@ struct ChatConversationFeature {
     @Dependency(\.chatWorkflow) var chatWorkflow
     @Dependency(\.date) var date
     @Dependency(\.uuid) var uuid
+    @Dependency(\.sessionRegistry) var sessionRegistry
+    @Dependency(\.llmCapabilityFactory) var llmCapabilityFactory
+    @Dependency(\.sessionPolicy) var sessionPolicy
 
     private enum CancelID: Hashable {
-        case history(UUID)
-        case subscription(UUID)
+        case sessionStream
         case flush(UUID)
     }
+
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case let .setActiveConversation(id):
-                guard state.activeConversationId != id else { return .none }
+                if state.activeConversationId == id {
+                    if let id, case .error = state.mode {
+                        // Allow retrying the errored conversation by re-running bootstrap.
+                    } else {
+                        return .none
+                    }
+                }
 
                 let previous = state.activeConversationId
                 state.activeConversationId = id
-                state.pendingHistory = nil
-                state.shouldFlushBufferAfterHistory = false
-                var effects: [Effect<Action>] = []
-                effects.append(.run { _ in
-                    await chatSettings.setActiveConversationId(id)
-                })
+                state.activeDescriptor = nil
+                state.isSessionConnected = false
+                state.mode = id == nil ? .idle : .loading
+                state.hasRequestedPrimarySync = false
+
+                var effects: [Effect<Action>] = [
+                    .run { [chatSettings] _ in
+                        await chatSettings.setActiveConversationId(id)
+                    }
+                ]
 
                 if let previous {
-                    effects.append(.cancel(id: CancelID.history(previous)))
-                    effects.append(.cancel(id: CancelID.subscription(previous)))
                     effects.append(.cancel(id: CancelID.flush(previous)))
                 }
 
+                effects.append(.cancel(id: CancelID.sessionStream))
+
                 if let id {
-                    state.mode = .loading
-                    effects.append(subscribeEffect(conversationId: id, after: nil))
-                    effects.append(.send(.requestHistory(shouldFlush: false)))
-                } else {
-                    state.mode = .idle
-                    effects.append(
-                        .run { _ in
-                            await MainActor.run {
-                                chatRealtime.send(
-                                    ConversationSubscribeEvent(
-                                        conversation_id: nil,
-                                        after_seq: nil
-                                    )
-                                )
-                            }
-                        }
-                    )
+                    effects.append(bootstrapSessionEffect(conversationId: id))
                 }
 
                 return .merge(effects)
@@ -147,21 +139,22 @@ struct ChatConversationFeature {
 
                 var conversationId = state.activeConversationId
                 var createdConversationId: UUID?
+
                 if conversationId == nil {
-                    let newId = uuid()
+                    let newId = uuid.next()
                     conversationId = newId
-                    state.activeConversationId = newId
-                    state.pendingHistory = nil
-                    state.shouldFlushBufferAfterHistory = false
-                    state.awaitingConversationCreation.insert(newId)
                     createdConversationId = newId
-                    // Removed synchronous call to chatSettings.setActiveConversationId(newId)
+                    state.activeConversationId = newId
+                    state.mode = .loading
+                    state.isSessionConnected = false
+                    state.hasRequestedPrimarySync = false
+                    state.activeDescriptor = nil
                 }
 
                 guard let conversationId else { return .none }
 
                 state.nextBufferedOrder += 1
-                let messageId = uuid()
+                let messageId = uuid.next()
                 let now = date()
                 state.bufferedMessages[messageId] = .init(
                     id: messageId,
@@ -175,521 +168,393 @@ struct ChatConversationFeature {
                     id: messageId,
                     conversationId: conversationId,
                     seq: 0,
+                    isDeleted: false,
                     role: .user,
                     text: normalized,
                     createdAt: now,
                     updatedAt: now
                 )
 
-                let shouldFlushImmediately = createdConversationId == nil
-                return .run { [
-                    conversationId,
-                    conversationCreationId = createdConversationId,
-                    now,
-                    snapshot,
-                    shouldFlushImmediately
-                ] send in
-                    if let conversationCreationId {
-                        await chatSettings.setActiveConversationId(conversationCreationId)
+                let resolvedConversationID = conversationId
+                let createdConversationID = createdConversationId
+                let persistSnapshot = snapshot
+                let timestamp = now
+
+                var effects: [Effect<Action>] = []
+
+                effects.append(
+                    .run { [
+                        chatSettings,
+                        conversations,
+                        messages,
+                        chatSelection
+                    ] send in
+                        if let createdConversationID {
+                            await chatSettings.setActiveConversationId(createdConversationID)
+                            do {
+                                try await conversations.createWithId(
+                                    createdConversationID,
+                                    nil,
+                                    timestamp,
+                                    .sending
+                                )
+                            } catch {
+                                await send(
+                                    ._conversationCreationFailed(
+                                        createdConversationID,
+                                        String(describing: error)
+                                    )
+                                )
+                                return
+                            }
+
+                            guard let descriptor = await chatSelection.llmProviderDescriptor() else {
+                                let payload = ServerBackedErrorEvent(
+                                    message: "Missing provider descriptor"
+                                )
+                                await send(.sessionEvent(.error(payload)))
+                                return
+                            }
+
+                            do {
+                                try await withSession(
+                                    registry: sessionRegistry,
+                                    factory: llmCapabilityFactory,
+                                    policy: sessionPolicy,
+                                    descriptor: descriptor
+                                ) { session in
+                                    await session.enqueueConversationOperation(
+                                        .create(id: createdConversationID, title: nil)
+                                    )
+                                }
+                            } catch {
+                                await send(
+                                    ._conversationCreationFailed(
+                                        createdConversationID,
+                                        String(describing: error)
+                                    )
+                                )
+                                return
+                            }
+
+                            let startup = SessionStartup(
+                                queueOperations: [.create(id: createdConversationID, title: nil)],
+                                recovery: .init(conversationId: createdConversationID)
+                            )
+                            await send(
+                                ._startSession(
+                                    conversationId: createdConversationID,
+                                    descriptor: descriptor,
+                                    startup: startup
+                                )
+                            )
+                        }
+
                         do {
-                            try await conversations.createWithId(
-                                conversationCreationId,
-                                nil,
-                                now,
-                                .sending
-                            )
-                        } catch {
-                            await send(._conversationCreationFailed(
-                                conversationCreationId,
-                                String(describing: error)
-                            ))
-                            return
-                        }
-                        await MainActor.run {
-                            chatRealtime.send(
-                                ConversationCreateEvent(conversation_id: conversationCreationId)
-                            )
-                        }
-                    }
+                            try await messages.upsert(persistSnapshot)
+                        } catch {}
 
-                    do {
-                        try await messages.upsert(snapshot)
-                    } catch {}
+                        await markActivity(
+                            conversations: conversations,
+                            conversationId: resolvedConversationID,
+                            at: timestamp
+                        )
+                        await updateConversationState(
+                            conversations: conversations,
+                            conversationId: resolvedConversationID,
+                            state: .sending
+                        )
 
-                    await markActivity(conversationId: conversationId, at: now)
-                    await updateConversationState(conversationId: conversationId, state: .sending)
-                    if shouldFlushImmediately {
                         await send(.flushBufferedMessages)
                     }
-                }
+                )
+
+                return .merge(effects)
 
             case .retryActiveInference:
                 guard let conversationId = state.activeConversationId else { return .none }
-                guard state.awaitingConversationCreation.contains(conversationId) == false else {
-                    return .none
-                }
-                if state.pendingHistory?.conversationId == conversationId {
-                    return .none
-                }
-                if state.shouldFlushBufferAfterHistory,
-                   state.activeConversationId == conversationId {
-                    return .none
-                }
+
                 let buffered = state.bufferedMessages
                     .values
                     .filter { $0.conversationId == conversationId }
                     .sorted(by: { $0.order < $1.order })
                     .map(\.payload)
+
                 guard buffered.isEmpty == false else { return .none }
+
                 return flushEffect(
                     conversationId: conversationId,
-                    messages: buffered
+                    messages: buffered,
+                    isConnected: state.isSessionConnected
                 )
 
-            case let .requestHistory(shouldFlush):
-                guard let conversationId = state.activeConversationId else {
-                    if shouldFlush {
-                        return .send(.flushBufferedMessages)
-                    }
-                    return .none
-                }
-                return .run { send in
-                    let isConnected = await MainActor.run {
-                        chatRealtime.connectionState() == .connected
-                    }
-                    guard isConnected else {
-                        if shouldFlush {
-                            await send(.flushBufferedMessages)
-                        }
-                        return
-                    }
-                    await send(._beginHistoryRequest(
-                        conversationId: conversationId,
-                        shouldFlush: shouldFlush
-                    ))
-                }
-                .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
-
-            case .agent(.didOpen):
-                return .run { send in
-                    let isConnected = await MainActor.run {
-                        chatRealtime.connectionState() == .connected
-                    }
-                    guard isConnected else { return }
-                    await send(._didOpenReady)
-                }
-
-            case .agent(.didClose):
-                if let active = state.activeConversationId {
-                    let cancelEffects: [Effect<Action>] = [
-                        .cancel(id: CancelID.history(active)),
-                        .cancel(id: CancelID.subscription(active)),
-                        .cancel(id: CancelID.flush(active))
-                    ]
-                    state.pendingHistory = nil
-                    state.shouldFlushBufferAfterHistory = false
-                    state.mode = .idle
-                    state.hasRequestedPrimarySync = false
-                    return .merge(cancelEffects)
-                }
-                state.pendingHistory = nil
-                state.shouldFlushBufferAfterHistory = false
-                state.mode = .idle
-                state.hasRequestedPrimarySync = false
+            case .requestHistory(shouldFlush: _):
                 return .none
 
-            case let .realtimeEvent(event):
-                return handleRealtime(event: event, state: &state)
-
-            case let .historySequenceResponse(conversationId, sequence):
-                guard state.activeConversationId == conversationId else { return .none }
-                let subscribe = subscribeEffect(conversationId: conversationId, after: sequence)
-                if let pending = state.pendingHistory,
-                   pending.conversationId == conversationId,
-                   pending.fromSeq == sequence {
-                    return subscribe
-                }
-
-                let requestId = uuid()
-                state.pendingHistory = .init(
-                    id: requestId,
-                    conversationId: conversationId,
-                    fromSeq: sequence
-                )
-                state.mode = .loading
-                return .merge([
-                    subscribe,
-                    historyRequestEffect(
-                        conversationId: conversationId,
-                        requestId: requestId,
-                        sequence: sequence
-                    )
-                ])
-
-            case let ._beginHistoryRequest(conversationId, shouldFlush):
-                guard state.activeConversationId == conversationId else { return .none }
-                state.shouldFlushBufferAfterHistory = shouldFlush
-                let pendingIds = Set(
-                    state.bufferedMessages
-                        .values
-                        .filter { $0.conversationId == conversationId }
-                        .map(\.id)
-                )
-                return .run { send in
-                    let sequence: Int?
-                    do {
-                        sequence = try await messages.highestAcknowledgedSequence(
-                            conversationId,
-                            pendingIds
-                        )
-                    } catch {
-                        sequence = nil
-                    }
-                    await send(.historySequenceResponse(
-                        conversationId: conversationId,
-                        sequence: sequence
-                    ))
-                }
-                .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
-
-            case ._didOpenReady:
-                var effects: [Effect<Action>] = state.awaitingConversationCreation.map { conversationId in
-                    .run { _ in
-                        await MainActor.run {
-                            chatRealtime.send(
-                                ConversationCreateEvent(conversation_id: conversationId)
-                            )
-                        }
-                    }
-                }
-                if state.hasRequestedPrimarySync == false {
-                    state.hasRequestedPrimarySync = true
-                    effects.append(.send(.delegate(.requestPrimarySync)))
-                }
-                effects.append(.send(.requestHistory(shouldFlush: true)))
-                effects.append(.send(.flushBufferedMessages))
-                return .merge(effects)
-
             case .flushBufferedMessages:
-                let groups = Dictionary(grouping: state.bufferedMessages.values, by: \.conversationId)
-                var effects: [Effect<Action>] = []
-                for (conversationId, messages) in groups {
-                    guard state.awaitingConversationCreation.contains(conversationId) == false else { continue }
-                    if state.pendingHistory?.conversationId == conversationId {
-                        continue
-                    }
-                    if state.shouldFlushBufferAfterHistory,
-                       state.activeConversationId == conversationId {
-                        continue
-                    }
-                    let sorted = messages.sorted(by: { $0.order < $1.order })
-                    guard sorted.isEmpty == false else { continue }
-                    effects.append(
-                        flushEffect(
-                            conversationId: conversationId,
-                            messages: sorted.map(\.payload)
-                        )
-                    )
-                }
-                return .merge(effects)
+                guard let activeConversationId = state.activeConversationId else { return .none }
+                let messages = state.bufferedMessages
+                    .values
+                    .filter { $0.conversationId == activeConversationId }
+                    .sorted(by: { $0.order < $1.order })
+                guard messages.isEmpty == false else { return .none }
+                return flushEffect(
+                    conversationId: activeConversationId,
+                    messages: messages.map(\.payload),
+                    isConnected: state.isSessionConnected
+                )
 
             case .delegate:
                 return .none
 
+            case let .sessionEvent(event):
+                return handleSessionEvent(event, state: &state)
+
+            case let ._startSession(conversationId, descriptor, startup):
+                guard state.activeConversationId == conversationId else { return .none }
+                state.activeDescriptor = descriptor
+                return sessionSubscriptionEffect(
+                    conversationId: conversationId,
+                    descriptor: descriptor,
+                    startup: startup
+                )
+
             case let ._conversationCreationFailed(conversationId, message):
-                state.awaitingConversationCreation.remove(conversationId)
-                state.bufferedMessages = state.bufferedMessages.filter { $0.value.conversationId != conversationId }
+                state.bufferedMessages = state.bufferedMessages.filter {
+                    $0.value.conversationId != conversationId
+                }
                 if state.activeConversationId == conversationId {
                     state.activeConversationId = nil
+                    state.activeDescriptor = nil
                     state.mode = .error(message)
-                    return .run { _ in
-                        await chatSettings.setActiveConversationId(nil)
-                    }
+                    state.isSessionConnected = false
+                    state.hasRequestedPrimarySync = false
+                    return .merge([
+                        .cancel(id: CancelID.sessionStream),
+                        .run { [chatSettings] _ in
+                            await chatSettings.setActiveConversationId(nil)
+                        }
+                    ])
                 }
                 return .none
             }
         }
     }
 
-    private func subscribeEffect(conversationId: UUID, after: Int?) -> Effect<Action> {
-        .run { _ in
-            await MainActor.run {
-                chatRealtime.send(
-                    ConversationSubscribeEvent(
-                        conversation_id: conversationId,
-                        after_seq: after
-                    )
-                )
-            }
-        }
-        .cancellable(id: CancelID.subscription(conversationId), cancelInFlight: true)
-    }
-
-    private func historyRequestEffect(
-        conversationId: UUID,
-        requestId: UUID,
-        sequence: Int?
-    ) -> Effect<Action> {
-        .run { _ in
-            await MainActor.run {
-                chatRealtime.send(
-                    ConversationHistoryRequestEvent(
-                        request_id: requestId,
-                        conversation_id: conversationId,
-                        since_seq: sequence
-                    )
-                )
-            }
-        }
-        .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
-    }
-
-    private func handleRealtime(event: RealtimeEventEnvelope, state: inout State) -> Effect<Action> {
-        switch event.type {
-        case .conversationCreated:
-            guard let created = event.decode(ConversationCreatedEvent.self) else { return .none }
-            state.awaitingConversationCreation.remove(created.conversation_id)
-
-            var effects: [Effect<Action>] = []
-            var actions: [Action] = []
-            if let dto = created.conversation {
-                effects.append(
-                    .run { _ in
-                        try? await conversations.importConversations([dto])
-                    }
-                )
-                actions.append(
-                    .delegate(
-                        .conversationEvent(.created(ChatListFeature.ConversationSummary(dto)))
+    private func bootstrapSessionEffect(conversationId: UUID) -> Effect<Action> {
+        .run { [chatSelection] send in
+            guard Task.isCancelled == false else { return }
+            if let descriptor = await chatSelection.llmProviderDescriptor() {
+                guard Task.isCancelled == false else { return }
+                await send(
+                    ._startSession(
+                        conversationId: conversationId,
+                        descriptor: descriptor,
+                        startup: nil
                     )
                 )
             } else {
-                actions.append(.delegate(.conversationEvent(.created(nil))))
+                guard Task.isCancelled == false else { return }
+                let payload = ServerBackedErrorEvent(message: "Missing provider descriptor")
+                await send(.sessionEvent(.error(payload)))
             }
-
-            let buffered = state.bufferedMessages.values.filter { $0.conversationId == created.conversation_id }
-            if state.activeConversationId == nil {
-                state.activeConversationId = created.conversation_id
-                effects.append(.run { _ in
-                    await chatSettings.setActiveConversationId(created.conversation_id)
-                })
-                state.mode = buffered.isEmpty ? .loading : .idle
-                effects.append(subscribeEffect(conversationId: created.conversation_id, after: nil))
-                actions.append(.requestHistory(shouldFlush: false))
-            } else if state.activeConversationId == created.conversation_id {
-                state.mode = buffered.isEmpty ? .loading : .idle
-                state.pendingHistory = nil
-                effects.append(subscribeEffect(conversationId: created.conversation_id, after: nil))
-                actions.append(.requestHistory(shouldFlush: false))
-            }
-
-            actions.append(.flushBufferedMessages)
-            if actions.isEmpty == false {
-                effects.append(sendSequentially(actions))
-            }
-            return .merge(effects)
-
-        case .conversationUpdated:
-            guard let updated = event.decode(ConversationUpdatedEvent.self) else { return .none }
-            return .merge([
-                .run { _ in
-                    try? await conversations.importConversations([updated.conversation])
-                },
-                .send(
-                    .delegate(
-                        .conversationEvent(.updated(ChatListFeature.ConversationSummary(updated.conversation)))
-                    )
-                )
-            ])
-
-        case .conversationDeleted:
-            guard let deleted = event.decode(ConversationDeletedEvent.self) else { return .none }
-            state.awaitingConversationCreation.remove(deleted.conversation_id)
-            state.bufferedMessages = state.bufferedMessages.filter { $0.value.conversationId != deleted.conversation_id }
-            if state.activeConversationId == deleted.conversation_id {
-                state.activeConversationId = nil
-                state.mode = .idle
-                return .merge([
-                    .run { _ in
-                        try? await conversations.setDeletionState(true, [deleted.conversation_id])
-                        try? await messages.deleteConversation(deleted.conversation_id)
-                    },
-                .send(
-                    .delegate(
-                        .conversationEvent(.deleted(deleted.conversation_id))
-                    )
-                ),
-                    .run { _ in
-                        await chatSettings.setActiveConversationId(nil)
-                    }
-                ])
-            }
-            return .merge([
-                .run { _ in
-                    try? await conversations.setDeletionState(true, [deleted.conversation_id])
-                    try? await messages.deleteConversation(deleted.conversation_id)
-                },
-                .send(
-                    .delegate(
-                        .conversationEvent(.deleted(deleted.conversation_id))
-                    )
-                )
-            ])
-
-        case .conversationListResponse:
-            guard let response = event.decode(ConversationListResponseEvent.self) else { return .none }
-            return .merge([
-                .run { _ in
-                    try? await conversations.importConversations(response.conversations)
-                },
-                .send(
-                    .delegate(
-                        .listResponse(
-                            .init(
-                                requestId: response.request_id,
-                                conversations: response.conversations
-                            )
-                        )
-                    )
-                )
-            ])
-
-        case .conversationHistoryResponse:
-            guard let response = event.decode(ConversationHistoryResponseEvent.self) else { return .none }
-            guard let pending = state.pendingHistory, pending.id == response.request_id else { return .none }
-            state.pendingHistory = nil
-            if response.conversation_id == state.activeConversationId {
-                state.mode = .idle
-            }
-            let deliveredIds = Set(response.messages.map(\.id))
-            if deliveredIds.isEmpty == false {
-                state.bufferedMessages = state.bufferedMessages.filter { deliveredIds.contains($0.key) == false }
-            }
-
-            let persistEffect = Effect<Action>.run { _ in
-                try? await messages.importMessages(response.messages)
-            }
-
-            if state.shouldFlushBufferAfterHistory {
-                state.shouldFlushBufferAfterHistory = false
-                return .merge([
-                    persistEffect,
-                    .send(.flushBufferedMessages)
-                ])
-            }
-            return persistEffect
-
-        case .conversationMessageCreated:
-            guard let created = event.decode(ConversationMessageCreatedEvent.self) else { return .none }
-            state.bufferedMessages.removeValue(forKey: created.message.id)
-            return .merge([
-                .run { _ in
-                    try? await messages.importMessages([created.message])
-                },
-                .run { _ in
-                    await markActivity(
-                        conversationId: created.conversation_id,
-                        at: created.message.updated_at
-                    )
-                }
-            ])
-
-        case .conversationMessageUpdated:
-            guard let updated = event.decode(ConversationMessageUpdatedEvent.self) else { return .none }
-            return .merge([
-                .run { _ in
-                    try? await messages.importMessages([updated.message])
-                },
-                .run { _ in
-                    await markActivity(
-                        conversationId: updated.conversation_id,
-                        at: updated.message.updated_at
-                    )
-                }
-            ])
-
-        case .conversationMessageIgnored:
-            guard let ignored = event.decode(ConversationMessageIgnoredEvent.self) else { return .none }
-            state.bufferedMessages.removeValue(forKey: ignored.message_id)
-            return .send(.flushBufferedMessages)
-
-        case .error:
-            guard let errorEvent = event.decode(ErrorEvent.self) else { return .none }
-            return handleError(errorEvent, state: &state)
-
-        default:
-            return .none
         }
     }
 
-    private func handleError(_ error: ErrorEvent, state: inout State) -> Effect<Action> {
-        if error.error.details["type"] == RealtimeEventType.conversationListRequest.rawValue,
-           let requestIdString = error.error.details["request_id"],
-           let requestId = UUID(uuidString: requestIdString) {
-            return .send(
-                .delegate(
-                    .listError(
-                        .init(
-                            requestId: requestId,
-                            message: errorMessage(error.error),
-                            type: RealtimeEventType.conversationListRequest.rawValue
+    private func sessionSubscriptionEffect(
+        conversationId _: UUID,
+        descriptor: ProviderDescriptor,
+        startup: SessionStartup?
+    ) -> Effect<Action> {
+        let startupOperations = startup?.queueOperations ?? []
+        let recovery = startup?.recovery
+        return .run { [
+            sessionRegistry,
+            llmCapabilityFactory,
+            sessionPolicy
+        ] send in
+            do {
+                try await withSession(
+                    registry: sessionRegistry,
+                    factory: llmCapabilityFactory,
+                    policy: sessionPolicy,
+                    descriptor: descriptor
+                ) { session in
+                    if startupOperations.isEmpty == false {
+                        for operation in startupOperations {
+                            await session.enqueueConversationOperation(operation)
+                        }
+                    }
+                    if descriptor.conversationAuthority.requiresQueueing {
+                        let flushResult = try await session.performServerBackedLifecycle(
+                            attach: {},
+                            hydrate: {}
+                        )
+
+                        if let flushResult, flushResult == .stalled, let recovery {
+                            await send(
+                                ._conversationCreationFailed(
+                                    recovery.conversationId,
+                                    "Conversation queue flush stalled"
+                                )
+                            )
+                            return
+                        }
+                    }
+                    let events = await session.events()
+                    for await event in events {
+                        await send(.sessionEvent(event))
+                    }
+                }
+            } catch is CancellationError {
+            } catch {
+                if let recovery {
+                    await send(
+                        ._conversationCreationFailed(
+                            recovery.conversationId,
+                            String(describing: error)
                         )
                     )
-                )
-            )
-        }
-
-        if let requestIdString = error.error.details["request_id"],
-           let requestId = UUID(uuidString: requestIdString),
-           let pending = state.pendingHistory,
-           requestId == pending.id,
-           error.error.details["type"] == RealtimeEventType.conversationHistoryRequest.rawValue {
-            state.pendingHistory = nil
-            if pending.conversationId == state.activeConversationId {
-                state.mode = .error(errorMessage(error.error))
-            }
-            if state.shouldFlushBufferAfterHistory {
-                state.shouldFlushBufferAfterHistory = false
-                return .send(.flushBufferedMessages)
-            }
-            return .none
-        }
-
-        if let type = error.error.details["type"],
-           type == RealtimeEventType.conversationCreate.rawValue,
-           let conversationIdString = error.error.details["conversation_id"],
-           let conversationId = UUID(uuidString: conversationIdString) {
-            state.awaitingConversationCreation.remove(conversationId)
-            state.bufferedMessages = state.bufferedMessages.filter { $0.value.conversationId != conversationId }
-            if state.activeConversationId == conversationId {
-                state.activeConversationId = nil
-                state.mode = .error(errorMessage(error.error))
-                return .run { _ in
-                    await chatSettings.setActiveConversationId(nil)
+                } else {
+                    let payload = ServerBackedErrorEvent(message: String(describing: error))
+                    await send(.sessionEvent(.error(payload)))
                 }
             }
+        }
+        .cancellable(id: CancelID.sessionStream, cancelInFlight: true)
+    }
+
+    private func handleSessionEvent(
+        _ event: LlmSessionEvent,
+        state: inout State
+    ) -> Effect<Action> {
+        switch event {
+        case .connected:
+            state.isSessionConnected = true
+            if state.mode == .loading {
+                state.mode = .idle
+            }
+            var effects: [Effect<Action>] = []
+            if state.hasRequestedPrimarySync == false {
+                state.hasRequestedPrimarySync = true
+                effects.append(.send(.delegate(.requestPrimarySync)))
+            }
+            effects.append(.send(.flushBufferedMessages))
+            return .merge(effects)
+
+        case .disconnected:
+            state.isSessionConnected = false
+            state.hasRequestedPrimarySync = false
+            state.mode = .idle
+            return .none
+
+        case let .error(payload):
+            guard let active = state.activeConversationId else { return .none }
+            state.isSessionConnected = false
+            state.hasRequestedPrimarySync = false
+            state.mode = .error(errorMessage(payload))
+            return .run { [conversations] _ in
+                await updateConversationState(
+                    conversations: conversations,
+                    conversationId: active,
+                    state: .error(errorMessage(payload))
+                )
+            }
+
+        case let .messageCreated(message):
+            state.bufferedMessages.removeValue(forKey: message.messageID)
+            if state.activeConversationId == message.conversationID,
+               state.mode == .loading {
+                state.mode = .idle
+            }
+            let dto = makeMessageDTO(from: message)
+            return .merge([
+                .run { [messages] _ in
+                    try? await messages.importMessages([dto])
+                },
+                .run { [conversations] _ in
+                    await markActivity(
+                        conversations: conversations,
+                        conversationId: message.conversationID,
+                        at: message.updatedAt
+                    )
+                }
+            ])
+
+        case let .responseCreated(response):
+            if state.activeConversationId == response.conversationID {
+                state.mode = .idle
+            }
+            return .run { [conversations] _ in
+                await updateConversationState(
+                    conversations: conversations,
+                    conversationId: response.conversationID,
+                    state: .streaming
+                )
+            }
+
+        case let .responseCompleted(response):
+            if state.activeConversationId == response.conversationID {
+                state.mode = .idle
+            }
+            return .run { [conversations] _ in
+                await updateConversationState(
+                    conversations: conversations,
+                    conversationId: response.conversationID,
+                    state: .idle
+                )
+            }
+
+        case let .responseFailed(response):
+            if state.activeConversationId == response.conversationID {
+                state.mode = .error(errorMessage(response.error))
+            }
+            return .run { [conversations] _ in
+                await updateConversationState(
+                    conversations: conversations,
+                    conversationId: response.conversationID,
+                    state: .error(errorMessage(response.error))
+                )
+            }
+
+        case let .responseCancelled(response):
+            if state.activeConversationId == response.conversationID {
+                state.mode = .idle
+            }
+            return .run { [conversations] _ in
+                await updateConversationState(
+                    conversations: conversations,
+                    conversationId: response.conversationID,
+                    state: .idle
+                )
+            }
+
+        case .providerModelListResponse, .unknown:
             return .none
         }
-
-        if state.mode == .loading {
-            state.mode = .error(errorMessage(error.error))
-        }
-        return .none
     }
 
     private func flushEffect(
         conversationId: UUID,
-        messages: [ProviderResponseCreateEvent.Message]
+        messages: [ProviderResponseCreateEvent.Message],
+        isConnected: Bool
     ) -> Effect<Action> {
         guard messages.isEmpty == false else { return .none }
-        return .run { _ in
+        return .run { [
+            chatWorkflow,
+            chatSelection,
+            conversations
+        ] _ in
             let requiresConnection = await chatWorkflow.requiresConnection()
-            let isConnected = await MainActor.run { chatRealtime.connectionState() == .connected }
             if requiresConnection && isConnected == false {
                 return
             }
             let selection = await chatSelection.llmSelection()
-            await updateConversationState(conversationId: conversationId, state: .sending)
+            await updateConversationState(
+                conversations: conversations,
+                conversationId: conversationId,
+                state: .sending
+            )
             let event = ProviderResponseCreateEvent(
                 conversation_id: conversationId,
                 messages: messages,
@@ -700,34 +565,97 @@ struct ChatConversationFeature {
         }
         .cancellable(id: CancelID.flush(conversationId), cancelInFlight: true)
     }
+}
 
-    private func errorMessage(_ payload: RealtimeErrorPayload) -> String {
-        let trimmed = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let head = trimmed.isEmpty ? "Unexpected error" : trimmed
-        if head.hasSuffix(".") {
-            return head
+private func makeMessageDTO(
+    from event: ServerBackedLLMMessageCreatedEvent
+) -> MessageDTO {
+    MessageDTO(
+        id: event.messageID,
+        conversation_id: event.conversationID,
+        seq: event.seq,
+        is_deleted: event.isDeleted,
+        role: event.role,
+        text: event.text,
+        created_at: event.createdAt,
+        updated_at: event.updatedAt
+    )
+}
+
+private func errorMessage(_ payload: ServerBackedErrorEvent) -> String {
+    let trimmed = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
+    let head = trimmed.isEmpty ? "Unexpected error" : trimmed
+    if head.hasSuffix(".") {
+        return head
+    }
+    return "\(head)."
+}
+
+private func markActivity(
+    conversations: ConversationsClient,
+    conversationId: UUID,
+    at date: Date
+) async {
+    do {
+        try await conversations.markActivity(conversationId, date)
+    } catch {}
+}
+
+private func updateConversationState(
+    conversations: ConversationsClient,
+    conversationId: UUID,
+    state: ConversationState
+) async {
+    do {
+        try await conversations.updateState(conversationId, state)
+    } catch {}
+}
+
+private func acquireSession(
+    registry: SessionRegistry,
+    factory: LlmCapabilityFactory,
+    policy: SessionPolicy,
+    descriptor: ProviderDescriptor
+) async throws -> (session: LlmSession, key: SessionKey) {
+    let key = SessionKey(
+        capability: .llm,
+        providerID: descriptor.id,
+        descriptor: descriptor
+    )
+
+    let session = try await registry.acquire(
+        key: key,
+        create: {
+            let capability = try await factory.make(descriptor)
+            return LlmSession(
+                descriptor: descriptor,
+                capability: capability,
+                policy: policy
+            )
+        },
+        onTeardown: { session in
+            await session.teardown()
         }
-        return "\(head)."
-    }
+    )
 
-    private func markActivity(conversationId: UUID, at date: Date) async {
-        do {
-            try await conversations.markActivity(conversationId, date)
-        } catch {}
-    }
+    return (session, key)
+}
 
-    private func updateConversationState(conversationId: UUID, state: ConversationState) async {
-        do {
-            try await conversations.updateState(conversationId, state)
-        } catch {}
+private func withSession<R: Sendable>(
+    registry: SessionRegistry,
+    factory: LlmCapabilityFactory,
+    policy: SessionPolicy,
+    descriptor: ProviderDescriptor,
+    body: @escaping @Sendable (LlmSession) async throws -> R
+) async throws -> R {
+    let acquisition = try await acquireSession(
+        registry: registry,
+        factory: factory,
+        policy: policy,
+        descriptor: descriptor
+    )
+    defer {
+        Task { await registry.release(key: acquisition.key) }
     }
-
-    private func sendSequentially(_ actions: [Action]) -> Effect<Action> {
-        guard let first = actions.first else { return .none }
-        return actions
-            .dropFirst()
-            .reduce(.send(first)) { partial, action in
-                .concatenate(partial, .send(action))
-            }
-    }
+    return try await body(acquisition.session)
 }

@@ -160,7 +160,7 @@ struct SelectionContextProvider<Content: View>: View {
 
     @MainActor
     private func fetchProvider(_ id: UUID?) -> ProviderInstance? {
-        guard let id, id != UUID.null else { return nil }
+        guard let id, id != UUIDGenerator.null else { return nil }
         var fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         fd.fetchLimit = 1
         return try? modelContext.fetch(fd).first

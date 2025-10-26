@@ -12,10 +12,10 @@ import Foundation
 @Model
 public final class Message {
     /// Stable app-level ID (distinct from SwiftData's internal ID)
-    public var id: UUID = UUID.null
+    public var id: UUID = UUIDGenerator.null
 
     /// Foreign key → Conversation.id
-    public var conversationId: UUID = UUID.null
+    public var conversationId: UUID = UUIDGenerator.null
 
     /// Server-assigned sequence number (strictly increasing per conversation)
     public var seq: Int = 0

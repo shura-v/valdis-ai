@@ -24,7 +24,7 @@ import Foundation
 /// - make(...) — удобная фабрика для корректного создания объекта с таймстемпами
 @Model
 final class ProviderInstance {
-    var id: UUID = UUID.null
+    var id: UUID = UUIDGenerator.null
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
     var storageKindRaw: String = StorageKind.remote.rawValue
