@@ -173,21 +173,12 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
-    func testRequestHistoryWithFlushSendsFlushBufferedMessages() async {
+    func testRequestHistoryDoesNotTriggerFlush() async {
         let store = TestStore(initialState: ChatConversationFeature.State()) {
             ChatConversationFeature()
         }
 
         await store.send(.requestHistory(shouldFlush: true))
-        await store.receive(.flushBufferedMessages)
-        await store.finish()
-    }
-
-    func testRequestHistoryWithoutFlushDoesNotTriggerFlush() async {
-        let store = TestStore(initialState: ChatConversationFeature.State()) {
-            ChatConversationFeature()
-        }
-
         await store.send(.requestHistory(shouldFlush: false))
         await store.finish()
     }

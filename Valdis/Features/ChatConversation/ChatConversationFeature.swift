@@ -258,9 +258,8 @@ struct ChatConversationFeature {
                     isConnected: state.isSessionConnected
                 )
 
-            case let .requestHistory(shouldFlush):
-                guard shouldFlush else { return .none }
-                return .send(.flushBufferedMessages)
+            case .requestHistory(shouldFlush: _):
+                return .none
 
             case .flushBufferedMessages:
                 let groups = Dictionary(grouping: state.bufferedMessages.values, by: \.conversationId)
