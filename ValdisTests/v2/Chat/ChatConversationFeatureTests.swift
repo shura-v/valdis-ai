@@ -237,15 +237,16 @@ final class ChatConversationFeatureTests: XCTestCase {
 
 private actor TestLlmCapability: LlmCapability {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
-    nonisolated var conversationsFacet: LlmConversationsFacet?
+    nonisolated var conversationsFacet: LlmConversationsFacet? { conversationsFacetStorage }
     private let stream: AsyncStream<LlmSessionEvent>
     private let continuation: AsyncStream<LlmSessionEvent>.Continuation
+    private let conversationsFacetStorage: LlmConversationsFacet?
 
     init(conversationsFacet: LlmConversationsFacet? = NoopConversationsFacet()) {
         let pair = AsyncStream<LlmSessionEvent>.makeStream(bufferingPolicy: .unbounded)
         stream = pair.stream
         continuation = pair.continuation
-        self.conversationsFacet = conversationsFacet
+        conversationsFacetStorage = conversationsFacet
     }
 
     func listModels(_ request: LlmModelListRequest) async throws {

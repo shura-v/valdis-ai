@@ -155,10 +155,15 @@ struct ChatConversationFeature {
                     updatedAt: now
                 )
 
+                let resolvedConversationID = conversationId
+                let createdConversationID = createdConversationId
+                let persistSnapshot = snapshot
+                let timestamp = now
+
                 var effects: [Effect<Action>] = []
 
-                if let createdConversationId {
-                    effects.append(bootstrapSessionEffect(conversationId: createdConversationId))
+                if let createdConversationID {
+                    effects.append(bootstrapSessionEffect(conversationId: createdConversationID))
                 }
 
                 effects.append(
@@ -171,19 +176,19 @@ struct ChatConversationFeature {
                         llmCapabilityFactory,
                         sessionPolicy
                     ] send in
-                        if let createdConversationId {
-                            await chatSettings.setActiveConversationId(createdConversationId)
+                        if let createdConversationID {
+                            await chatSettings.setActiveConversationId(createdConversationID)
                             do {
                                 try await conversations.createWithId(
-                                    createdConversationId,
+                                    createdConversationID,
                                     nil,
-                                    now,
+                                    timestamp,
                                     .sending
                                 )
                             } catch {
                                 await send(
                                     ._conversationCreationFailed(
-                                        createdConversationId,
+                                        createdConversationID,
                                         String(describing: error)
                                     )
                                 )
@@ -199,13 +204,13 @@ struct ChatConversationFeature {
                                         descriptor: descriptor
                                     ) { session in
                                         await session.enqueueConversationOperation(
-                                            .create(id: createdConversationId, title: nil)
+                                            .create(id: createdConversationID, title: nil)
                                         )
                                     }
                                 } catch {
                                     await send(
                                         ._conversationCreationFailed(
-                                            createdConversationId,
+                                            createdConversationID,
                                             String(describing: error)
                                         )
                                     )
@@ -215,17 +220,17 @@ struct ChatConversationFeature {
                         }
 
                         do {
-                            try await messages.upsert(snapshot)
+                            try await messages.upsert(persistSnapshot)
                         } catch {}
 
                         await markActivity(
                             conversations: conversations,
-                            conversationId: conversationId,
-                            at: now
+                            conversationId: resolvedConversationID,
+                            at: timestamp
                         )
                         await updateConversationState(
                             conversations: conversations,
-                            conversationId: conversationId,
+                            conversationId: resolvedConversationID,
                             state: .sending
                         )
 
