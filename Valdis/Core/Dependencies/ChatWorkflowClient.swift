@@ -158,6 +158,9 @@ private actor ChatWorkflowCoordinator {
             descriptor: descriptor
         )
 
+        let capabilityFactory = self.capabilityFactory
+        let policy = self.policy
+
         let session: LlmSession
         do {
             session = try await registry.acquire(
