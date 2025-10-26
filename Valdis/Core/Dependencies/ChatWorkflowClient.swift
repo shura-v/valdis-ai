@@ -242,6 +242,12 @@ private extension ChatWorkflowCoordinator {
 
         let events = await session.events()
 
+        guard let preflight = activeResponses[conversationID],
+              preflight.responseID == active.responseID
+        else {
+            return
+        }
+
         do {
             try await session.cancelResponse(cancellation)
         } catch is CancellationError {
@@ -254,6 +260,14 @@ private extension ChatWorkflowCoordinator {
                     "error": .string(String(describing: error))
                 ]
             )
+            activeResponses.removeValue(forKey: conversationID)
+            return
+        }
+
+        guard let pending = activeResponses[conversationID],
+              pending.responseID == active.responseID
+        else {
+            return
         }
 
         await waitForTermination(
