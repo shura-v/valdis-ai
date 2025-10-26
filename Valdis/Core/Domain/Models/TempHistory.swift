@@ -14,7 +14,7 @@ enum TempPromotionError: Error, Equatable {
 
 @Model
 public final class TempConversation {
-    public var id: UUID = UUIDGenerator.null
+    public var id: UUID = IdGenerator.null
     public var title: String? = nil
     public var createdAt: Date = Date()
     public var lastActivityAt: Date = Date()
@@ -70,8 +70,8 @@ public final class TempConversation {
 
 @Model
 public final class TempMessage {
-    public var id: UUID = UUIDGenerator.null
-    public var conversationId: UUID = UUIDGenerator.null
+    public var id: UUID = IdGenerator.null
+    public var conversationId: UUID = IdGenerator.null
     public var roleRaw: String = MessageRole.user.rawValue
     public var text: String = ""
     public var createdAt: Date = Date()

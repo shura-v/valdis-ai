@@ -37,11 +37,11 @@ struct SelectionContextProvider<Content: View>: View {
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var llmSel: [RoleSelection]
-    
+
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __sttRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var sttSel: [RoleSelection]
-    
+
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __ttsRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var ttsSel: [RoleSelection]
@@ -58,7 +58,7 @@ struct SelectionContextProvider<Content: View>: View {
         self.runInitEnvironment = runInitEnvironment
         self.content = content()
     }
-    
+
     var body: some View {
         ZStack {
             if isReady {
@@ -167,7 +167,7 @@ struct SelectionContextProvider<Content: View>: View {
 
     @MainActor
     private func fetchProvider(_ id: UUID?) -> ProviderInstance? {
-        guard let id, id != UUIDGenerator.null else { return nil }
+        guard let id, id != IdGenerator.null else { return nil }
         var fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         fd.fetchLimit = 1
         return try? modelContext.fetch(fd).first

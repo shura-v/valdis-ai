@@ -58,7 +58,7 @@ extension ChatWorkflowClient {
         registry: SessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
-        uuid: UUIDGenerator
+        uuid: IdGenerator
     ) -> Self {
         let coordinator = ChatWorkflowCoordinator(
             registry: registry,
@@ -91,7 +91,7 @@ private actor ChatWorkflowCoordinator {
     private let registry: SessionRegistry
     private let capabilityFactory: LlmCapabilityFactory
     private let policy: SessionPolicy
-    private let uuid: UUIDGenerator
+    private let uuid: IdGenerator
     private let logger = Logger(label: "Core.ChatWorkflowCoordinator")
 
     private struct ActiveResponse: Sendable {
@@ -107,7 +107,7 @@ private actor ChatWorkflowCoordinator {
         registry: SessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
-        uuid: UUIDGenerator
+        uuid: IdGenerator
     ) {
         self.registry = registry
         self.capabilityFactory = capabilityFactory

@@ -225,14 +225,14 @@ final class ChatConversationFeatureTests: XCTestCase {
             dependencies.chatWorkflow.cancelActive = { _, _ in }
             dependencies.chatWorkflow.registerTerminalEvent = { _ in }
             dependencies.chatWorkflow.requiresConnection = { _ in false }
-            dependencies.uuid = UUIDGenerator(generate: {
+            dependencies.uuid = IdGenerator {
                 generatedUUIDs.withValue { storage in
                     if storage.isEmpty {
                         return UUID()
                     }
                     return storage.removeFirst()
                 }
-            })
+            }
             let dateGenerator = DateGenerator { fixedDate }
             dependencies.date = dateGenerator
         }
@@ -506,7 +506,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let messageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000CC")!
         let responseID = UUID(uuidString: "00000000-0000-0000-0000-0000000000DD")!
         let uuidSequence = LockedValue([conversationID, messageID, responseID])
-        let uuidGenerator = UUIDGenerator {
+        let idGenerator = IdGenerator {
             uuidSequence.withValue { storage in
                 precondition(storage.isEmpty == false, "UUID sequence exhausted")
                 return storage.removeFirst()
@@ -538,7 +538,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             registry: registry,
             capabilityFactory: liveFactory,
             policy: policy,
-            uuid: uuidGenerator
+            uuid: idGenerator
         )
 
         let submit = liveWorkflow.submit
@@ -561,7 +561,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             reducer: ChatConversationFeature()
         ) { }
         withDependencies: { dependencies in
-            dependencies.uuid = uuidGenerator
+            dependencies.uuid = idGenerator
             dependencies.date = DateGenerator { fixedDate }
             dependencies.chatWorkflow = ChatWorkflowClient(
                 submit: { event, descriptor in
@@ -738,7 +738,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let providerMessageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000E1")!
 
         let uuidSequence = LockedValue([conversationID, userMessageID, responseID])
-        let uuidGenerator = UUIDGenerator {
+        let idGenerator = IdGenerator {
             uuidSequence.withValue { storage in
                 precondition(storage.isEmpty == false, "UUID sequence exhausted")
                 return storage.removeFirst()
@@ -785,7 +785,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             registry: registry,
             capabilityFactory: capabilityFactory,
             policy: policy,
-            uuid: uuidGenerator
+            uuid: idGenerator
         )
 
         let submit = liveWorkflow.submit
@@ -807,7 +807,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             initialState: ChatConversationFeature.State(),
             reducer: ChatConversationFeature()
         ) { } withDependencies: { dependencies in
-            dependencies.uuid = uuidGenerator
+            dependencies.uuid = idGenerator
             dependencies.date = DateGenerator { fixedDate }
             dependencies.chatWorkflow = ChatWorkflowClient(
                 submit: { event, descriptor in
