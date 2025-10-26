@@ -306,9 +306,15 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(submittedEvents.get().count, 1)
         XCTAssertEqual(submittedEvents.get().first?.conversation_id, conversationID)
         let recordedConversationStates = storedConversationStates.get()
-        XCTAssertEqual(recordedConversationStates.count, 2)
-        XCTAssertEqual(recordedConversationStates.map { $0.0 }, [conversationID, conversationID])
-        XCTAssertEqual(recordedConversationStates.map { $0.1 }, [.sending, .streaming])
+        XCTAssertEqual(recordedConversationStates.count, 3)
+        XCTAssertEqual(
+            recordedConversationStates.map { $0.0 },
+            [conversationID, conversationID, conversationID]
+        )
+        XCTAssertEqual(
+            recordedConversationStates.map { $0.1 },
+            [.sending, .sending, .streaming]
+        )
 
         await capability.finish()
         await store.finish()
