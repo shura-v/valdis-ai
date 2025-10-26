@@ -1,17 +1,6 @@
-import Dependencies
 import Foundation
 import SwiftData
 @testable import Valdis
-
-extension UUIDGenerator: TestDependencyKey {
-    public static let testValue = UUIDGenerator {
-        UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-    }
-
-    public static let previewValue = UUIDGenerator {
-        UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
-    }
-}
 
 actor CallCounter {
     private var value = 0
