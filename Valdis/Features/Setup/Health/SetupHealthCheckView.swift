@@ -10,10 +10,15 @@ import SwiftUI
 
 public struct SetupHealthCheckView: View {
     private var store: StoreOf<SetupHealthCheckFeature>
+    private let onOpenSettings: () -> Void
     @EnvironmentObject private var setupPresentation: SetupPresentationController
 
-    init(store: StoreOf<SetupHealthCheckFeature>) {
+    init(
+        store: StoreOf<SetupHealthCheckFeature>,
+        onOpenSettings: @escaping () -> Void = {}
+    ) {
         self.store = store
+        self.onOpenSettings = onOpenSettings
     }
 
     public var body: some View {
@@ -23,7 +28,10 @@ public struct SetupHealthCheckView: View {
             }
             if store.shouldShowOpenSettings {
                 HStack {
-                    Button("Open Settings") { setupPresentation.present() }
+                    Button("Open Settings") {
+                        setupPresentation.present()
+                        onOpenSettings()
+                    }
                         .buttonStyle(.borderedProminent)
                 }
             }

@@ -20,7 +20,7 @@ struct SetupHealthCard: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            SetupHealthCheckView(store: store)
+            SetupHealthCheckView(store: store, onOpenSettings: onClose)
                 .frame(width: 320)
                 .padding(24)
                 .background(
