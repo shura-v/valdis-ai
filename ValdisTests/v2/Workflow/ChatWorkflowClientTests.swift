@@ -83,10 +83,11 @@ final class ChatWorkflowClientTests: XCTestCase {
     }
 }
 
-private actor TestCapability: LlmCapability {
+private final class TestCapability: LlmCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
 
+    private let lock = NSLock()
     private var inferenceStorage: [LlmInferenceRequest] = []
     private var cancellations: [LlmResponseCancellation] = []
     private var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
@@ -96,48 +97,70 @@ private actor TestCapability: LlmCapability {
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws {
+        lock.lock()
         inferenceStorage.append(request)
+        lock.unlock()
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        lock.lock()
         cancellations.append(cancellation)
+        lock.unlock()
     }
 
     func events() -> AsyncStream<LlmSessionEvent> {
         AsyncStream { continuation in
             let identifier = UUID()
-            Task { await register(continuation, id: identifier) }
+
+            lock.lock()
+            continuations[identifier] = continuation
+            lock.unlock()
+
+            continuation.onTermination = { [weak self] _ in
+                self?.removeContinuation(id: identifier)
+            }
         }
     }
 
     func awaitCancellation() async throws -> LlmResponseCancellation {
-        while cancellations.isEmpty {
+        while true {
+            lock.lock()
+            let cancellation = cancellations.last
+            lock.unlock()
+
+            if let cancellation {
+                return cancellation
+            }
+
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        return cancellations.last!
     }
 
-    var inferenceRequests: [LlmInferenceRequest] { get async { inferenceStorage } }
+    var inferenceRequests: [LlmInferenceRequest] {
+        get async {
+            lock.lock()
+            let requests = inferenceStorage
+            lock.unlock()
+            return requests
+        }
+    }
 
     func send(_ event: LlmSessionEvent) async {
-        for continuation in continuations.values {
+        lock.lock()
+        let continuations = Array(self.continuations.values)
+        lock.unlock()
+
+        for continuation in continuations {
             continuation.yield(event)
         }
+
         await Task.yield()
     }
 
-    private func register(
-        _ continuation: AsyncStream<LlmSessionEvent>.Continuation,
-        id: UUID
-    ) {
-        continuations[id] = continuation
-        continuation.onTermination = { [id] @Sendable _ in
-            Task { await self.remove(id: id) }
-        }
-    }
-
-    private func remove(id: UUID) {
+    private func removeContinuation(id: UUID) {
+        lock.lock()
         continuations.removeValue(forKey: id)
+        lock.unlock()
     }
 }
 
