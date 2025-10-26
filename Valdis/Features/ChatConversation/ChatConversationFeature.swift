@@ -26,6 +26,7 @@ struct ChatConversationFeature {
         var nextBufferedOrder: Int
         var isSessionConnected: Bool
         var hasRequestedPrimarySync: Bool
+        var isFlushInFlight: Bool
 
         init(
             mode: Mode = .idle,
@@ -34,7 +35,8 @@ struct ChatConversationFeature {
             bufferedMessages: [UUID: BufferedMessage] = [:],
             nextBufferedOrder: Int = 0,
             isSessionConnected: Bool = false,
-            hasRequestedPrimarySync: Bool = false
+            hasRequestedPrimarySync: Bool = false,
+            isFlushInFlight: Bool = false
         ) {
             self.mode = mode
             self.activeConversationId = activeConversationId
@@ -43,6 +45,7 @@ struct ChatConversationFeature {
             self.nextBufferedOrder = nextBufferedOrder
             self.isSessionConnected = isSessionConnected
             self.hasRequestedPrimarySync = hasRequestedPrimarySync
+            self.isFlushInFlight = isFlushInFlight
         }
     }
 
@@ -114,6 +117,7 @@ struct ChatConversationFeature {
                 state.isSessionConnected = false
                 state.mode = id == nil ? .idle : .loading
                 state.hasRequestedPrimarySync = false
+                state.isFlushInFlight = false
 
                 var effects: [Effect<Action>] = [
                     .run { [chatSettings] _ in
@@ -149,6 +153,7 @@ struct ChatConversationFeature {
                     state.isSessionConnected = false
                     state.hasRequestedPrimarySync = false
                     state.activeDescriptor = nil
+                    state.isFlushInFlight = false
                 }
 
                 guard let conversationId else { return .none }
@@ -298,6 +303,8 @@ struct ChatConversationFeature {
                     .filter { $0.conversationId == activeConversationId }
                     .sorted(by: { $0.order < $1.order })
                 guard messages.isEmpty == false else { return .none }
+                guard state.isFlushInFlight == false else { return .none }
+                state.isFlushInFlight = true
                 return flushEffect(
                     conversationId: activeConversationId,
                     messages: messages.map(\.payload),
@@ -439,13 +446,16 @@ struct ChatConversationFeature {
                 state.hasRequestedPrimarySync = true
                 effects.append(.send(.delegate(.requestPrimarySync)))
             }
-            effects.append(.send(.flushBufferedMessages))
+            if state.isFlushInFlight == false {
+                effects.append(.send(.flushBufferedMessages))
+            }
             return .merge(effects)
 
         case .disconnected:
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.mode = .idle
+            state.isFlushInFlight = false
             return .none
 
         case let .error(payload):
@@ -453,6 +463,7 @@ struct ChatConversationFeature {
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.mode = .error(errorMessage(payload))
+            state.isFlushInFlight = false
             return .run { [conversations] _ in
                 await updateConversationState(
                     conversations: conversations,
@@ -498,8 +509,9 @@ struct ChatConversationFeature {
         case let .responseCompleted(response):
             if state.activeConversationId == response.conversationID {
                 state.mode = .idle
+                state.isFlushInFlight = false
             }
-            return .merge([
+            var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseCompleted(response),
                     chatWorkflow: chatWorkflow
@@ -511,13 +523,21 @@ struct ChatConversationFeature {
                         state: .idle
                     )
                 }
-            ])
+            ]
+            if state.activeConversationId == response.conversationID,
+               state.bufferedMessages
+               .values
+               .contains(where: { $0.conversationId == response.conversationID }) {
+                effects.append(.send(.flushBufferedMessages))
+            }
+            return .merge(effects)
 
         case let .responseFailed(response):
             if state.activeConversationId == response.conversationID {
                 state.mode = .error(errorMessage(response.error))
+                state.isFlushInFlight = false
             }
-            return .merge([
+            var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseFailed(response),
                     chatWorkflow: chatWorkflow
@@ -529,13 +549,21 @@ struct ChatConversationFeature {
                         state: .error(errorMessage(response.error))
                     )
                 }
-            ])
+            ]
+            if state.activeConversationId == response.conversationID,
+               state.bufferedMessages
+               .values
+               .contains(where: { $0.conversationId == response.conversationID }) {
+                effects.append(.send(.flushBufferedMessages))
+            }
+            return .merge(effects)
 
         case let .responseCancelled(response):
             if state.activeConversationId == response.conversationID {
                 state.mode = .idle
+                state.isFlushInFlight = false
             }
-            return .merge([
+            var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseCancelled(response),
                     chatWorkflow: chatWorkflow
@@ -547,7 +575,14 @@ struct ChatConversationFeature {
                         state: .idle
                     )
                 }
-            ])
+            ]
+            if state.activeConversationId == response.conversationID,
+               state.bufferedMessages
+               .values
+               .contains(where: { $0.conversationId == response.conversationID }) {
+                effects.append(.send(.flushBufferedMessages))
+            }
+            return .merge(effects)
 
         case .providerModelListResponse, .unknown:
             return .none
