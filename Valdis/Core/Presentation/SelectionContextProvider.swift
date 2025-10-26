@@ -33,6 +33,7 @@ struct SelectionContextProvider<Content: View>: View {
     @State private var activationObserver: Task<Void, Never>?
     @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
+    @Dependency(\.sessionRegistry) private var sessionRegistry: SessionRegistry
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
@@ -52,6 +53,7 @@ struct SelectionContextProvider<Content: View>: View {
 
     let content: Content
     private let runInitEnvironment: @Sendable () async -> Void
+    @State private var lastPublishedLLMInstanceId: UUID?
 
     init(runInitEnvironment: @escaping @Sendable () async -> Void, @ViewBuilder content: () -> Content) {
         self.runInitEnvironment = runInitEnvironment
@@ -140,6 +142,14 @@ struct SelectionContextProvider<Content: View>: View {
                 params: HistorySelectionParams.from(data: rs.paramsJSON),
                 updatedAt: rs.updatedAt
             )
+        }
+
+        let currentLLMInstanceId = store.llm?.instanceId
+        if currentLLMInstanceId != lastPublishedLLMInstanceId {
+            lastPublishedLLMInstanceId = currentLLMInstanceId
+            Task { [sessionRegistry] in
+                await sessionRegistry.reset(capability: .llm)
+            }
         }
 
         selectionMonitor.update(

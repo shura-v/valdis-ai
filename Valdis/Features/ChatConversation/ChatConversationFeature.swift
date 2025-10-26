@@ -497,37 +497,55 @@ struct ChatConversationFeature {
             if state.activeConversationId == response.conversationID {
                 state.mode = .idle
             }
-            return .run { [conversations] _ in
-                await updateConversationState(
-                    conversations: conversations,
-                    conversationId: response.conversationID,
-                    state: .idle
-                )
-            }
+            return .merge([
+                registerTerminalEffect(
+                    .responseCompleted(response),
+                    chatWorkflow: chatWorkflow
+                ),
+                .run { [conversations] _ in
+                    await updateConversationState(
+                        conversations: conversations,
+                        conversationId: response.conversationID,
+                        state: .idle
+                    )
+                }
+            ])
 
         case let .responseFailed(response):
             if state.activeConversationId == response.conversationID {
                 state.mode = .error(errorMessage(response.error))
             }
-            return .run { [conversations] _ in
-                await updateConversationState(
-                    conversations: conversations,
-                    conversationId: response.conversationID,
-                    state: .error(errorMessage(response.error))
-                )
-            }
+            return .merge([
+                registerTerminalEffect(
+                    .responseFailed(response),
+                    chatWorkflow: chatWorkflow
+                ),
+                .run { [conversations] _ in
+                    await updateConversationState(
+                        conversations: conversations,
+                        conversationId: response.conversationID,
+                        state: .error(errorMessage(response.error))
+                    )
+                }
+            ])
 
         case let .responseCancelled(response):
             if state.activeConversationId == response.conversationID {
                 state.mode = .idle
             }
-            return .run { [conversations] _ in
-                await updateConversationState(
-                    conversations: conversations,
-                    conversationId: response.conversationID,
-                    state: .idle
-                )
-            }
+            return .merge([
+                registerTerminalEffect(
+                    .responseCancelled(response),
+                    chatWorkflow: chatWorkflow
+                ),
+                .run { [conversations] _ in
+                    await updateConversationState(
+                        conversations: conversations,
+                        conversationId: response.conversationID,
+                        state: .idle
+                    )
+                }
+            ])
 
         case .providerModelListResponse, .unknown:
             return .none
@@ -544,8 +562,9 @@ struct ChatConversationFeature {
             chatWorkflow,
             chatSelection,
             conversations
-        ] _ in
-            let requiresConnection = await chatWorkflow.requiresConnection()
+        ] send in
+            guard let descriptor = await chatSelection.llmProviderDescriptor() else { return }
+            let requiresConnection = chatWorkflow.requiresConnection(descriptor)
             if requiresConnection && isConnected == false {
                 return
             }
@@ -561,7 +580,12 @@ struct ChatConversationFeature {
                 model: selection?.resourceID ?? "",
                 params: selection?.params
             )
-            await chatWorkflow.submit(event)
+            do {
+                try await chatWorkflow.submit(event, descriptor)
+            } catch {
+                let payload = ServerBackedErrorEvent(message: String(describing: error))
+                await send(.sessionEvent(.error(payload)))
+            }
         }
         .cancellable(id: CancelID.flush(conversationId), cancelInFlight: true)
     }
@@ -580,6 +604,15 @@ private func makeMessageDTO(
         created_at: event.createdAt,
         updated_at: event.updatedAt
     )
+}
+
+private func registerTerminalEffect(
+    _ event: LlmSessionEvent,
+    chatWorkflow: ChatWorkflowClient
+) -> Effect<ChatConversationFeature.Action> {
+    .run { _ in
+        await chatWorkflow.registerTerminalEvent(event)
+    }
 }
 
 private func errorMessage(_ payload: ServerBackedErrorEvent) -> String {

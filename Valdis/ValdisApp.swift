@@ -155,22 +155,9 @@ struct ValdisApp: App {
                 serverManager: realtimeServerManager,
                 settingsStore: appSettingsStore
             )
-            let inferenceWorkflowRunner = InferenceWorkflowRunner()
-
-            let workflowManager = InferenceWorkflowManager(
-                settingsStore: appSettingsStore,
-                realtimeFactory: { ServerBackedInferenceEntryPoint(sender: realtimeAgent) },
-                localFactory: {
-                    LocalInferenceEntryPoint(
-                        runner: inferenceWorkflowRunner,
-                        context: realtimeContext,
-                        providerFactory: { @MainActor [storage] in
-                            guard let provider = storage.acquireCurrentLLM(from: selection) else { return nil }
-                            return provider as? (any InferenceWorkflowProvider)
-                        }
-                    )
-                }
-            )
+            let sessionRegistry = SessionRegistry()
+            let llmCapabilityFactory = LlmCapabilityFactory.legacyBridged()
+            let sessionPolicy = SessionPolicy()
 
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(
@@ -187,7 +174,15 @@ struct ValdisApp: App {
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(selection: selection)
-                $0.chatWorkflow = .live(manager: workflowManager)
+                $0.sessionRegistry = sessionRegistry
+                $0.llmCapabilityFactory = llmCapabilityFactory
+                $0.sessionPolicy = sessionPolicy
+                $0.chatWorkflow = .live(
+                    registry: sessionRegistry,
+                    capabilityFactory: llmCapabilityFactory,
+                    policy: sessionPolicy,
+                    uuid: .live
+                )
                 $0.historyProviderFactory = HistoryProviderFactory { _, _ in
                     LocalHistoryProvider(workflowStorage: workflowStorageClient)
                 }

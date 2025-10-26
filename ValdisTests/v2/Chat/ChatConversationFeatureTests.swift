@@ -28,8 +28,10 @@ final class ChatConversationFeatureTests: XCTestCase {
             dependencies.conversations.updateState = { _, _ in }
             dependencies.messages.importMessages = { _ in }
             dependencies.messages.upsert = { _ in }
-            dependencies.chatWorkflow.submit = { _ in }
-            dependencies.chatWorkflow.requiresConnection = { false }
+            dependencies.chatWorkflow.submit = { _, _ in }
+            dependencies.chatWorkflow.cancelActive = { _, _ in }
+            dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+            dependencies.chatWorkflow.requiresConnection = { _ in false }
             dependencies.chatSelection.llmSelection = { nil }
         }
 
@@ -215,12 +217,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                 }
             }
             dependencies.messages.importMessages = { _ in }
-            dependencies.chatWorkflow.submit = { event in
+            dependencies.chatWorkflow.submit = { event, _ in
                 submittedEvents.withValue { storage in
                     storage.append(event)
                 }
             }
-            dependencies.chatWorkflow.requiresConnection = { false }
+            dependencies.chatWorkflow.cancelActive = { _, _ in }
+            dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+            dependencies.chatWorkflow.requiresConnection = { _ in false }
             dependencies.uuid = UUIDGenerator(generate: {
                 generatedUUIDs.withValue { storage in
                     if storage.isEmpty {
@@ -312,6 +316,12 @@ final class ChatConversationFeatureTests: XCTestCase {
         let activeMessageID = UUID()
         let otherMessageID = UUID()
         let submittedConversationIDs = LockedValue<[UUID]>([])
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
 
         let activeBuffered = ChatConversationFeature.State.BufferedMessage(
             id: activeMessageID,
@@ -343,13 +353,16 @@ final class ChatConversationFeatureTests: XCTestCase {
         ) {
             ChatConversationFeature()
         } withDependencies: { dependencies in
-            dependencies.chatWorkflow.requiresConnection = { false }
-            dependencies.chatWorkflow.submit = { event in
+            dependencies.chatWorkflow.requiresConnection = { _ in false }
+            dependencies.chatWorkflow.cancelActive = { _, _ in }
+            dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+            dependencies.chatWorkflow.submit = { event, _ in
                 submittedConversationIDs.withValue { storage in
                     storage.append(event.conversation_id)
                 }
             }
             dependencies.chatSelection.llmSelection = { nil }
+            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
             dependencies.conversations.updateState = { _, _ in }
         }
 
@@ -405,8 +418,10 @@ final class ChatConversationFeatureTests: XCTestCase {
                 }
             }
             dependencies.conversations.updateState = { _, _ in }
-            dependencies.chatWorkflow.submit = { _ in }
-            dependencies.chatWorkflow.requiresConnection = { false }
+            dependencies.chatWorkflow.submit = { _, _ in }
+            dependencies.chatWorkflow.cancelActive = { _, _ in }
+            dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+            dependencies.chatWorkflow.requiresConnection = { _ in false }
             dependencies.chatSelection.llmProviderDescriptor = { nil }
             dependencies.chatSelection.llmSelection = { nil }
             dependencies.chatSettings.setActiveConversationId = { _ in }
@@ -432,6 +447,47 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(imported.get().first?.id, messageID)
         XCTAssertEqual(markedActivity.get().count, 1)
         XCTAssertEqual(markedActivity.get().first?.0, conversationID)
+    }
+
+    func testResponseCancelledRegistersTerminalEvent() async {
+        let conversationID = UUID()
+        let responseID = UUID()
+        let recordedEvents = LockedValue<[LlmSessionEvent]>([])
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .idle,
+                activeConversationId: conversationID,
+                isSessionConnected: true
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: { dependencies in
+            dependencies.chatWorkflow.registerTerminalEvent = { event in
+                recordedEvents.withValue { storage in
+                    storage.append(event)
+                }
+            }
+            dependencies.chatWorkflow.requiresConnection = { _ in false }
+            dependencies.chatWorkflow.cancelActive = { _, _ in }
+            dependencies.chatWorkflow.submit = { _, _ in }
+            dependencies.conversations.updateState = { _, _ in }
+        }
+
+        let payload = ServerBackedLLMResponseCancelledEvent(
+            conversationID: conversationID,
+            responseID: responseID,
+            updatedAt: Date()
+        )
+
+        await store.send(.sessionEvent(.responseCancelled(payload))) { state in
+            state.mode = .idle
+        }
+
+        await store.finish()
+
+        let events = recordedEvents.get()
+        XCTAssertEqual(events, [.responseCancelled(payload)])
     }
 }
 

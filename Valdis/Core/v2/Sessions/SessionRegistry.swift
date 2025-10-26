@@ -183,6 +183,24 @@ actor SessionRegistry {
         }
     }
 
+    func reset(capability: Capability) async {
+        let targets = storage.filter { $0.key.capability == capability }
+        for key in targets.keys {
+            storage.removeValue(forKey: key)
+        }
+
+        for (_, entry) in targets {
+            switch entry {
+            case .creating(let creation):
+                creation.task.cancel()
+            case .ready(let managed):
+                if let teardown = managed.teardown {
+                    await teardown(managed.session)
+                }
+            }
+        }
+    }
+
     private func metadata(for key: SessionKey) -> Logger.Metadata {
         var metadata: Logger.Metadata = [
             "capability": .string(String(describing: key.capability)),
