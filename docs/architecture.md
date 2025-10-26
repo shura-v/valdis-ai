@@ -73,6 +73,13 @@ v2 session pipeline without touching the deprecated runtime. Once bespoke
 capabilities exist for every provider kind we can drop the adapter and switch the
 factory over provider-by-provider.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L41】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】
 
+> **Ollama roadmap.** HTTP-провайдеры в итоге получат собственные реализации
+> `LlmCapability`. Первый кандидат — `OllamaCapability`, который перенесёт код
+> `OllamaProvider.startStreamingCompletion` в v2-формат: напрямую стримит токены,
+> публикует `LlmSessionEvent`, формирует `CapabilityMetadata` и больше не зависит
+> от legacy-протокола. После его появления фабрика сможет возвращать
+> `OllamaCapability` без `legacyBridged`, а сам `OllamaProvider` станет не нужен.
+
 > **Migration note:** the incremental rollout of the next-generation session stack
 > is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
 > plan keeps the new transports and codecs in a parallel pipeline until the UI can
