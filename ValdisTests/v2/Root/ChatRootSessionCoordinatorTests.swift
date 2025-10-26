@@ -307,10 +307,27 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
     func testConversationRequestHistoryBootstrapsSession() async {
         let conversationID = UUID()
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            connectionType: .serverBacked
+        )
 
         let store = TestStore(
             initialState: ChatRootFeature.State(
-                conversation: ChatConversationFeature.State(activeConversationId: conversationID)
+                conversation: ChatConversationFeature.State(activeConversationId: conversationID),
+                session: .init(
+                    shell: .init(
+                        conversationID: conversationID,
+                        isHistoryAttached: true,
+                        isHistoryStreaming: true
+                    ),
+                    activeConversationID: conversationID,
+                    activeDescriptor: descriptor,
+                    historyMode: .serverBacked,
+                    isBootstrapping: true,
+                    lifecycleSteps: [.attach(conversationID)]
+                )
             )
         ) {
             ChatRootFeature()
