@@ -87,7 +87,7 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
 
-    private struct State {
+    private struct State: @unchecked Sendable {
         var inferenceRequests: [LlmInferenceRequest] = []
         var cancellations: [LlmResponseCancellation] = []
         var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
@@ -166,17 +166,16 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
     }
 }
 
-private final class LockedValue<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Value
+private final class LockedValue<Value: Sendable>: @unchecked Sendable {
+    private let state: ManagedCriticalState<Value>
 
     init(_ value: Value) {
-        self.value = value
+        self.state = ManagedCriticalState(value)
     }
 
     func withValue<T>(_ operation: (inout Value) -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return operation(&value)
+        state.withCriticalRegion { storage in
+            operation(&storage)
+        }
     }
 }
