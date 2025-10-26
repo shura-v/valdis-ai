@@ -87,34 +87,37 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
 
-    private let lock = NSLock()
-    private var inferenceStorage: [LlmInferenceRequest] = []
-    private var cancellations: [LlmResponseCancellation] = []
-    private var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
+    private struct State {
+        var inferenceRequests: [LlmInferenceRequest] = []
+        var cancellations: [LlmResponseCancellation] = []
+        var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
+    }
+
+    private let state = ManagedCriticalState(State())
 
     func listModels(_ request: LlmModelListRequest) async throws {
         _ = request
     }
 
     func createResponse(_ request: LlmInferenceRequest) async throws {
-        lock.lock()
-        inferenceStorage.append(request)
-        lock.unlock()
+        state.withCriticalRegion { storage in
+            storage.inferenceRequests.append(request)
+        }
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        lock.lock()
-        cancellations.append(cancellation)
-        lock.unlock()
+        state.withCriticalRegion { storage in
+            storage.cancellations.append(cancellation)
+        }
     }
 
     func events() -> AsyncStream<LlmSessionEvent> {
         AsyncStream { continuation in
             let identifier = UUID()
 
-            lock.lock()
-            continuations[identifier] = continuation
-            lock.unlock()
+            state.withCriticalRegion { storage in
+                storage.continuations[identifier] = continuation
+            }
 
             continuation.onTermination = { [weak self] _ in
                 self?.removeContinuation(id: identifier)
@@ -124,9 +127,9 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
 
     func awaitCancellation() async throws -> LlmResponseCancellation {
         while true {
-            lock.lock()
-            let cancellation = cancellations.last
-            lock.unlock()
+            let cancellation = state.withCriticalRegion { storage in
+                storage.cancellations.last
+            }
 
             if let cancellation {
                 return cancellation
@@ -138,17 +141,16 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
 
     var inferenceRequests: [LlmInferenceRequest] {
         get async {
-            lock.lock()
-            let requests = inferenceStorage
-            lock.unlock()
-            return requests
+            state.withCriticalRegion { storage in
+                storage.inferenceRequests
+            }
         }
     }
 
     func send(_ event: LlmSessionEvent) async {
-        lock.lock()
-        let continuations = Array(self.continuations.values)
-        lock.unlock()
+        let continuations = state.withCriticalRegion { storage in
+            Array(storage.continuations.values)
+        }
 
         for continuation in continuations {
             continuation.yield(event)
@@ -158,9 +160,9 @@ private final class TestCapability: LlmCapability, @unchecked Sendable {
     }
 
     private func removeContinuation(id: UUID) {
-        lock.lock()
-        continuations.removeValue(forKey: id)
-        lock.unlock()
+        state.withCriticalRegion { storage in
+            storage.continuations.removeValue(forKey: id)
+        }
     }
 }
 
