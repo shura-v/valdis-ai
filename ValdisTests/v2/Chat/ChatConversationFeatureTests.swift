@@ -37,7 +37,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.activeConversationId = conversationID
             state.activeDescriptor = nil
             state.isSessionConnected = false
-            state.mode = .loading
+            state.mode = ChatConversationFeature.State.Mode.loading
             state.hasRequestedPrimarySync = false
         }
 
@@ -122,14 +122,14 @@ final class ChatConversationFeatureTests: XCTestCase {
             }
             dependencies.chatWorkflow.requiresConnection = { false }
             dependencies.uuid = UUIDGenerator(generate: { uuidIterator.next() ?? UUID() })
-            dependencies.date = { fixedDate }
+            dependencies.date = DateGenerator { fixedDate }
         }
 
         await store.send(ChatConversationFeature.Action.sendText(" Hello ")) { state in
             state.activeConversationId = conversationID
             state.activeDescriptor = nil
             state.isSessionConnected = false
-            state.mode = .loading
+            state.mode = ChatConversationFeature.State.Mode.loading
             state.hasRequestedPrimarySync = false
             state.bufferedMessages = [
                 messageID: .init(
