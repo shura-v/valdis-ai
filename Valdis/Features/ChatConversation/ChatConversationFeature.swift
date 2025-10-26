@@ -447,6 +447,8 @@ struct ChatConversationFeature {
 
         case let .error(payload):
             guard let active = state.activeConversationId else { return .none }
+            state.isSessionConnected = false
+            state.hasRequestedPrimarySync = false
             state.mode = .error(errorMessage(payload))
             return .run { [conversations] _ in
                 await updateConversationState(
