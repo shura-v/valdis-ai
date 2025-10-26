@@ -60,7 +60,7 @@ public enum ConversationState: Codable, Equatable, Sendable {
 
 @Model
 public final class Conversation {
-    public var id: UUID = UUID.null
+    public var id: UUID = UUIDGenerator.null
     public var title: String? = nil
     public var createdAt: Date = Date()
 

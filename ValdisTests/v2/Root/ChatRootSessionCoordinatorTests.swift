@@ -304,6 +304,82 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         await store.finish()
     }
+
+    func testConversationRequestHistoryBootstrapsSession() async {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            connectionType: .serverBacked
+        )
+
+        let store = TestStore(
+            initialState: ChatRootFeature.State(
+                conversation: ChatConversationFeature.State(activeConversationId: conversationID),
+                session: .init(
+                    shell: .init(
+                        conversationID: conversationID,
+                        isHistoryAttached: true,
+                        isHistoryStreaming: true
+                    ),
+                    activeConversationID: conversationID,
+                    activeDescriptor: descriptor,
+                    historyMode: .serverBacked,
+                    isBootstrapping: true,
+                    lifecycleSteps: [.attach(conversationID)]
+                )
+            )
+        ) {
+            ChatRootFeature()
+        } withDependencies: { dependencies in
+            dependencies.chatSelection = ChatSelectionClient(
+                llmSelection: { nil },
+                llmProviderDescriptor: { nil },
+                historySelection: { nil }
+            )
+            dependencies.chatSettings = ChatSettingsClient(
+                activeConversationId: { conversationID },
+                setActiveConversationId: { _ in }
+            )
+        }
+
+        XCTAssertEqual(store.state.session.activeConversationID, conversationID)
+        XCTAssertEqual(store.state.session.activeDescriptor, descriptor)
+        XCTAssertEqual(store.state.session.historyMode, .serverBacked)
+        XCTAssertTrue(store.state.session.isBootstrapping)
+        XCTAssertEqual(store.state.session.lifecycleSteps, [.attach(conversationID)])
+        XCTAssertEqual(
+            store.state.session.shell,
+            ChatShellPrototype.State(
+                conversationID: conversationID,
+                isHistoryAttached: true,
+                isHistoryStreaming: true
+            )
+        )
+
+        await store.send(.conversation(.requestHistory(shouldFlush: false)))
+
+        await store.receive(.session(.bootstrap(conversationID: .some(conversationID))))
+
+        await store.receive(.session(.detach)) { state in
+            state.session.activeConversationID = nil
+            state.session.activeDescriptor = nil
+            state.session.historyMode = nil
+            state.session.isBootstrapping = false
+            state.session.lifecycleSteps = []
+        }
+
+        await store.receive(.session(.history(.detach))) { state in
+            state.session.shell.conversationID = nil
+            state.session.shell.historyCursor = HistorySyncCursor()
+            state.session.shell.historyEvents = []
+            state.session.shell.historyError = nil
+            state.session.shell.isHistoryAttached = false
+            state.session.shell.isHistoryStreaming = false
+        }
+
+        await store.finish()
+    }
 }
 
 private struct TestLlmCapability: LlmCapability {
