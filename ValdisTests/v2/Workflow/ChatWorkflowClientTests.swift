@@ -81,6 +81,96 @@ final class ChatWorkflowClientTests: XCTestCase {
         XCTAssertEqual(allRequests.count, 2)
         XCTAssertEqual(allRequests.last?.prompt, "Second")
     }
+
+    func testSubmitDoesNotHangWhenPreviousResponseAlreadyCompleted() async throws {
+        let capability = TestCapability()
+        let registry = SessionRegistry()
+        let factory = LlmCapabilityFactory { _ in capability }
+        let policy = SessionPolicy(
+            eventBufferLimit: 4,
+            requestTimeout: .milliseconds(50)
+        )
+        let uuidSequence = LockedValue<[UUID]>([
+            UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
+            UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
+            UUID(uuidString: "00000000-0000-0000-0000-0000000000CC")!,
+            UUID(uuidString: "00000000-0000-0000-0000-0000000000DD")!
+        ])
+        let generator = IdGenerator {
+            uuidSequence.withValue { storage in
+                guard storage.isEmpty == false else { return UUID() }
+                return storage.removeFirst()
+            }
+        }
+
+        let client = ChatWorkflowClient.live(
+            registry: registry,
+            capabilityFactory: factory,
+            policy: policy,
+            uuid: generator
+        )
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
+
+        let conversationID = UUID()
+        let firstMessage = ProviderResponseCreateEvent.Message(text: "Hello", id: UUID())
+        let firstEvent = ProviderResponseCreateEvent(
+            conversation_id: conversationID,
+            messages: [firstMessage],
+            model: "model-a",
+            params: nil
+        )
+
+        try await client.submit(firstEvent, descriptor)
+
+        let firstRequests = await capability.inferenceRequests
+        let firstResponseID = try XCTUnwrap(firstRequests.first?.responseID)
+
+        await capability.send(
+            .responseCompleted(
+                ServerBackedLLMResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: firstResponseID,
+                    updatedAt: Date()
+                )
+            )
+        )
+
+        let secondMessage = ProviderResponseCreateEvent.Message(text: "Second", id: UUID())
+        let secondEvent = ProviderResponseCreateEvent(
+            conversation_id: conversationID,
+            messages: [secondMessage],
+            model: "model-b",
+            params: nil
+        )
+
+        let submitTask = Task {
+            try await client.submit(secondEvent, descriptor)
+        }
+
+        try await Task.sleep(nanoseconds: 60_000_000)
+
+        await client.registerTerminalEvent(
+            .responseCompleted(
+                ServerBackedLLMResponseCompletedEvent(
+                    conversationID: conversationID,
+                    responseID: firstResponseID,
+                    updatedAt: Date()
+                )
+            )
+        )
+
+        try await submitTask.value
+
+        let allRequests = await capability.inferenceRequests
+        XCTAssertEqual(allRequests.count, 2)
+        XCTAssertEqual(allRequests.last?.prompt, "Second")
+    }
 }
 
 private final class TestCapability: LlmCapability, @unchecked Sendable {

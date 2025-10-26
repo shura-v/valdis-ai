@@ -398,82 +398,163 @@ private extension ChatWorkflowCoordinator {
         responseID: UUID,
         events: AsyncStream<LlmSessionEvent>
     ) async {
-        var iterator = events.makeAsyncIterator()
-        let descriptor = responses[responseID]?.descriptor
+        enum WaitOutcome: Sendable {
+            case event(LlmSessionEvent)
+            case finished
+            case timedOut
+        }
 
-        while let event = await iterator.next() {
+        let descriptor = responses[responseID]?.descriptor
+        let timeout = policy.requestTimeout
+
+        await withTaskGroup(of: WaitOutcome.self) { group in
+            group.addTask { [conversationID, responseID, events] in
+                if let event = await self.nextTerminationEvent(
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    events: events
+                ) {
+                    return .event(event)
+                }
+                return .finished
+            }
+
+            group.addTask { [timeout] in
+                guard timeout > .zero else { return .timedOut }
+                do {
+                    try await Task.sleep(for: timeout)
+                } catch {
+                    return .timedOut
+                }
+                return .timedOut
+            }
+
+            guard let outcome = await group.next() else { return }
+            group.cancelAll()
+
+            switch outcome {
+            case let .event(event):
+                handleTerminationEvent(
+                    event,
+                    conversationID: conversationID,
+                    responseID: responseID,
+                    descriptor: descriptor
+                )
+
+            case .finished:
+                logger.warning(
+                    "Terminated without matching event",
+                    metadata: metadata(
+                        conversationID: conversationID,
+                        descriptor: descriptor,
+                        responseID: responseID
+                    )
+                )
+                clear(conversationID: conversationID, responseID: responseID)
+
+            case .timedOut:
+                logger.warning(
+                    "Cancellation timed out before terminal event",
+                    metadata: metadata(
+                        conversationID: conversationID,
+                        descriptor: descriptor,
+                        responseID: responseID
+                    )
+                )
+                clear(conversationID: conversationID, responseID: responseID)
+            }
+        }
+    }
+
+    func nextTerminationEvent(
+        conversationID: UUID,
+        responseID: UUID,
+        events: AsyncStream<LlmSessionEvent>
+    ) async -> LlmSessionEvent? {
+        var iterator = events.makeAsyncIterator()
+
+        while Task.isCancelled == false, let event = await iterator.next() {
             switch event {
             case let .responseCancelled(payload)
                 where payload.conversationID == conversationID && payload.responseID == responseID:
-                logger.info(
-                    "Observed cancellation",
-                    metadata: metadata(
-                        conversationID: conversationID,
-                        descriptor: descriptor,
-                        responseID: responseID
-                    )
-                )
-                clear(conversationID: conversationID, responseID: responseID)
-                return
+                return event
 
             case let .responseCompleted(payload)
                 where payload.conversationID == conversationID && payload.responseID == responseID:
-                logger.info(
-                    "Observed completion",
-                    metadata: metadata(
-                        conversationID: conversationID,
-                        descriptor: descriptor,
-                        responseID: responseID
-                    )
-                )
-                clear(conversationID: conversationID, responseID: responseID)
-                return
+                return event
 
             case let .responseFailed(payload)
                 where payload.conversationID == conversationID && payload.responseID == responseID:
-                logger.error(
-                    "Observed failure",
-                    metadata: metadata(
-                        conversationID: conversationID,
-                        descriptor: descriptor,
-                        responseID: responseID,
-                        extra: ["error": .string(payload.error.message)]
-                    )
-                )
-                clear(conversationID: conversationID, responseID: responseID)
-                return
+                return event
 
             case .error:
-                logger.error(
-                    "Observed session error",
-                    metadata: metadata(
-                        conversationID: conversationID,
-                        descriptor: descriptor,
-                        responseID: responseID
-                    )
-                )
-                activeResponses.removeValue(forKey: conversationID)
-                if let tracked = responses.removeValue(forKey: responseID) {
-                    Task { await registry.release(key: tracked.sessionKey) }
-                }
-                return
+                return event
 
             default:
                 continue
             }
         }
 
-        logger.warning(
-            "Terminated without matching event",
-            metadata: metadata(
-                conversationID: conversationID,
-                descriptor: descriptor,
-                responseID: responseID
+        return nil
+    }
+
+    func handleTerminationEvent(
+        _ event: LlmSessionEvent,
+        conversationID: UUID,
+        responseID: UUID,
+        descriptor: ProviderDescriptor?
+    ) {
+        switch event {
+        case .responseCancelled:
+            logger.info(
+                "Observed cancellation",
+                metadata: metadata(
+                    conversationID: conversationID,
+                    descriptor: descriptor,
+                    responseID: responseID
+                )
             )
-        )
-        activeResponses.removeValue(forKey: conversationID)
-        if let tracked = responses.removeValue(forKey: responseID) {
-            Task { await registry.release(key: tracked.sessionKey) }
+            clear(conversationID: conversationID, responseID: responseID)
+
+        case .responseCompleted:
+            logger.info(
+                "Observed completion",
+                metadata: metadata(
+                    conversationID: conversationID,
+                    descriptor: descriptor,
+                    responseID: responseID
+                )
+            )
+            clear(conversationID: conversationID, responseID: responseID)
+
+        case let .responseFailed(payload):
+            logger.error(
+                "Observed failure",
+                metadata: metadata(
+                    conversationID: conversationID,
+                    descriptor: descriptor,
+                    responseID: responseID,
+                    extra: ["error": .string(payload.error.message)]
+                )
+            )
+            clear(conversationID: conversationID, responseID: responseID)
+
+        case .error:
+            logger.error(
+                "Observed session error",
+                metadata: metadata(
+                    conversationID: conversationID,
+                    descriptor: descriptor,
+                    responseID: responseID
+                )
+            )
+            activeResponses.removeValue(forKey: conversationID)
+            if let tracked = responses.removeValue(forKey: responseID) {
+                Task { await registry.release(key: tracked.sessionKey) }
+            }
+
+        default:
+            break
         }
     }
 
