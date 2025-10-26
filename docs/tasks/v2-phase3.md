@@ -13,14 +13,14 @@
 ### Как всё стыкуется
 1. `SessionRegistry` находится в `DependencyValues` и переиспользует сессии для любых capability, так что повторные подписки идут через один живой канал и корректно освобождают ресурсы после `release` или исключения.
    【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L85-L183】【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L4-L58】【F:ValdisTests/v2/SessionRegistryTests.swift†L47-L205】
-2. Фабрики capability выдают `LegacyLlmCapabilityAdapter`, который оборачивает текущие провайдеры и эмитит полный цикл событий (`connected → responseCreated → messageCreated → completed / cancelled / failed`). Это подтверждено интеграционными тестами адаптера.
-   【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L18-L40】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】【F:ValdisTests/v2/LegacyLlmCapabilityAdapterTests.swift†L5-L192】
+2. Фабрики capability отдают нативный `OllamaLlmCapability` для HTTP-дескрипторов и выбрасывают `.capabilityUnavailable` для остальных комбинаций, поэтому весь цикл событий формируется без legacy-моста (`connected → responseCreated → messageCreated → completed / cancelled / failed`). Это подтверждено интеграционными тестами capability.
+   【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L31-L60】【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L35-L359】【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L236】
 3. `ProviderDescriptor.conversationAuthority` сообщает, кто хранит историю; LLM-сессия смотрит на это поле, чтобы решить, подключать ли очередь операций. Очередь выстраивает команды, повторяет их до подтверждения и логирует warn при исчерпании попыток.
    【F:Valdis/Core/v2/Providers/ProviderDescriptor+ConversationAuthority.swift†L3-L15】【F:Valdis/Core/v2/Conversations/ConversationAuthority.swift†L3-L41】【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L35-L108】【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L30-L133】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L179】
 4. Транспортные интерфейсы (`TransportConnection`, `WebSocketConnection`, `RestConnection`, `LocalExecutor`) дают единый контракт для команд, событий и provisioning-стрима. Фабрика транспортов сопоставляет `StorageKind × ConnectionType`, а тесты проверяют, что неподдерживаемые пары бросают `.unsupportedCombination` и логируются.
    【F:Valdis/Core/v2/Transports/TransportConnection.swift†L3-L24】【F:Valdis/Core/v2/Transports/TransportFactory.swift†L3-L97】【F:ValdisTests/v2/Transports/TransportFactoryTests.swift†L5-L170】
-5. Вся связка живёт в `SessionPolicy`: общие лимиты буфера, ретраи и таймауты прокидываются и в capability-адаптер, и в транспорт. Благодаря этому `AsyncStream` в сессиях ведёт себя одинаково на веб-сокете, REST и локальных исполнителях.
-   【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L24-L127】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L17-L55】【F:Valdis/Core/v2/Transports/TransportConnection.swift†L3-L16】【F:Valdis/Core/v2/Transports/TransportFactory.swift†L3-L97】
+5. Вся связка живёт в `SessionPolicy`: общие лимиты буфера, ретраи и таймауты прокидываются и в capability, и в транспорт. Благодаря этому `AsyncStream` в сессиях ведёт себя одинаково на веб-сокете, REST и локальных исполнителях.
+   【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L24-L127】【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L35-L118】【F:Valdis/Core/v2/Transports/TransportConnection.swift†L3-L16】【F:Valdis/Core/v2/Transports/TransportFactory.swift†L3-L97】
 
 ### Что получили
 - Сессии стали модульными: любой capability или транспорт можно заменить, не затрагивая редьюсеры — они видят только потоки `LlmSessionEvent` и командные методы.
@@ -43,8 +43,8 @@
   【F:Valdis/Core/v2/Providers/ProviderDescriptor+ConversationAuthority.swift†L3-L15】【F:Valdis/Core/v2/Conversations/ConversationAuthority.swift†L3-L41】【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L30-L133】【F:ValdisTests/v2/ConversationAuthorityTests.swift†L4-L13】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】
 - [x] Транспорты и provisioning: протоколы `TransportConnection` и фабрика покрывают все ветки, provisioning-стримы единообразны; тесты ловят unsupported-комбинации.
   【F:Valdis/Core/v2/Transports/TransportConnection.swift†L3-L24】【F:Valdis/Core/v2/Transports/TransportFactory.swift†L3-L97】【F:ValdisTests/v2/Transports/TransportFactoryTests.swift†L5-L170】
-- [x] Bridging и DI: зависимости регистрируют реестр, фабрики capability и `SessionPolicy`; адаптер `LegacyLlmCapabilityAdapter` обслуживает текущие провайдеры, а тесты проверяют список моделей, ответы, отмены.
-  【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L1-L58】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L18-L40】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】【F:ValdisTests/v2/LegacyLlmCapabilityAdapterTests.swift†L5-L192】
+- [x] Bridging и DI: зависимости регистрируют реестр, фабрики capability и `SessionPolicy`; `LlmCapabilityFactory.liveValue` выдаёт `OllamaLlmCapability`, а тесты покрывают список моделей, ответы, отмены.
+  【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L1-L58】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L31-L60】【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L35-L359】【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L236】
 - [x] Acceptance: проект собирается с новыми зависимостями, а тесты охватывают ref-count, CancelID reuse, очередь разговоров, завершение стрима и provisioning-маршруты.
   【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L4-L58】【F:ValdisTests/v2/SessionRegistryTests.swift†L47-L205】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】【F:ValdisTests/v2/Transports/TransportFactoryTests.swift†L5-L170】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L5-L73】
 

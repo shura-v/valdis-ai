@@ -761,18 +761,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             }
         }
 
-        let providerUUIDs = LockedValue([providerMessageID])
-        let provider = ImmediateLLMProvider(responseText: "Hi from provider") {
-            providerUUIDs.withValue { storage in
-                guard storage.isEmpty == false else {
-                    XCTFail("Provider UUID sequence exhausted")
-                    return UUID()
-                }
-
-                return storage.removeFirst()
-            }
-        }
-
         let submittedEvents = LockedValue<[ProviderResponseCreateEvent]>([])
         let updatedStates = LockedValue<[(UUID, ConversationState)]>([])
         let importedMessages = LockedValue<[MessageDTO]>([])
@@ -791,13 +779,61 @@ final class ChatConversationFeatureTests: XCTestCase {
             connectionType: .http
         )
 
+        let providerUUIDs = LockedValue([providerMessageID])
         let capabilityFactory = LlmCapabilityFactory { descriptor in
-            LegacyLlmCapabilityAdapter(
+            let baseURL = URL(string: descriptor.baseURL) ?? URL(string: "http://localhost")!
+            let networkClient = OllamaLlmCapability.NetworkClient(
+                data: { request in
+                    XCTFail("Unexpected data request: \(String(describing: request.url))")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? baseURL,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (Data(), response)
+                },
+                stream: { request in
+                    XCTAssertEqual(request.url?.path, "/api/generate")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? baseURL,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let payloads: [Data] = [
+                        "{\"response\":\"Hi from provider\"}".data(using: .utf8)!,
+                        "{\"done\":true}".data(using: .utf8)!
+                    ]
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        let worker = Task<Void, Never> {
+                            for payload in payloads {
+                                continuation.yield(payload)
+                            }
+                            continuation.finish()
+                        }
+                        continuation.onTermination = { _ in worker.cancel() }
+                    }
+                    return (stream, response)
+                }
+            )
+
+            return OllamaLlmCapability(
                 descriptor: descriptor,
-                provider: provider,
+                keychain: KeychainClient { _ in nil },
+                networkClient: networkClient,
                 eventBufferLimit: policy.eventBufferLimit,
                 dateProvider: { Date(timeIntervalSince1970: 1_700_000_000) },
-                uuidProvider: provider.uuidProvider
+                uuidProvider: {
+                    providerUUIDs.withValue { storage in
+                        guard storage.isEmpty == false else {
+                            XCTFail("Provider UUID sequence exhausted")
+                            return UUID()
+                        }
+
+                        return storage.removeFirst()
+                    }
+                }
             )
         }
 
@@ -1045,60 +1081,5 @@ private actor TestLlmCapability: LlmCapability {
 
     func finish() {
         continuation.finish()
-    }
-}
-
-private struct ImmediateLLMProvider: LLMProvider {
-    let responseText: String
-    let uuidProvider: @Sendable () -> UUID
-
-    init(responseText: String, uuidProvider: @escaping @Sendable () -> UUID) {
-        self.responseText = responseText
-        self.uuidProvider = uuidProvider
-    }
-
-    nonisolated func probeConnection() async throws {}
-
-    nonisolated func listModels() async throws -> [String] { ["gemma3"] }
-
-    nonisolated func startStreamingCompletion(
-        model _: String,
-        promptParts _: [String]
-    ) -> AsyncThrowingStream<LLMStreamEvent, Error> {
-        AsyncThrowingStream { continuation in
-            continuation.yield(.token(LLMStreamToken(textChunk: responseText)))
-            continuation.yield(.done)
-            continuation.finish()
-        }
-    }
-
-    nonisolated func handleProviderResponseCreate(
-        _ event: ProviderResponseCreateEvent,
-        connectionId _: UUID,
-        context _: LLMProviderRealtimeContext
-    ) async {
-        _ = event
-    }
-}
-
-private final class LockedValue<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Value
-
-    init(_ value: Value) {
-        self.value = value
-    }
-
-    func withValue<T>(_ operation: (inout Value) -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return operation(&value)
-    }
-
-    func get() -> Value {
-        lock.lock()
-        let snapshot = value
-        lock.unlock()
-        return snapshot
     }
 }

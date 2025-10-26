@@ -63,22 +63,18 @@ connections, or download resources. Because the sessions are still actors, they
 preserve transport ordering and reuse while keeping TCA reducers free of transport
 state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
 
-### Transitional LLM adapter
+### Native LLM capability
 
-`LlmCapabilityFactory.liveValue` теперь маршрутизирует HTTP-дескрипторы Ollama в
-нативный `OllamaLlmCapability`. Остальные комбинации пока используют
-`LegacyLlmCapabilityAdapter`, который оборачивает production
-`LLMProvider` и продолжает транслировать события `LlmSessionEvent`, пока для них
-не появятся собственные v2-реализации. После того как каждая ветка получит
-собственный адаптер, фабрику можно будет полностью переключить на новые
-варианты.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L3-L88】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】
+`LlmCapabilityFactory.liveValue` маршрутизирует HTTP-дескрипторы Ollama напрямую в
+`OllamaLlmCapability`. Остальные комбинации явно помечены как
+`capabilityUnavailable`, чтобы поддерживаемая матрица была очевидной. Сам
+`OllamaLlmCapability` управляет REST-запросами, буферизует события и логирует
+жизненный цикл без участия legacy `LLMProvider`.【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L31-L60】【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L35-L359】
 
-> **Ollama roadmap.** HTTP-провайдеры в итоге получат собственные реализации
-> `LlmCapability`. Первый кандидат — `OllamaCapability`, который перенесёт код
-> `OllamaProvider.startStreamingCompletion` в v2-формат: напрямую стримит токены,
-> публикует `LlmSessionEvent`, формирует `CapabilityMetadata` и больше не зависит
-> от legacy-протокола. После его появления фабрика сможет возвращать
-> `OllamaCapability` без `legacyBridged`, а сам `OllamaProvider` станет не нужен.
+> **Ollama roadmap.** Следующий шаг — удалить `OllamaProvider` из остальных
+> маршрутов (realtime, health-check), чтобы весь стек опирался на новую
+> capability. После этого можно будет упростить оставшиеся фабрики и клиента
+> workflow, не оглядываясь на временный мост.
 
 > **Migration note:** the incremental rollout of the next-generation session stack
 > is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That

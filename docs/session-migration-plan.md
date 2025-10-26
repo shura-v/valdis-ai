@@ -343,12 +343,10 @@
        documentation and
        regression tests in lock-step so drift is caught during provider rollout.
 
-6. **Legacy bridging** (✅ live for LLM providers)
-    - `LegacyLlmCapabilityAdapter` wraps the existing `LLMProvider` stack so
-      server-backed and Ollama integrations conform to the v2 capability
-      protocol. STT/TTS factories remain deliberately `.unsupported` until their
-      dedicated adapters land in the next phase, keeping scope focused while the
-      LLM path soaks.
+6. **Legacy bridging** (✅ retired for LLM providers)
+    - Нативный `OllamaLlmCapability` заменил временный адаптер, поэтому фабрика
+      больше не создаёт `LegacyLlmCapabilityAdapter`. STT/TTS ветки остаются
+      `.unsupported` до тех пор, пока не появятся собственные capability.【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L31-L60】【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L35-L359】
 
 ## Phase 4 — Storage alignment
 
