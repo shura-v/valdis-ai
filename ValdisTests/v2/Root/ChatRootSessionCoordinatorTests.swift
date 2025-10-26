@@ -304,6 +304,46 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         await store.finish()
     }
+
+    func testConversationRequestHistoryBootstrapsSession() async {
+        let conversationID = UUID()
+
+        let store = TestStore(
+            initialState: ChatRootFeature.State(
+                conversation: ChatConversationFeature.State(activeConversationId: conversationID)
+            )
+        ) {
+            ChatRootFeature()
+        } withDependencies: { dependencies in
+            dependencies.chatSelection = ChatSelectionClient(
+                llmSelection: { nil },
+                llmProviderDescriptor: { nil },
+                historySelection: { nil }
+            )
+            dependencies.chatSettings = ChatSettingsClient(
+                activeConversationId: { conversationID },
+                setActiveConversationId: { _ in }
+            )
+        }
+
+        await store.send(.conversation(.requestHistory(shouldFlush: false)))
+
+        await store.receive(.session(.bootstrap(conversationID: .some(conversationID))))
+
+        await store.receive(.session(.detach)) { state in
+            state.session.activeConversationID = nil
+            state.session.activeDescriptor = nil
+            state.session.historyMode = nil
+            state.session.isBootstrapping = false
+            state.session.lifecycleSteps = []
+        }
+
+        await store.receive(.session(.history(.detach))) { state in
+            state.session.shell = ChatShellPrototype.State()
+        }
+
+        await store.finish()
+    }
 }
 
 private struct TestLlmCapability: LlmCapability {

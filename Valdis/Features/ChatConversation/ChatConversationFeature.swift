@@ -58,6 +58,7 @@ struct ChatConversationFeature {
         case setActiveConversation(UUID?)
         case sendText(String)
         case retryActiveInference
+        case requestHistory(shouldFlush: Bool)
         case flushBufferedMessages
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
@@ -256,6 +257,10 @@ struct ChatConversationFeature {
                     messages: buffered,
                     isConnected: state.isSessionConnected
                 )
+
+            case let .requestHistory(shouldFlush):
+                guard shouldFlush else { return .none }
+                return .send(.flushBufferedMessages)
 
             case .flushBufferedMessages:
                 let groups = Dictionary(grouping: state.bufferedMessages.values, by: \.conversationId)
@@ -544,7 +549,7 @@ private func updateConversationState(
     } catch {}
 }
 
-private func withSession<R>(
+private func withSession<R: Sendable>(
     registry: SessionRegistry,
     factory: LlmCapabilityFactory,
     policy: SessionPolicy,
