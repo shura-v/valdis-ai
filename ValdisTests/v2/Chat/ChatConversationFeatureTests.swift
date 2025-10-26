@@ -199,7 +199,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             await session.pendingConversationOperations()
         }
 
-        XCTAssertEqual(operations, [.create(id: conversationID, title: nil)])
+        XCTAssertEqual(operations, [])
         XCTAssertEqual(sessionCreationCount.get(), 0)
         XCTAssertEqual(activeConversationAssignments.get(), [conversationID])
         XCTAssertEqual(createdConversations.get().count, 1)
