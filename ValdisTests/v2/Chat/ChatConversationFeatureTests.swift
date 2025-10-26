@@ -69,8 +69,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let registry = SessionRegistry()
         let conversationID = UUID()
         let messageID = UUID()
-        let generatedUUIDs = [conversationID, messageID]
-        var uuidIterator = generatedUUIDs.makeIterator()
+        let generatedUUIDs = LockedValue<[UUID]>([conversationID, messageID])
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
         let savedSnapshots = LockedValue<[MessageSnapshot]>([])
         let createdConversations = LockedValue<[(UUID, Date, ConversationState)]>([])
@@ -121,7 +120,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                 }
             }
             dependencies.chatWorkflow.requiresConnection = { false }
-            dependencies.uuid = UUIDGenerator(generate: { uuidIterator.next() ?? UUID() })
+            dependencies.uuid = UUIDGenerator(generate: {
+                generatedUUIDs.withValue { storage in
+                    if storage.isEmpty {
+                        return UUID()
+                    }
+                    return storage.removeFirst()
+                }
+            })
             let dateGenerator = DateGenerator { fixedDate }
             dependencies.date = dateGenerator
         }
