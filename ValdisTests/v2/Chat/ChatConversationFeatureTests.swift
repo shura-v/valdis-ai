@@ -164,7 +164,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         )
         let sessionCreationCount = LockedValue<Int>(0)
 
-        let session: LlmSession = try await registry.acquire(
+        let operations = try await registry.withSession(
             key: key,
             create: {
                 sessionCreationCount.withValue { count in
@@ -180,10 +180,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             onTeardown: { session in
                 await session.teardown()
             }
-        )
-
-        let operations = await session.pendingConversationOperations()
-        await registry.release(key: key)
+        ) { session in
+            await session.pendingConversationOperations()
+        }
 
         XCTAssertEqual(operations, [.create(id: conversationID, title: nil)])
         XCTAssertEqual(sessionCreationCount.get(), 0)
