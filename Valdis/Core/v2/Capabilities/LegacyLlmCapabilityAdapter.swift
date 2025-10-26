@@ -1,10 +1,22 @@
 import Foundation
 import Logging
 
+private typealias MetadataValue = Logger.MetadataValue
+
 private struct LegacyLlmLogMetadataContext: Sendable {
     let descriptor: ProviderDescriptor
     let conversationID: UUID?
     let responseID: UUID?
+
+    init(
+        descriptor: ProviderDescriptor,
+        conversationID: UUID? = nil,
+        responseID: UUID? = nil
+    ) {
+        self.descriptor = descriptor
+        self.conversationID = conversationID
+        self.responseID = responseID
+    }
 
     func metadata(_ extra: Logger.Metadata = [:]) -> Logger.Metadata {
         var metadata = extra
@@ -100,7 +112,9 @@ private extension LegacyLlmCapabilityAdapter {
         let models = try await provider.listModels()
         logger.debug(
             "Models received",
-            metadata: context.metadata(["modelCount": .stringConvertible(models.count)])
+            metadata: context.metadata([
+                "modelCount": MetadataValue.stringConvertible(models.count)
+            ])
         )
         let response = ServerBackedProviderModelListResponseEvent(
             requestID: request.requestID.uuidString,
@@ -126,12 +140,10 @@ private extension LegacyLlmCapabilityAdapter {
 
         logger.info(
             "Starting provider streaming completion",
-            metadata: requestContext.metadata(
-                [
-                    "model": .string(request.modelID),
-                    "promptLength": .stringConvertible(request.prompt.count)
-                ]
-            )
+            metadata: requestContext.metadata([
+                "model": MetadataValue.string(request.modelID),
+                "promptLength": MetadataValue.stringConvertible(request.prompt.count)
+            ])
         )
 
         let stream = provider.startStreamingCompletion(
@@ -171,20 +183,18 @@ private extension LegacyLlmCapabilityAdapter {
                         tokenCount += 1
                         self.logger.trace(
                             "Token received",
-                            metadata: requestContext.metadata(
-                                [
-                                    "tokenIndex": .stringConvertible(tokenCount),
-                                    "chunkLength": .stringConvertible(token.textChunk.count)
-                                ]
-                            )
+                            metadata: requestContext.metadata([
+                                "tokenIndex": MetadataValue.stringConvertible(tokenCount),
+                                "chunkLength": MetadataValue.stringConvertible(token.textChunk.count)
+                            ])
                         )
                     case .done:
                         didComplete = true
                         self.logger.debug(
                             "Provider signalled completion",
-                            metadata: requestContext.metadata(
-                                ["tokenCount": .stringConvertible(tokenCount)]
-                            )
+                            metadata: requestContext.metadata([
+                                "tokenCount": MetadataValue.stringConvertible(tokenCount)
+                            ])
                         )
                         break responseLoop
                     }
@@ -220,12 +230,10 @@ private extension LegacyLlmCapabilityAdapter {
                     await self.emit(.messageCreated(message))
                     self.logger.info(
                         "Message emitted",
-                        metadata: requestContext.metadata(
-                            [
-                                "sequence": .stringConvertible(sequence),
-                                "tokenCount": .stringConvertible(tokenCount)
-                            ]
-                        )
+                        metadata: requestContext.metadata([
+                            "sequence": MetadataValue.stringConvertible(sequence),
+                            "tokenCount": MetadataValue.stringConvertible(tokenCount)
+                        ])
                     )
 
                     let completed = ServerBackedLLMResponseCompletedEvent(
@@ -266,9 +274,9 @@ private extension LegacyLlmCapabilityAdapter {
                 await self.emit(.responseFailed(failure))
                 self.logger.error(
                     "Response failed",
-                    metadata: requestContext.metadata(
-                        ["error": .string(String(describing: error))]
-                    )
+                    metadata: requestContext.metadata([
+                        "error": MetadataValue.string(String(describing: error))
+                    ])
                 )
             }
 
@@ -341,7 +349,9 @@ private extension LegacyLlmCapabilityAdapter {
             pendingEvents.removeAll(keepingCapacity: true)
             logger.debug(
                 "Flushing pending events",
-                metadata: context.metadata(["count": .stringConvertible(events.count)])
+                metadata: context.metadata([
+                    "count": MetadataValue.stringConvertible(events.count)
+                ])
             )
             for event in events {
                 continuation.yield(event)
@@ -363,7 +373,9 @@ private extension LegacyLlmCapabilityAdapter {
             continuation.yield(event)
             logger.trace(
                 "Event emitted",
-                metadata: context.metadata(["event": .string(String(describing: event))])
+                metadata: context.metadata([
+                    "event": MetadataValue.string(String(describing: event))
+                ])
             )
             return
         }
@@ -371,7 +383,10 @@ private extension LegacyLlmCapabilityAdapter {
         pendingEvents.append(event)
         logger.trace(
             "Event buffered",
-            metadata: context.metadata(["event": .string(String(describing: event)), "bufferSize": .stringConvertible(pendingEvents.count)])
+            metadata: context.metadata([
+                "event": MetadataValue.string(String(describing: event)),
+                "bufferSize": MetadataValue.stringConvertible(pendingEvents.count)
+            ])
         )
         if pendingEvents.count > eventBufferLimit {
             pendingEvents.removeFirst(pendingEvents.count - eventBufferLimit)
