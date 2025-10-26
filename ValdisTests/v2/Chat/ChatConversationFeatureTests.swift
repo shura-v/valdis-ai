@@ -41,7 +41,13 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.hasRequestedPrimarySync = false
         }
 
-        await store.receive(ChatConversationFeature.Action._startSession(conversationId: conversationID, descriptor: descriptor)) { state in
+        await store.receive(
+            ChatConversationFeature.Action._startSession(
+                conversationId: conversationID,
+                descriptor: descriptor,
+                startup: nil
+            )
+        ) { state in
             state.activeDescriptor = descriptor
         }
 
@@ -151,7 +157,16 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.nextBufferedOrder = 1
         }
 
-        await store.receive(ChatConversationFeature.Action._startSession(conversationId: conversationID, descriptor: descriptor)) { state in
+        await store.receive(
+            ChatConversationFeature.Action._startSession(
+                conversationId: conversationID,
+                descriptor: descriptor,
+                startup: .init(
+                    queueOperations: [.create(id: conversationID, title: nil)],
+                    recovery: .init(conversationId: conversationID)
+                )
+            )
+        ) { state in
             state.activeDescriptor = descriptor
         }
 
