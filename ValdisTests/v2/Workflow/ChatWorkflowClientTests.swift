@@ -89,7 +89,7 @@ private actor TestCapability: LlmCapability {
 
     private var inferenceStorage: [LlmInferenceRequest] = []
     private var cancellations: [LlmResponseCancellation] = []
-    private var continuations: [AsyncStream<LlmSessionEvent>.Continuation] = []
+    private var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
 
     func listModels(_ request: LlmModelListRequest) async throws {
         _ = request
@@ -105,7 +105,8 @@ private actor TestCapability: LlmCapability {
 
     func events() -> AsyncStream<LlmSessionEvent> {
         AsyncStream { continuation in
-            Task { await register(continuation) }
+            let identifier = UUID()
+            Task { await register(continuation, id: identifier) }
         }
     }
 
@@ -119,22 +120,24 @@ private actor TestCapability: LlmCapability {
     var inferenceRequests: [LlmInferenceRequest] { get async { inferenceStorage } }
 
     func send(_ event: LlmSessionEvent) async {
-        for continuation in continuations {
+        for continuation in continuations.values {
             continuation.yield(event)
         }
+        await Task.yield()
     }
 
     private func register(
-        _ continuation: AsyncStream<LlmSessionEvent>.Continuation
+        _ continuation: AsyncStream<LlmSessionEvent>.Continuation,
+        id: UUID
     ) {
-        continuations.append(continuation)
-        continuation.onTermination = { [weak self] _ in
-            Task { await self?.remove(continuation) }
+        continuations[id] = continuation
+        continuation.onTermination = { [id] @Sendable _ in
+            Task { await self.remove(id: id) }
         }
     }
 
-    private func remove(_ continuation: AsyncStream<LlmSessionEvent>.Continuation) {
-        continuations.removeAll { $0 === continuation }
+    private func remove(id: UUID) {
+        continuations.removeValue(forKey: id)
     }
 }
 
