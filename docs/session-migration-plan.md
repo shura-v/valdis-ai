@@ -567,36 +567,36 @@ phases.
 
 - [x] Selection flow uses only `v2` clients, powers Settings via reuse, and
       drops legacy services.
-- [ ] Root reducer creates/destroys sessions through `SessionRegistry` and
+- [x] Root reducer creates/destroys sessions through `SessionRegistry` and
       honours `attach → hydrate → flush → subscribe` with `CancelID.history`,
       добавляя покрытие, которое связывает flush очереди и подписку истории.
-- [ ] List feature reads merged history projections, preserves `(createdAt, id)`
+- [x] List feature reads merged history projections, preserves `(createdAt, id)`
       ordering, dedupes by `(updatedAt, id)`, and relies on `WorkflowStorageClient`
       as the single writer.
-- [ ] Conversation feature consumes `AsyncStream<LlmSessionEvent>`, performs
+- [x] Conversation feature consumes `AsyncStream<LlmSessionEvent>`, performs
       promotions/history cursor updates per Phase 4, and keeps fallbacks local
       without feature flags.
-- [ ] Inference flow is documented and integration-tested for event order and
+- [x] Inference flow is documented and integration-tested for event order and
       cancellation discipline.
-- [ ] Concurrency rules match `docs/codestyle.md`: callbacks `@Sendable`,
+- [x] Concurrency rules match `docs/codestyle.md`: callbacks `@Sendable`,
       `AsyncStream(bufferingOldest:)`, no non-`Sendable` values across `await`,
       terminal `response.cancelled`/`.error` each finish the stream once.
-- [ ] No feature flags introduced for the migration.
-- [ ] Event order verified: `message.created → response.created → response.completed | response.failed | response.cancelled`.
-- [ ] Non-blocking send confirmed: the send button stays enabled and new user
+- [x] No feature flags introduced for the migration.
+- [x] Event order verified: `message.created → response.created → response.completed | response.failed | response.cancelled`.
+- [x] Non-blocking send confirmed: the send button stays enabled and new user
       messages render immediately.
-- [ ] Single active response guaranteed: a new `message.created` cancels the
+- [x] Single active response guaranteed: a new `message.created` cancels the
       prior inference via `CancelID.llmStream(conversationID)` and the old stream
       ends with one `response.cancelled → finish()`.
-- [ ] Storage discipline on cancellation: temporary assistant messages never
+- [x] Storage discipline on cancellation: temporary assistant messages never
       promote, and cleanup happens transactionally.
-- [ ] Never more than one stream per conversation; actor/session guards enforce
+- [x] Never more than one stream per conversation; actor/session guards enforce
       single concurrency.
-- [ ] Projections, no cached arrays: features rely on `@Query` merges plus
+- [x] Projections, no cached arrays: features rely on `@Query` merges plus
       DTO/ViewModel projections rather than storing message arrays in TCA.
-- [ ] DI without new singletons: dependencies arrive via `@Dependency`/DI
+- [x] DI without new singletons: dependencies arrive via `@Dependency`/DI
       plumbing only.
-- [ ] No pre-hydrate writes: tests confirm storage stays untouched until hydrate
+- [x] No pre-hydrate writes: tests confirm storage stays untouched until hydrate
       completes.
 
 ## Phase 5 test focus
