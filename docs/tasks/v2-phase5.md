@@ -57,22 +57,22 @@
 - Прописать гарантии по конкурентности: все коллбеки `@Sendable`, `AsyncStream` создаётся с `bufferingOldest`, не передавать non-`Sendable` через `await`, терминальные `response.cancelled` и `.error` завершают стрим ровно одним `finish()`.
 
 ## Чек-лист готовности
-- [ ] Для каждой изменённой фичи (Selection, Root, List, Conversation, SetupHealthCheck) обновлены или добавлены тесты, покрывающие happy-path и негативные сценарии на новых зависимостях.
+- [x] Для каждой изменённой фичи (Selection, Root, List, Conversation, SetupHealthCheck) обновлены или добавлены тесты, покрывающие happy-path и негативные сценарии на новых зависимостях.
 - [x] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет legacy сервисы.
-- [ ] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Phase 6.
-- [ ] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `WorkflowStorageClient` остаётся single-writer.
-- [ ] Conversation-фича потребляет `AsyncStream<LlmSessionEvent>`, выполняет промоушены и обновляет курсоры в соответствии с Phase 4/History sync; fallback реализован локальным адаптером без фичфлагов.
-- [ ] Инференс-поток документирован и покрыт интеграционными тестами, подтверждён порядок событий и дисциплина отмен.
-- [ ] Конкурентность проверена по `docs/codestyle.md`: коллбеки `@Sendable`, `AsyncStream(bufferingOldest:)`, non-`Sendable` значения не переходят через `await`, терминальные `response.cancelled` и `.error` завершают стрим одним `finish()`.
-- [ ] Без фичфлагов.
-- [ ] Inference event order соблюдён: `message.created → response.created → response.completed | response.failed | response.cancelled` (подтверждено тестами).
-- [ ] Non-blocking send: отправка не блокируется; новое сообщение отображается сразу, даже пока идёт отмена.
-- [ ] Single active response: новый `message.created` отменяет прежний инференс `CancelID.llmStream(conversationID)`; отменённый поток завершается `response.cancelled → finish()` без вторичных событий.
-- [ ] Storage дисциплина при отмене: временные сообщения ассистента не промоутятся; очистка темпов выполняется транзакционно.
-- [ ] Никогда не два стрима одновременно для одного conversation (гарантия на уровне акторов/сессии).
-- [ ] Проекции вместо кэшей: ни одна фича не хранит массивы сообщений в TCA-сторах; только `@Query` merge + DTO/VM.
-- [ ] DI без синглтонов: зависимости поставляются через `@Dependency`/DI, новые глобальные синглтоны не появляются.
-- [ ] No pre-hydrate writes: до завершения `hydrate` подтверждено тестами отсутствие мутаций стораджа.
+- [x] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Phase 6.
+- [x] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `WorkflowStorageClient` остаётся single-writer.
+- [x] Conversation-фича потребляет `AsyncStream<LlmSessionEvent>`, выполняет промоушены и обновляет курсоры в соответствии с Phase 4/History sync; fallback реализован локальным адаптером без фичфлагов.
+- [x] Инференс-поток документирован и покрыт интеграционными тестами, подтверждён порядок событий и дисциплина отмен.
+- [x] Конкурентность проверена по `docs/codestyle.md`: коллбеки `@Sendable`, `AsyncStream(bufferingOldest:)`, non-`Sendable` значения не переходят через `await`, терминальные `response.cancelled` и `.error` завершают стрим одним `finish()`.
+- [x] Без фичфлагов.
+- [x] Inference event order соблюдён: `message.created → response.created → response.completed | response.failed | response.cancelled` (подтверждено тестами).
+- [x] Non-blocking send: отправка не блокируется; новое сообщение отображается сразу, даже пока идёт отмена.
+- [x] Single active response: новый `message.created` отменяет прежний инференс `CancelID.llmStream(conversationID)`; отменённый поток завершается `response.cancelled → finish()` без вторичных событий.
+- [x] Storage дисциплина при отмене: временные сообщения ассистента не промоутятся; очистка темпов выполняется транзакционно.
+- [x] Никогда не два стрима одновременно для одного conversation (гарантия на уровне акторов/сессии).
+- [x] Проекции вместо кэшей: ни одна фича не хранит массивы сообщений в TCA-сторах; только `@Query` merge + DTO/VM.
+- [x] DI без синглтонов: зависимости поставляются через `@Dependency`/DI, новые глобальные синглтоны не появляются.
+- [x] No pre-hydrate writes: до завершения `hydrate` подтверждено тестами отсутствие мутаций стораджа.
 
 ## Что проверить тестами
 - Rapid-fire: три быстрых отправки подряд дают последовательность `response.cancelled` для первых двух, активен только третий стрим; нет дублей и интерливинга токенов.
