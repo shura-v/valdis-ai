@@ -124,19 +124,13 @@ struct ChatRootFeature {
                 ])
 
             case .realtimeOpened:
-                return .merge([
-                    .send(.list(.agent(.didOpen))),
-                    .send(.conversation(.agent(.didOpen)))
-                ])
+                return .send(.list(.agent(.didOpen)))
 
             case .realtimeClosed:
-                return .merge([
-                    .send(.list(.agent(.didClose))),
-                    .send(.conversation(.agent(.didClose)))
-                ])
+                return .send(.list(.agent(.didClose)))
 
-            case let .realtimeEvent(event):
-                return .send(.conversation(.realtimeEvent(event)))
+            case .realtimeEvent:
+                return .none
 
             case let .conversation(.delegate(delegateAction)):
                 switch delegateAction {
@@ -155,14 +149,6 @@ struct ChatRootFeature {
 
             case let .conversation(.setActiveConversation(conversationID)):
                 return .send(.session(.conversationChanged(conversationID)))
-
-            case .conversation(.requestHistory(let shouldFlush)):
-                _ = shouldFlush
-                return .send(
-                    .session(
-                        .bootstrap(conversationID: state.session.activeConversationID)
-                    )
-                )
 
             case .list, .conversation:
                 return .none
