@@ -308,19 +308,21 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         )
 
         let stubProvider = StubLegacyProvider()
-        var invokedLegacyFactory = false
+        let invocationState = LegacyProviderFactoryState()
         let factory = LlmCapabilityFactory.live(
             eventBufferLimit: 5,
             legacyProviderFactory: { incoming in
-                invokedLegacyFactory = true
-                XCTAssertEqual(incoming.kind, descriptor.kind)
-                XCTAssertEqual(incoming.connectionType, descriptor.connectionType)
+                Task<Void, Never> {
+                    await invocationState.recordInvocation(descriptor: incoming)
+                }
                 return stubProvider
             }
         )
 
         let capability = try await factory.make(descriptor)
-        XCTAssertTrue(invokedLegacyFactory)
+        let invocation = await invocationState.nextInvocation()
+        XCTAssertEqual(invocation.kind, descriptor.kind)
+        XCTAssertEqual(invocation.connectionType, descriptor.connectionType)
         XCTAssertTrue(capability is LegacyLlmCapabilityAdapter)
     }
 }
@@ -344,4 +346,27 @@ private struct StubLegacyProvider: LLMProvider {
         connectionId: UUID,
         context: LLMProviderRealtimeContext
     ) async {}
+}
+
+private actor LegacyProviderFactoryState {
+    private var invocations: [ProviderDescriptor] = []
+    private var waiters: [CheckedContinuation<ProviderDescriptor, Never>] = []
+
+    func recordInvocation(descriptor: ProviderDescriptor) {
+        if let continuation = waiters.popLast() {
+            continuation.resume(returning: descriptor)
+        } else {
+            invocations.append(descriptor)
+        }
+    }
+
+    func nextInvocation() async -> ProviderDescriptor {
+        if let descriptor = invocations.popLast() {
+            return descriptor
+        }
+
+        return await withCheckedContinuation { (continuation: CheckedContinuation<ProviderDescriptor, Never>) in
+            waiters.append(continuation)
+        }
+    }
 }
