@@ -113,10 +113,11 @@ struct ChatConversationFeature {
 
                 let previous = state.activeConversationId
                 state.activeConversationId = id
-                state.activeDescriptor = nil
+                if id == nil {
+                    state.activeDescriptor = nil
+                }
                 state.isSessionConnected = false
                 state.mode = id == nil ? .idle : .loading
-                state.hasRequestedPrimarySync = false
                 state.isFlushInFlight = false
 
                 var effects: [Effect<Action>] = [
@@ -319,6 +320,9 @@ struct ChatConversationFeature {
 
             case let ._startSession(conversationId, descriptor, startup):
                 guard state.activeConversationId == conversationId else { return .none }
+                if state.activeDescriptor != descriptor {
+                    state.hasRequestedPrimarySync = false
+                }
                 state.activeDescriptor = descriptor
                 return sessionSubscriptionEffect(
                     conversationId: conversationId,
