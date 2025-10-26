@@ -126,14 +126,14 @@ private actor ChatWorkflowCoordinator {
             return
         }
 
-        try await withSession(descriptor: descriptor) { session in
+        let responseID = uuid.next()
+        let didCreateResponse = try await withSession(descriptor: descriptor) { session in
             try await cancelIfNeeded(
                 conversationID: event.conversation_id,
                 descriptor: descriptor,
                 session: session
             )
 
-            let responseID = uuid.next()
             let request = LlmInferenceRequest(
                 conversationID: event.conversation_id,
                 responseID: responseID,
@@ -151,6 +151,10 @@ private actor ChatWorkflowCoordinator {
             )
 
             try await session.createResponse(request)
+            return true
+        }
+
+        if didCreateResponse {
             activeResponses[event.conversation_id] = ActiveResponse(responseID: responseID)
         }
     }
@@ -181,7 +185,7 @@ private actor ChatWorkflowCoordinator {
         }
     }
 
-    func requiresConnection(descriptor: ProviderDescriptor) -> Bool {
+    nonisolated func requiresConnection(descriptor: ProviderDescriptor) -> Bool {
         descriptor.connectionType != .onDevice
     }
 }
@@ -292,6 +296,9 @@ private extension ChatWorkflowCoordinator {
             providerID: descriptor.id,
             descriptor: descriptor
         )
+
+        let capabilityFactory = self.capabilityFactory
+        let policy = self.policy
 
         return try await registry.withSession(
             key: key,
