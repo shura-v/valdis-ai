@@ -24,7 +24,7 @@ import Foundation
 /// - make(...) — удобная фабрика для корректного создания объекта с таймстемпами
 @Model
 final class ProviderInstance {
-    var id: UUID = UUIDGenerator.null
+    var id: UUID = IdGenerator.null
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
     var storageKindRaw: String = StorageKind.remote.rawValue
@@ -65,7 +65,7 @@ final class ProviderInstance {
     }
 
     init() {}
-    
+
     static func make(
         capability: Capability,
         providerKind: ProviderKind,
@@ -106,7 +106,7 @@ final class ProviderInstance {
             self.touch()
         }
     }
-    
+
     func toSnapshot() -> ProviderSnapshot {
         ProviderSnapshot(
             id: id,

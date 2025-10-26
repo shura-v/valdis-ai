@@ -23,7 +23,7 @@ import Foundation
 /// - InstallableResource локален и хранит только файловое состояние по тому же resourceID
 
 @Model final class InstallableResource { // локально, для скачиваемых артефактов (сейчас STT)
-    var id: UUID = UUIDGenerator.null
+    var id: UUID = IdGenerator.null
     var capabilityRaw: String = Capability.stt.rawValue
     var providerKindRaw: String = ProviderKind.whisper.rawValue
     var resourceID: String = ""       // канонический id варианта
@@ -34,7 +34,7 @@ import Foundation
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .stt } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .whisper } set { providerKindRaw = newValue.rawValue } }
 
-    
+
     init() {}
 
     // MARK: - Helpers

@@ -213,6 +213,7 @@ extension ChatRootFeature {
             case lifecycleStep(SessionLifecycleStep)
             case lifecycleResponse(TaskResult<LifecycleCompletion>)
             case detach
+            case providerSelectionChanged
             case history(ChatShellPrototype.Action)
         }
 
@@ -238,6 +239,7 @@ extension ChatRootFeature {
         @Dependency(\.chatSelection) private var selection
         @Dependency(\.chatSettings) private var settings
         @Dependency(\.sessionRegistry) private var sessionRegistry
+        @Dependency(\.chatWorkflow) private var chatWorkflow
         @Dependency(\.llmCapabilityFactory) private var capabilityFactory
         @Dependency(\.sessionPolicy) private var sessionPolicy
 
@@ -333,6 +335,14 @@ extension ChatRootFeature {
                     state.isBootstrapping = false
                     state.lifecycleSteps.removeAll()
                     return Effect<Action>.send(.history(.detach))
+
+                case .providerSelectionChanged:
+                    let sessionRegistry = self.sessionRegistry
+                    let chatWorkflow = self.chatWorkflow
+                    return .run { _ in
+                        await sessionRegistry.reset(capability: .llm)
+                        await chatWorkflow.reset()
+                    }
 
                 case .history:
                     return .none

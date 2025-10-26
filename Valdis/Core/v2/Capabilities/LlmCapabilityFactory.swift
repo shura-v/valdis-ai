@@ -15,6 +15,9 @@ extension LlmCapabilityFactory {
         )
     }
 
+    /// Produces a capability backed by the legacy `LLMProvider` stack so the
+    /// new session pipeline can reuse existing HTTP integrations until native
+    /// v2 capabilities ship.
     static func legacyBridged(
         providerFactory: @escaping @Sendable (ProviderDescriptor) throws -> any LLMProvider = ProviderFactory.makeLLM,
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
