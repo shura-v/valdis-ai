@@ -27,6 +27,11 @@ struct UUIDGenerator: Sendable {
     }
 }
 
+extension UUIDGenerator {
+    /// Sentinel UUID representing an absent identifier.
+    static let null: UUID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")!
+}
+
 private enum UUIDGeneratorKey: DependencyKey, TestDependencyKey {
     static let liveValue: UUIDGenerator = .live
     static let testValue: UUIDGenerator = .deterministic
