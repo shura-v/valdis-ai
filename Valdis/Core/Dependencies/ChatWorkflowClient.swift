@@ -1,130 +1,355 @@
-//
-//  ChatWorkflowClient.swift
-//  Valdis
-//
-//  Created by ChatGPT on 2025-11-21.
-//
-
 import ComposableArchitecture
+import Dependencies
 import Foundation
+import Logging
 import XCTestDynamicOverlay
 
-struct ChatWorkflowProviderSession: Sendable {
-    var transport: InferenceWorkflowTransport
-    var requiresConnection: Bool
-    var submit: @Sendable (_ event: ProviderResponseCreateEvent) async -> Void
-
-    init(
-        transport: InferenceWorkflowTransport,
-        requiresConnection: Bool,
-        submit: @escaping @Sendable (_ event: ProviderResponseCreateEvent) async -> Void
-    ) {
-        self.transport = transport
-        self.requiresConnection = requiresConnection
-        self.submit = submit
-    }
-}
-
-struct ChatWorkflowProviderSessions: Sendable {
-    var session: @Sendable (_ transport: InferenceWorkflowTransport) async -> ChatWorkflowProviderSession
-    var preferred: @Sendable () async -> ChatWorkflowProviderSession
-
-    init(
-        session: @escaping @Sendable (_ transport: InferenceWorkflowTransport) async -> ChatWorkflowProviderSession,
-        preferred: @escaping @Sendable () async -> ChatWorkflowProviderSession
-    ) {
-        self.session = session
-        self.preferred = preferred
-    }
-}
-
 struct ChatWorkflowClient: Sendable {
-    var submit: @Sendable (_ event: ProviderResponseCreateEvent) async -> Void
-    var requiresConnection: @Sendable () async -> Bool
-    var providerSessions: @Sendable () -> ChatWorkflowProviderSessions
+    var submit: @Sendable (
+        _ event: ProviderResponseCreateEvent,
+        _ descriptor: ProviderDescriptor
+    ) async throws -> Void
+
+    var cancelActive: @Sendable (
+        _ conversationID: UUID,
+        _ descriptor: ProviderDescriptor
+    ) async -> Void
+
+    var registerTerminalEvent: @Sendable (_ event: LlmSessionEvent) async -> Void
+
+    var requiresConnection: @Sendable (_ descriptor: ProviderDescriptor) -> Bool
 }
 
 extension ChatWorkflowClient {
     static let unimplemented = Self(
-        submit: { _ in
+        submit: { _, _ in
             XCTFail("ChatWorkflowClient.submit is unimplemented")
         },
-        requiresConnection: {
-            XCTFail("ChatWorkflowClient.requiresConnection is unimplemented")
-            return false
+        cancelActive: { _, _ in
+            XCTFail("ChatWorkflowClient.cancelActive is unimplemented")
         },
-        providerSessions: {
-            XCTFail("ChatWorkflowClient.providerSessions is unimplemented")
-            return ChatWorkflowProviderSessions(
-                session: { _ in
-                    XCTFail("ChatWorkflowProviderSessions.session is unimplemented")
-                    return ChatWorkflowProviderSession(
-                        transport: .realtime,
-                        requiresConnection: true,
-                        submit: { _ in XCTFail("ChatWorkflowProviderSession.submit is unimplemented") }
-                    )
-                },
-                preferred: {
-                    XCTFail("ChatWorkflowProviderSessions.preferred is unimplemented")
-                    return ChatWorkflowProviderSession(
-                        transport: .realtime,
-                        requiresConnection: true,
-                        submit: { _ in XCTFail("ChatWorkflowProviderSession.submit is unimplemented") }
-                    )
-                }
-            )
+        registerTerminalEvent: { event in
+            XCTFail("ChatWorkflowClient.registerTerminalEvent is unimplemented: \(event)")
+        },
+        requiresConnection: { _ in
+            XCTFail("ChatWorkflowClient.requiresConnection is unimplemented")
+            return true
         }
     )
 }
 
 extension ChatWorkflowClient {
     static let testValue = Self(
-        submit: { _ in },
-        requiresConnection: { false },
-        providerSessions: {
-            ChatWorkflowProviderSessions(
-                session: { transport in
-                    ChatWorkflowProviderSession(
-                        transport: transport,
-                        requiresConnection: false,
-                        submit: { _ in }
-                    )
-                },
-                preferred: {
-                    ChatWorkflowProviderSession(
-                        transport: .realtime,
-                        requiresConnection: false,
-                        submit: { _ in }
-                    )
-                }
-            )
-        }
+        submit: { _, _ in },
+        cancelActive: { _, _ in },
+        registerTerminalEvent: { _ in },
+        requiresConnection: { _ in false }
     )
 }
 
 extension ChatWorkflowClient {
-    static func live(manager: InferenceWorkflowManaging) -> Self {
-        Self(
-            submit: { event in await manager.submit(event: event) },
-            requiresConnection: { await manager.requiresConnection() },
-            providerSessions: {
-                ChatWorkflowProviderSessions(
-                    session: { transport in
-                        await manager.session(for: transport)
-                    },
-                    preferred: {
-                        let transport = await manager.preferredTransport()
-                        return await manager.session(for: transport)
-                    }
-                )
+    static func live(
+        registry: SessionRegistry,
+        capabilityFactory: LlmCapabilityFactory,
+        policy: SessionPolicy,
+        uuid: UUIDGenerator
+    ) -> Self {
+        let coordinator = ChatWorkflowCoordinator(
+            registry: registry,
+            capabilityFactory: capabilityFactory,
+            policy: policy,
+            uuid: uuid
+        )
+
+        return Self(
+            submit: { event, descriptor in
+                try await coordinator.submit(event: event, descriptor: descriptor)
+            },
+            cancelActive: { conversationID, descriptor in
+                await coordinator.cancel(conversationID: conversationID, descriptor: descriptor)
+            },
+            registerTerminalEvent: { event in
+                await coordinator.register(event: event)
+            },
+            requiresConnection: { descriptor in
+                coordinator.requiresConnection(descriptor: descriptor)
             }
         )
     }
 }
 
+private actor ChatWorkflowCoordinator {
+    private let registry: SessionRegistry
+    private let capabilityFactory: LlmCapabilityFactory
+    private let policy: SessionPolicy
+    private let uuid: UUIDGenerator
+    private let logger = Logger(label: "Core.ChatWorkflowCoordinator")
+
+    private struct ActiveResponse: Sendable {
+        var responseID: UUID
+    }
+
+    private var activeResponses: [UUID: ActiveResponse] = [:]
+
+    init(
+        registry: SessionRegistry,
+        capabilityFactory: LlmCapabilityFactory,
+        policy: SessionPolicy,
+        uuid: UUIDGenerator
+    ) {
+        self.registry = registry
+        self.capabilityFactory = capabilityFactory
+        self.policy = policy
+        self.uuid = uuid
+    }
+
+    func submit(
+        event: ProviderResponseCreateEvent,
+        descriptor: ProviderDescriptor
+    ) async throws {
+        try Task.checkCancellation()
+
+        guard event.messages.isEmpty == false else {
+            logger.debug(
+                "Ignoring empty inference payload",
+                metadata: ["conversationId": .string(event.conversation_id.uuidString)]
+            )
+            return
+        }
+
+        let prompt = composePrompt(from: event.messages)
+        guard prompt.isEmpty == false else {
+            logger.debug(
+                "All messages resolved to empty prompt",
+                metadata: ["conversationId": .string(event.conversation_id.uuidString)]
+            )
+            return
+        }
+
+        try await withSession(descriptor: descriptor) { session in
+            try await cancelIfNeeded(
+                conversationID: event.conversation_id,
+                descriptor: descriptor,
+                session: session
+            )
+
+            let responseID = uuid.next()
+            let request = LlmInferenceRequest(
+                conversationID: event.conversation_id,
+                responseID: responseID,
+                prompt: prompt,
+                modelID: event.model,
+                params: event.params
+            )
+
+            logger.debug(
+                "Starting inference",
+                metadata: [
+                    "conversationId": .string(event.conversation_id.uuidString),
+                    "responseId": .string(responseID.uuidString)
+                ]
+            )
+
+            try await session.createResponse(request)
+            activeResponses[event.conversation_id] = ActiveResponse(responseID: responseID)
+        }
+    }
+
+    func cancel(
+        conversationID: UUID,
+        descriptor: ProviderDescriptor
+    ) async {
+        await withSessionIfPossible(descriptor: descriptor) { session in
+            await cancelIfNeeded(
+                conversationID: conversationID,
+                descriptor: descriptor,
+                session: session
+            )
+        }
+    }
+
+    func register(event: LlmSessionEvent) {
+        switch event {
+        case let .responseCompleted(payload):
+            clear(conversationID: payload.conversationID, responseID: payload.responseID)
+        case let .responseFailed(payload):
+            clear(conversationID: payload.conversationID, responseID: payload.responseID)
+        case let .responseCancelled(payload):
+            clear(conversationID: payload.conversationID, responseID: payload.responseID)
+        default:
+            break
+        }
+    }
+
+    func requiresConnection(descriptor: ProviderDescriptor) -> Bool {
+        descriptor.connectionType != .onDevice
+    }
+}
+
+private extension ChatWorkflowCoordinator {
+    func composePrompt(from messages: [ProviderResponseCreateEvent.Message]) -> String {
+        messages
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.isEmpty == false }
+            .joined(separator: "\n\n")
+    }
+
+    func clear(conversationID: UUID, responseID: UUID) {
+        guard let stored = activeResponses[conversationID], stored.responseID == responseID else {
+            return
+        }
+        activeResponses.removeValue(forKey: conversationID)
+    }
+
+    func cancelIfNeeded(
+        conversationID: UUID,
+        descriptor: ProviderDescriptor,
+        session: LlmSession
+    ) async {
+        guard let active = activeResponses[conversationID] else {
+            return
+        }
+
+        logger.debug(
+            "Cancelling active inference",
+            metadata: [
+                "conversationId": .string(conversationID.uuidString),
+                "responseId": .string(active.responseID.uuidString)
+            ]
+        )
+
+        let cancellation = LlmResponseCancellation(
+            conversationID: conversationID,
+            responseID: active.responseID
+        )
+
+        do {
+            try await session.cancelResponse(cancellation)
+        } catch is CancellationError {
+            return
+        } catch {
+            logger.error(
+                "Failed to cancel inference",
+                metadata: [
+                    "conversationId": .string(conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+
+        await waitForTermination(
+            conversationID: conversationID,
+            responseID: active.responseID,
+            descriptor: descriptor,
+            session: session
+        )
+    }
+
+    func waitForTermination(
+        conversationID: UUID,
+        responseID: UUID,
+        descriptor: ProviderDescriptor,
+        session: LlmSession
+    ) async {
+        let stream = await session.events()
+        var iterator = stream.makeAsyncIterator()
+
+        while let event = await iterator.next() {
+            switch event {
+            case let .responseCancelled(payload)
+                where payload.conversationID == conversationID && payload.responseID == responseID:
+                clear(conversationID: conversationID, responseID: responseID)
+                return
+
+            case let .responseCompleted(payload)
+                where payload.conversationID == conversationID && payload.responseID == responseID:
+                clear(conversationID: conversationID, responseID: responseID)
+                return
+
+            case let .responseFailed(payload)
+                where payload.conversationID == conversationID && payload.responseID == responseID:
+                clear(conversationID: conversationID, responseID: responseID)
+                return
+
+            case .error:
+                activeResponses.removeValue(forKey: conversationID)
+                return
+
+            default:
+                continue
+            }
+        }
+
+        activeResponses.removeValue(forKey: conversationID)
+    }
+
+    func withSession<R>(
+        descriptor: ProviderDescriptor,
+        _ body: @Sendable (LlmSession) async throws -> R
+    ) async throws -> R {
+        let key = SessionKey(
+            capability: .llm,
+            providerID: descriptor.id,
+            descriptor: descriptor
+        )
+
+        return try await registry.withSession(
+            key: key,
+            create: {
+                let capability = try await capabilityFactory.make(descriptor)
+                return LlmSession(
+                    descriptor: descriptor,
+                    capability: capability,
+                    policy: policy
+                )
+            },
+            onTeardown: { session in
+                await session.teardown()
+            },
+            body
+        )
+    }
+
+    func withSessionIfPossible(
+        descriptor: ProviderDescriptor,
+        _ body: @Sendable (LlmSession) async -> Void
+    ) async {
+        do {
+            try await withSession(descriptor: descriptor) { session in
+                await body(session)
+                return ()
+            }
+        } catch {
+            logger.error(
+                "Failed to access session during cancellation",
+                metadata: [
+                    "error": .string(String(describing: error)),
+                    "baseURL": .string(descriptor.baseURL)
+                ]
+            )
+        }
+    }
+}
+
 private enum ChatWorkflowClientKey: DependencyKey {
-    static let liveValue = ChatWorkflowClient.unimplemented
-    static let testValue = ChatWorkflowClient.testValue
+    static var liveValue: ChatWorkflowClient {
+        let dependencies = LiveDependencies()
+        return .live(
+            registry: dependencies.sessionRegistry,
+            capabilityFactory: dependencies.capabilityFactory,
+            policy: dependencies.sessionPolicy,
+            uuid: dependencies.uuid
+        )
+    }
+
+    static var testValue: ChatWorkflowClient { .testValue }
+}
+
+private struct LiveDependencies {
+    @Dependency(\.sessionRegistry) var sessionRegistry
+    @Dependency(\.llmCapabilityFactory) var capabilityFactory
+    @Dependency(\.sessionPolicy) var sessionPolicy
+    @Dependency(\.uuid) var uuid
 }
 
 extension DependencyValues {

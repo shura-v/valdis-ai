@@ -586,25 +586,24 @@ concrete storage or realtime types. `ChatRealtimeClient`, `ChatClockClient`,
 and `ChatWorkflowClient` expose the exact behaviours required by the existing
 services while conforming to TCA's dependency model. The live implementations
 bridge to `RealtimeAgentProtocol`, SwiftData repositories, the `AppSettingsFeature`
-store, `SelectionContext`, and `InferenceWorkflowManaging` so future reducers can share
-the same transport and persistence logic via `DependencyValues`. 【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
+store, `SelectionContext`, and `SessionRegistry` so future reducers can share
+the same transport and persistence logic via `DependencyValues`. `ChatWorkflowClient`
+now orchestrates inference directly through `SessionPolicy`, ensuring cancellation
+discipline and stream hand-off without a legacy workflow manager in the middle.
+【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
 
-### Provider session façade reuse
+### Session-coordinated inference reuse
 
 `ChatRootFeature` resolves the active provider through `ChatSelectionClient` and
-then requests a transport-aware façade (via
-`ChatWorkflowClient.providerSessions()`). The façade vends
-`ChatWorkflowProviderSession` handles for any
-`InferenceWorkflowTransport`, caching realtime directory streams, conversation
-history channels, or offline polling contexts so downstream reducers reuse the
-existing handshake rather than negotiating their own. Both `ChatListFeature` and
-`ChatConversationFeature` read the façade from dependencies, allowing them to
-share subscriptions while still observing the cancellation and lifecycle rules
-defined earlier in this document. When a transport demands separate channels,
-the façade should vend typed factory methods (e.g.
-`makeDirectoryStream()` / `conversationStream(conversationId:)`) while carrying
-the capability lease state needed to keep reconnect logic consistent with the
-rest of the capability-session guidance.
+initialises runtime sessions via `SessionRegistry`. `ChatWorkflowClient` uses the
+same registry to coordinate inference requests, guaranteeing that a new
+submission cancels any in-flight response and waits for the terminal
+`response.cancelled` event before launching the next stream. Both
+`ChatListFeature` and `ChatConversationFeature` depend on this client so they
+share cancellation, buffering, and session lifecycle semantics without managing
+transport details directly. When reconnections occur, the registry rehydrates
+providers according to `SessionPolicy`, keeping history and runtime streams in
+sync without leaking legacy cancel identifiers or workflow managers.
 
 Incoming websocket messages now surface through `RealtimeEventEnvelope`, a tiny
 type-erased container that records the event's `RealtimeEventType` alongside the
