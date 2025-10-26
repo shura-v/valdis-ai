@@ -506,7 +506,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let messageID = UUID(uuidString: "00000000-0000-0000-0000-0000000000CC")!
         let responseID = UUID(uuidString: "00000000-0000-0000-0000-0000000000DD")!
         let uuidSequence = LockedValue([conversationID, messageID, responseID])
-        let idGenerator = IdGenerator { [file = #fileID, line = UInt(#line)] in
+        let idGenerator = IdGenerator {
             uuidSequence.withValue { storage in
                 guard storage.isEmpty == false else {
                     XCTFail("UUID sequence exhausted")
