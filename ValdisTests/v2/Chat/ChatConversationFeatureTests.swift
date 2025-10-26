@@ -509,7 +509,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let idGenerator = IdGenerator { [file = #fileID, line = #line] in
             uuidSequence.withValue { storage in
                 guard storage.isEmpty == false else {
-                    XCTFail("UUID sequence exhausted", file: file, line: line)
+                    XCTFail("UUID sequence exhausted", file: file, line: UInt(line))
                     return UUID()
                 }
 
