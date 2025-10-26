@@ -9,11 +9,11 @@ final class MessageRepoTests: XCTestCase {
         let conversationID = UUID()
         let now = Date()
 
-        try await storage.conversations.createWithId(
-            conversationID,
-            nil,
-            now,
-            .idle
+        try await storage.conversations.create(
+            id: conversationID,
+            title: nil,
+            createdAt: now,
+            state: .idle
         )
 
         let userID = UUID()
@@ -55,11 +55,11 @@ final class MessageRepoTests: XCTestCase {
         let conversationID = UUID()
         let now = Date()
 
-        try await storage.conversations.createWithId(
-            conversationID,
-            nil,
-            now,
-            .idle
+        try await storage.conversations.create(
+            id: conversationID,
+            title: nil,
+            createdAt: now,
+            state: .idle
         )
 
         let userSnapshot = MessageSnapshot(
