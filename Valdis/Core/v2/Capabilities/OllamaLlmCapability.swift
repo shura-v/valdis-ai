@@ -558,7 +558,7 @@ private extension OllamaLlmCapability {
     }
 }
 
-private extension OllamaLlmCapability.NetworkClient {
+extension OllamaLlmCapability.NetworkClient {
     static func live(session: URLSession = .shared) -> Self {
         Self(
             data: { request in
