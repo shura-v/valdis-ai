@@ -6,6 +6,7 @@
 //
 
 import ComposableArchitecture
+import Dependencies
 import SwiftData
 import SwiftUI
 import Logging
@@ -328,10 +329,14 @@ struct ValdisApp: App {
             coordinator: environmentCoordinator.realtimeServer,
             settingsStore: appSettingsStore
         ) {
-            SelectionContextProvider(runInitEnvironment: {
-                await selectionBootstrapper.bootstrapSelectionsIfNeeded()
-            }) {
-                content
+            withDependencies {
+                $0.chatRealtime = .live(agent: realtimeAgent)
+            } operation: {
+                SelectionContextProvider(runInitEnvironment: {
+                    await selectionBootstrapper.bootstrapSelectionsIfNeeded()
+                }) {
+                    content
+                }
             }
         }
         .modelContainer(modelContainer)
