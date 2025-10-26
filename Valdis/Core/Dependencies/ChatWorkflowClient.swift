@@ -18,6 +18,8 @@ struct ChatWorkflowClient: Sendable {
     var registerTerminalEvent: @Sendable (_ event: LlmSessionEvent) async -> Void
 
     var requiresConnection: @Sendable (_ descriptor: ProviderDescriptor) -> Bool
+
+    var reset: @Sendable () async -> Void
 }
 
 extension ChatWorkflowClient {
@@ -34,6 +36,9 @@ extension ChatWorkflowClient {
         requiresConnection: { _ in
             XCTFail("ChatWorkflowClient.requiresConnection is unimplemented")
             return true
+        },
+        reset: {
+            XCTFail("ChatWorkflowClient.reset is unimplemented")
         }
     )
 }
@@ -43,7 +48,8 @@ extension ChatWorkflowClient {
         submit: { _, _ in },
         cancelActive: { _, _ in },
         registerTerminalEvent: { _ in },
-        requiresConnection: { _ in false }
+        requiresConnection: { _ in false },
+        reset: {}
     )
 }
 
@@ -73,6 +79,9 @@ extension ChatWorkflowClient {
             },
             requiresConnection: { descriptor in
                 coordinator.requiresConnection(descriptor: descriptor)
+            },
+            reset: {
+                await coordinator.reset()
             }
         )
     }
@@ -188,6 +197,10 @@ private actor ChatWorkflowCoordinator {
     nonisolated func requiresConnection(descriptor: ProviderDescriptor) -> Bool {
         descriptor.connectionType != .onDevice
     }
+
+    func reset() {
+        activeResponses.removeAll()
+    }
 }
 
 private extension ChatWorkflowCoordinator {
@@ -227,6 +240,8 @@ private extension ChatWorkflowCoordinator {
             responseID: active.responseID
         )
 
+        let events = await session.events()
+
         do {
             try await session.cancelResponse(cancellation)
         } catch is CancellationError {
@@ -244,19 +259,16 @@ private extension ChatWorkflowCoordinator {
         await waitForTermination(
             conversationID: conversationID,
             responseID: active.responseID,
-            descriptor: descriptor,
-            session: session
+            events: events
         )
     }
 
     func waitForTermination(
         conversationID: UUID,
         responseID: UUID,
-        descriptor: ProviderDescriptor,
-        session: LlmSession
+        events: AsyncStream<LlmSessionEvent>
     ) async {
-        let stream = await session.events()
-        var iterator = stream.makeAsyncIterator()
+        var iterator = events.makeAsyncIterator()
 
         while let event = await iterator.next() {
             switch event {

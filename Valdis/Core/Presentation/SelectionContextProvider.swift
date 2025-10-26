@@ -34,6 +34,7 @@ struct SelectionContextProvider<Content: View>: View {
     @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
     @Dependency(\.sessionRegistry) private var sessionRegistry: SessionRegistry
+    @Dependency(\.chatWorkflow) private var chatWorkflow: ChatWorkflowClient
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
@@ -147,8 +148,9 @@ struct SelectionContextProvider<Content: View>: View {
         let currentLLMInstanceId = store.llm?.instanceId
         if currentLLMInstanceId != lastPublishedLLMInstanceId {
             lastPublishedLLMInstanceId = currentLLMInstanceId
-            Task { [sessionRegistry] in
+            Task { [sessionRegistry, chatWorkflow] in
                 await sessionRegistry.reset(capability: .llm)
+                await chatWorkflow.reset()
             }
         }
 
