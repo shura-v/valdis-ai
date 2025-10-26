@@ -202,25 +202,46 @@ struct ChatConversationFeature {
                                 return
                             }
 
-                            if let descriptor = await chatSelection.llmProviderDescriptor() {
-                                let startup = SessionStartup(
-                                    queueOperations: [.create(id: createdConversationID, title: nil)],
-                                    recovery: .init(conversationId: createdConversationID)
-                                )
-                                await send(
-                                    ._startSession(
-                                        conversationId: createdConversationID,
-                                        descriptor: descriptor,
-                                        startup: startup
-                                    )
-                                )
-                            } else {
+                            guard let descriptor = await chatSelection.llmProviderDescriptor() else {
                                 let payload = ServerBackedErrorEvent(
                                     message: "Missing provider descriptor"
                                 )
                                 await send(.sessionEvent(.error(payload)))
                                 return
                             }
+
+                            do {
+                                try await withSession(
+                                    registry: sessionRegistry,
+                                    factory: llmCapabilityFactory,
+                                    policy: sessionPolicy,
+                                    descriptor: descriptor
+                                ) { session in
+                                    await session.enqueueConversationOperation(
+                                        .create(id: createdConversationID, title: nil)
+                                    )
+                                }
+                            } catch {
+                                await send(
+                                    ._conversationCreationFailed(
+                                        createdConversationID,
+                                        String(describing: error)
+                                    )
+                                )
+                                return
+                            }
+
+                            let startup = SessionStartup(
+                                queueOperations: [.create(id: createdConversationID, title: nil)],
+                                recovery: .init(conversationId: createdConversationID)
+                            )
+                            await send(
+                                ._startSession(
+                                    conversationId: createdConversationID,
+                                    descriptor: descriptor,
+                                    startup: startup
+                                )
+                            )
                         }
 
                         do {
