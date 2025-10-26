@@ -256,4 +256,117 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             XCTFail("Expected response cancelled event")
         }
     }
+
+    func testLiveFactoryReturnsOllamaCapabilityForHTTPDescriptor() async throws {
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .ollama,
+            baseURL: "http://localhost",
+            connectionType: .http
+        )
+
+        let fallbackURL = URL(string: "http://localhost")!
+        let factory = LlmCapabilityFactory.live(
+            networkClient: .init(
+                data: { request in
+                    XCTFail("Unexpected data request: \(String(describing: request.url))")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? fallbackURL,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (Data(), response)
+                },
+                stream: { request in
+                    XCTFail("Unexpected stream request: \(String(describing: request.url))")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? fallbackURL,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            ),
+            eventBufferLimit: 4
+        )
+
+        let capability = try await factory.make(descriptor)
+        XCTAssertTrue(capability is OllamaLlmCapability)
+    }
+
+    func testLiveFactoryFallsBackToLegacyAdapterForUnsupportedDescriptor() async throws {
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "wss://example.com",
+            connectionType: .serverBacked
+        )
+
+        let stubProvider = StubLegacyProvider()
+        let invocationState = LegacyProviderFactoryState()
+        let factory = LlmCapabilityFactory.live(
+            eventBufferLimit: 5,
+            legacyProviderFactory: { incoming in
+                Task<Void, Never> {
+                    await invocationState.recordInvocation(descriptor: incoming)
+                }
+                return stubProvider
+            }
+        )
+
+        let capability = try await factory.make(descriptor)
+        let invocation = await invocationState.nextInvocation()
+        XCTAssertEqual(invocation.kind, descriptor.kind)
+        XCTAssertEqual(invocation.connectionType, descriptor.connectionType)
+        XCTAssertTrue(capability is LegacyLlmCapabilityAdapter)
+    }
+}
+
+private struct StubLegacyProvider: LLMProvider {
+    func probeConnection() async throws {}
+
+    func listModels() async throws -> [String] { [] }
+
+    func startStreamingCompletion(
+        model: String,
+        promptParts: [String]
+    ) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    func handleProviderResponseCreate(
+        _ event: ProviderResponseCreateEvent,
+        connectionId: UUID,
+        context: LLMProviderRealtimeContext
+    ) async {}
+}
+
+private actor LegacyProviderFactoryState {
+    private var invocations: [ProviderDescriptor] = []
+    private var waiters: [CheckedContinuation<ProviderDescriptor, Never>] = []
+
+    func recordInvocation(descriptor: ProviderDescriptor) {
+        if let continuation = waiters.popLast() {
+            continuation.resume(returning: descriptor)
+        } else {
+            invocations.append(descriptor)
+        }
+    }
+
+    func nextInvocation() async -> ProviderDescriptor {
+        if let descriptor = invocations.popLast() {
+            return descriptor
+        }
+
+        return await withCheckedContinuation { (continuation: CheckedContinuation<ProviderDescriptor, Never>) in
+            waiters.append(continuation)
+        }
+    }
 }
