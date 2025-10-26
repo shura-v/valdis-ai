@@ -18,33 +18,33 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let store = TestStore(initialState: ChatConversationFeature.State()) {
             ChatConversationFeature()
-        } withDependencies: { dependencies in
-            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
-            dependencies.chatSettings.setActiveConversationId = { _ in }
-            dependencies.sessionRegistry = registry
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
-            dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
-            dependencies.conversations.markActivity = { _, _ in }
-            dependencies.conversations.updateState = { _, _ in }
-            dependencies.messages.importMessages = { _ in }
-            dependencies.messages.upsert = { _ in }
-            dependencies.chatWorkflow.submit = { _, _ in }
-            dependencies.chatWorkflow.cancelActive = { _, _ in }
-            dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-            dependencies.chatWorkflow.requiresConnection = { _ in false }
-            dependencies.chatSelection.llmSelection = { nil }
         }
 
-        await store.send(ChatConversationFeature.Action.setActiveConversation(conversationID)) { state in
+        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSettings.setActiveConversationId = { _ in }
+        store.dependencies.sessionRegistry = registry
+        store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
+        store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
+        store.dependencies.conversations.markActivity = { _, _ in }
+        store.dependencies.conversations.updateState = { _, _ in }
+        store.dependencies.messages.importMessages = { _ in }
+        store.dependencies.messages.upsert = { _ in }
+        store.dependencies.chatWorkflow.submit = { _, _ in }
+        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
+        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chatSelection.llmSelection = { nil }
+
+        await store.send(.setActiveConversation(conversationID)) { state in
             state.activeConversationId = conversationID
             state.activeDescriptor = nil
             state.isSessionConnected = false
-            state.mode = ChatConversationFeature.State.Mode.loading
+            state.mode = .loading
             state.hasRequestedPrimarySync = false
         }
 
         await store.receive(
-            ChatConversationFeature.Action._startSession(
+            ._startSession(
                 conversationId: conversationID,
                 descriptor: descriptor,
                 startup: nil
@@ -55,13 +55,13 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await capability.send(.connected)
 
-        await store.receive(ChatConversationFeature.Action.sessionEvent(.connected)) { state in
+        await store.receive(.sessionEvent(.connected)) { state in
             state.isSessionConnected = true
             state.mode = .idle
             state.hasRequestedPrimarySync = true
         }
-        await store.receive(ChatConversationFeature.Action.delegate(.requestPrimarySync))
-        await store.receive(ChatConversationFeature.Action.flushBufferedMessages)
+        await store.receive(.delegate(.requestPrimarySync))
+        await store.receive(.flushBufferedMessages)
 
         await capability.finish()
         await store.finish()
@@ -90,15 +90,15 @@ final class ChatConversationFeatureTests: XCTestCase {
             )
         ) {
             ChatConversationFeature()
-        } withDependencies: { dependencies in
-            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
-            dependencies.chatSettings.setActiveConversationId = { _ in }
-            dependencies.sessionRegistry = registry
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
-            dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
         }
 
-        await store.send(ChatConversationFeature.Action.setActiveConversation(conversationID)) { state in
+        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSettings.setActiveConversationId = { _ in }
+        store.dependencies.sessionRegistry = registry
+        store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
+        store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
+
+        await store.send(.setActiveConversation(conversationID)) { state in
             state.activeConversationId = conversationID
             state.activeDescriptor = nil
             state.isSessionConnected = false
@@ -107,7 +107,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
 
         await store.receive(
-            ChatConversationFeature.Action._startSession(
+            ._startSession(
                 conversationId: conversationID,
                 descriptor: descriptor,
                 startup: nil
@@ -143,16 +143,16 @@ final class ChatConversationFeatureTests: XCTestCase {
             )
         ) {
             ChatConversationFeature()
-        } withDependencies: { dependencies in
-            dependencies.conversations.updateState = { _, _ in }
-            dependencies.sessionRegistry = registry
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
-            dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
         }
+
+        store.dependencies.conversations.updateState = { _, _ in }
+        store.dependencies.sessionRegistry = registry
+        store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
+        store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
 
         let payload = ServerBackedErrorEvent(message: "Failed")
 
-        await store.send(ChatConversationFeature.Action.sessionEvent(.error(payload))) { state in
+        await store.send(.sessionEvent(.error(payload))) { state in
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.mode = .error("Failed.")
@@ -182,62 +182,62 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let store = TestStore(initialState: ChatConversationFeature.State()) {
             ChatConversationFeature()
-        } withDependencies: { dependencies in
-            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
-            dependencies.chatSelection.llmSelection = {
-                RoleSelectionSnapshot<LLMParams>(
-                    instanceId: UUID(),
-                    resourceID: "test-model",
-                    params: nil,
-                    updatedAt: fixedDate
-                )
-            }
-            dependencies.chatSettings.setActiveConversationId = { value in
-                activeConversationAssignments.withValue { storage in
-                    storage.append(value)
-                }
-            }
-            dependencies.sessionRegistry = registry
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
-            dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
-            dependencies.conversations.createWithId = { id, _, createdAt, state in
-                createdConversations.withValue { storage in
-                    storage.append((id, createdAt, state))
-                }
-            }
-            dependencies.conversations.markActivity = { _, _ in }
-            dependencies.conversations.updateState = { id, state in
-                storedConversationStates.withValue { storage in
-                    storage.append((id, state))
-                }
-            }
-            dependencies.messages.upsert = { snapshot in
-                savedSnapshots.withValue { storage in
-                    storage.append(snapshot)
-                }
-            }
-            dependencies.messages.importMessages = { _ in }
-            dependencies.chatWorkflow.submit = { event, _ in
-                submittedEvents.withValue { storage in
-                    storage.append(event)
-                }
-            }
-            dependencies.chatWorkflow.cancelActive = { _, _ in }
-            dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-            dependencies.chatWorkflow.requiresConnection = { _ in false }
-            dependencies.uuid = IdGenerator {
-                generatedUUIDs.withValue { storage in
-                    if storage.isEmpty {
-                        return UUID()
-                    }
-                    return storage.removeFirst()
-                }
-            }
-            let dateGenerator = DateGenerator { fixedDate }
-            dependencies.date = dateGenerator
         }
 
-        await store.send(ChatConversationFeature.Action.sendText(" Hello ")) { state in
+        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmSelection = {
+            RoleSelectionSnapshot<LLMParams>(
+                instanceId: UUID(),
+                resourceID: "test-model",
+                params: nil,
+                updatedAt: fixedDate
+            )
+        }
+        store.dependencies.chatSettings.setActiveConversationId = { value in
+            activeConversationAssignments.withValue { storage in
+                storage.append(value)
+            }
+        }
+        store.dependencies.sessionRegistry = registry
+        store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
+        store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
+        store.dependencies.conversations.createWithId = { id, _, createdAt, state in
+            createdConversations.withValue { storage in
+                storage.append((id, createdAt, state))
+            }
+        }
+        store.dependencies.conversations.markActivity = { _, _ in }
+        store.dependencies.conversations.updateState = { id, state in
+            storedConversationStates.withValue { storage in
+                storage.append((id, state))
+            }
+        }
+        store.dependencies.messages.upsert = { snapshot in
+            savedSnapshots.withValue { storage in
+                storage.append(snapshot)
+            }
+        }
+        store.dependencies.messages.importMessages = { _ in }
+        store.dependencies.chatWorkflow.submit = { event, _ in
+            submittedEvents.withValue { storage in
+                storage.append(event)
+            }
+        }
+        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
+        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.uuid = IdGenerator {
+            generatedUUIDs.withValue { storage in
+                if storage.isEmpty {
+                    return UUID()
+                }
+                return storage.removeFirst()
+            }
+        }
+        let dateGenerator = DateGenerator { fixedDate }
+        store.dependencies.date = dateGenerator
+
+        await store.send(.sendText(" Hello ")) { state in
             state.activeConversationId = conversationID
             state.activeDescriptor = nil
             state.isSessionConnected = false
@@ -256,7 +256,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
 
         await store.receive(
-            ChatConversationFeature.Action._startSession(
+            ._startSession(
                 conversationId: conversationID,
                 descriptor: descriptor,
                 startup: .init(
@@ -268,7 +268,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.activeDescriptor = descriptor
         }
 
-        await store.receive(ChatConversationFeature.Action.flushBufferedMessages)
+        await store.receive(.flushBufferedMessages)
 
         let key = SessionKey(
             capability: .llm,
@@ -362,21 +362,21 @@ final class ChatConversationFeatureTests: XCTestCase {
             )
         ) {
             ChatConversationFeature()
-        } withDependencies: { dependencies in
-            dependencies.chatWorkflow.requiresConnection = { _ in false }
-            dependencies.chatWorkflow.cancelActive = { _, _ in }
-            dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-            dependencies.chatWorkflow.submit = { event, _ in
-                submittedConversationIDs.withValue { storage in
-                    storage.append(event.conversation_id)
-                }
-            }
-            dependencies.chatSelection.llmSelection = { nil }
-            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
-            dependencies.conversations.updateState = { _, _ in }
         }
 
-        await store.send(ChatConversationFeature.Action.flushBufferedMessages)
+        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
+        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+        store.dependencies.chatWorkflow.submit = { event, _ in
+            submittedConversationIDs.withValue { storage in
+                storage.append(event.conversation_id)
+            }
+        }
+        store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.conversations.updateState = { _, _ in }
+
+        await store.send(.flushBufferedMessages)
         await store.finish()
 
         XCTAssertEqual(submittedConversationIDs.get(), [activeConversation])
@@ -387,8 +387,8 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        await store.send(ChatConversationFeature.Action.requestHistory(shouldFlush: true))
-        await store.send(ChatConversationFeature.Action.requestHistory(shouldFlush: false))
+        await store.send(.requestHistory(shouldFlush: true))
+        await store.send(.requestHistory(shouldFlush: false))
         await store.finish()
     }
 
@@ -415,27 +415,27 @@ final class ChatConversationFeatureTests: XCTestCase {
             )
         ) {
             ChatConversationFeature()
-        } withDependencies: { dependencies in
-            dependencies.messages.importMessages = { dtos in
-                imported.withValue { storage in
-                    storage.append(contentsOf: dtos)
-                }
-            }
-            dependencies.messages.upsert = { _ in }
-            dependencies.conversations.markActivity = { id, date in
-                markedActivity.withValue { storage in
-                    storage.append((id, date))
-                }
-            }
-            dependencies.conversations.updateState = { _, _ in }
-            dependencies.chatWorkflow.submit = { _, _ in }
-            dependencies.chatWorkflow.cancelActive = { _, _ in }
-            dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-            dependencies.chatWorkflow.requiresConnection = { _ in false }
-            dependencies.chatSelection.llmProviderDescriptor = { nil }
-            dependencies.chatSelection.llmSelection = { nil }
-            dependencies.chatSettings.setActiveConversationId = { _ in }
         }
+
+        store.dependencies.messages.importMessages = { dtos in
+            imported.withValue { storage in
+                storage.append(contentsOf: dtos)
+            }
+        }
+        store.dependencies.messages.upsert = { _ in }
+        store.dependencies.conversations.markActivity = { id, date in
+            markedActivity.withValue { storage in
+                storage.append((id, date))
+            }
+        }
+        store.dependencies.conversations.updateState = { _, _ in }
+        store.dependencies.chatWorkflow.submit = { _, _ in }
+        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
+        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chatSelection.llmProviderDescriptor = { nil }
+        store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSettings.setActiveConversationId = { _ in }
 
         let event = ServerBackedLLMMessageCreatedEvent(
             conversationID: conversationID,
@@ -448,7 +448,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             isDeleted: false
         )
 
-        await store.send(ChatConversationFeature.Action.sessionEvent(.messageCreated(event))) { state in
+        await store.send(.sessionEvent(.messageCreated(event))) { state in
             state.bufferedMessages = [:]
             state.mode = .idle
         }
@@ -472,17 +472,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             )
         ) {
             ChatConversationFeature()
-        } withDependencies: { dependencies in
-            dependencies.chatWorkflow.registerTerminalEvent = { event in
-                recordedEvents.withValue { storage in
-                    storage.append(event)
-                }
-            }
-            dependencies.chatWorkflow.requiresConnection = { _ in false }
-            dependencies.chatWorkflow.cancelActive = { _, _ in }
-            dependencies.chatWorkflow.submit = { _, _ in }
-            dependencies.conversations.updateState = { _, _ in }
         }
+
+        store.dependencies.chatWorkflow.registerTerminalEvent = { event in
+            recordedEvents.withValue { storage in
+                storage.append(event)
+            }
+        }
+        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
+        store.dependencies.chatWorkflow.submit = { _, _ in }
+        store.dependencies.conversations.updateState = { _, _ in }
 
         let payload = ServerBackedLLMResponseCancelledEvent(
             conversationID: conversationID,
@@ -556,79 +556,77 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
-        let store = TestStore(
-            initialState: ChatConversationFeature.State(),
-            reducer: ChatConversationFeature()
-        ) { }
-        withDependencies: { dependencies in
-            dependencies.uuid = idGenerator
-            dependencies.date = DateGenerator { fixedDate }
-            dependencies.chatWorkflow = ChatWorkflowClient(
-                submit: { event, descriptor in
-                    submittedEvents.withValue { $0.append(event) }
-                    try await submit(event, descriptor)
-                },
-                cancelActive: { conversationID, descriptor in
-                    await cancel(conversationID, descriptor)
-                },
-                registerTerminalEvent: { event in
-                    recordedTerminalEvents.withValue { $0.append(event) }
-                    await register(event)
-                },
-                requiresConnection: { descriptor in
-                    requiresConnection(descriptor)
-                },
-                reset: {
-                    await reset()
-                }
+        let store = TestStore(initialState: ChatConversationFeature.State()) {
+            ChatConversationFeature()
+        }
+
+        store.dependencies.uuid = idGenerator
+        store.dependencies.date = DateGenerator { fixedDate }
+        store.dependencies.chatWorkflow = ChatWorkflowClient(
+            submit: { event, descriptor in
+                submittedEvents.withValue { $0.append(event) }
+                try await submit(event, descriptor)
+            },
+            cancelActive: { conversationID, descriptor in
+                await cancel(conversationID, descriptor)
+            },
+            registerTerminalEvent: { event in
+                recordedTerminalEvents.withValue { $0.append(event) }
+                await register(event)
+            },
+            requiresConnection: { descriptor in
+                requiresConnection(descriptor)
+            },
+            reset: {
+                await reset()
+            }
+        )
+        store.dependencies.sessionRegistry = registry
+        store.dependencies.llmCapabilityFactory = liveFactory
+        store.dependencies.sessionPolicy = policy
+        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
+        store.dependencies.chatSettings.activeConversationId = { nil }
+        store.dependencies.chatSettings.setActiveConversationId = { id in
+            recordedActiveAssignments.withValue { $0.append(id) }
+        }
+        store.dependencies.conversations.createWithId = { id, _, createdAt, state in
+            createdConversations.withValue { storage in
+                storage.append((id, createdAt, state))
+            }
+            latestStates.withValue { storage in
+                storage[id] = state
+            }
+        }
+        store.dependencies.conversations.updateState = { id, state in
+            updatedStates.withValue { storage in
+                storage.append((id, state))
+            }
+            latestStates.withValue { storage in
+                storage[id] = state
+            }
+        }
+        store.dependencies.conversations.markActivity = { id, date in
+            markedActivity.withValue { storage in
+                storage.append((id, date))
+            }
+        }
+        store.dependencies.conversations.snapshot = { id in
+            let state = latestStates.withValue { storage in
+                storage[id]
+            } ?? .idle
+            return ConversationSnapshot(
+                id: id,
+                title: nil,
+                createdAt: fixedDate,
+                lastActivityAt: fixedDate,
+                state: state
             )
-            dependencies.sessionRegistry = registry
-            dependencies.llmCapabilityFactory = liveFactory
-            dependencies.sessionPolicy = policy
-            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
-            dependencies.chatSelection.llmSelection = { selectionSnapshot }
-            dependencies.chatSettings.activeConversationId = { nil }
-            dependencies.chatSettings.setActiveConversationId = { id in
-                recordedActiveAssignments.withValue { $0.append(id) }
-            }
-            dependencies.conversations.createWithId = { id, _, createdAt, state in
-                createdConversations.withValue { storage in
-                    storage.append((id, createdAt, state))
-                }
-                latestStates.withValue { storage in
-                    storage[id] = state
-                }
-            }
-            dependencies.conversations.updateState = { id, state in
-                updatedStates.withValue { storage in
-                    storage.append((id, state))
-                }
-                latestStates.withValue { storage in
-                    storage[id] = state
-                }
-            }
-            dependencies.conversations.markActivity = { id, date in
-                markedActivity.withValue { storage in
-                    storage.append((id, date))
-                }
-            }
-            dependencies.conversations.snapshot = { id in
-                let state = latestStates.withValue { storage in
-                    storage[id]
-                } ?? .idle
-                return ConversationSnapshot(
-                    id: id,
-                    title: nil,
-                    createdAt: fixedDate,
-                    lastActivityAt: fixedDate,
-                    state: state
-                )
-            }
-            dependencies.messages.upsert = { _ in }
-            dependencies.messages.importMessages = { dtos in
-                importedMessages.withValue { storage in
-                    storage.append(contentsOf: dtos)
-                }
+        }
+        store.dependencies.messages.upsert = { _ in }
+        store.dependencies.messages.importMessages = { dtos in
+            importedMessages.withValue { storage in
+                storage.append(contentsOf: dtos)
             }
         }
 
@@ -803,78 +801,77 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
-        let store = TestStore(
-            initialState: ChatConversationFeature.State(),
-            reducer: ChatConversationFeature()
-        ) { } withDependencies: { dependencies in
-            dependencies.uuid = idGenerator
-            dependencies.date = DateGenerator { fixedDate }
-            dependencies.chatWorkflow = ChatWorkflowClient(
-                submit: { event, descriptor in
-                    submittedEvents.withValue { $0.append(event) }
-                    try await submit(event, descriptor)
-                },
-                cancelActive: { conversationID, descriptor in
-                    await cancel(conversationID, descriptor)
-                },
-                registerTerminalEvent: { event in
-                    recordedTerminalEvents.withValue { $0.append(event) }
-                    await register(event)
-                },
-                requiresConnection: { descriptor in
-                    requiresConnection(descriptor)
-                },
-                reset: {
-                    await reset()
-                }
+        let store = TestStore(initialState: ChatConversationFeature.State()) {
+            ChatConversationFeature()
+        }
+
+        store.dependencies.uuid = idGenerator
+        store.dependencies.date = DateGenerator { fixedDate }
+        store.dependencies.chatWorkflow = ChatWorkflowClient(
+            submit: { event, descriptor in
+                submittedEvents.withValue { $0.append(event) }
+                try await submit(event, descriptor)
+            },
+            cancelActive: { conversationID, descriptor in
+                await cancel(conversationID, descriptor)
+            },
+            registerTerminalEvent: { event in
+                recordedTerminalEvents.withValue { $0.append(event) }
+                await register(event)
+            },
+            requiresConnection: { descriptor in
+                requiresConnection(descriptor)
+            },
+            reset: {
+                await reset()
+            }
+        )
+        store.dependencies.sessionRegistry = registry
+        store.dependencies.llmCapabilityFactory = capabilityFactory
+        store.dependencies.sessionPolicy = policy
+        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
+        store.dependencies.chatSettings.activeConversationId = { nil }
+        store.dependencies.chatSettings.setActiveConversationId = { id in
+            recordedActiveAssignments.withValue { $0.append(id) }
+        }
+        store.dependencies.conversations.createWithId = { id, _, createdAt, state in
+            createdConversations.withValue { storage in
+                storage.append((id, createdAt, state))
+            }
+            latestStates.withValue { storage in
+                storage[id] = state
+            }
+        }
+        store.dependencies.conversations.updateState = { id, state in
+            updatedStates.withValue { storage in
+                storage.append((id, state))
+            }
+            latestStates.withValue { storage in
+                storage[id] = state
+            }
+        }
+        store.dependencies.conversations.markActivity = { id, date in
+            markedActivity.withValue { storage in
+                storage.append((id, date))
+            }
+        }
+        store.dependencies.conversations.snapshot = { id in
+            let state = latestStates.withValue { storage in
+                storage[id]
+            } ?? .idle
+            return ConversationSnapshot(
+                id: id,
+                title: nil,
+                createdAt: fixedDate,
+                lastActivityAt: fixedDate,
+                state: state
             )
-            dependencies.sessionRegistry = registry
-            dependencies.llmCapabilityFactory = capabilityFactory
-            dependencies.sessionPolicy = policy
-            dependencies.chatSelection.llmProviderDescriptor = { descriptor }
-            dependencies.chatSelection.llmSelection = { selectionSnapshot }
-            dependencies.chatSettings.activeConversationId = { nil }
-            dependencies.chatSettings.setActiveConversationId = { id in
-                recordedActiveAssignments.withValue { $0.append(id) }
-            }
-            dependencies.conversations.createWithId = { id, _, createdAt, state in
-                createdConversations.withValue { storage in
-                    storage.append((id, createdAt, state))
-                }
-                latestStates.withValue { storage in
-                    storage[id] = state
-                }
-            }
-            dependencies.conversations.updateState = { id, state in
-                updatedStates.withValue { storage in
-                    storage.append((id, state))
-                }
-                latestStates.withValue { storage in
-                    storage[id] = state
-                }
-            }
-            dependencies.conversations.markActivity = { id, date in
-                markedActivity.withValue { storage in
-                    storage.append((id, date))
-                }
-            }
-            dependencies.conversations.snapshot = { id in
-                let state = latestStates.withValue { storage in
-                    storage[id]
-                } ?? .idle
-                return ConversationSnapshot(
-                    id: id,
-                    title: nil,
-                    createdAt: fixedDate,
-                    lastActivityAt: fixedDate,
-                    state: state
-                )
-            }
-            dependencies.messages.upsert = { _ in }
-            dependencies.messages.importMessages = { dtos in
-                importedMessages.withValue { storage in
-                    storage.append(contentsOf: dtos)
-                }
+        }
+        store.dependencies.messages.upsert = { _ in }
+        store.dependencies.messages.importMessages = { dtos in
+            importedMessages.withValue { storage in
+                storage.append(contentsOf: dtos)
             }
         }
 
