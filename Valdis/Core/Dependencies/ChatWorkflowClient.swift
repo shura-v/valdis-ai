@@ -477,7 +477,7 @@ private extension ChatWorkflowCoordinator {
 }
 
 private extension ChatWorkflowCoordinator {
-    func metadata(
+    nonisolated func metadata(
         conversationID: UUID? = nil,
         descriptor: ProviderDescriptor? = nil,
         responseID: UUID? = nil,
