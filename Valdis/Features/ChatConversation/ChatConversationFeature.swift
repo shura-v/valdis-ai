@@ -62,8 +62,21 @@ struct ChatConversationFeature {
         case flushBufferedMessages
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
-        case _startSession(conversationId: UUID, descriptor: ProviderDescriptor)
+        case _startSession(
+            conversationId: UUID,
+            descriptor: ProviderDescriptor,
+            startup: SessionStartup?
+        )
         case _conversationCreationFailed(UUID, String)
+    }
+
+    struct SessionStartup: Equatable, Sendable {
+        struct Recovery: Equatable, Sendable {
+            var conversationId: UUID
+        }
+
+        var queueOperations: [ConversationOp]
+        var recovery: Recovery?
     }
 
     @Dependency(\.conversations) var conversations
@@ -168,10 +181,7 @@ struct ChatConversationFeature {
                         chatSettings,
                         conversations,
                         messages,
-                        chatSelection,
-                        sessionRegistry,
-                        llmCapabilityFactory,
-                        sessionPolicy
+                        chatSelection
                     ] send in
                         if let createdConversationID {
                             await chatSettings.setActiveConversationId(createdConversationID)
@@ -193,39 +203,16 @@ struct ChatConversationFeature {
                             }
 
                             if let descriptor = await chatSelection.llmProviderDescriptor() {
-                                let acquisition: (session: LlmSession, key: SessionKey)
-                                do {
-                                    acquisition = try await acquireSession(
-                                        registry: sessionRegistry,
-                                        factory: llmCapabilityFactory,
-                                        policy: sessionPolicy,
-                                        descriptor: descriptor
-                                    )
-                                } catch {
-                                    await send(
-                                        ._conversationCreationFailed(
-                                            createdConversationID,
-                                            String(describing: error)
-                                        )
-                                    )
-                                    return
-                                }
-
-                                let session = acquisition.session
-                                let key = acquisition.key
-                                defer {
-                                    Task { await sessionRegistry.release(key: key) }
-                                }
-
+                                let startup = SessionStartup(
+                                    queueOperations: [.create(id: createdConversationID, title: nil)],
+                                    recovery: .init(conversationId: createdConversationID)
+                                )
                                 await send(
                                     ._startSession(
                                         conversationId: createdConversationID,
-                                        descriptor: descriptor
+                                        descriptor: descriptor,
+                                        startup: startup
                                     )
-                                )
-
-                                await session.enqueueConversationOperation(
-                                    .create(id: createdConversationID, title: nil)
                                 )
                             } else {
                                 let payload = ServerBackedErrorEvent(
@@ -299,12 +286,13 @@ struct ChatConversationFeature {
             case let .sessionEvent(event):
                 return handleSessionEvent(event, state: &state)
 
-            case let ._startSession(conversationId, descriptor):
+            case let ._startSession(conversationId, descriptor, startup):
                 guard state.activeConversationId == conversationId else { return .none }
                 state.activeDescriptor = descriptor
                 return sessionSubscriptionEffect(
                     conversationId: conversationId,
-                    descriptor: descriptor
+                    descriptor: descriptor,
+                    startup: startup
                 )
 
             case let ._conversationCreationFailed(conversationId, message):
@@ -337,7 +325,8 @@ struct ChatConversationFeature {
                 await send(
                     ._startSession(
                         conversationId: conversationId,
-                        descriptor: descriptor
+                        descriptor: descriptor,
+                        startup: nil
                     )
                 )
             } else {
@@ -349,10 +338,12 @@ struct ChatConversationFeature {
     }
 
     private func sessionSubscriptionEffect(
-        conversationId: UUID,
-        descriptor: ProviderDescriptor
+        conversationId _: UUID,
+        descriptor: ProviderDescriptor,
+        startup: SessionStartup?
     ) -> Effect<Action> {
-        _ = conversationId
+        let startupOperations = startup?.queueOperations ?? []
+        let recovery = startup?.recovery
         return .run { [
             sessionRegistry,
             llmCapabilityFactory,
@@ -365,6 +356,11 @@ struct ChatConversationFeature {
                     policy: sessionPolicy,
                     descriptor: descriptor
                 ) { session in
+                    if startupOperations.isEmpty == false {
+                        for operation in startupOperations {
+                            await session.enqueueConversationOperation(operation)
+                        }
+                    }
                     let events = await session.events()
                     for await event in events {
                         await send(.sessionEvent(event))
@@ -372,8 +368,17 @@ struct ChatConversationFeature {
                 }
             } catch is CancellationError {
             } catch {
-                let payload = ServerBackedErrorEvent(message: String(describing: error))
-                await send(.sessionEvent(.error(payload)))
+                if let recovery {
+                    await send(
+                        ._conversationCreationFailed(
+                            recovery.conversationId,
+                            String(describing: error)
+                        )
+                    )
+                } else {
+                    let payload = ServerBackedErrorEvent(message: String(describing: error))
+                    await send(.sessionEvent(.error(payload)))
+                }
             }
         }
         .cancellable(id: CancelID.sessionStream, cancelInFlight: true)
