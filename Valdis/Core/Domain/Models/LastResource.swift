@@ -21,14 +21,14 @@ import Foundation
 /// - активная конфигурация живёт в RoleSelection; LastResource — только подсказка (draft)
 
 @Model final class LastResource {
-    var id: UUID = UUIDGenerator.null
-    var instanceId: UUID = UUIDGenerator.null     // ProviderInstance.id
+    var id: UUID = IdGenerator.null
+    var instanceId: UUID = IdGenerator.null     // ProviderInstance.id
     var resourceID: String = ""       // канонический id (напр. whisper-large-v3_turbo_954MB)
     var paramsJSON: Data = Data.init()
     var updatedAt: Date = Date.init()
-    
+
     init() {}
-    
+
     // MARK: - Factory (no existential types)
     static private func make(
         instanceId: UUID,
@@ -56,7 +56,7 @@ import Foundation
         self.paramsJSON = data
         self.touch()
     }
-    
+
     func clearParams() {
         self.paramsJSON = .init()
         self.touch()
@@ -69,13 +69,13 @@ import Foundation
             setParamsJSON(data)
         }
     }
-    
+
     /// Decode params JSON into requested type
     func decodeParams<T: Decodable>(_ type: T.Type) -> T? {
         let dec = JSONDecoder()
         return try? dec.decode(T.self, from: self.paramsJSON)
     }
-    
+
     /// Update the modification timestamp
     func touch() { self.updatedAt = .now }
 }

@@ -140,7 +140,7 @@ struct ValdisApp: App {
                 messageRepo: storage.messages,
                 inferenceStore: inferenceStore,
                 graphRunner: graphRunner,
-                uuidGenerator: .live,
+                idGenerator: .live,
                 dateProvider: .live,
                 eventEmitter: eventEmitter
             )

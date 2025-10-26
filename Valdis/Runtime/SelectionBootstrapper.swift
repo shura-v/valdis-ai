@@ -161,7 +161,7 @@ actor SelectionBootstrapper {
 
         await storage.roleSelection.apply(
             capability: .history,
-            instanceId: UUIDGenerator.null,
+            instanceId: IdGenerator.null,
             resourceID: desiredMode.rawValue,
             params: HistorySelectionParams(mode: desiredMode),
             clearParams: false

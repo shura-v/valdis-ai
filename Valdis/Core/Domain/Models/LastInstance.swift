@@ -22,16 +22,16 @@ import Foundation
 /// - touch() — обновляет updatedAt
 
 @Model final class LastInstance {
-    var id: UUID = UUIDGenerator.null
+    var id: UUID = IdGenerator.null
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
-    var lastInstanceId: UUID = UUIDGenerator.null                      // ProviderInstance.id
+    var lastInstanceId: UUID = IdGenerator.null                      // ProviderInstance.id
     var updatedAt: Date = Date.init()
 
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .ollama } set { providerKindRaw = newValue.rawValue } }
 
-    
+
     init() {}
 
     // MARK: - Helpers

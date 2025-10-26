@@ -13,7 +13,7 @@ final class ChatWorkflowClientTests: XCTestCase {
             UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
             UUID(uuidString: "00000000-0000-0000-0000-0000000000CC")!
         ])
-        let generator = UUIDGenerator {
+        let generator = IdGenerator {
             uuidSequence.withValue { storage in
                 guard storage.isEmpty == false else { return UUID() }
                 return storage.removeFirst()

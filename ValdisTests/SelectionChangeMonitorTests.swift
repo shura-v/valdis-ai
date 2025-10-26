@@ -45,7 +45,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
         let initialHistory = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: UUIDGenerator.null,
+            instanceId: IdGenerator.null,
             resourceID: HistorySelectionMode.local.rawValue,
             params: HistorySelectionParams(mode: .local),
             updatedAt: .now
@@ -54,7 +54,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.update(llm: nil, history: initialHistory)
 
         let updatedHistory = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: UUIDGenerator.null,
+            instanceId: IdGenerator.null,
             resourceID: HistorySelectionMode.serverBacked.rawValue,
             params: HistorySelectionParams(mode: .serverBacked),
             updatedAt: .now
@@ -75,7 +75,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
         let history = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: UUIDGenerator.null,
+            instanceId: IdGenerator.null,
             resourceID: HistorySelectionMode.serverBacked.rawValue,
             params: HistorySelectionParams(mode: .serverBacked),
             updatedAt: .now
@@ -102,7 +102,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
         let history = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: UUIDGenerator.null,
+            instanceId: IdGenerator.null,
             resourceID: HistorySelectionMode.local.rawValue,
             params: HistorySelectionParams(mode: .local),
             updatedAt: .now
@@ -124,7 +124,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
         let history = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: UUIDGenerator.null,
+            instanceId: IdGenerator.null,
             resourceID: HistorySelectionMode.local.rawValue,
             params: HistorySelectionParams(mode: .local),
             updatedAt: .now
