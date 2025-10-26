@@ -162,13 +162,18 @@ final class ChatConversationFeatureTests: XCTestCase {
             providerID: descriptor.id,
             descriptor: descriptor
         )
+        let sessionCreationCount = LockedValue<Int>(0)
+
         let operations = try await registry.withSession(
             key: key,
             create: {
-                let capability = try await LlmCapabilityFactory { _ in capability }.make(descriptor)
+                sessionCreationCount.withValue { count in
+                    count += 1
+                }
+                let fallbackCapability = TestLlmCapability()
                 return LlmSession(
                     descriptor: descriptor,
-                    capability: capability,
+                    capability: fallbackCapability,
                     policy: SessionPolicy(eventBufferLimit: 8)
                 )
             },
@@ -180,6 +185,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
 
         XCTAssertEqual(operations, [.create(id: conversationID, title: nil)])
+        XCTAssertEqual(sessionCreationCount.get(), 0)
         XCTAssertEqual(activeConversationAssignments.get(), [conversationID])
         XCTAssertEqual(createdConversations.get().count, 1)
         XCTAssertEqual(createdConversations.get().first?.0, conversationID)
