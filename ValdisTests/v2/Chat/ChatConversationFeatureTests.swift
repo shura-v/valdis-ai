@@ -122,14 +122,15 @@ final class ChatConversationFeatureTests: XCTestCase {
             }
             dependencies.chatWorkflow.requiresConnection = { false }
             dependencies.uuid = UUIDGenerator(generate: { uuidIterator.next() ?? UUID() })
-            dependencies.date = DateGenerator { fixedDate }
+            let dateGenerator = DateGenerator { fixedDate }
+            dependencies.date = dateGenerator
         }
 
         await store.send(ChatConversationFeature.Action.sendText(" Hello ")) { state in
             state.activeConversationId = conversationID
             state.activeDescriptor = nil
             state.isSessionConnected = false
-            state.mode = ChatConversationFeature.State.Mode.loading
+            state.mode = .loading
             state.hasRequestedPrimarySync = false
             state.bufferedMessages = [
                 messageID: .init(
