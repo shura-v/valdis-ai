@@ -193,23 +193,14 @@ struct ChatConversationFeature {
                             }
 
                             if let descriptor = await chatSelection.llmProviderDescriptor() {
-                                await send(
-                                    ._startSession(
-                                        conversationId: createdConversationID,
-                                        descriptor: descriptor
-                                    )
-                                )
+                                let acquisition: (session: LlmSession, key: SessionKey)
                                 do {
-                                    try await withSession(
+                                    acquisition = try await acquireSession(
                                         registry: sessionRegistry,
                                         factory: llmCapabilityFactory,
                                         policy: sessionPolicy,
                                         descriptor: descriptor
-                                    ) { session in
-                                        await session.enqueueConversationOperation(
-                                            .create(id: createdConversationID, title: nil)
-                                        )
-                                    }
+                                    )
                                 } catch {
                                     await send(
                                         ._conversationCreationFailed(
@@ -219,6 +210,23 @@ struct ChatConversationFeature {
                                     )
                                     return
                                 }
+
+                                let session = acquisition.session
+                                let key = acquisition.key
+                                defer {
+                                    Task { await sessionRegistry.release(key: key) }
+                                }
+
+                                await send(
+                                    ._startSession(
+                                        conversationId: createdConversationID,
+                                        descriptor: descriptor
+                                    )
+                                )
+
+                                await session.enqueueConversationOperation(
+                                    .create(id: createdConversationID, title: nil)
+                                )
                             } else {
                                 let payload = ServerBackedErrorEvent(
                                     message: "Missing provider descriptor"
@@ -556,20 +564,19 @@ private func updateConversationState(
     } catch {}
 }
 
-private func withSession<R: Sendable>(
+private func acquireSession(
     registry: SessionRegistry,
     factory: LlmCapabilityFactory,
     policy: SessionPolicy,
-    descriptor: ProviderDescriptor,
-    body: @escaping @Sendable (LlmSession) async throws -> R
-) async throws -> R {
+    descriptor: ProviderDescriptor
+) async throws -> (session: LlmSession, key: SessionKey) {
     let key = SessionKey(
         capability: .llm,
         providerID: descriptor.id,
         descriptor: descriptor
     )
 
-    return try await registry.withSession(
+    let session = try await registry.acquire(
         key: key,
         create: {
             let capability = try await factory.make(descriptor)
@@ -581,7 +588,27 @@ private func withSession<R: Sendable>(
         },
         onTeardown: { session in
             await session.teardown()
-        },
-        body
+        }
     )
+
+    return (session, key)
+}
+
+private func withSession<R: Sendable>(
+    registry: SessionRegistry,
+    factory: LlmCapabilityFactory,
+    policy: SessionPolicy,
+    descriptor: ProviderDescriptor,
+    body: @escaping @Sendable (LlmSession) async throws -> R
+) async throws -> R {
+    let acquisition = try await acquireSession(
+        registry: registry,
+        factory: factory,
+        policy: policy,
+        descriptor: descriptor
+    )
+    defer {
+        Task { await registry.release(key: acquisition.key) }
+    }
+    return try await body(acquisition.session)
 }
