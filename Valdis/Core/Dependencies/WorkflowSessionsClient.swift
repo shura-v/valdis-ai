@@ -1,10 +1,3 @@
-//
-//  WorkflowSessionsClient.swift
-//  Valdis
-//
-//  Created by ChatGPT on 2025-10-30.
-//
-
 import ComposableArchitecture
 import Foundation
 import XCTestDynamicOverlay
@@ -40,12 +33,27 @@ struct WorkflowTTSSession: Sendable {
 
 struct WorkflowSTTSession: Sendable {
     var loadModelSupport: @Sendable () async throws -> STTModelSupport
-    var download: @Sendable (_ modelId: String, _ useBackgroundSession: Bool, _ onProgress: @escaping @Sendable (Double) -> Void) async throws -> URL
+    var download: @Sendable (
+        _ modelId: String,
+        _ useBackgroundSession: Bool,
+        _ onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL
 }
 
 extension WorkflowSessionsClient {
-    static func live(sessionFactory: SessionFactory) -> Self {
-        let resolver = WorkflowSessionResolver(sessionFactory: sessionFactory)
+    static func live(
+        llmFactory: LlmCapabilityFactory,
+        sttFactory: SttCapabilityFactory,
+        ttsFactory: TtsCapabilityFactory,
+        policy: SessionPolicy
+    ) -> Self {
+        let resolver = WorkflowSessionResolver(
+            llmFactory: llmFactory,
+            sttFactory: sttFactory,
+            ttsFactory: ttsFactory,
+            policy: policy
+        )
+
         return Self(
             resolveLLM: { request in
                 try await resolver.resolveLLM(request)
@@ -88,129 +96,366 @@ extension WorkflowSessionsClient {
 private struct WorkflowSessionsUnimplementedError: Error, Sendable {}
 
 private actor WorkflowSessionResolver {
-    private let sessionFactory: SessionFactory
+    private let llmFactory: LlmCapabilityFactory
+    private let sttFactory: SttCapabilityFactory
+    private let ttsFactory: TtsCapabilityFactory
+    private let policy: SessionPolicy
 
-    init(sessionFactory: SessionFactory) {
-        self.sessionFactory = sessionFactory
+    init(
+        llmFactory: LlmCapabilityFactory,
+        sttFactory: SttCapabilityFactory,
+        ttsFactory: TtsCapabilityFactory,
+        policy: SessionPolicy
+    ) {
+        self.llmFactory = llmFactory
+        self.sttFactory = sttFactory
+        self.ttsFactory = ttsFactory
+        self.policy = policy
     }
 
     func resolveLLM(_ request: WorkflowLLMSessionRequest) async throws -> WorkflowLLMSession {
-        let session = try await resolveLLMSession(
-            descriptor: request.descriptor,
+        let descriptor = normalizedLLMDescriptor(
+            request.descriptor,
             secretOverride: request.secretOverride
         )
 
         return WorkflowLLMSession(
-            listModels: {
-                try await session.listModels()
+            listModels: { [self, descriptor] in
+                try await self.listModels(descriptor: descriptor)
             },
-            probeConnection: {
-                try await session.probeConnection()
+            probeConnection: { [self, descriptor] in
+                try await self.probeConnection(descriptor: descriptor)
             }
         )
     }
 
     func resolveTTS(_ request: WorkflowTTSSessionRequest) async throws -> WorkflowTTSSession {
-        guard let session = await sessionFactory.get(
-            TTSProvider.self,
-            descriptor: request.descriptor
-        ) else {
-            throw SessionFactoryError.providerUnavailable("Unable to resolve TTS provider")
-        }
+        let descriptor = request.descriptor
 
         return WorkflowTTSSession(
-            listVoices: {
-                try await session.listVoices()
+            listVoices: { [self, descriptor] in
+                try await self.listVoices(descriptor: descriptor)
             }
         )
     }
 
     func resolveSTT(_ request: WorkflowSTTSessionRequest) async throws -> WorkflowSTTSession {
-        guard let session = await sessionFactory.get(
-            STTProvider.self,
-            descriptor: request.descriptor
-        ) else {
-            throw SessionFactoryError.providerUnavailable("Unable to resolve STT provider")
-        }
+        let descriptor = request.descriptor
 
         return WorkflowSTTSession(
-            loadModelSupport: {
-                await session.loadModelSupport()
+            loadModelSupport: { [self, descriptor] in
+                try await self.loadModelSupport(descriptor: descriptor)
             },
-            download: { modelId, useBackgroundSession, onProgress in
-                try await session.download(
-                    variant: modelId,
+            download: { [self, descriptor] modelId, useBackgroundSession, onProgress in
+                try await self.downloadModel(
+                    descriptor: descriptor,
+                    modelId: modelId,
                     useBackgroundSession: useBackgroundSession,
-                    onProgress: { fraction in
-                        onProgress(fraction)
-                    }
+                    onProgress: onProgress
                 )
             }
         )
     }
+}
 
-    private func resolveLLMSession(
-        descriptor: ProviderDescriptor,
+private extension WorkflowSessionResolver {
+    func normalizedLLMDescriptor(
+        _ descriptor: ProviderDescriptor,
         secretOverride: String?
-    ) async throws -> ProviderSession<any LLMProvider> {
-        if let override = secretOverride {
-            if override.isEmpty {
-                return try await resolveLLMSessionWithoutCredentials(descriptor: descriptor)
-            }
+    ) -> ProviderDescriptor {
+        var resolved = descriptor
 
-            var overrideDescriptor = descriptor
-            overrideDescriptor.keychainRef = ""
-            overrideDescriptor.credentials = override
-            overrideDescriptor.authKind = .bearer
-
-            guard let session = await sessionFactory.get(
-                LLMProvider.self,
-                descriptor: overrideDescriptor
-            ) else {
-                throw SessionFactoryError.providerUnavailable(
-                    "Unable to resolve provider with inline credentials"
-                )
+        if let secretOverride {
+            if secretOverride.isEmpty {
+                resolved.keychainRef = ""
+                resolved.credentials = nil
+                resolved.authKind = .none
+            } else {
+                resolved.keychainRef = ""
+                resolved.credentials = secretOverride
+                resolved.authKind = .bearer
             }
-            return session
+            return resolved
         }
 
         if descriptor.keychainRef.isEmpty == false {
             var keychainDescriptor = descriptor
             keychainDescriptor.credentials = nil
-
-            guard let session = await sessionFactory.get(
-                LLMProvider.self,
-                descriptor: keychainDescriptor
-            ) else {
-                throw SessionFactoryError.providerUnavailable(
-                    "Unable to resolve provider for keychain reference \(descriptor.keychainRef)"
-                )
-            }
-            return session
+            return keychainDescriptor
         }
 
-        return try await resolveLLMSessionWithoutCredentials(descriptor: descriptor)
+        var fallback = descriptor
+        fallback.keychainRef = ""
+        if let credentials = fallback.credentials, credentials.isEmpty == false {
+            fallback.authKind = .bearer
+        } else {
+            fallback.credentials = nil
+            fallback.authKind = .none
+        }
+        return fallback
     }
 
-    private func resolveLLMSessionWithoutCredentials(
-        descriptor: ProviderDescriptor
-    ) async throws -> ProviderSession<any LLMProvider> {
-        var fallbackDescriptor = descriptor
-        fallbackDescriptor.keychainRef = ""
-        fallbackDescriptor.credentials = descriptor.credentials ?? ""
-        if fallbackDescriptor.credentials?.isEmpty == false {
-            fallbackDescriptor.authKind = .bearer
+    func listModels(descriptor: ProviderDescriptor) async throws -> [String] {
+        try await withLlmSession(descriptor: descriptor) { session in
+            let requestID = UUID()
+            let stream = session.events()
+            let waiter = Task<[String], Error> {
+                try await waitForModelList(
+                    stream: stream,
+                    requestID: requestID
+                )
+            }
+
+            do {
+                try await session.listModels(LlmModelListRequest(requestID: requestID))
+                let models = try await waiter.value
+                return models
+            } catch {
+                waiter.cancel()
+                throw error
+            }
+        }
+    }
+
+    func probeConnection(descriptor: ProviderDescriptor) async throws {
+        _ = try await listModels(descriptor: descriptor)
+    }
+
+    func listVoices(descriptor: ProviderDescriptor) async throws -> [TTSVoice] {
+        try await withTtsSession(descriptor: descriptor) { session in
+            let requestID = UUID()
+            let stream = session.events()
+            let waiter = Task<[TTSVoice], Error> {
+                try await waitForVoiceList(
+                    stream: stream,
+                    requestID: requestID
+                )
+            }
+
+            do {
+                try await session.listModels(TtsModelListRequest(requestID: requestID))
+                let voices = try await waiter.value
+                return voices
+            } catch {
+                waiter.cancel()
+                throw error
+            }
+        }
+    }
+
+    func loadModelSupport(descriptor: ProviderDescriptor) async throws -> STTModelSupport {
+        try await withSttSession(descriptor: descriptor) { session in
+            let requestID = UUID()
+            let stream = session.events()
+            let waiter = Task<STTModelSupport, Error> {
+                try await waitForModelSupport(
+                    stream: stream,
+                    requestID: requestID
+                )
+            }
+
+            do {
+                try await session.listModels(SttModelListRequest(requestID: requestID))
+                let support = try await waiter.value
+                return support
+            } catch {
+                waiter.cancel()
+                throw error
+            }
+        }
+    }
+
+    func downloadModel(
+        descriptor: ProviderDescriptor,
+        modelId: String,
+        useBackgroundSession: Bool,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        try Task.checkCancellation()
+
+        let capability = try await sttFactory.make(descriptor)
+        guard let provisioning = capability.modelProvisioning else {
+            throw ProviderError.capabilityUnavailable("STT capability does not support provisioning")
         }
 
-        guard let session = await sessionFactory.get(
-            LLMProvider.self,
-            descriptor: fallbackDescriptor
-        ) else {
-            throw SessionFactoryError.providerUnavailable(
-                "Unable to resolve provider without credentials"
-            )
+        var metadata: [String: JSONValue] = [:]
+        metadata["useBackgroundSession"] = .bool(useBackgroundSession)
+        let request = ModelProvisioningRequest(
+            modelID: modelId,
+            metadata: metadata
+        )
+
+        let router = ModelProvisioningRouter(capability: provisioning)
+        let stream = try router.route(
+            request,
+            storageKind: descriptor.storageKind,
+            connectionType: descriptor.connectionType
+        )
+
+        return try await consumeProvisioningStream(
+            stream,
+            onProgress: onProgress
+        )
+    }
+
+    func withLlmSession<R>(
+        descriptor: ProviderDescriptor,
+        _ body: @escaping @Sendable (LlmSession) async throws -> R
+    ) async throws -> R {
+        let capability = try await llmFactory.make(descriptor)
+        let session = LlmSession(
+            descriptor: descriptor,
+            capability: capability,
+            policy: policy
+        )
+
+        defer {
+            Task<Void, Never> {
+                await session.teardown()
+            }
         }
-        return session
+
+        return try await body(session)
+    }
+
+    func withSttSession<R>(
+        descriptor: ProviderDescriptor,
+        _ body: @escaping @Sendable (SttSession) async throws -> R
+    ) async throws -> R {
+        let capability = try await sttFactory.make(descriptor)
+        let session = SttSession(
+            descriptor: descriptor,
+            capability: capability,
+            policy: policy
+        )
+
+        defer {
+            Task<Void, Never> {
+                await session.teardown()
+            }
+        }
+
+        return try await body(session)
+    }
+
+    func withTtsSession<R>(
+        descriptor: ProviderDescriptor,
+        _ body: @escaping @Sendable (TtsSession) async throws -> R
+    ) async throws -> R {
+        let capability = try await ttsFactory.make(descriptor)
+        let session = TtsSession(
+            descriptor: descriptor,
+            capability: capability,
+            policy: policy
+        )
+
+        defer {
+            Task<Void, Never> {
+                await session.teardown()
+            }
+        }
+
+        return try await body(session)
+    }
+
+    func waitForModelList(
+        stream: AsyncStream<LlmSessionEvent>,
+        requestID: UUID
+    ) async throws -> [String] {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case let .providerModelListResponse(response):
+                guard response.requestID == requestID.uuidString else { continue }
+                return response.models.map(\.id)
+            case let .error(error):
+                throw ProviderError.operationFailed(error.message)
+            case let .disconnected(disconnection):
+                if disconnection.willRetry { continue }
+                let reason = disconnection.reason ?? "Provider disconnected"
+                throw ProviderError.operationFailed(reason)
+            default:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("Model list response missing")
+    }
+
+    func waitForVoiceList(
+        stream: AsyncStream<TtsSessionEvent>,
+        requestID: UUID
+    ) async throws -> [TTSVoice] {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case let .voiceListResponse(response):
+                guard response.requestID == requestID.uuidString else { continue }
+                return response.voices
+            case let .error(error):
+                throw ProviderError.operationFailed(error.message)
+            case let .disconnected(disconnection):
+                if disconnection.willRetry { continue }
+                let reason = disconnection.reason ?? "TTS capability disconnected"
+                throw ProviderError.operationFailed(reason)
+            default:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("Voice list response missing")
+    }
+
+    func waitForModelSupport(
+        stream: AsyncStream<SttSessionEvent>,
+        requestID: UUID
+    ) async throws -> STTModelSupport {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case let .modelSupportResponse(response):
+                guard response.requestID == requestID.uuidString else { continue }
+                return response.support
+            case let .error(error):
+                throw ProviderError.operationFailed(error.message)
+            case let .disconnected(disconnection):
+                if disconnection.willRetry { continue }
+                let reason = disconnection.reason ?? "STT capability disconnected"
+                throw ProviderError.operationFailed(reason)
+            case .connected:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("STT model support response missing")
+    }
+
+    func consumeProvisioningStream(
+        _ stream: AsyncStream<ProvisionEvent>,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case .started:
+                continue
+            case let .progress(progress):
+                if let fraction = progress.fractionCompleted {
+                    onProgress(fraction)
+                }
+            case let .completed(model):
+                guard let location = model.location else {
+                    throw ProviderError.operationFailed("Provisioning completed without location")
+                }
+                return location
+            case let .failed(error):
+                throw error
+            case .cancelled:
+                throw CancellationError()
+            }
+        }
+        throw ProviderError.operationFailed("Provisioning finished without completion")
     }
 }
 

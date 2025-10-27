@@ -8,6 +8,14 @@
 import ComposableArchitecture
 import Foundation
 
+private enum ServerBackedSetupError: LocalizedError, Sendable {
+    case missingEndpoint
+
+    var errorDescription: String? {
+        "Missing server endpoint configuration"
+    }
+}
+
 @Reducer
 struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
@@ -252,7 +260,7 @@ struct ServerBackedSetupFeature {
 
                 do {
                     guard let endpoint = ServerBackedEndpoint(rawValue: intent.baseURL) else {
-                        throw ServerBackedProvider.Error.missingEndpoint
+                        throw ServerBackedSetupError.missingEndpoint
                     }
 
                     _ = await workflowStorage.providerInstances.edit(
@@ -267,7 +275,7 @@ struct ServerBackedSetupFeature {
                     )
 
                     guard let snapshot = await workflowStorage.providerInstances.snapshot(intent.instanceId) else {
-                        throw ServerBackedProvider.Error.missingEndpoint
+                        throw ServerBackedSetupError.missingEndpoint
                     }
 
                     let descriptor = ProviderDescriptor(

@@ -44,14 +44,19 @@
 - Очистить DI-контейнеры, bootstrap и документацию от ссылок на провайдерский слой v1.
 - Зафиксировать в тестах отсутствие зависимостей от `LLMProvider`, включая проверку
   компоновки (`Package.swift`) и целей Xcode.
+- `WorkflowSessionsClient` пересобран поверх `LlmCapabilityFactory`/`SttCapabilityFactory`/`TtsCapabilityFactory`:
+  он создаёт временные `LlmSession`/`SttSession`/`TtsSession` акторы, дожидается событий
+  (`providerModelListResponse`, `SttSessionEvent.modelSupportResponse`, `TtsSessionEvent.voiceListResponse`)
+  и завершает их без обращения к переходному `SessionFactory`. Real-time маршруты тоже
+  используют клиента вместо старых провайдеров.【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L1-L250】【F:Valdis/Core/Infrastructure/Networking/Realtime/RealtimeRoutes.swift†L1-L220】
 
 ## Контрольный список приёмки
-- [ ] Ни одна ветка `LlmCapabilityFactory` не возвращает переходный мост.
-- [ ] `SessionRegistry` обслуживает только нативные капакабилити.
-- [ ] Интеграционные тесты `ChatWorkflow`/`Root` проходят без `LLMProvider`.
-- [ ] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter`, `LLMProvider`,
+- [x] Ни одна ветка `LlmCapabilityFactory` не возвращает переходный мост.
+- [x] `SessionRegistry` обслуживает только нативные капакабилити.
+- [x] Интеграционные тесты `ChatWorkflow`/`Root` проходят без `LLMProvider`.
+- [x] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter`, `LLMProvider`,
       `SttProvider` и `TtsProvider`.
-- [ ] Документация обновлена: `docs/inference.md` и roadmap указывают на завершённую миграцию.
+- [x] Документация обновлена: `docs/inference.md` и roadmap указывают на завершённую миграцию.
 
 
 ## Documentation

@@ -30,7 +30,7 @@
 
 #### 1.3 SetupHealthCheck
 - Переписать `SetupHealthWorkflowRunner` на `ModelProvisioningRouter` и новые selection клиенты, обеспечив, что health check читает те же снапшоты, что и основное приложение.
-- В тестах зафиксировать последовательность `ProvisionEvent` и корректную синхронизацию с bootstrapper'ом без обращения к `SessionFactory` из слоя v1.
+- В тестах зафиксировать последовательность `ProvisionEvent` и корректную синхронизацию с bootstrapper'ом, используя `WorkflowSessionsClient` и не поднимая переходные провайдеры v1.
 
 - Чекпойнт: Selection повторно используется в Settings без форков логики; выбор модели и прогрессы в онбординге/настройках/health check опираются только на `v2` клиентов. История синхронизируется позже (Root/List), поэтому Selection не читает и не пишет курсоры.
 

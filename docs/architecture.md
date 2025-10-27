@@ -53,15 +53,16 @@ This keeps the intent/response contract identical to the previous runtime while
 making the orchestration testable with `TestStore`—effects can now be asserted
 inline instead of having to stub a global actor.
 
-## Provider sessions and factories
+## Capability sessions and workflow clients
 
-`SessionFactory` remains the source of truth for constructing capability providers.
-`WorkflowSessionsClient.live` wraps the factory and exposes capability-specific
-session handles (`WorkflowLLMSession`, `WorkflowTTSSession`, `WorkflowSTTSession`).
-Features call the lightweight closures on these handles to list models, probe
-connections, or download resources. Because the sessions are still actors, they
-preserve transport ordering and reuse while keeping TCA reducers free of transport
-state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
+`WorkflowSessionsClient.live` now instantiates capability sessions directly via the
+v2 factories (`LlmCapabilityFactory`, `SttCapabilityFactory`, `TtsCapabilityFactory`).
+Each closure that features invoke spins up the matching session actor, waits for the
+domain event (`providerModelListResponse`, `SttSessionEvent.modelSupportResponse`,
+`TtsSessionEvent.voiceListResponse`, or provisioning progress), and tears the actor
+down once the result is delivered. This eliminates the legacy `SessionFactory` /
+`LLMProvider` stack while keeping reducers free of transport state and preserving
+buffered event handling. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L1-L250】
 
 ### LLM capability factory
 
@@ -74,12 +75,10 @@ state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】�
 
 > **Migration note:** the incremental rollout of the next-generation session stack
 > is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
-> plan keeps the new transports and codecs in a parallel pipeline until the UI can
-> switch over without regressions. All experimental types live under a dedicated
-> `v2` folder hierarchy so existing implementations remain untouched during the
-> migration. Phase 3 of that plan explicitly builds new session adapters on top of
-> the existing provider interfaces (ServerBacked, Ollama, Apple TTS, Whisper) so we
-> can prove the registry lifecycle without rewiring production actors on day one.
+> plan kept the v2 transports in a parallel pipeline until chat and setup flows
+> could consume capability factories directly. All experimental types still live
+> under the dedicated `v2` hierarchy so history remains intact, but the bridge to
+> the v1 provider interfaces has now been removed.
 
 ## Next-generation session topology
 

@@ -13,7 +13,7 @@ protocol InferenceWorkflowRunning: Sendable {
         event: ProviderResponseCreateEvent,
         connectionId: UUID,
         provider: any InferenceWorkflowProvider,
-        context: LLMProviderRealtimeContext
+        context: LlmRealtimeContext
     ) async
 }
 
@@ -23,7 +23,7 @@ protocol InferenceWorkflowProvider: AnyObject, Sendable {
         inferenceId: UUID,
         model: String,
         params: LLMParams?,
-        context: LLMProviderRealtimeContext
+        context: LlmRealtimeContext
     ) async throws -> String
 
     func failureMessage(for error: Error) -> String
@@ -36,7 +36,7 @@ final class InferenceWorkflowRunner: InferenceWorkflowRunning {
         event: ProviderResponseCreateEvent,
         connectionId: UUID,
         provider: any InferenceWorkflowProvider,
-        context: LLMProviderRealtimeContext
+        context: LlmRealtimeContext
     ) async {
         let conversationRepo = context.conversationRepo
         let messageRepo = context.messageRepo
@@ -302,13 +302,13 @@ final class InferenceWorkflowRunner: InferenceWorkflowRunning {
 
     private func startInference(
         provider: any InferenceWorkflowProvider,
-        context: LLMProviderRealtimeContext,
+        context: LlmRealtimeContext,
         conversationId: UUID,
         inferenceId: UUID,
         model: String,
         params: LLMParams?
     ) async {
-        let task = Task {
+        let task = Task<Void, Never> {
             do {
                 let text = try await provider.runInference(
                     conversationId: conversationId,
@@ -344,7 +344,7 @@ final class InferenceWorkflowRunner: InferenceWorkflowRunning {
         conversationId: UUID,
         inferenceId: UUID,
         text: String,
-        context: LLMProviderRealtimeContext
+        context: LlmRealtimeContext
     ) async throws {
         let now = context.dateProvider.now()
         let assistantMessage = MessageSnapshot(
@@ -373,7 +373,7 @@ final class InferenceWorkflowRunner: InferenceWorkflowRunning {
         conversationId: UUID,
         inferenceId: UUID,
         error: Error,
-        context: LLMProviderRealtimeContext
+        context: LlmRealtimeContext
     ) async {
         let message = provider.failureMessage(for: error)
         await applyConversationState(conversationId, state: .error(message), context: context)
@@ -383,7 +383,7 @@ final class InferenceWorkflowRunner: InferenceWorkflowRunning {
     private func applyConversationState(
         _ conversationId: UUID,
         state: ConversationState,
-        context: LLMProviderRealtimeContext
+        context: LlmRealtimeContext
     ) async {
         do {
             try await context.conversationRepo.updateState(conversationId: conversationId, state: state)
