@@ -25,7 +25,7 @@ final actor AppleTtsCapability: TtsCapability {
     private let service: SpeechService
 
     private var continuation: AsyncStream<TtsSessionEvent>.Continuation?
-    private var continuationIdentifier: ObjectIdentifier?
+    private var continuationToken: UUID?
     private var hasEmittedConnected = false
     private var pendingEvents: [TtsSessionEvent] = []
 
@@ -107,15 +107,15 @@ private extension AppleTtsCapability {
     }
 
     func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
-        let identifier = ObjectIdentifier(continuation)
-        continuationIdentifier = identifier
+        let token = UUID()
+        continuationToken = token
         self.continuation = continuation
-        continuation.onTermination = { [weak self, identifier] _ in
+        continuation.onTermination = { [weak self, token] _ in
             Task<Void, Never> { [weak self] in
-                await self?.handleTermination(for: identifier)
+                await self?.handleTermination(for: token)
             }
         }
-
+        
         if hasEmittedConnected == false {
             continuation.yield(.connected)
             hasEmittedConnected = true
@@ -142,10 +142,10 @@ private extension AppleTtsCapability {
         }
     }
 
-    func handleTermination(for identifier: ObjectIdentifier) {
-        guard identifier == continuationIdentifier else { return }
+    func handleTermination(for token: UUID) {
+        guard token == continuationToken else { return }
         continuation = nil
-        continuationIdentifier = nil
+        continuationToken = nil
         hasEmittedConnected = false
         pendingEvents.removeAll(keepingCapacity: true)
     }
