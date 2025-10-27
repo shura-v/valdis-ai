@@ -264,15 +264,15 @@ private extension ServerBackedLlmCapability {
             responseID: cancellation.responseID
         )
 
-        guard let commandID = responseCommands.removeValue(forKey: cancellation.responseID) else {
+        let commandID = responseCommands.removeValue(forKey: cancellation.responseID)
+        if let commandID {
+            transport.cancel(id: .command(commandID))
+        } else {
             logger.warning(
                 "Attempted to cancel unknown response",
                 metadata: context.metadata()
             )
-            return
         }
-
-        transport.cancel(id: .command(commandID))
 
         let payload = ResponseCancelPayload(
             conversationID: cancellation.conversationID,
