@@ -63,18 +63,29 @@ extension LlmCapabilityFactory {
         )
 
         return Self { descriptor in
-            switch (descriptor.kind, descriptor.connectionType) {
-            case (.ollama, .http):
-                return try await ollamaHTTPFactory.make(descriptor)
-            default:
+            switch descriptor.connectionType {
+            case .http:
+                switch descriptor.kind {
+                case .ollama:
+                    return try await ollamaHTTPFactory.make(descriptor)
+                default:
+                    throw ProviderError.capabilityUnavailable(
+                        "No HTTP LLM capability registered for kind \(descriptor.kind.rawValue)"
+                    )
+                }
+            case .serverBacked:
                 return try await legacyFactory.make(descriptor)
+            case .onDevice:
+                throw ProviderError.capabilityUnavailable(
+                    "No on-device LLM capability registered for kind \(descriptor.kind.rawValue)"
+                )
             }
         }
     }
 
     /// Produces a capability backed by the legacy `LLMProvider` stack so the
-    /// new session pipeline can reuse existing HTTP integrations until native
-    /// v2 capabilities ship.
+    /// new session pipeline can reuse existing integrations until native
+    /// v2 capabilities ship for those descriptors.
     static func legacyBridged(
         providerFactory: @escaping @Sendable (ProviderDescriptor) throws -> any LLMProvider = ProviderFactory.makeLLM,
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
