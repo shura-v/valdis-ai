@@ -10,12 +10,12 @@
 
 ### Как всё стыкуется
 1. Транспорт (веб-сокет или REST) по-прежнему отдаёт `ServerBackedSessionEvent`. REST-ветка покрывает как статeless серверные вызовы, описанные в плане миграции, так и локальный Ollama: он общается с демоном по HTTP через тот же фасад, поэтому в поток попадают реальные ответы локального инференса, а не только заглушки.【F:Valdis/Core/v2/Sessions/Llm/LlmSessionEventStream.swift†L3-L17】【F:Valdis/Core/v2/Dependencies/V2LlmSessionClient.swift†L47-L90】【F:docs/session-migration-plan.md†L322-L349】【F:Valdis/Core/Infrastructure/Providers/OllamaProvider.swift†L15-L128】
-2. Capability-адаптеры (`LegacyLlmCapabilityAdapter`) подтверждают порядок событий — сначала `.connected`, затем создание ответа, токены и финальный статус. Тесты проверяют, что список моделей, отмены и завершения транслируются именно этими доменными кейсами.【F:ValdisTests/v2/LegacyLlmCapabilityAdapterTests.swift†L5-L189】
+2. Нативные capability (`OllamaLlmCapability` для HTTP и `ServerBackedLlmCapability` для серверных дескрипторов) подтверждают порядок событий — сначала `.connected`, затем создание ответа, стрим токенов и финальный статус. Тесты проверяют, что список моделей, отмены и завершения транслируются именно этими доменными кейсами.【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 3. STT/TTS-сессии получают такие же каркасы: `SessionPolicy` и `AsyncStream` с буфером, делегирование команд capability и завершение потока на ошибке. Благодаря этому вся тройка сессий выглядит одинаково и легко заменяется в тестах.【F:Valdis/Core/v2/Sessions/Stt/SttSession.swift†L9-L118】【F:Valdis/Core/v2/Sessions/Tts/TtsSession.swift†L9-L116】【F:ValdisTests/v2/SttSessionTests.swift†L5-L54】【F:ValdisTests/v2/TtsSessionTests.swift†L5-L60】
 
 ### Что получили
 - Редьюсеры видят ровно те события, которые описаны в плане миграции, и не зависят от транспорта. Можно безболезненно переключать источники данных, сохраняя общий API.
-- Тесты покрывают ключевые сценарии: построение модели, жизненный цикл ответа, отмены и ошибки. Это защищает от регрессий при расширении capability или внедрении новых провайдеров.【F:ValdisTests/v2/LegacyLlmCapabilityAdapterTests.swift†L5-L189】【F:ValdisTests/v2/SttSessionTests.swift†L5-L54】【F:ValdisTests/v2/TtsSessionTests.swift†L5-L60】
+- Тесты покрывают ключевые сценарии: построение модели, жизненный цикл ответа, отмены и ошибки. Это защищает от регрессий при расширении capability или внедрении новых провайдеров.【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】【F:ValdisTests/v2/SttSessionTests.swift†L5-L54】【F:ValdisTests/v2/TtsSessionTests.swift†L5-L60】
 - Подготовлены контракты для речи (STT/TTS), так что следующая фаза может подключать реальные транспорты без дополнительных согласований типов.
 
 ### Чек-лист готовности

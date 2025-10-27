@@ -21,10 +21,12 @@
 - Убедиться, что `SessionRegistry` и тесты используют только новые капакабилити,
   а fallback к `LegacyLlmCapabilityAdapter` больше не происходит.
 
-## 3. Удаление адаптера
-- Снести `LegacyLlmCapabilityAdapter` вместе с вспомогательными структурами,
-  логированием и путями создания.
-- Переписать тесты, которые напрямую ссылались на адаптер или ожидали его события.
+## 3. Удаление адаптера ✅
+- `LegacyLlmCapabilityAdapter` удалён вместе с путями создания и вспомогательными
+  структурами — фабрика теперь возвращает только нативные capability.【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L88】
+- Тесты переписаны на нативные реализации: HTTP-ветка использует
+  `OllamaLlmCapability`, а интеграция чата замещена тестовой capability, чтобы
+  подтверждать события без легаси-моста.【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 
 ## 4. Очистка workflow-клиента
 - Привести `ChatWorkflowClient` и связанные зависимости к единому пути v2,
