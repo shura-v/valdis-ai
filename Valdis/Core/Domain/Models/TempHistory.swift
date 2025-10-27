@@ -76,6 +76,7 @@ public final class TempMessage {
     public var text: String = ""
     public var createdAt: Date = Date()
     public var updatedAt: Date = Date()
+    public var isAcknowledged: Bool = false
 
     public var role: MessageRole {
         get { MessageRole(rawValue: roleRaw) ?? .user }
@@ -88,7 +89,8 @@ public final class TempMessage {
         role: MessageRole,
         text: String,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        isAcknowledged: Bool = false
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -96,6 +98,7 @@ public final class TempMessage {
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.isAcknowledged = isAcknowledged
     }
 }
 
@@ -128,6 +131,7 @@ public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
     public let text: String
     public let createdAt: Date
     public let updatedAt: Date
+    public let isAcknowledged: Bool
 
     public init(
         id: UUID,
@@ -135,7 +139,8 @@ public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
         role: MessageRole,
         text: String,
         createdAt: Date,
-        updatedAt: Date
+        updatedAt: Date,
+        isAcknowledged: Bool = false
     ) {
         self.id = id
         self.conversationId = conversationId
@@ -143,6 +148,7 @@ public struct TempMessageSnapshot: Sendable, Identifiable, Equatable {
         self.text = text
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.isAcknowledged = isAcknowledged
     }
 }
 
@@ -189,7 +195,8 @@ public extension TempMessage {
             role: role,
             text: text,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            isAcknowledged: isAcknowledged
         )
     }
 }
@@ -202,7 +209,8 @@ public extension TempMessageSnapshot {
             role: role,
             text: text,
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            isAcknowledged: isAcknowledged
         )
     }
 }
