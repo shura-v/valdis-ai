@@ -243,7 +243,7 @@ private extension WhisperSttCapability {
     }
 }
 
-private extension WhisperSttCapability.ModelService {
+extension WhisperSttCapability.ModelService {
     static var live: Self {
         Self(
             loadSupport: {
