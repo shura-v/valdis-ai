@@ -3,58 +3,54 @@ import Logging
 
 struct ServerBackedConversationsFacet: LlmConversationsFacet {
     private struct ConversationPayload: Encodable, Sendable {
+        var commandID: UUID
         var conversationID: UUID
         var title: String?
 
         enum CodingKeys: String, CodingKey {
+            case commandID = "command_id"
             case conversationID = "conversation_id"
             case title
         }
     }
 
     private let descriptor: ProviderDescriptor
-    private let restConnection: any RestConnection
-    private let keychain: KeychainClient
+    private let transport: any TransportConnection
     private let uuidProvider: @Sendable () -> UUID
     private let logger: Logger
 
     init(
         descriptor: ProviderDescriptor,
-        restConnection: any RestConnection,
-        keychain: KeychainClient,
+        transport: any TransportConnection,
         uuidProvider: @escaping @Sendable () -> UUID,
         logger: Logger = Logger(label: "Conversations.ServerBackedFacet")
     ) {
         self.descriptor = descriptor
-        self.restConnection = restConnection
-        self.keychain = keychain
+        self.transport = transport
         self.uuidProvider = uuidProvider
         self.logger = logger
     }
 
     func createConversation(id: UUID, title: String?) async throws {
         try await send(
-            path: "/v1/conversations",
-            method: .post,
-            payload: ConversationPayload(conversationID: id, title: title),
+            kind: "conversation.create",
+            payload: ConversationPayload(commandID: uuidProvider(), conversationID: id, title: title),
             logMessage: "Creating server conversation"
         )
     }
 
     func editConversation(id: UUID, title: String?) async throws {
         try await send(
-            path: "/v1/conversations/\(id.uuidString)",
-            method: .patch,
-            payload: ConversationPayload(conversationID: id, title: title),
+            kind: "conversation.rename.request",
+            payload: ConversationPayload(commandID: uuidProvider(), conversationID: id, title: title),
             logMessage: "Updating server conversation"
         )
     }
 
     func deleteConversation(id: UUID) async throws {
         try await send(
-            path: "/v1/conversations/\(id.uuidString)",
-            method: .delete,
-            payload: ConversationPayload(conversationID: id, title: nil),
+            kind: "conversation.delete.request",
+            payload: ConversationPayload(commandID: uuidProvider(), conversationID: id, title: nil),
             logMessage: "Deleting server conversation"
         )
     }
@@ -62,27 +58,10 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
 
 private extension ServerBackedConversationsFacet {
     func send(
-        path: String,
-        method: RestCommand.Method,
+        kind: String,
         payload: ConversationPayload,
         logMessage: String
     ) async throws {
-        let encoder = JSONEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        let body = try encoder.encode(payload)
-
-        var headers = try makeHeaders()
-        headers["Content-Type"] = "application/json"
-        headers["Accept"] = "application/json"
-
-        let command = RestCommand(
-            identifier: uuidProvider(),
-            path: path,
-            method: method,
-            headers: headers,
-            body: body
-        )
-
         logger.debug(
             logMessage,
             metadata: [
@@ -91,15 +70,24 @@ private extension ServerBackedConversationsFacet {
             ]
         )
 
-        _ = try await restConnection.execute(command)
-    }
-
-    func makeHeaders() throws -> [String: String] {
-        var headers: [String: String] = [:]
-        let resolved = try descriptor.authCredentials.resolved(using: keychain)
-        if let header = resolved.authorizationHeader {
-            headers[header.name] = header.value
+        let encoder = ServerBackedJSON.makeEncoder()
+        let payloadData = try encoder.encode(payload)
+        let event = ServerBackedEvent.unknown(
+            ServerBackedUnknownEvent(kind: kind, payload: payloadData)
+        )
+        let command = TransportCommand(id: payload.commandID, payload: .envelope(event))
+        do {
+            try await transport.send(command)
+        } catch {
+            logger.error(
+                "Failed to dispatch conversation command",
+                metadata: [
+                    "conversationId": .string(payload.conversationID.uuidString),
+                    "commandKind": .string(kind),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            throw error
         }
-        return headers
     }
 }

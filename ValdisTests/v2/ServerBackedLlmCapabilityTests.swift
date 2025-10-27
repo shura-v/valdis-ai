@@ -5,7 +5,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
     func testHappyPathStream() async throws {
         let policy = SessionPolicy(eventBufferLimit: 8)
         let transport = TestWebSocketTransport(policy: policy)
-        let rest = TestRestConnection(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -16,9 +15,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
             transport: transport,
-            restConnection: rest,
             policy: policy,
-            keychain: .init { _ in "token" },
             dateProvider: { Date(timeIntervalSince1970: 0) },
             uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! }
         )
@@ -89,17 +86,28 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             XCTFail("Expected responseCompleted event")
         }
 
-        let recordedCommands = await rest.recordedCommands()
+        let recordedCommands = await transport.recordedCommands()
         XCTAssertEqual(recordedCommands.count, 1)
-        let createCommand = try XCTUnwrap(recordedCommands.first)
-        XCTAssertEqual(createCommand.method, .post)
-        XCTAssertEqual(createCommand.path, "/v1/llm/responses")
+        let createCommand = recordedCommands[0]
+        XCTAssertEqual(createCommand.id, UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        guard case let .envelope(event) = createCommand.payload else {
+            XCTFail("Expected envelope payload")
+            return
+        }
+        guard case let .unknown(unknown) = event else {
+            XCTFail("Expected unknown event payload")
+            return
+        }
+        XCTAssertEqual(unknown.kind, "provider.response.create")
+        let decoder = ServerBackedJSON.makeDecoder()
+        let payload = try decoder.decode(ResponseCreateCommandPayload.self, from: unknown.payload)
+        XCTAssertEqual(payload.responseID, request.responseID)
+        XCTAssertEqual(payload.commandID, createCommand.id)
     }
 
     func testTransportErrorFinishesStream() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let rest = TestRestConnection(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -109,7 +117,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
             transport: transport,
-            restConnection: rest,
             policy: policy
         )
 
@@ -136,10 +143,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertNil(finished)
     }
 
-    func testCancelResponseSendsRestCommandAndCancelsTransport() async throws {
+    func testCancelResponseSendsCommandAndCancelsTransport() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let rest = TestRestConnection(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -149,7 +155,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
             transport: transport,
-            restConnection: rest,
             policy: policy
         )
 
@@ -169,11 +174,18 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         try await capability.cancelResponse(cancellation)
 
-        let recordedRest = await rest.recordedCommands()
-        XCTAssertEqual(recordedRest.count, 2)
-        let cancelCommand = try XCTUnwrap(recordedRest.last)
-        XCTAssertEqual(cancelCommand.method, .delete)
-        XCTAssertEqual(cancelCommand.path, "/v1/llm/responses/\(request.responseID.uuidString)")
+        let recorded = await transport.recordedCommands()
+        XCTAssertEqual(recorded.count, 2)
+        guard case let .envelope(cancelPayload) = recorded[1].payload,
+              case let .unknown(unknown) = cancelPayload else {
+            XCTFail("Expected cancel command envelope")
+            return
+        }
+        XCTAssertEqual(unknown.kind, "provider.response.cancel")
+        let decoder = ServerBackedJSON.makeDecoder()
+        let payload = try decoder.decode(ResponseCancelCommandPayload.self, from: unknown.payload)
+        XCTAssertEqual(payload.responseID, request.responseID)
+        XCTAssertEqual(payload.commandID, recorded[1].id)
 
         let cancellations = await transport.cancelled()
         XCTAssertEqual(cancellations.count, 1)
@@ -187,7 +199,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
     func testReconnectEvents() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let rest = TestRestConnection(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -197,7 +208,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
             transport: transport,
-            restConnection: rest,
             policy: policy
         )
 
@@ -223,10 +233,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(third, .connected)
     }
 
-    func testConversationsFacetUsesRestTransport() async throws {
+    func testConversationsFacetUsesTransportCommands() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let rest = TestRestConnection(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -236,9 +245,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
             transport: transport,
-            restConnection: rest,
-            policy: policy,
-            keychain: .init { _ in "token" }
+            policy: policy
         )
 
         let facet = try XCTUnwrap(capability.conversationsFacet as? ServerBackedConversationsFacet)
@@ -248,19 +255,35 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         try await facet.editConversation(id: conversationID, title: "B")
         try await facet.deleteConversation(id: conversationID)
 
-        let commands = await rest.recordedCommands()
-        XCTAssertEqual(commands.map(\.method), [.post, .patch, .delete])
-        XCTAssertEqual(commands.map(\.path), [
-            "/v1/conversations",
-            "/v1/conversations/\(conversationID.uuidString)",
-            "/v1/conversations/\(conversationID.uuidString)"
+        let commands = await transport.recordedCommands()
+        XCTAssertEqual(commands.count, 3)
+        let decoder = ServerBackedJSON.makeDecoder()
+        let kinds = commands.compactMap { command -> String? in
+            guard case let .envelope(event) = command.payload,
+                  case let .unknown(unknown) = event else {
+                XCTFail("Expected envelope payload")
+                return nil
+            }
+            do {
+                let payload = try decoder.decode(ConversationCommandPayload.self, from: unknown.payload)
+                XCTAssertEqual(payload.commandID, command.id)
+                XCTAssertEqual(payload.conversationID, conversationID)
+            } catch {
+                XCTFail("Failed to decode conversation payload: \(error)")
+                return nil
+            }
+            return unknown.kind
+        }
+        XCTAssertEqual(kinds, [
+            "conversation.create",
+            "conversation.rename.request",
+            "conversation.delete.request"
         ])
     }
 
     func testListModelsEmitsResponseEvent() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let rest = TestRestConnection(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -270,7 +293,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
             transport: transport,
-            restConnection: rest,
             policy: policy
         )
 
@@ -284,11 +306,21 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
                 )
             )
         )
-        await rest.setResponse(response, for: identifier)
 
         var iterator = capability.events().makeAsyncIterator()
 
         try await capability.listModels(LlmModelListRequest(requestID: identifier))
+
+        await transport.yield(response)
+
+        let commands = await transport.recordedCommands()
+        XCTAssertEqual(commands.count, 1)
+        guard case let .envelope(event) = commands[0].payload,
+              case let .unknown(unknown) = event else {
+            XCTFail("Expected model list command envelope")
+            return
+        }
+        XCTAssertEqual(unknown.kind, "provider.model.list.request")
 
         _ = await iterator.next()
         let next = await iterator.next()
@@ -349,61 +381,52 @@ private actor TestWebSocketTransport: WebSocketConnection {
     func cancelled() -> [TransportCancellation] {
         cancellations
     }
-}
 
-private actor TestRestConnection: RestConnection {
-    nonisolated let policy: SessionPolicy
-
-    private var responses: [UUID: ServerBackedSessionEvent?] = [:]
-    private var commands: [RestCommand] = []
-    private let eventStream: AsyncStream<ServerBackedSessionEvent>
-    private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
-    private let provisioningStream: AsyncStream<ProvisionEvent>
-    private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
-
-    init(policy: SessionPolicy) {
-        self.policy = policy
-        let eventPair = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
-            bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
-        )
-        eventStream = eventPair.stream
-        eventContinuation = eventPair.continuation
-
-        let provisioningPair = AsyncStream.makeStream(of: ProvisionEvent.self, bufferingPolicy: .unbounded)
-        provisioningStream = provisioningPair.stream
-        provisioningContinuation = provisioningPair.continuation
-    }
-
-    func send(_ command: TransportCommand) async throws {
-        guard case let .rest(restCommand) = command.payload else { return }
-        _ = try await execute(restCommand)
-    }
-
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
-        eventStream
-    }
-
-    func provisioningEvents() -> AsyncStream<ProvisionEvent> {
-        provisioningStream
-    }
-
-    func cancel(id: TransportCancellation) {
-        _ = id
-        eventContinuation.finish()
-        provisioningContinuation.finish()
-    }
-
-    func execute(_ command: RestCommand) async throws -> ServerBackedSessionEvent? {
-        commands.append(command)
-        return responses.removeValue(forKey: command.identifier)
-    }
-
-    func recordedCommands() -> [RestCommand] {
+    func recordedCommands() -> [TransportCommand] {
         commands
     }
+}
 
-    func setResponse(_ event: ServerBackedSessionEvent?, for identifier: UUID) {
-        responses[identifier] = event
+private struct ResponseCreateCommandPayload: Decodable, Equatable {
+    var commandID: UUID
+    var conversationID: UUID
+    var responseID: UUID
+    var model: String
+    var prompt: String
+    var params: LLMParams?
+    var createdAt: Date
+
+    private enum CodingKeys: String, CodingKey {
+        case commandID = "command_id"
+        case conversationID = "conversation_id"
+        case responseID = "response_id"
+        case model
+        case prompt
+        case params
+        case createdAt = "created_at"
+    }
+}
+
+private struct ResponseCancelCommandPayload: Decodable, Equatable {
+    var commandID: UUID
+    var conversationID: UUID
+    var responseID: UUID
+
+    private enum CodingKeys: String, CodingKey {
+        case commandID = "command_id"
+        case conversationID = "conversation_id"
+        case responseID = "response_id"
+    }
+}
+
+private struct ConversationCommandPayload: Decodable, Equatable {
+    var commandID: UUID
+    var conversationID: UUID
+    var title: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case commandID = "command_id"
+        case conversationID = "conversation_id"
+        case title
     }
 }

@@ -82,22 +82,11 @@ extension LlmCapabilityFactory {
                         descriptor: descriptor,
                         connectionType: descriptor.connectionType
                     )
-                    let restConnection: (any RestConnection)?
-                    if let candidate = try? transportFactory.makeTransport(
-                        descriptor: descriptor,
-                        connectionType: .http
-                    ), let rest = candidate as? any RestConnection {
-                        restConnection = rest
-                    } else {
-                        restConnection = nil
-                    }
                     return try ServerBackedLlmCapability(
                         descriptor: descriptor,
                         transport: transport,
-                        restConnection: restConnection,
                         codec: codec,
                         policy: policy,
-                        keychain: keychain,
                         dateProvider: dateProvider,
                         uuidProvider: uuidProvider
                     )
