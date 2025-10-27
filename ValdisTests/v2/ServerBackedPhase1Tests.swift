@@ -43,14 +43,18 @@ final class ServerBackedPhase1Tests: XCTestCase {
                 case received(LlmSessionEvent)
             }
 
-            @Dependency(\.v2LlmSession) var session
+            var makeStream: @Sendable () -> AsyncStream<LlmSessionEvent>
+
+            init(makeStream: @escaping @Sendable () -> AsyncStream<LlmSessionEvent> = { AsyncStream { $0.finish() } }) {
+                self.makeStream = makeStream
+            }
 
             func reduce(into state: inout State, action: Action) -> Effect<Action> {
                 switch action {
                 case .start:
-                    return .run { send in
-                        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
-                        for await event in session.events(descriptor) {
+                    return .run { [makeStream] send in
+                        let stream = makeStream()
+                        for await event in stream {
                             await send(.received(event))
                         }
                     }
@@ -70,9 +74,7 @@ final class ServerBackedPhase1Tests: XCTestCase {
         let recorder = CancellationRecorder()
 
         let store = TestStore(initialState: Feature.State()) {
-            Feature()
-        } withDependencies: { dependencies in
-            dependencies.v2LlmSession = V2LlmSessionClient { _ in
+            Feature {
                 AsyncStream { continuation in
                     continuation.onTermination = { termination in
                         if case .cancelled = termination {

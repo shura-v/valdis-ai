@@ -301,7 +301,7 @@ events and issue commands through their clients.
 > **Phase 1 status:** The new `v2` stack now ships `ServerBackedKind`,
 > `ServerBackedEnvelope`, `ServerBackedEvent`, and `ServerBackedSessionEvent`
 > alongside a resilient `ServerBackedCodec`. These types live under
-> `Valdis/Core/v2` and surface a typed `AsyncStream` via `V2LlmSessionClient` so
+> `Valdis/Core/v2` and surface a typed `AsyncStream` via `LlmSession.events()` so
 > reducers can start experimenting without touching the previous runtime. Unknown
 > `kind` values downgrade to `.unknown` while logging, ensuring forward
 > compatibility during the rollout.
