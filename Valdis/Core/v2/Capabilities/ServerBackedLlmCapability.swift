@@ -383,7 +383,7 @@ private extension ServerBackedLlmCapability {
         }
     }
 
-    func sendCommand(
+    private func sendCommand(
         id: UUID,
         kind: String,
         payload: some Encodable,

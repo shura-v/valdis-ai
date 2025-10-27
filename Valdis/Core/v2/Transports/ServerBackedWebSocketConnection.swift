@@ -44,7 +44,16 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         task.resume()
         eventContinuation?.yield(.connected)
 
-        receiveTask = Task { await self.pumpMessages() }
+        Task { await self.startReceiving() }
+    }
+
+    private func startReceiving() {
+        // Ensure we don't leak multiple receivers if init somehow races
+        receiveTask?.cancel()
+        receiveTask = Task { [weak self] in
+            guard let self else { return }
+            await self.pumpMessages()
+        }
     }
 
     deinit {
