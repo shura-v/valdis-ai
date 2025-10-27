@@ -104,26 +104,24 @@ struct ChatConversationFeature {
             switch action {
             case let .setActiveConversation(id):
                 let previousConversationId = state.activeConversationId
+                let isSameConversation = previousConversationId == id
+                let descriptorWasNil = state.activeDescriptor == nil
+                let wasConnected = state.isSessionConnected
                 let shouldBootstrap = id != nil && (
-                    previousConversationId != id ||
-                        state.activeDescriptor == nil ||
-                        state.isSessionConnected == false
+                    isSameConversation == false ||
+                        descriptorWasNil ||
+                        wasConnected == false
                 )
 
-                if previousConversationId == id, shouldBootstrap == false {
-                    if let _ = id, case .error = state.mode {
-                        // Allow retrying the errored conversation by re-running bootstrap.
-                    } else {
-                        return .none
-                    }
+                if isSameConversation, shouldBootstrap == false {
+                    return .none
                 }
 
                 state.activeConversationId = id
-                let shouldResetPrimarySync = id == nil || previousConversationId != id || shouldBootstrap
-                if id == nil || shouldBootstrap {
+                if id == nil {
                     state.activeDescriptor = nil
                 }
-                if shouldResetPrimarySync {
+                if id == nil || (shouldBootstrap && descriptorWasNil) {
                     state.hasRequestedPrimarySync = false
                 }
                 state.isSessionConnected = false
