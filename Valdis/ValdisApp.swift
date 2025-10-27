@@ -87,7 +87,9 @@ struct ValdisApp: App {
                 AppSettingsFeature()
             }
             _appSettingsStore = StateObject(wrappedValue: appSettingsStore)
-            Task { appSettingsStore.send(.task) }
+            Task<Void, Never> { @MainActor in
+                appSettingsStore.send(.task)
+            }
 
             let storage = Storage(container: modelContainer)
             _storage = StateObject(wrappedValue: storage)
@@ -111,53 +113,6 @@ struct ValdisApp: App {
             let selection = SelectionContext()
             _selection = StateObject(wrappedValue: selection)
 
-            let sessionFactory = SessionFactory(storage: storage)
-            let workflowSessionsClient = WorkflowSessionsClient.live(sessionFactory: sessionFactory)
-            let workflowStorageClient = WorkflowStorageClient.live(storage: storage)
-            let healthRunner = SetupHealthWorkflowRunner(
-                settingsStore: appSettingsStore,
-                selection: selection,
-                workflowSessions: workflowSessionsClient,
-                workflowStorage: workflowStorageClient
-            )
-            self.setupHealthRunner = healthRunner
-            let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
-                SetupHealthCheckFeature()
-            } withDependencies: {
-                $0.setupHealthWorkflowRunner = .live(runner: healthRunner)
-            }
-            _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
-
-            let composerStore = ChatComposerDraftStore()
-            _composerStore = StateObject(wrappedValue: composerStore)
-
-            let socketStore = SocketStore()
-            let clientHub = ClientHub()
-            let inferenceStore = InferenceContextStore()
-            let graphRunner = GraphRunner(storage: storage, selection: selection)
-            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settingsStore: appSettingsStore)
-            let realtimeContext = LLMProviderRealtimeContext(
-                conversationRepo: storage.conversations,
-                messageRepo: storage.messages,
-                inferenceStore: inferenceStore,
-                graphRunner: graphRunner,
-                idGenerator: .live,
-                dateProvider: .live,
-                eventEmitter: eventEmitter
-            )
-            let realtimeDependencies = RealtimeDependencies(
-                clientHub: clientHub,
-                socketStore: socketStore,
-                context: realtimeContext
-            )
-
-            let realtimeRoutes = RealtimeRoutes(storage: storage, realtimeDeps: realtimeDependencies, selection: selection)
-            let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
-            let serverRunner = RealtimeServerWorkflowRunner(
-                serverManager: realtimeServerManager,
-                settingsStore: appSettingsStore
-            )
-            let sessionRegistry = SessionRegistry()
             let sessionPolicy = SessionPolicy()
             let serverBackedCodec = ServerBackedCodec()
             let transportFactory = TransportFactory(
@@ -182,6 +137,66 @@ struct ValdisApp: App {
                 transportFactory: transportFactory,
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
+            let sttCapabilityFactory = SttCapabilityFactory.live(
+                eventBufferLimit: sessionPolicy.eventBufferLimit
+            )
+            let ttsCapabilityFactory = TtsCapabilityFactory.live(
+                eventBufferLimit: sessionPolicy.eventBufferLimit
+            )
+            let workflowSessionsClient = WorkflowSessionsClient.live(
+                llmFactory: llmCapabilityFactory,
+                sttFactory: sttCapabilityFactory,
+                ttsFactory: ttsCapabilityFactory,
+                policy: sessionPolicy
+            )
+            let workflowStorageClient = WorkflowStorageClient.live(storage: storage)
+            let healthRunner = SetupHealthWorkflowRunner(
+                settingsStore: appSettingsStore,
+                selection: selection,
+                workflowSessions: workflowSessionsClient,
+                workflowStorage: workflowStorageClient
+            )
+            self.setupHealthRunner = healthRunner
+            let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
+                SetupHealthCheckFeature()
+            } withDependencies: {
+                $0.setupHealthWorkflowRunner = .live(runner: healthRunner)
+            }
+            _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
+
+            let composerStore = ChatComposerDraftStore()
+            _composerStore = StateObject(wrappedValue: composerStore)
+
+            let socketStore = SocketStore()
+            let clientHub = ClientHub()
+            let inferenceStore = InferenceContextStore()
+            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settingsStore: appSettingsStore)
+            let realtimeContext = LlmRealtimeContext(
+                conversationRepo: storage.conversations,
+                messageRepo: storage.messages,
+                inferenceStore: inferenceStore,
+                idGenerator: .live,
+                dateProvider: .live,
+                eventEmitter: eventEmitter
+            )
+            let realtimeDependencies = RealtimeDependencies(
+                clientHub: clientHub,
+                socketStore: socketStore,
+                context: realtimeContext
+            )
+
+            let realtimeRoutes = RealtimeRoutes(
+                storage: storage,
+                realtimeDeps: realtimeDependencies,
+                selection: selection,
+                workflowSessions: workflowSessionsClient
+            )
+            let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
+            let serverRunner = RealtimeServerWorkflowRunner(
+                serverManager: realtimeServerManager,
+                settingsStore: appSettingsStore
+            )
+            let sessionRegistry = SessionRegistry()
 
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(

@@ -28,7 +28,7 @@ For code-level conventions referenced throughout this guide, see
   from the runner while remaining cancellable. 【F:Valdis/Features/WorkflowRoot/WorkflowRealtimeServerFeature.swift†L1-L160】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L1-L240】
 - **Environment bootstrap** – `SelectionContextProvider` now invokes
   `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
-  without routing through a global runtime. 【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
+  without routing through a global runtime. 【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
 - **Settings persistence** – `AppSettingsFeature` now depends on a lightweight
   `DefaultsClient` for `UserDefaults` IO. The client exposes synchronous getters,
   mutation closures, and `AsyncStream` observers so the reducer remains the
@@ -49,19 +49,20 @@ For code-level conventions referenced throughout this guide, see
 4. Any persistence happens through `WorkflowStorageClient`, which writes to SwiftData
    and updates derived caches such as `InstallableResourceRepo`.
 
-This keeps the intent/response contract identical to the legacy runtime while
+This keeps the intent/response contract identical to the previous runtime while
 making the orchestration testable with `TestStore`—effects can now be asserted
 inline instead of having to stub a global actor.
 
-## Provider sessions and factories
+## Capability sessions and workflow clients
 
-`SessionFactory` remains the source of truth for constructing capability providers.
-`WorkflowSessionsClient.live` wraps the factory and exposes capability-specific
-session handles (`WorkflowLLMSession`, `WorkflowTTSSession`, `WorkflowSTTSession`).
-Features call the lightweight closures on these handles to list models, probe
-connections, or download resources. Because the sessions are still actors, they
-preserve transport ordering and reuse while keeping TCA reducers free of transport
-state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】【F:Valdis/Runtime/SessionFactory.swift†L1-L220】
+`WorkflowSessionsClient.live` now instantiates capability sessions directly via the
+v2 factories (`LlmCapabilityFactory`, `SttCapabilityFactory`, `TtsCapabilityFactory`).
+Each closure that features invoke spins up the matching session actor, waits for the
+domain event (`providerModelListResponse`, `SttSessionEvent.modelSupportResponse`,
+`TtsSessionEvent.voiceListResponse`, or provisioning progress), and tears the actor
+down once the result is delivered. This eliminates the legacy `SessionFactory` /
+`LLMProvider` stack while keeping reducers free of transport state and preserving
+buffered event handling. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L1-L250】
 
 ### LLM capability factory
 
@@ -74,12 +75,10 @@ state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】�
 
 > **Migration note:** the incremental rollout of the next-generation session stack
 > is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
-> plan keeps the new transports and codecs in a parallel pipeline until the UI can
-> switch over without regressions. All experimental types live under a dedicated
-> `v2` folder hierarchy so legacy implementations remain untouched during the
-> migration. Phase 3 of that plan explicitly builds new session adapters on top of
-> the existing provider interfaces (ServerBacked, Ollama, Apple TTS, Whisper) so we
-> can prove the registry lifecycle without rewiring production actors on day one.
+> plan kept the v2 transports in a parallel pipeline until chat and setup flows
+> could consume capability factories directly. All experimental types still live
+> under the dedicated `v2` hierarchy so history remains intact, but the bridge to
+> the v1 provider interfaces has now been removed.
 
 ## Next-generation session topology
 
@@ -143,7 +142,7 @@ idempotent work.
   `modelProvisioning` (for install helpers) and `conversationsFacet` (for
   server-backed conversation control) without forcing reducers to downcast.
   Every request/response type lives next to its protocol, remains `Sendable`
-  and `Equatable`, and leans on the new codec payloads instead of legacy DTOs.
+  and `Equatable`, and leans on the new codec payloads instead of the v1 DTOs.
   Shared errors bubble up through `ProviderError`, which includes an
   explicit `.unsupportedCombination(StorageKind, ConnectionType)` case so we
   can log unsupported permutations.
@@ -302,8 +301,8 @@ events and issue commands through their clients.
 > **Phase 1 status:** The new `v2` stack now ships `ServerBackedKind`,
 > `ServerBackedEnvelope`, `ServerBackedEvent`, and `ServerBackedSessionEvent`
 > alongside a resilient `ServerBackedCodec`. These types live under
-> `Valdis/Core/v2` and surface a typed `AsyncStream` via `V2LlmSessionClient` so
-> reducers can start experimenting without touching the legacy runtime. Unknown
+> `Valdis/Core/v2` and surface a typed `AsyncStream` via `LlmSession.events()` so
+> reducers can start experimenting without touching the previous runtime. Unknown
 > `kind` values downgrade to `.unknown` while logging, ensuring forward
 > compatibility during the rollout.
 
@@ -596,7 +595,7 @@ Always refer to `docs/codestyle.md` when evolving reducers or dependency surface
 ## Chat dependency clients
 
 Phase 1 of the chat migration introduces dedicated dependency clients that wrap the
-legacy services' collaborators so reducers can adopt them without depending on
+v1 services' collaborators so reducers can adopt them without depending on
 concrete storage or realtime types. `ChatRealtimeClient`, `ChatClockClient`,
 `ConversationsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`,
 and `ChatWorkflowClient` expose the exact behaviours required by the existing
@@ -605,7 +604,7 @@ bridge to `RealtimeAgentProtocol`, SwiftData repositories, the `AppSettingsFeatu
 store, `SelectionContext`, and `SessionRegistry` so future reducers can share
 the same transport and persistence logic via `DependencyValues`. `ChatWorkflowClient`
 now orchestrates inference directly through `SessionPolicy`, ensuring cancellation
-discipline and stream hand-off without a legacy workflow manager in the middle.
+discipline and stream hand-off without a workflow manager from the v1 stack in the middle.
 【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
 
 ### Session-coordinated inference reuse
@@ -619,7 +618,7 @@ submission cancels any in-flight response and waits for the terminal
 share cancellation, buffering, and session lifecycle semantics without managing
 transport details directly. When reconnections occur, the registry rehydrates
 providers according to `SessionPolicy`, keeping history and runtime streams in
-sync without leaking legacy cancel identifiers or workflow managers.
+sync without leaking v1 cancel identifiers or workflow managers.
 
 Incoming websocket messages now surface through `RealtimeEventEnvelope`, a tiny
 type-erased container that records the event's `RealtimeEventType` alongside the

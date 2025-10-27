@@ -16,11 +16,11 @@
 - Centralise serialization logic so transports (REST, `webSocket`, `local`)
   and sessions can share codecs without leaking JSON glue into TCA domains.
 - Continue using `WorkflowStorageClient` as the single writer. The `Workflow*`
-  prefix reflects the legacy storage/session surface we already ship; during
+  prefix reflects the v1 storage/session surface we already ship; during
   the migration, those clients remain the sole code paths that persist or
   promote records.
 - House every new parallel implementation type under a dedicated `v2`
-  namespace (e.g. `Valdis/Core/v2/...`) so legacy and experimental stacks stay
+  namespace (e.g. `Valdis/Core/v2/...`) so existing and experimental stacks stay
   decoupled while we iterate.
 - **ID semantics (client-generated)**
   - Conversations, messages, and temp entities always originate from
@@ -146,7 +146,7 @@
 2. **Design first-class capability interfaces** (✅ implemented in
    `Valdis/Core/v2/Capabilities`)
    - Define Swift protocols under `Valdis/Core/v2/...` for each capability
-    (LLM, STT, TTS). They describe the full API surface we want—not the legacy
+    (LLM, STT, TTS). They describe the full API surface we want—not the v1
     ones—including typed requests where necessary, strongly typed event streams,
     and `StorageKind`-aware helpers (`downloadModel`, `ensureModelAvailable`,
     `pullModel`). Each inference-style command accepts the same parameter
@@ -155,7 +155,7 @@
     intentionally lean for the initial WhisperKit rollout: it exposes
     `SttTranscriptionRequest` plus idempotent `startTranscribe` /
     `endTranscribe` commands keyed by client-generated IDs.
-   - Keep the protocols free of legacy DTOs. They work directly with the new
+   - Keep the protocols free of v1 DTOs. They work directly with the new
      event enums and codec payloads so reducers never bridge back to `Realtime`
      types.
    - Centralise routing in a single adapter-level `switch` per capability: the
@@ -371,7 +371,7 @@
 
 > Detailed cursor semantics and ordering live in
 > [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md). This phase wires
-> those rules into the new session stack without regressing the legacy UI.
+> those rules into the new session stack without regressing the v1 UI.
 
 1. **Introduce a dedicated provider**
    - Add `v2/HistoryProvider` protocols plus `ServerBackedHistoryProvider` and
@@ -387,7 +387,7 @@
    - Expose load/save APIs so reducers can read the cursor before attach and
      advance it only after confirmed server updates.
 
-   - When the active LLM or history provider changes, wipe `sync/state.json` and trigger a fresh conversation list + active history sync so reconnects start from a neutral cursor before hydrating again; server-backed history also resynchronises on reconnect and after app activation to keep cursors current.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L20-L197】
+   - When the active LLM or history provider changes, wipe `sync/state.json` and trigger a fresh conversation list + active history sync so reconnects start from a neutral cursor before hydrating again; server-backed history also resynchronises on reconnect and after app activation to keep cursors current.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L20-L197】
 
 3. **Attach before sending commands**
    - Update the `ChatShell` prototype to read the cursor, call
@@ -476,7 +476,7 @@ phases.
   expand to surface new loading/progress state, but SwiftUI components and copy
   remain unchanged.
 - Phase 5 builds on the storage alignment and history sync delivered in Phase 4;
-  no feature should regress to legacy storage paths or reintroduce manual
+  no feature should regress to v1 storage paths or reintroduce manual
   history configuration.
 - Every step should avoid backtracking: finish Selection before promoting Root,
   then List, then Conversation, with a continuous inference flow spanning all
@@ -506,7 +506,7 @@ phases.
   `history = (providerKind == .serverBacked && connectionType == .remote &&
   !isLoopback(baseURL)) ? .serverBacked : .local`. Loopback URLs stay local; we
   document the guard now and defer explicit coverage to Phase 7.
-- Retire legacy selection services (`RealtimeProviderListService`, etc.);
+- Retire the selection services from the v1 stack (`RealtimeProviderListService`, etc.);
   adapters talk only to `v2` clients.
 - Checkpoint: Settings reuses the Selection flow without divergent logic, and
   Selection never reads/writes history sync cursors (those land in Root/List).
@@ -517,7 +517,7 @@ phases.
   through the `v2` factories.
 - Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`). Phase 5 связывает flush и subscribe интеграционным тестом и подтверждает повторное использование `CancelID.history`.
 - Шаг `reconcile(up)` между `hydrate` и `flush`, поднимающий локальные create/edit/delete перед подпиской, вынесен в Phase 6 (см. ниже). Phase 5 фиксирует существующую дисциплину без upstream sync.
-- Checkpoint: Root no longer calls legacy services; cancelling the Root scope
+- Checkpoint: Root no longer calls the v1 services; cancelling the Root scope
   tears down registry subscriptions cleanly.
 
 ### 3. List (History surface)
@@ -529,7 +529,7 @@ phases.
   `ChatWorkflowClient`, which in turn rely on `WorkflowStorageClient` as the
   single writer while preserving `(createdAt, id)` ordering and deduplicating on
   `(updatedAt, id)`.
-- Checkpoint: list features no longer touch legacy services directly and honour
+- Checkpoint: list features no longer touch the v1 services directly and honour
   the shared storage/history alignment.
 
 ### 4. Conversation (Runtime session)
@@ -541,7 +541,7 @@ phases.
   cursors only on confirmed events.
 - Handle error/fallback logic locally inside the Conversation feature. No
   feature flags: fallbacks are additive adapters only.
-- Checkpoint: the runtime conversation is fully `v2` powered with legacy code
+- Checkpoint: the runtime conversation is fully `v2` powered with the v1 code
   limited to local adapters.
 
 ### Cross-cutting: Inference flow discipline
@@ -567,7 +567,7 @@ phases.
 ## Phase 5 acceptance checklist
 
 - [x] Selection flow uses only `v2` clients, powers Settings via reuse, and
-      drops legacy services.
+      drops the v1 services.
 - [x] Root reducer creates/destroys sessions through `SessionRegistry` and
       honours `attach → hydrate → flush → subscribe` with `CancelID.history`,
       добавляя покрытие, которое связывает flush очереди и подписку истории.

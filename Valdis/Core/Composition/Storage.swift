@@ -18,7 +18,7 @@ enum StorageConfigurationName {
 struct RealtimeDependencies {
     let clientHub: ClientHub
     let socketStore: SocketStore
-    let context: LLMProviderRealtimeContext
+    let context: LlmRealtimeContext
 }
 
 final class Storage: ObservableObject, @unchecked Sendable {
@@ -42,26 +42,6 @@ final class Storage: ObservableObject, @unchecked Sendable {
     lazy var messages = MessageRepo(modelContainer: modelContainer)
     lazy var tempConversations = TempConversationRepo(modelContainer: modelContainer)
     lazy var tempMessages = TempMessageRepo(modelContainer: modelContainer)
-
-    private func makeLLMProvider(for instance: ProviderInstance) throws -> any LLMProvider {
-        let descriptor = ProviderDescriptor(
-            id: instance.id,
-            kind: instance.providerKind,
-            baseURL: instance.baseURL,
-            keychainRef: instance.keychainRef,
-            connectionType: instance.connectionType,
-            endpointScope: instance.endpointScope,
-            authKind: instance.authKind
-        )
-        return try ProviderFactory.makeLLM(descriptor: descriptor)
-    }
-
-    @MainActor
-    func acquireCurrentLLM(from selection: SelectionContext) -> (any LLMProvider)? {
-        guard let inst = selection.llmProvider else { return nil }
-        guard let provider = try? makeLLMProvider(for: inst) else { return nil }
-        return provider
-    }
 
     // MARK: - Apply & remember (single entry point for UI)
     /// Applies a selection for the given capability and synchronously updates LastInstance/LastResource.
