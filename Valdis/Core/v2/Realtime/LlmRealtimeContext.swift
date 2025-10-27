@@ -1,0 +1,10 @@
+import Foundation
+
+struct LlmRealtimeContext: Sendable {
+    let conversationRepo: ConversationRepo
+    let messageRepo: MessageRepo
+    let inferenceStore: InferenceContextStore
+    let idGenerator: IdGenerator
+    let dateProvider: DateProvider
+    let eventEmitter: any RealtimeEventEmitting
+}

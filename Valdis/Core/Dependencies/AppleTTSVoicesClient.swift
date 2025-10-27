@@ -16,7 +16,7 @@ extension AppleTTSVoicesClient {
     static func live() -> Self {
         Self(
             invalidateVoiceCache: {
-                await AppleTTSProvider.invalidateVoiceCache()
+                await AppleTTSVoiceCatalog.shared.invalidate()
             }
         )
     }
