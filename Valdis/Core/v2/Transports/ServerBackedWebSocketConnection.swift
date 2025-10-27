@@ -2,16 +2,16 @@ import Foundation
 import Logging
 
 actor ServerBackedWebSocketConnection: WebSocketConnection {
-    let policy: SessionPolicy
+    nonisolated let policy: SessionPolicy
 
     private let codec: ServerBackedCodec
-    private let logger: Logger
+    nonisolated private let logger: Logger
     private let urlSession: URLSession
     private var task: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
-    private let eventStream: AsyncStream<ServerBackedSessionEvent>
+    nonisolated private let eventStream: AsyncStream<ServerBackedSessionEvent>
     private var eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation?
-    private let provisioningStream: AsyncStream<ProvisionEvent>
+    nonisolated private let provisioningStream: AsyncStream<ProvisionEvent>
     private var provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation?
 
     init(
@@ -38,7 +38,13 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         provisioningStream = provisioningPair.stream
         provisioningContinuation = provisioningPair.continuation
 
-        try openConnection(descriptor: descriptor, keychain: keychain)
+        let request = try Self.makeRealtimeRequest(descriptor: descriptor, keychain: keychain)
+        let task = urlSession.webSocketTask(with: request)
+        self.task = task
+        task.resume()
+        eventContinuation?.yield(.connected)
+
+        receiveTask = Task { await self.pumpMessages() }
     }
 
     deinit {
@@ -63,43 +69,20 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         }
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
+    nonisolated func events() -> AsyncStream<ServerBackedSessionEvent> {
         eventStream
     }
 
-    func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
         provisioningStream
     }
 
-    func cancel(id: TransportCancellation) {
-        logger.debug("Transport cancellation requested", metadata: ["id": .stringConvertible(id)])
+    nonisolated func cancel(id: TransportCancellation) {
+        logger.debug("Transport cancellation requested", metadata: ["id": .string(String(describing: id))])
     }
 }
 
 private extension ServerBackedWebSocketConnection {
-    func openConnection(descriptor: ProviderDescriptor, keychain: KeychainClient) throws {
-        guard let endpoint = ServerBackedEndpoint(rawValue: descriptor.baseURL) else {
-            throw ProviderError.capabilityUnavailable("Invalid base URL for WebSocket transport")
-        }
-
-        guard let url = endpoint.appendingRealtimePath("/api/v1/realtime") else {
-            throw ProviderError.capabilityUnavailable("Failed to build realtime endpoint URL")
-        }
-
-        var request = URLRequest(url: url)
-        let resolved = try descriptor.authCredentials.resolved(using: keychain)
-        if let header = resolved.authorizationHeader {
-            request.setValue(header.value, forHTTPHeaderField: header.name)
-        }
-
-        let task = urlSession.webSocketTask(with: request)
-        self.task = task
-        task.resume()
-        eventContinuation?.yield(.connected)
-
-        receiveTask = Task { await self.pumpMessages() }
-    }
-
     func pumpMessages() async {
         guard let task else { return }
 
@@ -155,5 +138,26 @@ private extension ServerBackedWebSocketConnection {
             willRetry: false
         )
         eventContinuation?.yield(.disconnected(disconnection))
+    }
+
+    static func makeRealtimeRequest(
+        descriptor: ProviderDescriptor,
+        keychain: KeychainClient
+    ) throws -> URLRequest {
+        guard let endpoint = ServerBackedEndpoint(rawValue: descriptor.baseURL) else {
+            throw ProviderError.capabilityUnavailable("Invalid base URL for WebSocket transport")
+        }
+
+        guard let url = endpoint.appendingRealtimePath("/api/v1/realtime") else {
+            throw ProviderError.capabilityUnavailable("Failed to build realtime endpoint URL")
+        }
+
+        var request = URLRequest(url: url)
+        let resolved = try descriptor.authCredentials.resolved(using: keychain)
+        if let header = resolved.authorizationHeader {
+            request.setValue(header.value, forHTTPHeaderField: header.name)
+        }
+
+        return request
     }
 }
