@@ -266,7 +266,6 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         )
 
         let fallbackURL = URL(string: "http://localhost")!
-        let legacyInvoked = LockedValue(false)
         let factory = LlmCapabilityFactory.live(
             networkClient: .init(
                 data: { request in
@@ -293,20 +292,15 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     return (stream, response)
                 }
             ),
+            transportFactory: TransportFactory(http: { _ in StubRestConnection() }),
             eventBufferLimit: 4,
-            legacyProviderFactory: { descriptor in
-                legacyInvoked.set(true)
-                XCTFail("Legacy provider factory should not be called for HTTP descriptor: \(descriptor.kind.rawValue)")
-                return StubLegacyProvider()
-            }
         )
 
         let capability = try await factory.make(descriptor)
         XCTAssertTrue(capability is OllamaLlmCapability)
-        XCTAssertFalse(legacyInvoked.get())
     }
 
-    func testLiveFactoryFallsBackToLegacyAdapterForUnsupportedDescriptor() async throws {
+    func testLiveFactoryReturnsServerBackedCapability() async throws {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -314,66 +308,72 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             connectionType: .serverBacked
         )
 
-        let stubProvider = StubLegacyProvider()
-        let invocationState = LegacyProviderFactoryState()
         let factory = LlmCapabilityFactory.live(
-            eventBufferLimit: 5,
-            legacyProviderFactory: { incoming in
-                Task<Void, Never> {
-                    await invocationState.recordInvocation(descriptor: incoming)
-                }
-                return stubProvider
-            }
+            transportFactory: TransportFactory(serverBackedRemote: { _ in StubWebSocketConnection() })
         )
 
         let capability = try await factory.make(descriptor)
-        let invocation = await invocationState.nextInvocation()
-        XCTAssertEqual(invocation.kind, descriptor.kind)
-        XCTAssertEqual(invocation.connectionType, descriptor.connectionType)
-        XCTAssertTrue(capability is LegacyLlmCapabilityAdapter)
+        XCTAssertTrue(capability is ServerBackedLlmCapability)
     }
 }
 
-private struct StubLegacyProvider: LLMProvider {
-    func probeConnection() async throws {}
+private struct StubRestConnection: RestConnection {
+    let policy: SessionPolicy
 
-    func listModels() async throws -> [String] { [] }
+    init(policy: SessionPolicy = SessionPolicy()) {
+        self.policy = policy
+    }
 
-    func startStreamingCompletion(
-        model: String,
-        promptParts: [String]
-    ) -> AsyncThrowingStream<LLMStreamEvent, Error> {
-        AsyncThrowingStream { continuation in
+    func send(_ command: TransportCommand) async throws {
+        _ = command
+    }
+
+    func events() -> AsyncStream<ServerBackedSessionEvent> {
+        AsyncStream<ServerBackedSessionEvent> { continuation in
             continuation.finish()
         }
     }
 
-    func handleProviderResponseCreate(
-        _ event: ProviderResponseCreateEvent,
-        connectionId: UUID,
-        context: LLMProviderRealtimeContext
-    ) async {}
-}
-
-private actor LegacyProviderFactoryState {
-    private var invocations: [ProviderDescriptor] = []
-    private var waiters: [CheckedContinuation<ProviderDescriptor, Never>] = []
-
-    func recordInvocation(descriptor: ProviderDescriptor) {
-        if let continuation = waiters.popLast() {
-            continuation.resume(returning: descriptor)
-        } else {
-            invocations.append(descriptor)
+    func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream<ProvisionEvent> { continuation in
+            continuation.finish()
         }
     }
 
-    func nextInvocation() async -> ProviderDescriptor {
-        if let descriptor = invocations.popLast() {
-            return descriptor
-        }
+    func cancel(id: TransportCancellation) {
+        _ = id
+    }
 
-        return await withCheckedContinuation { (continuation: CheckedContinuation<ProviderDescriptor, Never>) in
-            waiters.append(continuation)
+    func execute(_ command: RestCommand) async throws -> ServerBackedSessionEvent? {
+        _ = command
+        return nil
+    }
+}
+
+private struct StubWebSocketConnection: WebSocketConnection {
+    let policy: SessionPolicy
+
+    init(policy: SessionPolicy = SessionPolicy()) {
+        self.policy = policy
+    }
+
+    func send(_ command: TransportCommand) async throws {
+        _ = command
+    }
+
+    func events() -> AsyncStream<ServerBackedSessionEvent> {
+        AsyncStream<ServerBackedSessionEvent> { continuation in
+            continuation.finish()
         }
+    }
+
+    func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream<ProvisionEvent> { continuation in
+            continuation.finish()
+        }
+    }
+
+    func cancel(id: TransportCancellation) {
+        _ = id
     }
 }
