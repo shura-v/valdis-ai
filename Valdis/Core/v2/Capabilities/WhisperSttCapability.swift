@@ -123,7 +123,7 @@ final actor WhisperSttCapability: SttCapability {
     private let provisioning: WhisperModelProvisioning
 
     private var continuation: AsyncStream<SttSessionEvent>.Continuation?
-    private var continuationIdentifier: ObjectIdentifier?
+    private var continuationToken: UUID?
     private var hasEmittedConnected = false
     private var pendingEvents: [SttSessionEvent] = []
 
@@ -199,12 +199,12 @@ private extension WhisperSttCapability {
     }
 
     func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
-        let identifier = ObjectIdentifier(continuation)
-        continuationIdentifier = identifier
+        let token = UUID()
+        continuationToken = token
         self.continuation = continuation
-        continuation.onTermination = { [weak self, identifier] _ in
+        continuation.onTermination = { [weak self, token] _ in
             Task<Void, Never> { [weak self] in
-                await self?.handleTermination(for: identifier)
+                await self?.handleTermination(for: token)
             }
         }
 
@@ -234,10 +234,10 @@ private extension WhisperSttCapability {
         }
     }
 
-    func handleTermination(for identifier: ObjectIdentifier) {
-        guard identifier == continuationIdentifier else { return }
+    func handleTermination(for token: UUID) {
+        guard token == continuationToken else { return }
         continuation = nil
-        continuationIdentifier = nil
+        continuationToken = nil
         hasEmittedConnected = false
         pendingEvents.removeAll(keepingCapacity: true)
     }
