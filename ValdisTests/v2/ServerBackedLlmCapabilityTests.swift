@@ -334,32 +334,46 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
 // MARK: - Helpers
 
-private actor TestWebSocketTransport: WebSocketConnection {
-    nonisolated let policy: SessionPolicy
+private final class TestWebSocketTransport: WebSocketConnection {
+    let policy: SessionPolicy
 
-    private var commands: [TransportCommand] = []
-    private var cancellations: [TransportCancellation] = []
+    // Иммутабельные: безопасно отдавать из sync-методов
     private let eventStream: AsyncStream<ServerBackedSessionEvent>
     private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
     private let provisioningStream: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
 
+    // Вся мутируемая часть — за актором
+    private actor State {
+        var commands: [TransportCommand] = []
+        var cancellations: [TransportCancellation] = []
+
+        func appendCommand(_ command: TransportCommand) { commands.append(command) }
+        func appendCancellation(_ id: TransportCancellation) { cancellations.append(id) }
+        func recordedCommands() -> [TransportCommand] { commands }
+        func cancelled() -> [TransportCancellation] { cancellations }
+    }
+    private let state = State()
+
     init(policy: SessionPolicy) {
         self.policy = policy
+
         let eventPair = AsyncStream.makeStream(
             of: ServerBackedSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
         )
-        eventStream = eventPair.stream
-        eventContinuation = eventPair.continuation
+        self.eventStream = eventPair.stream
+        self.eventContinuation = eventPair.continuation
 
         let provisioningPair = AsyncStream.makeStream(of: ProvisionEvent.self, bufferingPolicy: .unbounded)
-        provisioningStream = provisioningPair.stream
-        provisioningContinuation = provisioningPair.continuation
+        self.provisioningStream = provisioningPair.stream
+        self.provisioningContinuation = provisioningPair.continuation
     }
 
+    // MARK: - WebSocketConnection
+
     func send(_ command: TransportCommand) async throws {
-        commands.append(command)
+        await state.appendCommand(command)
     }
 
     func events() -> AsyncStream<ServerBackedSessionEvent> {
@@ -371,19 +385,22 @@ private actor TestWebSocketTransport: WebSocketConnection {
     }
 
     func cancel(id: TransportCancellation) {
-        cancellations.append(id)
+        // протокол sync — фиксируем отмену асинхронно
+        Task { await state.appendCancellation(id) }
     }
 
-    func yield(_ event: ServerBackedSessionEvent) {
+    // MARK: - Test helpers
+
+    func yield(_ event: ServerBackedSessionEvent) async {
         eventContinuation.yield(event)
     }
 
-    func cancelled() -> [TransportCancellation] {
-        cancellations
+    func cancelled() async -> [TransportCancellation] {
+        await state.cancelled()
     }
 
-    func recordedCommands() -> [TransportCommand] {
-        commands
+    func recordedCommands() async -> [TransportCommand] {
+        await state.recordedCommands()
     }
 }
 
