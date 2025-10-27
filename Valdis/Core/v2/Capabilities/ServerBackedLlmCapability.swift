@@ -86,7 +86,8 @@ final actor ServerBackedLlmCapability: LlmCapability {
 
     init(
         descriptor: ProviderDescriptor,
-        transportFactory: TransportFactory,
+        transport: any TransportConnection,
+        restConnection: (any RestConnection)? = nil,
         codec: ServerBackedCodec = ServerBackedCodec(),
         policy: SessionPolicy = SessionPolicy(),
         keychain: KeychainClient = .live,
@@ -102,22 +103,10 @@ final actor ServerBackedLlmCapability: LlmCapability {
         self.uuidProvider = uuidProvider
         self.logger = logger
 
-        let primaryTransport = try transportFactory.makeTransport(
-            storageKind: descriptor.storageKind,
-            connectionType: descriptor.connectionType
-        )
-        transport = primaryTransport
+        self.transport = transport
+        self.restConnection = restConnection
 
-        if let rest = try? transportFactory.makeTransport(
-            storageKind: descriptor.storageKind,
-            connectionType: .http
-        ) as? any RestConnection {
-            restConnection = rest
-        } else {
-            restConnection = nil
-        }
-
-        provisioning = ServerBackedModelProvisioning(transport: primaryTransport)
+        provisioning = ServerBackedModelProvisioning(transport: transport)
 
         if let restConnection {
             conversations = ServerBackedConversationsFacet(
