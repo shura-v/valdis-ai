@@ -85,8 +85,9 @@ private extension AppleTtsCapability {
 
     func performStartSynthesis(_ request: TtsSynthesisRequest) async throws {
         try Task.checkCancellation()
+        let resolvedRequest = resolveRequestForSynthesis(request)
         do {
-            try await service.startSynthesis(request)
+            try await service.startSynthesis(resolvedRequest)
         } catch {
             logger.error(
                 "Failed to start synthesis",
@@ -147,6 +148,33 @@ private extension AppleTtsCapability {
         continuationIdentifier = nil
         hasEmittedConnected = false
         pendingEvents.removeAll(keepingCapacity: true)
+    }
+
+    func resolveRequestForSynthesis(_ request: TtsSynthesisRequest) -> TtsSynthesisRequest {
+        guard request.modelID.isEmpty == false else { return request }
+
+        let normalizedParams: TTSParams?
+        if var params = request.params {
+            if params.voiceID == nil {
+                params.voiceID = request.modelID
+            }
+            normalizedParams = params
+        } else {
+            var params = TTSParams()
+            params.voiceID = request.modelID
+            normalizedParams = params
+        }
+
+        if normalizedParams == request.params {
+            return request
+        }
+
+        return TtsSynthesisRequest(
+            synthesisID: request.synthesisID,
+            text: request.text,
+            modelID: request.modelID,
+            params: normalizedParams
+        )
     }
 }
 
