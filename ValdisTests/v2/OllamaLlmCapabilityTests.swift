@@ -292,7 +292,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     return (stream, response)
                 }
             ),
-            transportFactory: TransportFactory(http: { _ in StubTransportConnection() }),
+            transportFactory: TransportFactory(http: { _ in StubRestConnection() }),
             eventBufferLimit: 4,
         )
 
@@ -309,7 +309,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         )
 
         let factory = LlmCapabilityFactory.live(
-            transportFactory: TransportFactory(serverBackedRemote: { _ in StubTransportConnection() })
+            transportFactory: TransportFactory(serverBackedRemote: { _ in StubWebSocketConnection() })
         )
 
         let capability = try await factory.make(descriptor)
@@ -317,7 +317,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
     }
 }
 
-private struct StubTransportConnection: TransportConnection {
+private struct StubRestConnection: RestConnection {
     let policy: SessionPolicy
 
     init(policy: SessionPolicy = SessionPolicy()) {
@@ -329,13 +329,46 @@ private struct StubTransportConnection: TransportConnection {
     }
 
     func events() -> AsyncStream<ServerBackedSessionEvent> {
-        AsyncStream { continuation in
+        AsyncStream<ServerBackedSessionEvent> { continuation in
             continuation.finish()
         }
     }
 
     func provisioningEvents() -> AsyncStream<ProvisionEvent> {
-        AsyncStream { continuation in
+        AsyncStream<ProvisionEvent> { continuation in
+            continuation.finish()
+        }
+    }
+
+    func cancel(id: TransportCancellation) {
+        _ = id
+    }
+
+    func execute(_ command: RestCommand) async throws -> ServerBackedSessionEvent? {
+        _ = command
+        return nil
+    }
+}
+
+private struct StubWebSocketConnection: WebSocketConnection {
+    let policy: SessionPolicy
+
+    init(policy: SessionPolicy = SessionPolicy()) {
+        self.policy = policy
+    }
+
+    func send(_ command: TransportCommand) async throws {
+        _ = command
+    }
+
+    func events() -> AsyncStream<ServerBackedSessionEvent> {
+        AsyncStream<ServerBackedSessionEvent> { continuation in
+            continuation.finish()
+        }
+    }
+
+    func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream<ProvisionEvent> { continuation in
             continuation.finish()
         }
     }
