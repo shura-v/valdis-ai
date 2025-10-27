@@ -259,6 +259,13 @@ ignorant of provider-specific quirks.
    session.
 2. The session picks the proper transport for the descriptor and executes the
    request.
+   - For `connectionType == .serverBacked` the session drives
+     `ServerBackedLlmCapability`, which issues REST calls for lifecycle
+     operations (`/v1/llm/models`, `POST/DELETE /v1/llm/responses`, conversation
+     mutations) while continuously consuming the WebSocket stream. The
+     capability emits `.connected`/`.responseCreated` eagerly, tracks in-flight
+     `responseID`s for cancellation, and exposes provisioning progress through
+     the shared transport.【F:Valdis/Core/v2/Capabilities/ServerBackedLlmCapability.swift†L1-L355】【F:Valdis/Core/v2/Conversations/Facets/ServerBackedConversationsFacet.swift†L1-L74】
 3. Any server confirms work and pushes events (`message.created`,
    `response.created`, `response.completed` / `failed` / `cancelled`).
 4. Clients observe events from `events()` to persist history through `storage`
