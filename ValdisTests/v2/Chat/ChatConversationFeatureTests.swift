@@ -1156,25 +1156,3 @@ private struct ImmediateLLMProvider: LLMProvider {
         _ = event
     }
 }
-
-private final class LockedValue<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Value
-
-    init(_ value: Value) {
-        self.value = value
-    }
-
-    func withValue<T>(_ operation: (inout Value) -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return operation(&value)
-    }
-
-    func get() -> Value {
-        lock.lock()
-        let snapshot = value
-        lock.unlock()
-        return snapshot
-    }
-}
