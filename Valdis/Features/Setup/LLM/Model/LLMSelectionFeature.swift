@@ -31,7 +31,7 @@ struct LLMSelectionFeature {
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
         case validateSelection
-        case runtimeEvent(RuntimeEvent)
+        case response(Response)
     }
 
     struct InitialPayload: Equatable {
@@ -71,19 +71,25 @@ struct LLMSelectionFeature {
             }
 
             let shouldReload = previousInstance != payload.instanceId || state.models.isEmpty
+            var effect: Effect<Action> = .send(.validateSelection)
+
             if shouldReload {
                 state.isLoading = true
-                return .merge(
+                effect = .merge(
                     runListModels(
                         instanceId: instanceId,
                         provider: provider,
                         forceRefresh: false
                     ),
-                    .send(.validateSelection)
+                    effect
                 )
-            } else {
-                return .send(.validateSelection)
             }
+
+            if let previousInstance, previousInstance != payload.instanceId {
+                effect = .merge(.cancel(id: CancelID.llmList(previousInstance)), effect)
+            }
+
+            return effect
 
         case let .refreshModels(forceRefresh):
             guard let instanceId = state.instanceId, let provider = state.provider else {
@@ -129,20 +135,18 @@ struct LLMSelectionFeature {
             state.isSelectionValid = hasSelection && !state.isLoading
             return .none
 
-        case let .runtimeEvent(event):
-            switch event {
-            case let .progress(instanceId, isActive):
-                guard instanceId == state.instanceId else { return .none }
-                state.isLoading = isActive
-                if isActive {
+        case let .response(response):
+            switch response {
+            case let .progress(progress):
+                state.isLoading = progress.isActive
+                if progress.isActive {
                     state.isSelectionValid = false
                     state.errorMessage = nil
                 }
                 return .none
 
-            case let .error(instanceId, message):
-                guard instanceId == state.instanceId else { return .none }
-                state.errorMessage = message
+            case let .failed(error):
+                state.errorMessage = error.message
                 state.isLoading = false
                 if state.pendingSelection != nil {
                     state.selectedModel = state.lastPersistedModel
@@ -151,31 +155,30 @@ struct LLMSelectionFeature {
                 }
                 return .send(.validateSelection)
 
-            case let .llmModelsListed(instanceId, models):
-                guard instanceId == state.instanceId else { return .none }
-                state.models = models
+            case let .modelsLoaded(modelsLoaded):
+                state.models = modelsLoaded.models
                 state.isLoading = false
                 state.errorMessage = nil
 
                 if let pending = state.pendingSelection {
                     state.missingPreviouslySelectedModel =
-                        models.contains(pending) ? nil : pending
+                        modelsLoaded.models.contains(pending) ? nil : pending
                     return .send(.validateSelection)
                 }
 
                 if let selected = state.selectedModel?.nonEmpty {
                     state.missingPreviouslySelectedModel =
-                        models.contains(selected) ? nil : selected
+                        modelsLoaded.models.contains(selected) ? nil : selected
                     return .send(.validateSelection)
                 }
 
-                if let persisted = state.lastPersistedModel, models.contains(persisted) {
+                if let persisted = state.lastPersistedModel, modelsLoaded.models.contains(persisted) {
                     state.selectedModel = persisted
                     state.missingPreviouslySelectedModel = nil
                     return .send(.validateSelection)
                 }
 
-                guard let first = models.first else {
+                guard let first = modelsLoaded.models.first else {
                     if let selected = state.selectedModel?.nonEmpty {
                         state.missingPreviouslySelectedModel = selected
                     } else {
@@ -186,18 +189,14 @@ struct LLMSelectionFeature {
 
                 return .send(.selectModel(first))
 
-            case let .llmModelSelected(instanceId, modelId):
-                guard instanceId == state.instanceId else { return .none }
-                let sanitized = modelId?.nonEmpty
+            case let .selectionPersisted(selection):
+                let sanitized = selection.modelId?.nonEmpty
                 state.selectedModel = sanitized
                 state.lastPersistedModel = sanitized
                 state.pendingSelection = nil
                 state.missingPreviouslySelectedModel = nil
                 state.errorMessage = nil
                 return .send(.validateSelection)
-
-            default:
-                return .none
             }
         }
     }
@@ -207,8 +206,8 @@ struct LLMSelectionFeature {
         provider: ProviderDescriptor,
         forceRefresh: Bool
     ) -> Effect<Action> {
-        .run { send in
-            await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+        .run { [instanceId] send in
+            await send(.response(.progress(.init(isActive: true))))
             do {
                 let session = try await workflowSessions.resolveLLM(
                     WorkflowLLMSessionRequest(
@@ -217,27 +216,13 @@ struct LLMSelectionFeature {
                     )
                 )
                 let models = try await session.listModels()
-                await send(
-                    .runtimeEvent(
-                        .llmModelsListed(
-                            instanceId: instanceId,
-                            models: models
-                        )
-                    )
-                )
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                await send(.response(.modelsLoaded(.init(models: models))))
+                await send(.response(.progress(.init(isActive: false))))
             } catch is CancellationError {
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                await send(.response(.progress(.init(isActive: false))))
             } catch {
-                await send(
-                    .runtimeEvent(
-                        .error(
-                            instanceId: instanceId,
-                            message: error.localizedDescription
-                        )
-                    )
-                )
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                await send(.response(.failed(.init(message: error.localizedDescription))))
+                await send(.response(.progress(.init(isActive: false))))
             }
         }
         .cancellable(id: CancelID.llmList(instanceId), cancelInFlight: true)
@@ -259,14 +244,32 @@ struct LLMSelectionFeature {
                     clearParams: true
                 )
             )
-            await send(
-                .runtimeEvent(
-                    .llmModelSelected(
-                        instanceId: instanceId,
-                        modelId: modelId
-                    )
-                )
-            )
+            await send(.response(.selectionPersisted(.init(modelId: modelId))))
         }
+    }
+}
+
+extension LLMSelectionFeature.Action {
+    enum Response: Equatable {
+        case progress(Progress)
+        case failed(Failure)
+        case modelsLoaded(ModelsLoaded)
+        case selectionPersisted(SelectionPersisted)
+    }
+
+    struct Progress: Equatable {
+        var isActive: Bool
+    }
+
+    struct Failure: Equatable {
+        var message: String
+    }
+
+    struct ModelsLoaded: Equatable {
+        var models: [String]
+    }
+
+    struct SelectionPersisted: Equatable {
+        var modelId: String?
     }
 }
