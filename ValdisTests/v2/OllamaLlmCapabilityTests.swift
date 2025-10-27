@@ -266,6 +266,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         )
 
         let fallbackURL = URL(string: "http://localhost")!
+        let legacyInvoked = LockedValue(false)
         let factory = LlmCapabilityFactory.live(
             networkClient: .init(
                 data: { request in
@@ -292,11 +293,17 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     return (stream, response)
                 }
             ),
-            eventBufferLimit: 4
+            eventBufferLimit: 4,
+            legacyProviderFactory: { descriptor in
+                legacyInvoked.set(true)
+                XCTFail("Legacy provider factory should not be called for HTTP descriptor: \(descriptor.kind.rawValue)")
+                return StubLegacyProvider()
+            }
         )
 
         let capability = try await factory.make(descriptor)
         XCTAssertTrue(capability is OllamaLlmCapability)
+        XCTAssertFalse(legacyInvoked.get())
     }
 
     func testLiveFactoryFallsBackToLegacyAdapterForUnsupportedDescriptor() async throws {
