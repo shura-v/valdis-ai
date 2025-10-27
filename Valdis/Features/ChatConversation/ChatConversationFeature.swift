@@ -113,6 +113,9 @@ struct ChatConversationFeature {
 
                 let previous = state.activeConversationId
                 state.activeConversationId = id
+                if previous != id {
+                    state.hasRequestedPrimarySync = false
+                }
                 if id == nil {
                     state.activeDescriptor = nil
                 }
