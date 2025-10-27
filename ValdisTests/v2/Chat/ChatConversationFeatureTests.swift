@@ -837,18 +837,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             }
         }
 
-        let providerUUIDs = LockedValue([providerMessageID])
-        let provider = ImmediateLLMProvider(responseText: "Hi from provider") {
-            providerUUIDs.withValue { storage in
-                guard storage.isEmpty == false else {
-                    XCTFail("Provider UUID sequence exhausted")
-                    return UUID()
-                }
-
-                return storage.removeFirst()
-            }
-        }
-
         let submittedEvents = LockedValue<[ProviderResponseCreateEvent]>([])
         let updatedStates = LockedValue<[(UUID, ConversationState)]>([])
         let importedMessages = LockedValue<[MessageDTO]>([])
@@ -867,14 +855,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             connectionType: .http
         )
 
-        let capabilityFactory = LlmCapabilityFactory { descriptor in
-            LegacyLlmCapabilityAdapter(
-                descriptor: descriptor,
-                provider: provider,
-                eventBufferLimit: policy.eventBufferLimit,
-                dateProvider: { Date(timeIntervalSince1970: 1_700_000_000) },
-                uuidProvider: provider.uuidProvider
-            )
+        let capability = TestLlmCapability()
+        let capabilityFactory = LlmCapabilityFactory { _ in
+            capability
         }
 
         let liveWorkflow = ChatWorkflowClient.live(
@@ -1008,6 +991,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.isFlushInFlight = true
         }
 
+        await capability.send(.connected)
         await store.receive(.sessionEvent(.connected)) { state in
             state.isSessionConnected = true
             if state.mode == .loading {
@@ -1018,16 +1002,18 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await store.receive(.delegate(.requestPrimarySync))
 
-        await store.receive(.sessionEvent(.responseCreated(.init(
+        let createdEvent = ServerBackedLLMResponseCreatedEvent(
             conversationID: conversationID,
             responseID: responseID,
             createdAt: fixedDate,
             model: selectionSnapshot.resourceID
-        )))) { state in
+        )
+        await capability.send(.responseCreated(createdEvent))
+        await store.receive(.sessionEvent(.responseCreated(createdEvent))) { state in
             state.mode = .idle
         }
 
-        await store.receive(.sessionEvent(.messageCreated(.init(
+        let messageEvent = ServerBackedLLMMessageCreatedEvent(
             conversationID: conversationID,
             messageID: providerMessageID,
             seq: 0,
@@ -1036,18 +1022,22 @@ final class ChatConversationFeatureTests: XCTestCase {
             createdAt: fixedDate,
             updatedAt: fixedDate,
             isDeleted: false
-        )))) { state in
+        )
+        await capability.send(.messageCreated(messageEvent))
+        await store.receive(.sessionEvent(.messageCreated(messageEvent))) { state in
             state.bufferedMessages.removeAll()
             if state.mode == .loading {
                 state.mode = .idle
             }
         }
 
-        await store.receive(.sessionEvent(.responseCompleted(.init(
+        let completedEvent = ServerBackedLLMResponseCompletedEvent(
             conversationID: conversationID,
             responseID: responseID,
             updatedAt: fixedDate
-        )))) { state in
+        )
+        await capability.send(.responseCompleted(completedEvent))
+        await store.receive(.sessionEvent(.responseCompleted(completedEvent))) { state in
             state.isFlushInFlight = false
         }
 
@@ -1075,11 +1065,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(importedMessages.get().first?.conversation_id, conversationID)
         XCTAssertEqual(importedMessages.get().first?.text, "Hi from provider")
 
-        XCTAssertEqual(recordedTerminalEvents.get(), [.responseCompleted(.init(
-            conversationID: conversationID,
-            responseID: responseID,
-            updatedAt: fixedDate
-        ))])
+        XCTAssertEqual(recordedTerminalEvents.get(), [.responseCompleted(completedEvent)])
 
         XCTAssertEqual(store.state.activeConversationId, conversationID)
         XCTAssertEqual(store.state.mode, .idle)
@@ -1124,35 +1110,3 @@ private actor TestLlmCapability: LlmCapability {
     }
 }
 
-private struct ImmediateLLMProvider: LLMProvider {
-    let responseText: String
-    let uuidProvider: @Sendable () -> UUID
-
-    init(responseText: String, uuidProvider: @escaping @Sendable () -> UUID) {
-        self.responseText = responseText
-        self.uuidProvider = uuidProvider
-    }
-
-    nonisolated func probeConnection() async throws {}
-
-    nonisolated func listModels() async throws -> [String] { ["gemma3"] }
-
-    nonisolated func startStreamingCompletion(
-        model _: String,
-        promptParts _: [String]
-    ) -> AsyncThrowingStream<LLMStreamEvent, Error> {
-        AsyncThrowingStream { continuation in
-            continuation.yield(.token(LLMStreamToken(textChunk: responseText)))
-            continuation.yield(.done)
-            continuation.finish()
-        }
-    }
-
-    nonisolated func handleProviderResponseCreate(
-        _ event: ProviderResponseCreateEvent,
-        connectionId _: UUID,
-        context _: LLMProviderRealtimeContext
-    ) async {
-        _ = event
-    }
-}

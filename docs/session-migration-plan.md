@@ -343,12 +343,13 @@
        documentation and
        regression tests in lock-step so drift is caught during provider rollout.
 
-6. **Legacy bridging** (✅ live for LLM providers)
-    - `LegacyLlmCapabilityAdapter` wraps the existing `LLMProvider` stack so
-      server-backed and Ollama integrations conform to the v2 capability
-      protocol. STT/TTS factories remain deliberately `.unsupported` until their
-      dedicated adapters land in the next phase, keeping scope focused while the
-      LLM path soaks.
+6. **Native capabilities** (✅ live for LLM providers)
+    - `LlmCapabilityFactory.liveValue` теперь всегда создаёт нативные реализации
+      (`OllamaLlmCapability` и `ServerBackedLlmCapability`). Переходный мост
+      `LegacyLlmCapabilityAdapter` удалён, поэтому новые и старые дескрипторы
+      используют один и тот же v2-пайплайн. STT/TTS фабрики по-прежнему
+      возвращают `.unsupported`, пока для них не появятся собственные
+      реализации на следующих фазах.
 
 ## Phase 4 — Storage alignment
 
