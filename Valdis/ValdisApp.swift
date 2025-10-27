@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Dependencies
+import Foundation
 import SwiftData
 import SwiftUI
 import Logging
@@ -158,7 +159,35 @@ struct ValdisApp: App {
             )
             let sessionRegistry = SessionRegistry()
             let sessionPolicy = SessionPolicy()
+            let serverBackedCodec = ServerBackedCodec()
+            let transportFactory = TransportFactory(
+                serverBackedRemote: { descriptor in
+                    try ServerBackedWebSocketConnection(
+                        descriptor: descriptor,
+                        policy: sessionPolicy,
+                        codec: serverBackedCodec,
+                        keychain: .live
+                    )
+                },
+                serverBackedOnDevice: { descriptor in
+                    try ServerBackedWebSocketConnection(
+                        descriptor: descriptor,
+                        policy: sessionPolicy,
+                        codec: serverBackedCodec,
+                        keychain: .live
+                    )
+                },
+                http: { descriptor in
+                    try ServerBackedRestConnection(
+                        descriptor: descriptor,
+                        policy: sessionPolicy,
+                        codec: serverBackedCodec,
+                        urlSession: URLSession(configuration: .default)
+                    )
+                }
+            )
             let llmCapabilityFactory = LlmCapabilityFactory.live(
+                transportFactory: transportFactory,
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
 

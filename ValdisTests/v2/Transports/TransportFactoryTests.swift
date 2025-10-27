@@ -7,7 +7,8 @@ final class TransportFactoryTests: XCTestCase {
             serverBackedRemote: { _ in TestWebSocketConnection(label: "remote") }
         )
 
-        let connection = try factory.makeTransport(storageKind: .remote, connectionType: .serverBacked)
+        let descriptor = Self.makeDescriptor(storageKind: .remote, connectionType: .serverBacked)
+        let connection = try factory.makeTransport(descriptor: descriptor, connectionType: .serverBacked)
         guard let webSocket = connection as? TestWebSocketConnection else {
             XCTFail("Expected TestWebSocketConnection")
             return
@@ -22,7 +23,8 @@ final class TransportFactoryTests: XCTestCase {
             serverBackedOnDevice: { _ in TestWebSocketConnection(label: "local") }
         )
 
-        let connection = try factory.makeTransport(storageKind: .appSupport, connectionType: .serverBacked)
+        let descriptor = Self.makeDescriptor(storageKind: .appSupport, connectionType: .serverBacked)
+        let connection = try factory.makeTransport(descriptor: descriptor, connectionType: .serverBacked)
         guard let webSocket = connection as? TestWebSocketConnection else {
             XCTFail("Expected TestWebSocketConnection")
             return
@@ -36,7 +38,8 @@ final class TransportFactoryTests: XCTestCase {
             http: { _ in TestRestConnection(label: "http") }
         )
 
-        let connection = try factory.makeTransport(storageKind: .remote, connectionType: .http)
+        let descriptor = Self.makeDescriptor(storageKind: .remote, connectionType: .http)
+        let connection = try factory.makeTransport(descriptor: descriptor, connectionType: .http)
         guard let rest = connection as? TestRestConnection else {
             XCTFail("Expected TestRestConnection")
             return
@@ -50,7 +53,8 @@ final class TransportFactoryTests: XCTestCase {
             onDevice: { _ in TestLocalExecutor(label: "executor") }
         )
 
-        let connection = try factory.makeTransport(storageKind: .appSupport, connectionType: .onDevice)
+        let descriptor = Self.makeDescriptor(storageKind: .appSupport, connectionType: .onDevice)
+        let connection = try factory.makeTransport(descriptor: descriptor, connectionType: .onDevice)
         guard let local = connection as? TestLocalExecutor else {
             XCTFail("Expected TestLocalExecutor")
             return
@@ -64,7 +68,8 @@ final class TransportFactoryTests: XCTestCase {
         let factory = TransportFactory(logUnsupportedCombination: { _, _ in expectation.fulfill() })
 
         do {
-            _ = try factory.makeTransport(storageKind: .remote, connectionType: .serverBacked)
+            let descriptor = Self.makeDescriptor(storageKind: .remote, connectionType: .serverBacked)
+            _ = try factory.makeTransport(descriptor: descriptor, connectionType: .serverBacked)
             XCTFail("Expected error")
         } catch let error as ProviderError {
             XCTAssertEqual(error, .unsupportedCombination(.remote, .serverBacked))
@@ -73,6 +78,20 @@ final class TransportFactoryTests: XCTestCase {
         }
 
         await fulfillment(of: [expectation], timeout: 0.1)
+    }
+}
+
+private extension TransportFactoryTests {
+    static func makeDescriptor(
+        storageKind: StorageKind,
+        connectionType: ConnectionType
+    ) -> ProviderDescriptor {
+        ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            storageKind: storageKind,
+            connectionType: connectionType
+        )
     }
 }
 
