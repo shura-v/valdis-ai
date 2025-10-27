@@ -8,15 +8,18 @@ final actor ServerBackedLlmCapability: LlmCapability {
         let descriptor: ProviderDescriptor
         let conversationID: UUID?
         let responseID: UUID?
+        let commandID: UUID?
 
         init(
             descriptor: ProviderDescriptor,
             conversationID: UUID? = nil,
-            responseID: UUID? = nil
+            responseID: UUID? = nil,
+            commandID: UUID? = nil
         ) {
             self.descriptor = descriptor
             self.conversationID = conversationID
             self.responseID = responseID
+            self.commandID = commandID
         }
 
         func metadata(_ extra: Logger.Metadata = [:]) -> Logger.Metadata {
@@ -27,6 +30,9 @@ final actor ServerBackedLlmCapability: LlmCapability {
             if let responseID {
                 metadata["responseId"] = .string(responseID.uuidString)
             }
+            if let commandID {
+                metadata["commandId"] = .string(commandID.uuidString)
+            }
             metadata["providerKind"] = .string(descriptor.kind.rawValue)
             metadata["connectionType"] = .string(descriptor.connectionType.rawValue)
             if descriptor.baseURL.isEmpty == false {
@@ -36,7 +42,18 @@ final actor ServerBackedLlmCapability: LlmCapability {
         }
     }
 
+    private struct ModelListPayload: Encodable, Sendable {
+        var commandID: UUID
+        var requestID: UUID
+
+        enum CodingKeys: String, CodingKey {
+            case commandID = "command_id"
+            case requestID = "request_id"
+        }
+    }
+
     private struct ResponseCreatePayload: Encodable, Sendable {
+        var commandID: UUID
         var conversationID: UUID
         var responseID: UUID
         var model: String
@@ -45,6 +62,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
         var createdAt: Date
 
         enum CodingKeys: String, CodingKey {
+            case commandID = "command_id"
             case conversationID = "conversation_id"
             case responseID = "response_id"
             case model
@@ -55,10 +73,12 @@ final actor ServerBackedLlmCapability: LlmCapability {
     }
 
     private struct ResponseCancelPayload: Encodable, Sendable {
+        var commandID: UUID
         var conversationID: UUID
         var responseID: UUID
 
         enum CodingKeys: String, CodingKey {
+            case commandID = "command_id"
             case conversationID = "conversation_id"
             case responseID = "response_id"
         }
@@ -66,9 +86,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
 
     private let descriptor: ProviderDescriptor
     private let transport: any TransportConnection
-    private let restConnection: (any RestConnection)?
     private let codec: ServerBackedCodec
-    private let keychain: KeychainClient
     private let policy: SessionPolicy
     private let dateProvider: @Sendable () -> Date
     private let uuidProvider: @Sendable () -> UUID
@@ -87,10 +105,8 @@ final actor ServerBackedLlmCapability: LlmCapability {
     init(
         descriptor: ProviderDescriptor,
         transport: any TransportConnection,
-        restConnection: (any RestConnection)? = nil,
         codec: ServerBackedCodec = ServerBackedCodec(),
         policy: SessionPolicy = SessionPolicy(),
-        keychain: KeychainClient = .live,
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         logger: Logger = Logger(label: "Capabilities.ServerBackedLlmCapability")
@@ -98,27 +114,19 @@ final actor ServerBackedLlmCapability: LlmCapability {
         self.descriptor = descriptor
         self.codec = codec
         self.policy = policy
-        self.keychain = keychain
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
         self.logger = logger
 
         self.transport = transport
-        self.restConnection = restConnection
 
         provisioning = ServerBackedModelProvisioning(transport: transport)
-
-        if let restConnection {
-            conversations = ServerBackedConversationsFacet(
-                descriptor: descriptor,
-                restConnection: restConnection,
-                keychain: keychain,
-                uuidProvider: uuidProvider,
-                logger: logger
-            )
-        } else {
-            conversations = nil
-        }
+        conversations = ServerBackedConversationsFacet(
+            descriptor: descriptor,
+            transport: transport,
+            uuidProvider: uuidProvider,
+            logger: logger
+        )
     }
 
     deinit {
@@ -154,41 +162,33 @@ final actor ServerBackedLlmCapability: LlmCapability {
 private extension ServerBackedLlmCapability {
     func performListModels(_ request: LlmModelListRequest) async throws {
         try Task.checkCancellation()
-        guard let restConnection else {
-            throw ProviderError.capabilityUnavailable("REST transport unavailable for model list request")
-        }
 
-        var headers = try makeAuthHeaders(contentType: nil)
-        headers["Accept"] = "application/json"
-        let command = RestCommand(
-            identifier: request.requestID,
-            path: "/v1/llm/models",
-            method: .get,
-            headers: headers
+        let commandID = request.requestID
+        let payload = ModelListPayload(commandID: commandID, requestID: request.requestID)
+        let context = LogMetadataContext(descriptor: descriptor, commandID: commandID)
+
+        logger.info(
+            "Dispatching model list request",
+            metadata: context.metadata()
         )
 
-        let response = try await restConnection.execute(command)
-        guard let response else {
-            logger.warning(
-                "REST model list returned no event",
-                metadata: LogMetadataContext(descriptor: descriptor).metadata()
-            )
-            return
-        }
-
-        emit(LlmSessionEvent(sessionEvent: response))
+        try await sendCommand(
+            id: commandID,
+            kind: "provider.model.list.request",
+            payload: payload,
+            context: context
+        )
     }
 
     func performCreateResponse(_ request: LlmInferenceRequest) async throws {
         try Task.checkCancellation()
-        guard let restConnection else {
-            throw ProviderError.capabilityUnavailable("REST transport unavailable for response creation")
-        }
 
+        let commandID = uuidProvider()
         let context = LogMetadataContext(
             descriptor: descriptor,
             conversationID: request.conversationID,
-            responseID: request.responseID
+            responseID: request.responseID,
+            commandID: commandID
         )
 
         guard responseCommands[request.responseID] == nil else {
@@ -199,31 +199,16 @@ private extension ServerBackedLlmCapability {
             throw ProviderError.operationFailed("Response already pending for \(request.responseID)")
         }
 
-        let commandID = uuidProvider()
         responseCommands[request.responseID] = commandID
 
         let payload = ResponseCreatePayload(
+            commandID: commandID,
             conversationID: request.conversationID,
             responseID: request.responseID,
             model: request.modelID,
             prompt: request.prompt,
             params: request.params,
             createdAt: dateProvider()
-        )
-
-        let encoder = ServerBackedJSON.makeEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        let body = try encoder.encode(payload)
-
-        var headers = try makeAuthHeaders(contentType: "application/json")
-        headers["Accept"] = "application/json"
-
-        let command = RestCommand(
-            identifier: commandID,
-            path: "/v1/llm/responses",
-            method: .post,
-            headers: headers,
-            body: body
         )
 
         logger.info(
@@ -234,7 +219,12 @@ private extension ServerBackedLlmCapability {
         )
 
         do {
-            _ = try await restConnection.execute(command)
+            try await sendCommand(
+                id: commandID,
+                kind: "provider.response.create",
+                payload: payload,
+                context: context
+            )
         } catch {
             responseCommands.removeValue(forKey: request.responseID)
             throw error
@@ -254,19 +244,18 @@ private extension ServerBackedLlmCapability {
 
     func performCancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try Task.checkCancellation()
-        guard let restConnection else {
-            throw ProviderError.capabilityUnavailable("REST transport unavailable for response cancellation")
-        }
 
+        let cancellationCommandID = uuidProvider()
         let context = LogMetadataContext(
             descriptor: descriptor,
             conversationID: cancellation.conversationID,
-            responseID: cancellation.responseID
+            responseID: cancellation.responseID,
+            commandID: cancellationCommandID
         )
 
-        let commandID = responseCommands.removeValue(forKey: cancellation.responseID)
-        if let commandID {
-            transport.cancel(id: .command(commandID))
+        let trackedCommandID = responseCommands.removeValue(forKey: cancellation.responseID)
+        if let trackedCommandID {
+            transport.cancel(id: .command(trackedCommandID))
         } else {
             logger.warning(
                 "Attempted to cancel unknown response",
@@ -275,30 +264,21 @@ private extension ServerBackedLlmCapability {
         }
 
         let payload = ResponseCancelPayload(
+            commandID: cancellationCommandID,
             conversationID: cancellation.conversationID,
             responseID: cancellation.responseID
         )
-        let encoder = ServerBackedJSON.makeEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        let body = try encoder.encode(payload)
-
-        var headers = try makeAuthHeaders(contentType: "application/json")
-        headers["Accept"] = "application/json"
-
-        let command = RestCommand(
-            identifier: uuidProvider(),
-            path: "/v1/llm/responses/\(cancellation.responseID.uuidString)",
-            method: .delete,
-            headers: headers,
-            body: body
-        )
-
         logger.info(
             "Dispatching response cancellation",
             metadata: context.metadata()
         )
 
-        _ = try await restConnection.execute(command)
+        try await sendCommand(
+            id: cancellationCommandID,
+            kind: "provider.response.cancel",
+            payload: payload,
+            context: context
+        )
     }
 }
 
@@ -403,6 +383,32 @@ private extension ServerBackedLlmCapability {
         }
     }
 
+    func sendCommand(
+        id: UUID,
+        kind: String,
+        payload: some Encodable,
+        context: LogMetadataContext
+    ) async throws {
+        let encoder = ServerBackedJSON.makeEncoder()
+        let data = try encoder.encode(payload)
+        let event = ServerBackedEvent.unknown(
+            ServerBackedUnknownEvent(kind: kind, payload: data)
+        )
+        let command = TransportCommand(id: id, payload: .envelope(event))
+        do {
+            try await transport.send(command)
+        } catch {
+            logger.error(
+                "Failed to dispatch server-backed command",
+                metadata: context.metadata([
+                    "commandKind": .string(kind),
+                    "error": .string(String(describing: error))
+                ])
+            )
+            throw error
+        }
+    }
+
     func handleTermination(for identifier: ObjectIdentifier) {
         guard identifier == continuationIdentifier else { return }
         continuation = nil
@@ -427,18 +433,6 @@ private extension ServerBackedLlmCapability {
 
         eventTask?.cancel()
         eventTask = nil
-    }
-
-    func makeAuthHeaders(contentType: String?) throws -> [String: String] {
-        let resolved = try descriptor.authCredentials.resolved(using: keychain)
-        var headers: [String: String] = [:]
-        if let header = resolved.authorizationHeader {
-            headers[header.name] = header.value
-        }
-        if let contentType {
-            headers["Content-Type"] = contentType
-        }
-        return headers
     }
 }
 
