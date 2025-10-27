@@ -258,7 +258,7 @@ extension WhisperSttCapability.ModelService {
                 return STTModelSupport(defaultModel: defaultModel, supportedModels: supported)
             },
             download: { variant, useBackgroundSession, progress in
-                try await WhisperKit.download(
+                let location = try await WhisperKit.download(
                     variant: variant,
                     useBackgroundSession: useBackgroundSession
                 ) { downloadProgress in
@@ -267,6 +267,7 @@ extension WhisperSttCapability.ModelService {
                         progress(fraction)
                     }
                 }
+                return location
             }
         )
     }
