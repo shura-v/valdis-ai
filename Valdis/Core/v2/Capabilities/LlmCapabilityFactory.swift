@@ -43,6 +43,9 @@ extension LlmCapabilityFactory {
     static func live(
         keychain: KeychainClient = .live,
         networkClient: OllamaLlmCapability.NetworkClient = .live(),
+        transportFactory: TransportFactory = TransportFactory(),
+        codec: ServerBackedCodec = ServerBackedCodec(),
+        policy: SessionPolicy = SessionPolicy(),
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
@@ -74,7 +77,24 @@ extension LlmCapabilityFactory {
                     )
                 }
             case .serverBacked:
-                return try await legacyFactory.make(descriptor)
+                do {
+                    let transport = try transportFactory.makeTransport(
+                        descriptor: descriptor,
+                        connectionType: descriptor.connectionType
+                    )
+                    return try ServerBackedLlmCapability(
+                        descriptor: descriptor,
+                        transport: transport,
+                        codec: codec,
+                        policy: policy,
+                        dateProvider: dateProvider,
+                        uuidProvider: uuidProvider
+                    )
+                } catch {
+                    throw ProviderError.capabilityUnavailable(
+                        "Failed to create server-backed LLM capability for kind \(descriptor.kind.rawValue): \(error)"
+                    )
+                }
             case .onDevice:
                 throw ProviderError.capabilityUnavailable(
                     "No on-device LLM capability registered for kind \(descriptor.kind.rawValue)"
