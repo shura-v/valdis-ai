@@ -103,7 +103,14 @@ struct ChatConversationFeature {
         Reduce { state, action in
             switch action {
             case let .setActiveConversation(id):
-                if state.activeConversationId == id {
+                let previousConversationId = state.activeConversationId
+                let shouldBootstrap = id != nil && (
+                    previousConversationId != id ||
+                        state.activeDescriptor == nil ||
+                        state.isSessionConnected == false
+                )
+
+                if previousConversationId == id, shouldBootstrap == false {
                     if let _ = id, case .error = state.mode {
                         // Allow retrying the errored conversation by re-running bootstrap.
                     } else {
@@ -111,13 +118,13 @@ struct ChatConversationFeature {
                     }
                 }
 
-                let previous = state.activeConversationId
                 state.activeConversationId = id
-                if previous != id {
-                    state.hasRequestedPrimarySync = false
-                }
-                if id == nil {
+                let shouldResetPrimarySync = id == nil || previousConversationId != id || shouldBootstrap
+                if id == nil || shouldBootstrap {
                     state.activeDescriptor = nil
+                }
+                if shouldResetPrimarySync {
+                    state.hasRequestedPrimarySync = false
                 }
                 state.isSessionConnected = false
                 state.mode = id == nil ? .idle : .loading
@@ -129,13 +136,13 @@ struct ChatConversationFeature {
                     }
                 ]
 
-                if let previous {
-                    effects.append(.cancel(id: CancelID.flush(previous)))
+                if let previousConversationId {
+                    effects.append(.cancel(id: CancelID.flush(previousConversationId)))
                 }
 
                 effects.append(.cancel(id: CancelID.sessionStream))
 
-                if let id {
+                if let id, shouldBootstrap {
                     effects.append(bootstrapSessionEffect(conversationId: id))
                 }
 
