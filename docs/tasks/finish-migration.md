@@ -50,3 +50,9 @@
 - [ ] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter`, `LLMProvider`,
       `SttProvider` и `TtsProvider`.
 - [ ] Документация обновлена: `docs/inference.md` и roadmap указывают на завершённую миграцию.
+
+
+## Documentation
+
+- Синхронизировать `doc/tasks/v2-phase*.md` и `docs/session-migration-plan.md`
+- Обновить `docs/architechture.md`
