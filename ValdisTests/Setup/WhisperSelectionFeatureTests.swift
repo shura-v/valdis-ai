@@ -90,18 +90,21 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         await store.receive(.validateSelection)
 
         await store.receive(
-            .runtimeEvent(
-                .sttSelectionValidated(instanceId: instanceId, installedSize: 0, isValid: false)
+            .response(
+                .selectionEvaluated(
+                    .init(
+                        installedSize: 0,
+                        isValid: false
+                    )
+                )
             )
         )
         XCTAssertEqual(store.state.installedSize, 0)
         XCTAssertFalse(store.state.isSelectionValid)
 
-        await store.receive(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+        await store.receive(.response(.progress(.init(isActive: true))))
 
-        await store.receive(
-            .runtimeEvent(.sttModelSupportLoaded(instanceId: instanceId, support: support))
-        ) { state in
+        await store.receive(.response(.supportLoaded(.init(value: support)))) { state in
             state.modelSupport = support
             state.isLoadingSupport = false
             state.errorMessage = nil
@@ -113,14 +116,15 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         await store.receive(.validateSelection)
 
-        await store.receive(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+        await store.receive(.response(.progress(.init(isActive: false))))
 
         await store.receive(
-            .runtimeEvent(
-                .sttSelectionValidated(
-                    instanceId: instanceId,
-                    installedSize: expectedSize,
-                    isValid: true
+            .response(
+                .selectionEvaluated(
+                    .init(
+                        installedSize: expectedSize,
+                        isValid: true
+                    )
                 )
             )
         ) { state in

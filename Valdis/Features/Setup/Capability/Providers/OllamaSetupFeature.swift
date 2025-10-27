@@ -50,7 +50,7 @@ struct OllamaSetupFeature {
         case useDefaultURL
         case setBearer(String)
         case submit
-        case runtimeEvent(RuntimeEvent)
+        case response(Response)
     }
 
     struct InitialPayload: Equatable {
@@ -96,7 +96,7 @@ struct OllamaSetupFeature {
             let normalizedBaseURL = state.baseURL.normalizedURL()
 
             return .run { send in
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+                await send(.response(.progress(.init(isActive: true))))
                 do {
                     var descriptor = ProviderDescriptor(
                         id: instanceId,
@@ -118,26 +118,20 @@ struct OllamaSetupFeature {
 
                     let hasSecret = await workflowSecrets.hasSecret(payload.keychainRef)
                     await send(
-                        .runtimeEvent(
-                            .llmProviderReady(
-                                instanceId: instanceId,
-                                baseURL: descriptor.baseURL,
-                                keychainRef: payload.keychainRef,
-                                hasStoredSecret: hasSecret
+                        .response(
+                            .providerReady(
+                                .init(
+                                    baseURL: descriptor.baseURL,
+                                    keychainRef: payload.keychainRef,
+                                    hasStoredSecret: hasSecret
+                                )
                             )
                         )
                     )
-                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                    await send(.response(.progress(.init(isActive: false))))
                 } catch {
-                    await send(
-                        .runtimeEvent(
-                            .error(
-                                instanceId: instanceId,
-                                message: error.localizedDescription
-                            )
-                        )
-                    )
-                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                    await send(.response(.failed(.init(message: error.localizedDescription))))
+                    await send(.response(.progress(.init(isActive: false))))
                 }
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)
@@ -191,7 +185,7 @@ struct OllamaSetupFeature {
             let keychainRef = state.keychainRef
 
             let configureEffect: Effect<Action> = .run { send in
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+                await send(.response(.progress(.init(isActive: true))))
                 do {
                     var descriptor = ProviderDescriptor(
                         id: instanceId,
@@ -253,26 +247,20 @@ struct OllamaSetupFeature {
                     }
 
                     await send(
-                        .runtimeEvent(
-                            .llmProviderReady(
-                                instanceId: instanceId,
-                                baseURL: resolvedBaseURL,
-                                keychainRef: resolvedKeychainRef,
-                                hasStoredSecret: hasSecret
+                        .response(
+                            .providerReady(
+                                .init(
+                                    baseURL: resolvedBaseURL,
+                                    keychainRef: resolvedKeychainRef,
+                                    hasStoredSecret: hasSecret
+                                )
                             )
                         )
                     )
-                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                    await send(.response(.progress(.init(isActive: false))))
                 } catch {
-                    await send(
-                        .runtimeEvent(
-                            .error(
-                                instanceId: instanceId,
-                                message: error.localizedDescription
-                            )
-                        )
-                    )
-                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                    await send(.response(.failed(.init(message: error.localizedDescription))))
+                    await send(.response(.progress(.init(isActive: false))))
                 }
             }
             .cancellable(id: CancelID.configure, cancelInFlight: true)
@@ -282,12 +270,11 @@ struct OllamaSetupFeature {
                 configureEffect
             )
 
-        case let .runtimeEvent(event):
-            switch event {
-            case let .progress(instanceId, isActive):
-                guard instanceId == state.instanceId else { return .none }
-                state.isChecking = isActive
-                if isActive {
+        case let .response(response):
+            switch response {
+            case let .progress(progress):
+                state.isChecking = progress.isActive
+                if progress.isActive {
                     state.status = .idle
                     state.isValid = false
                 } else if case .success = state.status {
@@ -295,27 +282,44 @@ struct OllamaSetupFeature {
                 }
                 return .none
 
-            case let .error(instanceId, message):
-                guard instanceId == state.instanceId else { return .none }
+            case let .failed(error):
                 state.isChecking = false
-                state.status = .failure(message)
+                state.status = .failure(error.message)
                 state.isValid = false
                 return .none
 
-            case let .llmProviderReady(instanceId, baseURL, keychainRef, hasStoredSecret):
-                guard instanceId == state.instanceId else { return .none }
-                state.baseURL = baseURL
-                state.keychainRef = keychainRef
-                state.hasStoredSecret = hasStoredSecret
+            case let .providerReady(ready):
+                state.baseURL = ready.baseURL
+                state.keychainRef = ready.keychainRef
+                state.hasStoredSecret = ready.hasStoredSecret
                 state.bearer = ""
                 state.isChecking = false
                 state.status = .success
                 state.isValid = true
                 return .none
-
-            default:
-                return .none
             }
         }
+    }
+}
+
+extension OllamaSetupFeature.Action {
+    enum Response: Equatable {
+        case progress(Progress)
+        case failed(Failure)
+        case providerReady(ProviderReady)
+    }
+
+    struct Progress: Equatable {
+        var isActive: Bool
+    }
+
+    struct Failure: Equatable {
+        var message: String
+    }
+
+    struct ProviderReady: Equatable {
+        var baseURL: String
+        var keychainRef: String
+        var hasStoredSecret: Bool
     }
 }

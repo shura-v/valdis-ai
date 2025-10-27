@@ -147,7 +147,7 @@ struct ServerBackedSetupFeature {
         case setPort(String)
         case setPortToDefault
         case submit
-        case runtimeEvent(RuntimeEvent)
+        case response(Response)
     }
 
     struct InitialPayload: Equatable {
@@ -248,7 +248,7 @@ struct ServerBackedSetupFeature {
             let configurationBaseURL = endpoint.baseURL.absoluteString
 
             return .run { send in
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+                await send(.response(.progress(.init(isActive: true))))
 
                 let previousSnapshot = await workflowStorage.providerInstances.snapshot(instanceId)
 
@@ -299,15 +299,8 @@ struct ServerBackedSetupFeature {
                         )
                     )
 
-                    await send(
-                        .runtimeEvent(
-                            .llmServerBackedConfigured(
-                                instanceId: instanceId,
-                                baseURL: snapshot.baseURL
-                            )
-                        )
-                    )
-                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                    await send(.response(.configured(.init(baseURL: snapshot.baseURL))))
+                    await send(.response(.progress(.init(isActive: false))))
                 } catch {
                     if let previousSnapshot {
                         _ = await workflowStorage.providerInstances.edit(
@@ -322,24 +315,16 @@ struct ServerBackedSetupFeature {
                         )
                     }
 
-                    await send(
-                        .runtimeEvent(
-                            .error(
-                                instanceId: instanceId,
-                                message: error.localizedDescription
-                            )
-                        )
-                    )
-                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                    await send(.response(.failed(.init(message: error.localizedDescription))))
+                    await send(.response(.progress(.init(isActive: false))))
                 }
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)
 
-        case let .runtimeEvent(event):
-            switch event {
-            case let .progress(instanceId, isActive):
-                guard instanceId == state.instanceId else { return .none }
-                if isActive {
+        case let .response(response):
+            switch response {
+            case let .progress(progress):
+                if progress.isActive {
                     state.status = .checking
                 } else if case .checking = state.status {
                     state.status = .idle
@@ -347,22 +332,37 @@ struct ServerBackedSetupFeature {
                 state.updateValidity()
                 return .none
 
-            case let .error(instanceId, message):
-                guard instanceId == state.instanceId else { return .none }
-                state.status = .failure(message)
+            case let .failed(error):
+                state.status = .failure(error.message)
                 state.updateValidity()
                 return .none
 
-            case let .llmServerBackedConfigured(instanceId, baseURL):
-                guard instanceId == state.instanceId else { return .none }
-                state.hydrate(baseURL: baseURL)
+            case let .configured(configuration):
+                state.hydrate(baseURL: configuration.baseURL)
                 state.status = .success
                 state.updateValidity()
                 return .none
-
-            default:
-                return .none
             }
         }
+    }
+}
+
+extension ServerBackedSetupFeature.Action {
+    enum Response: Equatable {
+        case progress(Progress)
+        case failed(Failure)
+        case configured(Configured)
+    }
+
+    struct Progress: Equatable {
+        var isActive: Bool
+    }
+
+    struct Failure: Equatable {
+        var message: String
+    }
+
+    struct Configured: Equatable {
+        var baseURL: String
     }
 }
