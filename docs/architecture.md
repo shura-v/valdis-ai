@@ -28,7 +28,7 @@ For code-level conventions referenced throughout this guide, see
   from the runner while remaining cancellable. 【F:Valdis/Features/WorkflowRoot/WorkflowRealtimeServerFeature.swift†L1-L160】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L1-L240】
 - **Environment bootstrap** – `SelectionContextProvider` now invokes
   `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
-  without routing through a global runtime. 【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
+  without routing through a global runtime. 【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
 - **Settings persistence** – `AppSettingsFeature` now depends on a lightweight
   `DefaultsClient` for `UserDefaults` IO. The client exposes synchronous getters,
   mutation closures, and `AsyncStream` observers so the reducer remains the
