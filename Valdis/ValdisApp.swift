@@ -176,14 +176,6 @@ struct ValdisApp: App {
                         codec: serverBackedCodec,
                         keychain: .live
                     )
-                },
-                http: { descriptor in
-                    try ServerBackedRestConnection(
-                        descriptor: descriptor,
-                        policy: sessionPolicy,
-                        codec: serverBackedCodec,
-                        urlSession: URLSession(configuration: .default)
-                    )
                 }
             )
             let llmCapabilityFactory = LlmCapabilityFactory.live(
