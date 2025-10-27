@@ -1,6 +1,8 @@
 # Инференс LLM
 
 ## Общий конвейер
+> 🔗 **Синхронизация и отправка сообщений подчиняются temp-first confirmation барьеру из [`docs/tasks/new-flow.md`](tasks/new-flow.md).** Этот документ остаётся источником истины: все сетевые `response.create` выполняются только после промоушена `Temp → Message`, а новое состояние разговора фиксируется snapshot-синком.
+
 1. `ChatConversationFeature` буферизует введённый текст, при необходимости создаёт новую беседу, пишет снапшот сообщения, помечает активность и переводит беседу в состояние `sending`, после чего инициирует сброс буфера.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L156-L268】
 2. `flushEffect` запрашивает активный дескриптор провайдера, проверяет необходимость сетевого подключения и повторно помечает беседу как `sending`, затем формирует `ProviderResponseCreateEvent` и вызывает `chatWorkflow.submit` для фактического запуска инференса; успешный запуск немедленно обновляет состояние беседы на `streaming`, чтобы UI увидел старт до прихода `responseCreated`.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L592】
 3. `ChatWorkflowCoordinator` собирает промпт, отменяет предыдущий ответ при необходимости, резервирует `LlmSession` через реестр и передаёт туда `LlmInferenceRequest`, отслеживая активный `responseID` для последующего завершения.【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L115-L168】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L221-L276】
@@ -10,6 +12,12 @@
 
 > ⚠️ `InferenceWorkflowRunner` не участвует в стандартной цепочке `chatWorkflow.submit`. Редьюсер формирует `ProviderResponseCreateEvent` и сразу передаёт его в `ChatWorkflowCoordinator`, который сам резервирует `LlmSession` и запускает капабилити без вызовов `LLMProvider.handleProviderResponseCreate`.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L588】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L116-L180】
 > `InferenceWorkflowRunner` используется только в realtime-маршруте, где сервер делегирует событие в провайдера (например, Ollama), а тот уже проксирует его раннеру.【F:Valdis/Core/Infrastructure/Networking/Realtime/RealtimeRoutes.swift†L212-L239】【F:Valdis/Core/Infrastructure/Providers/OllamaProvider.swift†L133-L141】
+
+### Temp-first confirmation и новые беседы
+
+- Когда редьюсер создаёт новую `Conversation`, он всё равно записывает черновые `TempMessage` и помечает разговор как `sending`, но сетевой `response.create` остаётся заблокированным до завершения первого snapshot-синка. Это повторяет шаги 1–5 и пункт 8 в разделе «Детали исполнения» [`new-flow`](tasks/new-flow.md#детали-исполнения).
+- Snapshot с пустым телом (новая беседа на сервере) всё равно считается подтверждением курсора: после получения мы атомарно промоутим Temp-записи, двигаем чекпоинт и лишь затем выпускаем отложенные `response.create` в `ChatWorkflowCoordinator`.
+- При реконнекте или восстановлении из офлайна мы используем те же правила: UI показывает Temp-записи, а барьер снимается только после того, как синк подтвердит, что сервер согласовал идентификаторы и готов принять дельту.
 
 ## ConnectionType = `.onDevice`
 1. `TransportFactory` для on-device дескрипторов отдаёт локальный исполнитель без сетевых подключений, минуя REST и WebSocket транспорты.【F:Valdis/Core/v2/Transports/TransportFactory.swift†L37-L63】
