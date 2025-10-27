@@ -57,13 +57,13 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
 }
 
 private extension ServerBackedConversationsFacet {
-    func send(
+    private func send(
         kind: String,
         payload: ConversationPayload,
         logMessage: String
     ) async throws {
         logger.debug(
-            logMessage,
+            Logger.Message(stringLiteral: logMessage),
             metadata: [
                 "conversationId": .string(payload.conversationID.uuidString),
                 "providerKind": .string(descriptor.kind.rawValue)
