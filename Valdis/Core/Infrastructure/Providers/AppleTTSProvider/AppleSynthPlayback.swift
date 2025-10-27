@@ -7,7 +7,7 @@
 import AVFoundation
 
 @MainActor
-final class AppleSynthPlayback: NSObject, TTSPlayback, AVSpeechSynthesizerDelegate {
+final class AppleSynthPlayback: NSObject, AVSpeechSynthesizerDelegate {
     private let synthesizer: AVSpeechSynthesizer
 
     init(synthesizer: AVSpeechSynthesizer) {

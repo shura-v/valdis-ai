@@ -198,9 +198,9 @@ private extension WorkflowSessionResolver {
     func listModels(descriptor: ProviderDescriptor) async throws -> [String] {
         try await withLlmSession(descriptor: descriptor) { session in
             let requestID = UUID()
-            let stream = session.events()
+            let stream = await session.events()
             let waiter = Task<[String], Error> {
-                try await waitForModelList(
+                try await self.waitForModelList(
                     stream: stream,
                     requestID: requestID
                 )
@@ -224,9 +224,9 @@ private extension WorkflowSessionResolver {
     func listVoices(descriptor: ProviderDescriptor) async throws -> [TTSVoice] {
         try await withTtsSession(descriptor: descriptor) { session in
             let requestID = UUID()
-            let stream = session.events()
+            let stream = await session.events()
             let waiter = Task<[TTSVoice], Error> {
-                try await waitForVoiceList(
+                try await self.waitForVoiceList(
                     stream: stream,
                     requestID: requestID
                 )
@@ -246,9 +246,9 @@ private extension WorkflowSessionResolver {
     func loadModelSupport(descriptor: ProviderDescriptor) async throws -> STTModelSupport {
         try await withSttSession(descriptor: descriptor) { session in
             let requestID = UUID()
-            let stream = session.events()
+            let stream = await session.events()
             let waiter = Task<STTModelSupport, Error> {
-                try await waitForModelSupport(
+                try await self.waitForModelSupport(
                     stream: stream,
                     requestID: requestID
                 )
@@ -391,7 +391,7 @@ private extension WorkflowSessionResolver {
             try Task.checkCancellation()
             switch event {
             case let .voiceListResponse(response):
-                guard response.requestID == requestID.uuidString else { continue }
+                guard response.requestID == requestID else { continue }
                 return response.voices
             case let .error(error):
                 throw ProviderError.operationFailed(error.message)
@@ -415,7 +415,7 @@ private extension WorkflowSessionResolver {
             try Task.checkCancellation()
             switch event {
             case let .modelSupportResponse(response):
-                guard response.requestID == requestID.uuidString else { continue }
+                guard response.requestID == requestID else { continue }
                 return response.support
             case let .error(error):
                 throw ProviderError.operationFailed(error.message)
