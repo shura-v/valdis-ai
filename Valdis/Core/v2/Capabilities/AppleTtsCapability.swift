@@ -150,7 +150,7 @@ private extension AppleTtsCapability {
     }
 }
 
-private extension AppleTtsCapability.SpeechService {
+extension AppleTtsCapability.SpeechService {
     static var live: Self {
         Self(
             listVoices: {
