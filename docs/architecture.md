@@ -66,12 +66,12 @@ state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】�
 ### Transitional LLM adapter
 
 `LlmCapabilityFactory.liveValue` теперь маршрутизирует HTTP-дескрипторы Ollama в
-нативный `OllamaLlmCapability`. Остальные комбинации пока используют
-`LegacyLlmCapabilityAdapter`, который оборачивает production
+нативный `OllamaLlmCapability`. Ветви с `connectionType = .serverBacked` пока
+используют `LegacyLlmCapabilityAdapter`, который оборачивает production
 `LLMProvider` и продолжает транслировать события `LlmSessionEvent`, пока для них
 не появятся собственные v2-реализации. После того как каждая ветка получит
 собственный адаптер, фабрику можно будет полностью переключить на новые
-варианты.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L3-L88】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】
+варианты.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L18-L111】【F:Valdis/Core/v2/Capabilities/LegacyLlmCapabilityAdapter.swift†L3-L188】
 
 > **Ollama roadmap.** HTTP-провайдеры в итоге получат собственные реализации
 > `LlmCapability`. Первый кандидат — `OllamaCapability`, который перенесёт код
