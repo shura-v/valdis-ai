@@ -229,7 +229,8 @@ extension ServerBackedHistoryProvider {
             role: message.role,
             text: message.text,
             createdAt: message.createdAt,
-            updatedAt: message.updatedAt
+            updatedAt: message.updatedAt,
+            isAcknowledged: true
         )
 
         let durableSnapshot = MessageSnapshot(
