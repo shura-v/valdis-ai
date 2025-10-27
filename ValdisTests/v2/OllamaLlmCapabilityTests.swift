@@ -292,8 +292,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     return (stream, response)
                 }
             ),
+            transportFactory: TransportFactory(http: { _ in StubTransportConnection() }),
             eventBufferLimit: 4,
-            transportFactory: TransportFactory(http: { _ in StubTransportConnection() })
         )
 
         let capability = try await factory.make(descriptor)
