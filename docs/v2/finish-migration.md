@@ -8,6 +8,8 @@
 - Вынести код из `LLMProvider`-реализаций (`OllamaProvider`, `OpenAIProvider`,
   при наличии других HTTP-провайдеров — аналогично) в отдельные типы,
   реализующие `LlmCapability` без промежуточного адаптера.
+- Аналогично вынести код из `SttProvider`/`TtsProvider` в `SttCapability`
+  и `TtsCapability`, восстановив паритет фич и обработку ошибок.
 - Прямо публиковать `LlmSessionEvent` и управлять порядком событий (`responseCreated`
   → `token`* → `responseCompleted`/`responseFailed`/`responseCancelled`).
 - Сохранить совместимость конфигурации: идентификаторы моделей, политики ретраев,
@@ -35,6 +37,8 @@
 - Удалить протокол `LLMProvider`, его реализации (`OllamaProvider`,
   `ServerBackedProvider`, `OpenAIProvider` и т. д.), а также сопутствующие DTO,
   кодеки и вспомогательные фабрики.
+- Снести `SttProvider` и `TtsProvider` вместе с их протоколами, кодеками и точками
+  интеграции, оставив только capability-слой.
 - Очистить DI-контейнеры, bootstrap и документацию от ссылок на legacy-путь.
 - Зафиксировать в тестах отсутствие зависимостей от `LLMProvider`, включая проверку
   компоновки (`Package.swift`) и целей Xcode.
@@ -43,5 +47,6 @@
 - [ ] Ни одна ветка `LlmCapabilityFactory` не возвращает legacy-мост.
 - [ ] `SessionRegistry` обслуживает только нативные капакабилити.
 - [ ] Интеграционные тесты `ChatWorkflow`/`Root` проходят без `LLMProvider`.
-- [ ] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter` и `LLMProvider`.
+- [ ] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter`, `LLMProvider`,
+      `SttProvider` и `TtsProvider`.
 - [ ] Документация обновлена: `docs/inference.md` и roadmap указывают на завершённую миграцию.
