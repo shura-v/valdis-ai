@@ -10,9 +10,9 @@ import Logging
 /// - `http × (onDevice | remote)` → Stateless REST executor performing linear retries.
 /// - `onDevice × (inApp | onDevice)` → Local executor without reconnects or retries.
 struct TransportFactory {
-    typealias WebSocketBuilder = @Sendable (_ storageKind: StorageKind) throws -> any WebSocketConnection
-    typealias RestBuilder = @Sendable (_ storageKind: StorageKind) throws -> any RestConnection
-    typealias LocalBuilder = @Sendable (_ storageKind: StorageKind) throws -> any LocalExecutor
+    typealias WebSocketBuilder = @Sendable (_ descriptor: ProviderDescriptor) throws -> any WebSocketConnection
+    typealias RestBuilder = @Sendable (_ descriptor: ProviderDescriptor) throws -> any RestConnection
+    typealias LocalBuilder = @Sendable (_ descriptor: ProviderDescriptor) throws -> any LocalExecutor
 
     private let serverBackedRemote: WebSocketBuilder?
     private let serverBackedOnDevice: WebSocketBuilder?
@@ -35,30 +35,31 @@ struct TransportFactory {
     }
 
     func makeTransport(
-        storageKind: StorageKind,
+        descriptor: ProviderDescriptor,
         connectionType: ConnectionType
     ) throws -> any TransportConnection {
+        let storageKind = descriptor.storageKind
         switch connectionType {
         case .serverBacked:
             if storageKind.isOnDevice {
                 if let serverBackedOnDevice {
-                    return try serverBackedOnDevice(storageKind)
+                    return try serverBackedOnDevice(descriptor)
                 }
                 if let serverBackedRemote {
-                    return try serverBackedRemote(storageKind)
+                    return try serverBackedRemote(descriptor)
                 }
             } else if let serverBackedRemote {
-                return try serverBackedRemote(storageKind)
+                return try serverBackedRemote(descriptor)
             }
 
         case .http:
             if let http {
-                return try http(storageKind)
+                return try http(descriptor)
             }
 
         case .onDevice:
             if let onDevice {
-                return try onDevice(storageKind)
+                return try onDevice(descriptor)
             }
         }
 
