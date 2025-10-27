@@ -61,17 +61,22 @@ final class AppleTtsCapabilityTests: XCTestCase {
         let startExpectation = XCTestExpectation(description: "start synthesis")
         let cancelExpectation = XCTestExpectation(description: "cancel synthesis")
 
-        var recordedRequest: TtsSynthesisRequest?
+        let expectedRequest = TtsSynthesisRequest(
+            synthesisID: UUID(),
+            text: "Hello",
+            modelID: "voice-1",
+            params: TTSParams(voiceID: "voice-1", rate: 0.5, pitch: 1.0, volume: 0.8)
+        )
         let service = AppleTtsCapability.SpeechService(
             listVoices: {
                 []
             },
             startSynthesis: { request in
-                recordedRequest = request
+                XCTAssertEqual(request, expectedRequest)
                 startExpectation.fulfill()
             },
             cancelSynthesis: { id in
-                XCTAssertEqual(id, recordedRequest?.synthesisID)
+                XCTAssertEqual(id, expectedRequest.synthesisID)
                 cancelExpectation.fulfill()
             }
         )
@@ -82,12 +87,7 @@ final class AppleTtsCapabilityTests: XCTestCase {
             service: service
         )
 
-        let synthesis = TtsSynthesisRequest(
-            synthesisID: UUID(),
-            text: "Hello",
-            modelID: "voice-1",
-            params: TTSParams(voiceID: "voice-1", rate: 0.5, pitch: 1.0, volume: 0.8)
-        )
+        let synthesis = expectedRequest
         try await capability.startSynthesis(synthesis)
         await fulfillment(of: [startExpectation], timeout: 1.0)
 
