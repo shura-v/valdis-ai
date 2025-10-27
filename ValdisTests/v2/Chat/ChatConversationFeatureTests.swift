@@ -69,6 +69,82 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testSwitchingConversationDoesNotTriggerPrimarySyncWhenDescriptorMatches() async throws {
+        let initialConversationID = UUID()
+        let nextConversationID = UUID()
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com",
+            connectionType: .serverBacked
+        )
+        let capability = TestLlmCapability()
+        let registry = SessionRegistry()
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .idle,
+                activeConversationId: initialConversationID,
+                activeDescriptor: descriptor,
+                bufferedMessages: [:],
+                nextBufferedOrder: 0,
+                isSessionConnected: true,
+                hasRequestedPrimarySync: true
+            )
+        ) {
+            ChatConversationFeature()
+        }
+
+        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSettings.setActiveConversationId = { _ in }
+        store.dependencies.sessionRegistry = registry
+        store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
+        store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
+        store.dependencies.conversations.updateState = { _, _ in }
+        store.dependencies.conversations.markActivity = { _, _ in }
+        store.dependencies.messages.importMessages = { _ in }
+        store.dependencies.messages.upsert = { _ in }
+        store.dependencies.chatWorkflow.submit = { _, _ in }
+        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
+        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
+        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+
+        await store.send(.setActiveConversation(nextConversationID)) { state in
+            state.activeConversationId = nextConversationID
+            state.isSessionConnected = false
+            state.mode = .loading
+            state.isFlushInFlight = false
+            state.activeDescriptor = descriptor
+            state.hasRequestedPrimarySync = true
+        }
+
+        await store.receive(
+            ._startSession(
+                conversationId: nextConversationID,
+                descriptor: descriptor,
+                startup: nil
+            )
+        ) { state in
+            state.activeDescriptor = descriptor
+            state.hasRequestedPrimarySync = true
+        }
+
+        await capability.send(.connected)
+
+        await store.receive(.sessionEvent(.connected)) { state in
+            state.isSessionConnected = true
+            state.mode = .idle
+            state.hasRequestedPrimarySync = true
+        }
+        await store.receive(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+        }
+
+        await capability.finish()
+        await store.finish()
+    }
+
     func testReselectErroredConversationRetriesBootstrap() async throws {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(

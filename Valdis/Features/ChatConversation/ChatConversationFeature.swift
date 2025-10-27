@@ -103,20 +103,29 @@ struct ChatConversationFeature {
         Reduce { state, action in
             switch action {
             case let .setActiveConversation(id):
-                if state.activeConversationId == id {
-                    if let _ = id, case .error = state.mode {
-                        // Allow retrying the errored conversation by re-running bootstrap.
-                    } else {
-                        return .none
-                    }
+                let previousConversationId = state.activeConversationId
+                let isSameConversation = previousConversationId == id
+                let descriptorWasNil = state.activeDescriptor == nil
+                let wasConnected = state.isSessionConnected
+                let shouldBootstrap = id != nil && (
+                    isSameConversation == false ||
+                        descriptorWasNil ||
+                        wasConnected == false
+                )
+
+                if isSameConversation, shouldBootstrap == false {
+                    return .none
                 }
 
-                let previous = state.activeConversationId
                 state.activeConversationId = id
-                state.activeDescriptor = nil
+                if id == nil {
+                    state.activeDescriptor = nil
+                }
+                if id == nil || (shouldBootstrap && descriptorWasNil) {
+                    state.hasRequestedPrimarySync = false
+                }
                 state.isSessionConnected = false
                 state.mode = id == nil ? .idle : .loading
-                state.hasRequestedPrimarySync = false
                 state.isFlushInFlight = false
 
                 var effects: [Effect<Action>] = [
@@ -125,13 +134,13 @@ struct ChatConversationFeature {
                     }
                 ]
 
-                if let previous {
-                    effects.append(.cancel(id: CancelID.flush(previous)))
+                if let previousConversationId {
+                    effects.append(.cancel(id: CancelID.flush(previousConversationId)))
                 }
 
                 effects.append(.cancel(id: CancelID.sessionStream))
 
-                if let id {
+                if let id, shouldBootstrap {
                     effects.append(bootstrapSessionEffect(conversationId: id))
                 }
 
@@ -319,6 +328,9 @@ struct ChatConversationFeature {
 
             case let ._startSession(conversationId, descriptor, startup):
                 guard state.activeConversationId == conversationId else { return .none }
+                if state.activeDescriptor != descriptor {
+                    state.hasRequestedPrimarySync = false
+                }
                 state.activeDescriptor = descriptor
                 return sessionSubscriptionEffect(
                     conversationId: conversationId,
