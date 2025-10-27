@@ -6,7 +6,8 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
     private let selection: SelectionContext
     private let realtime: RealtimeDependencies
-    private var realtimeContext: LLMProviderRealtimeContext { realtime.context }
+    private let workflowSessions: WorkflowSessionsClient
+    private var realtimeContext: LlmRealtimeContext { realtime.context }
     private var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
     private var inferenceStore: InferenceContextStore { realtime.context.inferenceStore }
     private var clientHub: ClientHub { realtime.clientHub }
@@ -17,13 +18,15 @@ final class RealtimeRoutes: @unchecked Sendable {
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
-        selection: SelectionContext
+        selection: SelectionContext,
+        workflowSessions: WorkflowSessionsClient
     ) {
         self.storage = storage
         self.selection = selection
         self.realtime = realtimeDeps
+        self.workflowSessions = workflowSessions
 
-        Task {
+        Task<Void, Never> {
             do {
                 try await storage.conversations.resetStreamingStates()
             } catch {
@@ -216,28 +219,21 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     @MainActor
     func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async {
-        logger.debug(
-            "Delegating provider response",
-            metadata: ["connectionId": .string(connectionId.uuidString)]
+        logger.warning(
+            "Received provider.response.create after provider layer removal",
+            metadata: [
+                "connectionId": .string(connectionId.uuidString),
+                "conversationId": .string(event.conversation_id.uuidString)
+            ]
         )
-        guard let provider = storage.acquireCurrentLLM(from: selection) else {
-            await eventEmitter.sendError(
-                msg: "LLM provider not configured",
-                ws: nil,
-                connectionId: connectionId,
-                details: [
-                    "conversation_id": event.conversation_id.uuidString,
-                    "type": RealtimeEventType.providerResponseCreate.rawValue
-                ]
-            )
-            return
-        }
-        // Step delegation: the provider will load the conversation, persist payloads,
-        // and manage inference cancellation/launch within its own context.
-        await provider.handleProviderResponseCreate(
-            event,
+        await eventEmitter.sendError(
+            msg: "Provider bridge removed",
+            ws: nil,
             connectionId: connectionId,
-            context: realtimeContext
+            details: [
+                "conversation_id": event.conversation_id.uuidString,
+                "type": RealtimeEventType.providerResponseCreate.rawValue
+            ]
         )
     }
 
@@ -425,7 +421,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         switch capability {
         case .llm:
-            guard let provider = storage.acquireCurrentLLM(from: selection) else {
+            guard let providerInstance = selection.llmProvider else {
                 await eventEmitter.sendError(
                     msg: "LLM provider not selected",
                     ws: ws,
@@ -439,7 +435,14 @@ final class RealtimeRoutes: @unchecked Sendable {
             }
 
             do {
-                try await provider.probeConnection()
+                let descriptor = ProviderDescriptor(provider: providerInstance)
+                let session = try await workflowSessions.resolveLLM(
+                    WorkflowLLMSessionRequest(
+                        descriptor: descriptor,
+                        secretOverride: nil
+                    )
+                )
+                try await session.probeConnection()
                 let out = ProviderProbeResponseEvent(
                     request_id: req.request_id,
                     capability: req.capability,
@@ -490,20 +493,28 @@ final class RealtimeRoutes: @unchecked Sendable {
     @MainActor
     private func handleModelsList(_ req: ProviderModelListRequestEvent, ws: WebSocket) async throws {
         do {
-            let active = storage.acquireCurrentLLM(from: selection)
-            var modelNames: [String] = []
-            if let llm = active {
-                modelNames = try await llm.listModels()
+            let models: [String]
+            if let provider = selection.llmProvider {
+                let descriptor = ProviderDescriptor(provider: provider)
+                let session = try await workflowSessions.resolveLLM(
+                    WorkflowLLMSessionRequest(
+                        descriptor: descriptor,
+                        secretOverride: nil
+                    )
+                )
+                models = try await session.listModels()
+            } else {
+                models = []
             }
             let out = ProviderModelListResponseEvent(
                 request_id: req.request_id,
-                data: modelNames.map { ModelInfo(id: $0) }
+                data: models.map { ModelInfo(id: $0) }
             )
             logger.debug(
                 "Sending provider model list response",
                 metadata: [
                     "requestId": .string(req.request_id),
-                    "modelCount": .stringConvertible(modelNames.count)
+                    "modelCount": .stringConvertible(models.count)
                 ]
             )
             try await ws.send(RealtimeEventCodec.encodeString(out))

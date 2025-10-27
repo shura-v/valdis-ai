@@ -52,9 +52,11 @@
 *Example*
 ```swift
 import Logging
-final class GraphRunner {
-  private let logger = Logger(label: "GraphRunner")
-  func run() async { logger.info("Run started", metadata: ["conversationId": "\(conversationId)"]) }
+final class SessionOrchestrator {
+  private let logger = Logger(label: "SessionOrchestrator")
+  func run(conversationId: UUID) async {
+    logger.info("Run started", metadata: ["conversationId": "\(conversationId)"])
+  }
 }
 ```
 

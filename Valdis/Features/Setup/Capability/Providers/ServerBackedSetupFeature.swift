@@ -8,6 +8,14 @@
 import ComposableArchitecture
 import Foundation
 
+private enum ServerBackedSetupError: LocalizedError, Sendable {
+    case missingEndpoint
+
+    var errorDescription: String? {
+        "Missing server endpoint configuration"
+    }
+}
+
 @Reducer
 struct ServerBackedSetupFeature {
     static let defaultPort = ProviderDefaults.LLM.ServerBacked.defaultPort
@@ -234,30 +242,24 @@ struct ServerBackedSetupFeature {
                 return .none
             }
 
-            let resolvedPort = portValue ?? endpoint.port
-
             state.status = .checking
             state.updateValidity()
 
-            let intent = LLMConfigureServerBackedIntent(
-                instanceId: instanceId,
-                baseURL: endpoint.baseURL.absoluteString,
-                port: resolvedPort
-            )
+            let configurationBaseURL = endpoint.baseURL.absoluteString
 
             return .run { send in
-                await send(.runtimeEvent(.progress(instanceId: intent.instanceId, isActive: true)))
+                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
 
-                let previousSnapshot = await workflowStorage.providerInstances.snapshot(intent.instanceId)
+                let previousSnapshot = await workflowStorage.providerInstances.snapshot(instanceId)
 
                 do {
-                    guard let endpoint = ServerBackedEndpoint(rawValue: intent.baseURL) else {
-                        throw ServerBackedProvider.Error.missingEndpoint
+                    guard let endpoint = ServerBackedEndpoint(rawValue: configurationBaseURL) else {
+                        throw ServerBackedSetupError.missingEndpoint
                     }
 
                     _ = await workflowStorage.providerInstances.edit(
                         WorkflowProviderInstanceEdit(
-                            id: intent.instanceId,
+                            id: instanceId,
                             baseURL: endpoint.baseURL.absoluteString,
                             storageKind: .remote,
                             connectionType: .serverBacked,
@@ -266,8 +268,8 @@ struct ServerBackedSetupFeature {
                         )
                     )
 
-                    guard let snapshot = await workflowStorage.providerInstances.snapshot(intent.instanceId) else {
-                        throw ServerBackedProvider.Error.missingEndpoint
+                    guard let snapshot = await workflowStorage.providerInstances.snapshot(instanceId) else {
+                        throw ServerBackedSetupError.missingEndpoint
                     }
 
                     let descriptor = ProviderDescriptor(
@@ -300,12 +302,12 @@ struct ServerBackedSetupFeature {
                     await send(
                         .runtimeEvent(
                             .llmServerBackedConfigured(
-                                instanceId: intent.instanceId,
+                                instanceId: instanceId,
                                 baseURL: snapshot.baseURL
                             )
                         )
                     )
-                    await send(.runtimeEvent(.progress(instanceId: intent.instanceId, isActive: false)))
+                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
                 } catch {
                     if let previousSnapshot {
                         _ = await workflowStorage.providerInstances.edit(
@@ -323,12 +325,12 @@ struct ServerBackedSetupFeature {
                     await send(
                         .runtimeEvent(
                             .error(
-                                instanceId: intent.instanceId,
+                                instanceId: instanceId,
                                 message: error.localizedDescription
                             )
                         )
                     )
-                    await send(.runtimeEvent(.progress(instanceId: intent.instanceId, isActive: false)))
+                    await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
                 }
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)

@@ -73,10 +73,10 @@ We standardize on [`swift-log`](https://github.com/apple/swift-log) for all stru
 ```swift
 import Logging
 
-final class GraphRunner {
-    private let logger = Logger(label: "GraphRunner")
+final class SessionOrchestrator {
+    private let logger = Logger(label: "SessionOrchestrator")
 
-    func run() async {
+    func run(conversationId: UUID) async {
         logger.info("Run started", metadata: ["conversationId": "\(conversationId)"])
     }
 }

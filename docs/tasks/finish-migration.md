@@ -13,7 +13,7 @@
 - Прямо публиковать `LlmSessionEvent` и управлять порядком событий (`responseCreated`
   → `token`* → `responseCompleted`/`responseFailed`/`responseCancelled`).
 - Сохранить совместимость конфигурации: идентификаторы моделей, политики ретраев,
-  обработку отмен и ошибок должны повторять legacy-поведение.
+  обработку отмен и ошибок должны повторять поведение провайдерского слоя v1.
 
 ## 2. Переключение фабрики
 - Обновить `LlmCapabilityFactory.liveValue`, чтобы для HTTP-дескрипторов
@@ -30,28 +30,33 @@
 
 ## 4. Очистка workflow-клиента
 - Привести `ChatWorkflowClient` и связанные зависимости к единому пути v2,
-  убрать ветки и телеметрию, поддерживавшие legacy-провайдеры.
+  убрать ветки и телеметрию, поддерживавшие провайдеры v1.
 - Обновить интеграционные тесты (`Root`, `ChatConversation`, `Workflow`), чтобы
   они ожидали исключительно v2-последовательность событий и не создавали
   провайдеров через старую фабрику.
 
-## 5. Удаление legacy-интерфейсов
+## 5. Демонтаж провайдерских интерфейсов v1
 - Удалить протокол `LLMProvider`, его реализации (`OllamaProvider`,
   `ServerBackedProvider`, `OpenAIProvider` и т. д.), а также сопутствующие DTO,
   кодеки и вспомогательные фабрики.
 - Снести `SttProvider` и `TtsProvider` вместе с их протоколами, кодеками и точками
   интеграции, оставив только capability-слой.
-- Очистить DI-контейнеры, bootstrap и документацию от ссылок на legacy-путь.
+- Очистить DI-контейнеры, bootstrap и документацию от ссылок на провайдерский слой v1.
 - Зафиксировать в тестах отсутствие зависимостей от `LLMProvider`, включая проверку
   компоновки (`Package.swift`) и целей Xcode.
+- `WorkflowSessionsClient` пересобран поверх `LlmCapabilityFactory`/`SttCapabilityFactory`/`TtsCapabilityFactory`:
+  он создаёт временные `LlmSession`/`SttSession`/`TtsSession` акторы, дожидается событий
+  (`providerModelListResponse`, `SttSessionEvent.modelSupportResponse`, `TtsSessionEvent.voiceListResponse`)
+  и завершает их без обращения к переходному `SessionFactory`. Real-time маршруты тоже
+  используют клиента вместо старых провайдеров.【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L1-L250】【F:Valdis/Core/Infrastructure/Networking/Realtime/RealtimeRoutes.swift†L1-L220】
 
 ## Контрольный список приёмки
-- [ ] Ни одна ветка `LlmCapabilityFactory` не возвращает legacy-мост.
-- [ ] `SessionRegistry` обслуживает только нативные капакабилити.
-- [ ] Интеграционные тесты `ChatWorkflow`/`Root` проходят без `LLMProvider`.
-- [ ] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter`, `LLMProvider`,
+- [x] Ни одна ветка `LlmCapabilityFactory` не возвращает переходный мост.
+- [x] `SessionRegistry` обслуживает только нативные капакабилити.
+- [x] Интеграционные тесты `ChatWorkflow`/`Root` проходят без `LLMProvider`.
+- [x] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter`, `LLMProvider`,
       `SttProvider` и `TtsProvider`.
-- [ ] Документация обновлена: `docs/inference.md` и roadmap указывают на завершённую миграцию.
+- [x] Документация обновлена: `docs/inference.md` и roadmap указывают на завершённую миграцию.
 
 
 ## Documentation

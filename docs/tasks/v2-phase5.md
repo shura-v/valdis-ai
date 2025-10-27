@@ -17,8 +17,8 @@
 - Перенастроить Selection-флоу на `v2` клиентов (`ChatSelectionClient`, `ModelProvisioningRouter`) и переиспользовать его в трёх местах: экран Onboarding, окно Settings и SetupHealthCheck. Логика одна, отличия только в UI-обёртке.
 - Запросы списка моделей идут только через `ModelProvisioningRouter`, прогресс и загрузки отображаются по `ProvisionEvent`/`InstallableResource`; `ServerBackedHistoryProvider` не участвует в выборе модели и фиксирует лишь источник истории.
 - В `SelectionBootstrapper` сначала проставить дефолты для LLM (профиль модели, параметры инференса), затем вызвать `ensureHistorySelection()` и применить правило: `history = (providerKind == .serverBacked && connectionType == .remote && !isLoopback(baseURL)) ? .serverBacked : .local`. Гард исключает loopback из серверного режима и покрывается тестом, Selection во всех точках входа стартует с согласованными настройками без ручного вмешательства.
-- При смене LLM или history провайдера SelectionContext сбрасывает `sync/state.json` и инициирует повторную синхронизацию списка и активного разговора; при серверном провайдере история автоматически повторно синхронизируется при переподключении и после активации приложения.【F:Valdis/Core/Runtime/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L20-L197】
-- Закрыть все legacy-зависимости (`RealtimeProviderListService` и т.п.), оставив лишь адаптеры, которые работают поверх `v2`.
+- При смене LLM или history провайдера SelectionContext сбрасывает `sync/state.json` и инициирует повторную синхронизацию списка и активного разговора; при серверном провайдере история автоматически повторно синхронизируется при переподключении и после активации приложения.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L20-L197】
+- Закрыть все зависимости от провайдерского слоя v1 (`RealtimeProviderListService` и т.п.), оставив лишь адаптеры, которые работают поверх `v2`.
 
 #### 1.1 Onboarding (InitialSetup + CapabilitySetupView)
 - Обновить `CapabilitySetupFeature` и вложенные step views так, чтобы они брали данные и прогресс только из `ModelProvisioningRouter`, публикуя единый `SelectionContext` для последующего переиспользования в Settings.
@@ -30,7 +30,7 @@
 
 #### 1.3 SetupHealthCheck
 - Переписать `SetupHealthWorkflowRunner` на `ModelProvisioningRouter` и новые selection клиенты, обеспечив, что health check читает те же снапшоты, что и основное приложение.
-- В тестах зафиксировать последовательность `ProvisionEvent` и корректную синхронизацию с bootstrapper'ом без обращения к legacy `SessionFactory`.
+- В тестах зафиксировать последовательность `ProvisionEvent` и корректную синхронизацию с bootstrapper'ом, используя `WorkflowSessionsClient` и не поднимая переходные провайдеры v1.
 
 - Чекпойнт: Selection повторно используется в Settings без форков логики; выбор модели и прогрессы в онбординге/настройках/health check опираются только на `v2` клиентов. История синхронизируется позже (Root/List), поэтому Selection не читает и не пишет курсоры.
 
@@ -38,30 +38,30 @@
 - Подключить `RootFeature` к `SessionRegistry` (`docs/session-migration-plan.md`, Phase 3), гарантируя, что создание и уничтожение корневой сессии проходит через `v2` фабрики.
 - Перенести запуск гидратации/подписок на строгую последовательность `attach → hydrate → flush → subscribe`, не трогая UI. Root отвечает за корректную настройку `HistorySyncStateClient` и покрывается тестами, которые проверяют использование `CancelID.history`.
 - Вставка шага `reconcile(up)` между `hydrate` и `flush`, поднимающая локальные `create/edit/delete`, перенесена в Phase 6 (см. `docs/tasks/v2-phase6.md`). Phase 5 ограничивается подтверждением последовательности `attach → hydrate → flush → subscribe` и повторным использованием `CancelID.history`.
-- Чекпойнт: Root-редьюсер инициирует attach/hydrate/flush/subscribe без обращения к legacy сервисам; отмена Root-скоупа завершает `SessionRegistry` подписки.
+- Чекпойнт: Root-редьюсер инициирует attach/hydrate/flush/subscribe без обращения к сервисам слоя v1; отмена Root-скоупа завершает `SessionRegistry` подписки.
 
 ### 3. List (History surface)
 - Обновить редьюсер списка разговоров так, чтобы чтение шло через объединённые выборки `Temp + Durable`, подготовленные Phase 4. Вью продолжает читать `ViewState`, поэтому изменения ограничиваются хранилищем и зависимостями.
 - Провести миграцию клиентов списка (`ConversationsClient`, `ChatWorkflowClient`) на `v2` storage APIs, сохраняя порядок `(createdAt, id)` и фильтрацию дублей по `(updatedAt, id)`.
-- Чекпойнт: листинги не обращаются к legacy-сервисам напрямую; весь доступ к хранилищу идёт через `v2` клиентов, которые под капотом используют `WorkflowStorageClient` как single-writer и следуют storage alignment/history sync.
+- Чекпойнт: листинги не обращаются к сервисам слоя v1 напрямую; весь доступ к хранилищу идёт через `v2` клиентов, которые под капотом используют `WorkflowStorageClient` как single-writer и следуют storage alignment/history sync.
 
 ### 4. Conversation (Runtime session)
 - Подключить редьюсер активного разговора к `LlmSession`/`ConversationOperationQueue`, обеспечив, что входящие события проходят через `AsyncStream<LlmSessionEvent>`.
 - Убедиться, что промоушены сообщений выполняются в транзакциях из Phase 4, курсоры history sync двигаются только после подтверждения.
 - Консолидировать обработку ошибок и retry на уровне `SessionPolicy`, не изменяя UI. Если требуется fallback, он реализуется локальным адаптером внутри Conversation-фичи, без фичфлагов и только аддитивно.
-- Чекпойнт: активный диалог полностью работает на `v2`, legacy-слой присутствует только как локальный адаптер.
+- Чекпойнт: активный диалог полностью работает на `v2`, код слоя v1 присутствует только как локальный адаптер.
 
 ### 5. Inference flow (сквозной контроль)
 
 #### Кратко для команды
 - Инференс-оркестрация переехала в `ChatWorkflowClient`: клиент получает доступ к `LlmSession` через `SessionRegistry`, отменяет активные ответы, дожидается терминальных событий и перезапускает инференс уже с новыми `responseID`.【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L50-L283】【F:ValdisTests/v2/Workflow/ChatWorkflowClientTests.swift†L5-L139】
 - `LlmSession` вещает события через `AsyncStream(bufferingOldest:)`, а серверные провайдеры обрабатываются очередью `ConversationOperationQueue`, которая гарантирует идемпотентность и бэкофф при повторных попытках.【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L92-L193】【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L4-L161】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】
-- Selection хранит профиль модели и параметры инференса в `WorkflowStorageClient`, синхронизирует `SelectionContext`, и при смене провайдера сбрасывает LLM-сессии через `SessionRegistry`.【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L246-L271】【F:ValdisTests/Setup/LLMSelectionFeatureTests.swift†L100-L188】【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L106-L169】【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L162-L202】
+- Selection хранит профиль модели и параметры инференса в `WorkflowStorageClient`, синхронизирует `SelectionContext`, и при смене провайдера сбрасывает LLM-сессии через `SessionRegistry`.【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L246-L271】【F:ValdisTests/Setup/LLMSelectionFeatureTests.swift†L100-L188】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L106-L169】【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L162-L202】
 - Root выполняет дисциплину `attach → hydrate → flush → subscribe`, повторяет её после ошибок и только после успешного `flush` подключает историю к `ChatShellPrototype`.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L360-L479】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L10-L596】
 - Conversation читает единый поток `LlmSessionEvent`, обновляет состояние разговоров и регистрирует терминальные события, чтобы координация отмен оставалась внутри клиента, а временная история промоутится транзакционно в Durable-слой.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L520-L616】【F:Valdis/Core/v2/History/ServerBackedHistoryProvider.swift†L226-L265】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L341-L491】
 
 #### Как всё стыкуется
-1. **Selection → WorkflowStorage.** Выбор модели и параметров фиксируется через `WorkflowSelectionWrite`, тесты подтверждают сериализацию и восстановление. `SelectionContextProvider` публикует снапшот в TCA-стор и сбрасывает сессии при смене инстанса, чтобы Root подхватил новое окружение без участия legacy-слоя.【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L246-L271】【F:ValdisTests/Setup/LLMSelectionFeatureTests.swift†L100-L188】【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L106-L169】【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L44-L58】
+1. **Selection → WorkflowStorage.** Выбор модели и параметров фиксируется через `WorkflowSelectionWrite`, тесты подтверждают сериализацию и восстановление. `SelectionContextProvider` публикует снапшот в TCA-стор и сбрасывает сессии при смене инстанса, чтобы Root подхватил новое окружение без участия слоя v1.【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L246-L271】【F:ValdisTests/Setup/LLMSelectionFeatureTests.swift†L100-L188】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L106-L169】【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L44-L58】
 2. **Root → LlmSession.** `SessionCoordinator` получает дескриптор и history-режим из Selection, создаёт `LlmSession` через реестр и запускает `performServerBackedLifecycle`. Интеграционные тесты фиксируют порядок `attach → hydrate → flush → subscribe` и подтверждают повторную инициализацию после сетевых ошибок или отказов очереди.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L365-L479】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L10-L596】
 3. **List/History.** `ServerBackedHistoryProvider` ведёт синк сообщений, продвигая курсор только после успешного промоушена Temp→Durable; тем самым список всегда читает согласованный `(createdAt, id)` срез без мерцаний.【F:Valdis/Core/v2/History/ServerBackedHistoryProvider.swift†L226-L265】
 4. **Conversation runtime.** Reducer буферизует пользовательские сообщения, проверяет подключение, отправляет `ProviderResponseCreateEvent`, а `ChatWorkflowClient` сам отменяет активный ответ и ждёт `response.cancelled | completed | failed` прежде чем запускать следующий. Регрессии подтверждены тестами на `response.cancelled` и на отправку только в активный разговор.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L520-L590】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L129-L245】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L341-L491】【F:ValdisTests/v2/Workflow/ChatWorkflowClientTests.swift†L5-L139】
@@ -69,7 +69,7 @@
 6. **Очистка наследия.** Весь инференс-цикл теперь замыкается на `ChatWorkflowClient` + `SessionPolicy`; TCA-фичи и тесты ссылок на `InferenceWorkflowManager` больше не содержат — поток подтверждён unit и интеграционными тестами нового клиента и Conversation reducer’а.【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L50-L283】【F:ValdisTests/v2/Workflow/ChatWorkflowClientTests.swift†L5-L139】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L452-L491】
 
 #### Чек-лист Inference flow
-- [x] Selection сериализует профиль модели и параметры инференса в `WorkflowStorageClient`, тесты фиксируют восстановление и повторное использование в Root.【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L246-L271】【F:ValdisTests/Setup/LLMSelectionFeatureTests.swift†L100-L188】【F:Valdis/Core/Presentation/SelectionContextProvider.swift†L106-L169】
+- [x] Selection сериализует профиль модели и параметры инференса в `WorkflowStorageClient`, тесты фиксируют восстановление и повторное использование в Root.【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L246-L271】【F:ValdisTests/Setup/LLMSelectionFeatureTests.swift†L100-L188】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L106-L169】
 - [x] Root переинициализирует `SessionPolicy` и `LlmSession` после реконнекта, подтверждая повторный запуск `attach → hydrate → flush → subscribe` без потери событий.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L365-L479】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L415-L596】
 - [x] Conversation получает поток `AsyncStream<LlmSessionEvent>` с `bufferingOldest`, проверена дисциплина `response.cancelled → finish()` перед запуском новой генерации.【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L92-L193】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L248-L283】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L452-L491】
 - [x] Ретраи `SessionPolicy` при сетевых ошибках документированы тестами: повторная гидратация подтягивает Temp-записи и доводит промоушен до Durable.【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L4-L161】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L415-L596】
@@ -77,7 +77,7 @@
 
 ## Чек-лист готовности
 - [x] Для каждой изменённой фичи (Selection, Root, List, Conversation, SetupHealthCheck) обновлены или добавлены тесты, покрывающие happy-path и негативные сценарии на новых зависимостях.
-- [x] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет legacy сервисы.
+- [x] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет сервисы слоя v1.
 - [x] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Phase 6.
 - [x] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `WorkflowStorageClient` остаётся single-writer.
 - [x] Conversation-фича потребляет `AsyncStream<LlmSessionEvent>`, выполняет промоушены и обновляет курсоры в соответствии с Phase 4/History sync; fallback реализован локальным адаптером без фичфлагов.

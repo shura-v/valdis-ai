@@ -6,6 +6,20 @@
 //
 import Foundation
 
+struct STTModelSupport: Codable, Equatable, Sendable {
+    var defaultModel: String
+    var supportedModels: [String]
+
+    init(defaultModel: String, supportedModels: [String]) {
+        self.defaultModel = defaultModel
+        self.supportedModels = supportedModels
+    }
+}
+
+extension STTModelSupport {
+    static let empty = STTModelSupport(defaultModel: "", supportedModels: [])
+}
+
 struct STTParams: Codable, Equatable, Sendable {
     // Empty for now
 }
