@@ -14,13 +14,13 @@ private enum LlmCapabilityFactoryKey: DependencyKey {
 }
 
 private enum SttCapabilityFactoryKey: DependencyKey {
-    static let liveValue: SttCapabilityFactory = .unsupported
+    static let liveValue: SttCapabilityFactory = .live()
     static let testValue: SttCapabilityFactory = .unsupported
     static let previewValue: SttCapabilityFactory = .unsupported
 }
 
 private enum TtsCapabilityFactoryKey: DependencyKey {
-    static let liveValue: TtsCapabilityFactory = .unsupported
+    static let liveValue: TtsCapabilityFactory = .live()
     static let testValue: TtsCapabilityFactory = .unsupported
     static let previewValue: TtsCapabilityFactory = .unsupported
 }
