@@ -81,7 +81,7 @@
 1. На macOS bootstrap поднимает Ollama по умолчанию: создаётся экземпляр с `storageKind = .providerLocal`, `connectionType = .http` и базовым URL `http://localhost:11434`. Это значит, что веса лежат вне песочницы, а инференс требует локальный HTTP-сервер провайдера.【F:Valdis/Runtime/SelectionBootstrapper.swift†L40-L78】【F:Valdis/Core/Config/ProviderDefaults.swift†L9-L18】
 2. `TransportFactory` для такого дескриптора выбирает REST-транспорт, который выполнит линейные ретраи поверх HTTP-запросов и не поддерживает переиспользование соединений.【F:Valdis/Core/v2/Transports/TransportFactory.swift†L37-L57】
 3. `OllamaProvider.startStreamingCompletion` формирует POST `/api/generate`, стримит JSON-чанки через `URLSession.bytes`, и каждая порция текста конвертируется в события `token`/`done`; недоступность сервера приводит к `URLError`, который завершает поток с ошибкой. Проверка `requiresConnection` пропускает `.http`, поэтому `flushEffect` запускает запрос сразу, без ожидания `.connected`.【F:Valdis/Core/Infrastructure/Providers/OllamaProvider.swift†L71-L128】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L197-L199】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L569】
-4. `OllamaLlmCapability` теперь напрямую обслуживает HTTP-дескрипторы: актор формирует запросы `/api/generate`, публикует `responseCreated`, накапливает текст и отдаёт `messageCreated` + `responseCompleted`, а при отмене или ошибке — `responseCancelled`/`responseFailed`. Поток `LlmSessionEvent` больше не проходит через legacy-мост и управляется самой capability.【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L200-L355】
+4. `OllamaLlmCapability` теперь напрямую обслуживает HTTP-дескрипторы: актор формирует запросы `/api/generate`, публикует `responseCreated`, накапливает текст и отдаёт `messageCreated` + `responseCompleted`, а при отмене или ошибке — `responseCancelled`/`responseFailed`. Поток `LlmSessionEvent` больше не проходит через переходный мост и управляется самой capability.【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L200-L355】
 
 ## ConnectionType = `.serverBacked`
 1. Для WebSocket-провайдеров выбирается серверный транспорт: `.serverBacked × remote` использует полноценное соединение с heartbeat, `.serverBacked × onDevice` — локальный туннель без heartbeats, но с тем же протоколом остановки.【F:Valdis/Core/v2/Transports/TransportFactory.swift†L4-L52】
@@ -99,13 +99,13 @@
 
 ## Полный переход на v2
 
-Переход не требует поддержки production или сохранения обратной совместимости, поэтому план можно выполнить последовательными PR без параллельной поддержки legacy-пути:
+Переход не требует поддержки production или сохранения обратной совместимости, поэтому план можно выполнить последовательными PR без параллельного провайдерского слоя v1:
 
 1. **Выделить нативные v2-капакабилити для HTTP-провайдеров.** Логика `OllamaProvider.startStreamingCompletion` и связанные с ней DTO переезжают в новую реализацию `LlmCapability`, которая напрямую публикует `LlmSessionEvent` и больше не завязана на `LLMProvider`.
-2. **Переключить фабрику на новые реализации.** `LlmCapabilityFactory.liveValue` начинает возвращать нативные капабилити вместо `legacyBridged`, а `SessionRegistry` создает `LlmSession` с ними по умолчанию.
+2. **Переключить фабрику на новые реализации.** `LlmCapabilityFactory.liveValue` начинает возвращать нативные капабилити вместо переходного `legacyBridged`, а `SessionRegistry` создает `LlmSession` с ними по умолчанию.
 3. **Удалить переходный адаптер.** После того как все поставщики покрыты v2, удалить `LegacyLlmCapabilityAdapter` и все пути, которые его конструируют, включая вспомогательный контекст логов.
-4. **Упростить workflow-клиент.** Очистить `ChatWorkflowClient` от веток и телеметрии, которые существовали ради legacy-моста, и обновить тесты, чтобы они ожидали только v2-события.
-5. **Снести legacy-интерфейсы провайдера.** После очистки клиентского слоя удалить протокол `LLMProvider`, его реализации, а также кодеки/DTO, которые использовались только мостом.
+4. **Упростить workflow-клиент.** Очистить `ChatWorkflowClient` от веток и телеметрии, которые существовали ради переходного моста, и обновить тесты, чтобы они ожидали только v2-события.
+5. **Снести провайдерские интерфейсы v1.** После очистки клиентского слоя удалить протокол `LLMProvider`, его реализации, а также кодеки/DTO, которые использовались только мостом.
 
 ### Как будет выглядеть OllamaCapability
 

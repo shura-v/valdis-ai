@@ -49,7 +49,7 @@ For code-level conventions referenced throughout this guide, see
 4. Any persistence happens through `WorkflowStorageClient`, which writes to SwiftData
    and updates derived caches such as `InstallableResourceRepo`.
 
-This keeps the intent/response contract identical to the legacy runtime while
+This keeps the intent/response contract identical to the previous runtime while
 making the orchestration testable with `TestStore`—effects can now be asserted
 inline instead of having to stub a global actor.
 
@@ -76,7 +76,7 @@ state. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L12-L150】�
 > is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
 > plan keeps the new transports and codecs in a parallel pipeline until the UI can
 > switch over without regressions. All experimental types live under a dedicated
-> `v2` folder hierarchy so legacy implementations remain untouched during the
+> `v2` folder hierarchy so existing implementations remain untouched during the
 > migration. Phase 3 of that plan explicitly builds new session adapters on top of
 > the existing provider interfaces (ServerBacked, Ollama, Apple TTS, Whisper) so we
 > can prove the registry lifecycle without rewiring production actors on day one.
@@ -143,7 +143,7 @@ idempotent work.
   `modelProvisioning` (for install helpers) and `conversationsFacet` (for
   server-backed conversation control) without forcing reducers to downcast.
   Every request/response type lives next to its protocol, remains `Sendable`
-  and `Equatable`, and leans on the new codec payloads instead of legacy DTOs.
+  and `Equatable`, and leans on the new codec payloads instead of the v1 DTOs.
   Shared errors bubble up through `ProviderError`, which includes an
   explicit `.unsupportedCombination(StorageKind, ConnectionType)` case so we
   can log unsupported permutations.
@@ -303,7 +303,7 @@ events and issue commands through their clients.
 > `ServerBackedEnvelope`, `ServerBackedEvent`, and `ServerBackedSessionEvent`
 > alongside a resilient `ServerBackedCodec`. These types live under
 > `Valdis/Core/v2` and surface a typed `AsyncStream` via `V2LlmSessionClient` so
-> reducers can start experimenting without touching the legacy runtime. Unknown
+> reducers can start experimenting without touching the previous runtime. Unknown
 > `kind` values downgrade to `.unknown` while logging, ensuring forward
 > compatibility during the rollout.
 
@@ -596,7 +596,7 @@ Always refer to `docs/codestyle.md` when evolving reducers or dependency surface
 ## Chat dependency clients
 
 Phase 1 of the chat migration introduces dedicated dependency clients that wrap the
-legacy services' collaborators so reducers can adopt them without depending on
+v1 services' collaborators so reducers can adopt them without depending on
 concrete storage or realtime types. `ChatRealtimeClient`, `ChatClockClient`,
 `ConversationsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`,
 and `ChatWorkflowClient` expose the exact behaviours required by the existing
@@ -605,7 +605,7 @@ bridge to `RealtimeAgentProtocol`, SwiftData repositories, the `AppSettingsFeatu
 store, `SelectionContext`, and `SessionRegistry` so future reducers can share
 the same transport and persistence logic via `DependencyValues`. `ChatWorkflowClient`
 now orchestrates inference directly through `SessionPolicy`, ensuring cancellation
-discipline and stream hand-off without a legacy workflow manager in the middle.
+discipline and stream hand-off without a workflow manager from the v1 stack in the middle.
 【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
 
 ### Session-coordinated inference reuse
@@ -619,7 +619,7 @@ submission cancels any in-flight response and waits for the terminal
 share cancellation, buffering, and session lifecycle semantics without managing
 transport details directly. When reconnections occur, the registry rehydrates
 providers according to `SessionPolicy`, keeping history and runtime streams in
-sync without leaking legacy cancel identifiers or workflow managers.
+sync without leaking v1 cancel identifiers or workflow managers.
 
 Incoming websocket messages now surface through `RealtimeEventEnvelope`, a tiny
 type-erased container that records the event's `RealtimeEventType` alongside the
