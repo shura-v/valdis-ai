@@ -7,6 +7,21 @@
 
 import Foundation
 
+struct TTSVoice: Codable, Equatable, Sendable {
+    var id: String
+    var name: String
+    var language: String
+
+    init(id: String, name: String, language: String) {
+        self.id = id
+        self.name = name
+        self.language = language
+    }
+}
+
+extension TTSVoice {
+    static let empty = TTSVoice(id: "", name: "", language: "")
+}
 
 struct TTSParams: Codable, Equatable, Sendable {
     var voiceID: String? = nil
