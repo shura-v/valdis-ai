@@ -37,6 +37,7 @@ struct ChatRootFeature {
     }
 
     @Dependency(\.chatRealtime) var chatRealtime
+    @Dependency(\.chatSettings) var chatSettings
 
     private enum CancelID: Hashable {
         case realtimeOpened
@@ -50,9 +51,21 @@ struct ChatRootFeature {
             switch action {
             case .onAppear:
                 var effects: [Effect<Action>] = [
-                    .send(.list(.onAppear)),
-                    .send(.session(.bootstrap(conversationID: nil)))
+                    .send(.list(.onAppear))
                 ]
+
+                effects.append(
+                    .run { [chatSettings] send in
+                        let activeConversationId = await MainActor.run {
+                            chatSettings.activeConversationId()
+                        }
+                        await send(.conversation(.setActiveConversation(activeConversationId)))
+                    }
+                )
+
+                effects.append(
+                    .send(.session(.bootstrap(conversationID: nil)))
+                )
 
                 if state.isObservingRealtime == false {
                     state.isObservingRealtime = true
