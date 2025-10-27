@@ -6,10 +6,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let policy = SessionPolicy(eventBufferLimit: 8)
         let transport = TestWebSocketTransport(policy: policy)
         let rest = TestRestConnection(policy: policy)
-        let factory = TransportFactory(
-            serverBackedRemote: { _ in transport },
-            http: { _ in rest }
-        )
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -19,7 +15,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
-            transportFactory: factory,
+            transport: transport,
+            restConnection: rest,
             policy: policy,
             keychain: .init { _ in "token" },
             dateProvider: { Date(timeIntervalSince1970: 0) },
@@ -103,10 +100,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let rest = TestRestConnection(policy: policy)
-        let factory = TransportFactory(
-            serverBackedRemote: { _ in transport },
-            http: { _ in rest }
-        )
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -115,7 +108,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
-            transportFactory: factory,
+            transport: transport,
+            restConnection: rest,
             policy: policy
         )
 
@@ -146,10 +140,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let rest = TestRestConnection(policy: policy)
-        let factory = TransportFactory(
-            serverBackedRemote: { _ in transport },
-            http: { _ in rest }
-        )
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -158,7 +148,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
-            transportFactory: factory,
+            transport: transport,
+            restConnection: rest,
             policy: policy
         )
 
@@ -197,10 +188,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let rest = TestRestConnection(policy: policy)
-        let factory = TransportFactory(
-            serverBackedRemote: { _ in transport },
-            http: { _ in rest }
-        )
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -209,7 +196,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
-            transportFactory: factory,
+            transport: transport,
+            restConnection: rest,
             policy: policy
         )
 
@@ -239,10 +227,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let rest = TestRestConnection(policy: policy)
-        let factory = TransportFactory(
-            serverBackedRemote: { _ in transport },
-            http: { _ in rest }
-        )
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -251,7 +235,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
-            transportFactory: factory,
+            transport: transport,
+            restConnection: rest,
             policy: policy,
             keychain: .init { _ in "token" }
         )
@@ -276,10 +261,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let rest = TestRestConnection(policy: policy)
-        let factory = TransportFactory(
-            serverBackedRemote: { _ in transport },
-            http: { _ in rest }
-        )
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -288,7 +269,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
-            transportFactory: factory,
+            transport: transport,
+            restConnection: rest,
             policy: policy
         )
 

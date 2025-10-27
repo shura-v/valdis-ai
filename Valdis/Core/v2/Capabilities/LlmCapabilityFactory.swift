@@ -78,9 +78,23 @@ extension LlmCapabilityFactory {
                 }
             case .serverBacked:
                 do {
+                    let transport = try transportFactory.makeTransport(
+                        storageKind: descriptor.storageKind,
+                        connectionType: descriptor.connectionType
+                    )
+                    let restConnection: (any RestConnection)?
+                    if let candidate = try? transportFactory.makeTransport(
+                        storageKind: descriptor.storageKind,
+                        connectionType: .http
+                    ), let rest = candidate as? any RestConnection {
+                        restConnection = rest
+                    } else {
+                        restConnection = nil
+                    }
                     return try ServerBackedLlmCapability(
                         descriptor: descriptor,
-                        transportFactory: transportFactory,
+                        transport: transport,
+                        restConnection: restConnection,
                         codec: codec,
                         policy: policy,
                         keychain: keychain,
