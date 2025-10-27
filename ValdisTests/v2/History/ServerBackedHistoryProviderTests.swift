@@ -199,7 +199,8 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             role: .assistant,
             text: "hello",
             createdAt: createdAt,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            isAcknowledged: true
         )
 
         let expectedDurable = MessageSnapshot(
@@ -367,7 +368,8 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             role: .assistant,
             text: "first",
             createdAt: baseDate,
-            updatedAt: baseDate
+            updatedAt: baseDate,
+            isAcknowledged: true
         )
         let expectedDurableA = MessageSnapshot(
             id: idA,
@@ -386,7 +388,8 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             role: .assistant,
             text: "second",
             createdAt: baseDate,
-            updatedAt: baseDate
+            updatedAt: baseDate,
+            isAcknowledged: true
         )
         let expectedDurableB = MessageSnapshot(
             id: idB,
@@ -487,7 +490,8 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             role: .assistant,
             text: "higher",
             createdAt: baseDate,
-            updatedAt: baseDate
+            updatedAt: baseDate,
+            isAcknowledged: true
         )
 
         let expectedDurable = MessageSnapshot(
