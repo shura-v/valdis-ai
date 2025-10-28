@@ -13,12 +13,12 @@ actor HistorySyncStateClient: HistorySyncStateClientType {
     static let schemaVersion: Int = 1
     private static let uuidNullString = "00000000-0000-0000-0000-000000000000"
     private static let timestampFormat = Date.ISO8601FormatStyle(
-        timeZone: TimeZone(secondsFromGMT: 0)!,
-        includingFractionalSeconds: true
+        includingFractionalSeconds: true,
+        timeZone: TimeZone(secondsFromGMT: 0)!
     )
     private static let legacyTimestampFormat = Date.ISO8601FormatStyle(
-        timeZone: TimeZone(secondsFromGMT: 0)!,
-        includingFractionalSeconds: false
+        includingFractionalSeconds: false,
+        timeZone: TimeZone(secondsFromGMT: 0)!
     )
     private static let minimumCursorDate = Date(timeIntervalSince1970: 0)
 

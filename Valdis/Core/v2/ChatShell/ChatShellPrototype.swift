@@ -49,8 +49,12 @@ struct ChatShellPrototype {
     @Dependency(\.historyProviderFactory) var historyProviderFactory
     @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
 
-    private let logger = Logger(label: "ChatShellPrototype")
+    private let logger: Logger
     private let nullIdentifierString = "00000000-0000-0000-0000-000000000000"
+
+    init(logger: Logger = Logger(label: "ChatShellPrototype")) {
+        self.logger = logger
+    }
 
     private enum CancelID: Hashable {
         case history(UUID)
@@ -62,8 +66,11 @@ struct ChatShellPrototype {
             switch action {
             case let .attach(conversationID, descriptor):
                 var effects: [Effect<Action>] = []
+                let previousConversationID = state.conversationID
+                let isReattachingSameConversation = previousConversationID == conversationID
 
-                if let previous = state.conversationID {
+
+                if let previous = previousConversationID {
                     effects.append(.cancel(id: CancelID.history(previous)))
                     effects.append(.cancel(id: CancelID.historyPersistence(previous)))
                 }
@@ -74,7 +81,9 @@ struct ChatShellPrototype {
                 state.historyError = nil
                 state.isHistoryAttached = true
                 state.isHistoryStreaming = true
-                state.pendingCursor = nil
+                if isReattachingSameConversation == false {
+                    state.pendingCursor = nil
+                }
 
                 let historySyncStateClient = historySyncStateClient
                 let historyProviderFactory = historyProviderFactory
@@ -169,7 +178,6 @@ struct ChatShellPrototype {
 
             case .historyStreamCompleted:
                 state.isHistoryStreaming = false
-                state.pendingCursor = nil
                 return .none
             }
         }
@@ -189,6 +197,9 @@ private extension ChatShellPrototype {
         let conversationID = state.conversationID
         var effects: [Effect<Action>] = []
         var lastCursor: HistorySyncCursor?
+        let pendingCursorBeforeHydration = state.pendingCursor
+        var shouldClearPendingCursor = false
+        var didConfirmPendingCursor = false
 
         for event in events {
             switch event {
@@ -200,6 +211,11 @@ private extension ChatShellPrototype {
                 state.historyCursor = cursor
                 lastCursor = cursor
 
+                if let pendingCursorBeforeHydration,
+                   cursor == pendingCursorBeforeHydration {
+                    didConfirmPendingCursor = true
+                }
+
             case let .failure(error):
                 let wasStreaming = state.isHistoryStreaming
                 if wasStreaming == false, state.historyError != nil {
@@ -209,6 +225,7 @@ private extension ChatShellPrototype {
                 filteredEvents.append(.failure(error))
                 state.historyError = error
                 state.isHistoryStreaming = false
+                shouldClearPendingCursor = true
 
                 if let conversationID, wasStreaming {
                     effects.append(.cancel(id: CancelID.history(conversationID)))
@@ -240,13 +257,6 @@ private extension ChatShellPrototype {
         state.historyEvents.append(contentsOf: filteredEvents)
         state.historyProjection.apply(filteredEvents)
 
-        if let pending = state.pendingCursor {
-            let confirmedCursor = state.historyCursor
-            if pending == confirmedCursor || pending.isLexicographicallyBefore(confirmedCursor) {
-                state.pendingCursor = nil
-            }
-        }
-
         if let conversationID, let cursor = lastCursor {
             effects.append(
                 .run { _ in
@@ -254,6 +264,12 @@ private extension ChatShellPrototype {
                 }
                 .cancellable(id: CancelID.historyPersistence(conversationID))
             )
+        }
+
+        if shouldClearPendingCursor {
+            state.pendingCursor = nil
+        } else if let pendingBefore = pendingCursorBeforeHydration {
+            state.pendingCursor = didConfirmPendingCursor ? nil : pendingBefore
         }
 
         if effects.isEmpty {
@@ -293,6 +309,7 @@ private extension ChatShellPrototype {
             state.historyEvents.append(.failure(error))
             state.historyError = error
             state.isHistoryStreaming = false
+            state.pendingCursor = nil
 
             guard let conversationID = state.conversationID, wasStreaming else {
                 return .none
@@ -310,7 +327,6 @@ private extension ChatShellPrototype {
 
             state.historyEvents.append(.completed)
             state.isHistoryStreaming = false
-            state.pendingCursor = nil
             return .none
 
         case .mutation:

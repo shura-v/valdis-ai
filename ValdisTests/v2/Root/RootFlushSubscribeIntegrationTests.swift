@@ -108,7 +108,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
 
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
-            state.pendingCursor = nil
+            state.pendingCursor = liveCursor
         }
 
         let savedCursors = await historyClient.savedCursors()
@@ -117,6 +117,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         await store.send(.historyHydrateResponse(.success([.cursorAdvanced(liveCursor)]))) { state in
             state.historyEvents.append(.cursorAdvanced(liveCursor))
             state.historyCursor = liveCursor
+            state.pendingCursor = nil
         }
 
         let confirmedCursors = await historyClient.savedCursors()
@@ -403,7 +404,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         await historyProvider.finish()
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
-            state.pendingCursor = nil
+            state.pendingCursor = liveCursor
         }
 
         let steps = await timeline.value()
@@ -578,15 +579,25 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         await historyProvider.emitLive(.cursorAdvanced(liveCursor))
         await store.receive(.historyEvent(.cursorAdvanced(liveCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(liveCursor))
-            state.historyCursor = liveCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(liveCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = liveCursor
+            // Do not modify historyCursor or projection on live; wait for hydrate confirmation
         }
 
         await historyProvider.finish()
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
+            // Keep pending until snapshot confirms
+            state.pendingCursor = liveCursor
+        }
+
+        // Snapshot confirmation echoes the latest live cursor; promote here
+        await store.send(.historyHydrateResponse(.success([.cursorAdvanced(liveCursor)]))) { state in
+            state.historyEvents.append(.cursorAdvanced(liveCursor))
+            state.historyCursor = liveCursor
+            state.pendingCursor = nil
+            var projection = state.historyProjection
+            projection.apply([.cursorAdvanced(liveCursor)])
+            state.historyProjection = projection
         }
 
         let steps = await timeline.value()
