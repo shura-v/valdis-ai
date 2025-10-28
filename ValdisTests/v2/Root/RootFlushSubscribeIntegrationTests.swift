@@ -123,7 +123,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         XCTAssertEqual(confirmedCursors.last, liveCursor)
 
         let steps = await timeline.value()
-        XCTAssertEqual(steps, ["attach(h)", "hydrate(h)", "flush(q)", "subscribe(h)"])
+        XCTAssertEqual(steps, ["attach(h)", "hydrate(h)", "flush(q)", "recompute(q)", "subscribe(h)"])
 
         await store.finish()
     }
@@ -285,10 +285,12 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
                 "attach(h)",
                 "hydrate(h)",
                 "flush(q)",
+                "recompute(q)",
                 "subscribe(h)",
                 "attach(h)",
                 "hydrate(h)",
                 "flush(q)",
+                "recompute(q)",
                 "subscribe(h)"
             ]
         )
@@ -405,7 +407,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         }
 
         let steps = await timeline.value()
-        XCTAssertEqual(steps, ["attach(h)", "hydrate(h)", "flush(q)", "subscribe(h)"])
+        XCTAssertEqual(steps, ["attach(h)", "hydrate(h)", "flush(q)", "recompute(q)", "subscribe(h)"])
 
         await store.finish()
     }
@@ -588,8 +590,8 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         }
 
         let steps = await timeline.value()
-        let lastSequence = Array(steps.suffix(4))
-        XCTAssertEqual(lastSequence, ["attach(h)", "hydrate(h)", "flush(q)", "subscribe(h)"])
+        let lastSequence = Array(steps.suffix(5))
+        XCTAssertEqual(lastSequence, ["attach(h)", "hydrate(h)", "flush(q)", "recompute(q)", "subscribe(h)"])
 
         await store.finish()
     }
@@ -617,7 +619,6 @@ private actor ControlledConversationsFacet: LlmConversationsFacet {
     private var results: [Result<Void, Error>]
     private var recordedOperations: [ConversationOp]
     private var hasLoggedFlush: Bool
-
     init(timeline: TimelineRecorder?) {
         self.timeline = timeline
         gate = OperationGate()
@@ -644,6 +645,12 @@ private actor ControlledConversationsFacet: LlmConversationsFacet {
 
     func operations() -> [ConversationOp] {
         recordedOperations
+    }
+
+    func recomputeActiveQueues() async {
+        if let timeline {
+            await timeline.append("recompute(q)")
+        }
     }
 
     func createConversation(id: UUID, title: String?) async throws {
