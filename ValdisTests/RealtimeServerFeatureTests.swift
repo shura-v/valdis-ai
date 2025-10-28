@@ -344,6 +344,13 @@ final class RealtimeServerFeatureTests: XCTestCase {
                 .setConnected(port)
             ]
         )
+
+        await store.send(.onDisappear) { state in
+            state.subscriberCount = 0
+            state.lastHandledTaskNonce = nil
+        }
+
+        await store.finish()
     }
 
     func testRealtimeServerStartFailurePropagatesError() async throws {
@@ -492,6 +499,13 @@ final class RealtimeServerFeatureTests: XCTestCase {
                 )
             ]
         )
+
+        await store.send(.onDisappear) { state in
+            state.subscriberCount = 0
+            state.lastHandledTaskNonce = nil
+        }
+
+        await store.finish()
     }
 
     func testRealtimeServerConnectionClientLiveUpdatesContext() async {
