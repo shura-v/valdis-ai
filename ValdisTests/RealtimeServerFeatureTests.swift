@@ -345,10 +345,11 @@ final class RealtimeServerFeatureTests: XCTestCase {
             ]
         )
 
-        await store.send(.onDisappear) { state in
+        let disappear = await store.send(.onDisappear) { state in
             state.subscriberCount = 0
             state.lastHandledTaskNonce = nil
         }
+        await disappear.finish()
 
         await store.finish()
     }
@@ -500,10 +501,11 @@ final class RealtimeServerFeatureTests: XCTestCase {
             ]
         )
 
-        await store.send(.onDisappear) { state in
+        let disappear = await store.send(.onDisappear) { state in
             state.subscriberCount = 0
             state.lastHandledTaskNonce = nil
         }
+        await disappear.finish()
 
         await store.finish()
     }
