@@ -28,27 +28,15 @@
   `OllamaLlmCapability`, а интеграция чата замещена тестовой capability, чтобы
   подтверждать события без легаси-моста.【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 
-## 4. Очистка workflow-клиента
-- Привести `ChatWorkflowClient` и связанные зависимости к единому пути v2,
-  убрать ветки и телеметрию, поддерживавшие провайдеры v1.
-- Обновить интеграционные тесты (`Root`, `ChatConversation`, `Workflow`), чтобы
-  они ожидали исключительно v2-последовательность событий и не создавали
-  провайдеров через старую фабрику.
+## 4. Очистка workflow-клиента ✅
+- `ChatWorkflowClient.live` больше не обращается к провайдерам v1: координация выполняется через `SessionRegistry` и `LlmCapabilityFactory`, создавая и освобождая только v2-сессии `LlmSession` по терминальным событиям.【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L55-L200】
+- Интеграционные тесты `ChatConversationFeature`, `ChatShellPrototype` и `ChatWorkflowClient` проверяют v2-последовательности событий и работают с capability-фабриками вместо старой провайдерской фабрики.【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L19-L146】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L10-L130】【F:ValdisTests/v2/Workflow/ChatWorkflowClientTests.swift†L5-L174】
 
-## 5. Демонтаж провайдерских интерфейсов v1
-- Удалить протокол `LLMProvider`, его реализации (`OllamaProvider`,
-  `ServerBackedProvider`, `OpenAIProvider` и т. д.), а также сопутствующие DTO,
-  кодеки и вспомогательные фабрики.
-- Снести `SttProvider` и `TtsProvider` вместе с их протоколами, кодеками и точками
-  интеграции, оставив только capability-слой.
-- Очистить DI-контейнеры, bootstrap и документацию от ссылок на провайдерский слой v1.
-- Зафиксировать в тестах отсутствие зависимостей от `LLMProvider`, включая проверку
-  компоновки (`Package.swift`) и целей Xcode.
-- `WorkflowSessionsClient` пересобран поверх `LlmCapabilityFactory`/`SttCapabilityFactory`/`TtsCapabilityFactory`:
-  он создаёт временные `LlmSession`/`SttSession`/`TtsSession` акторы, дожидается событий
-  (`providerModelListResponse`, `SttSessionEvent.modelSupportResponse`, `TtsSessionEvent.voiceListResponse`)
-  и завершает их без обращения к переходному `SessionFactory`. Real-time маршруты тоже
-  используют клиента вместо старых провайдеров.【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L1-L250】【F:Valdis/Core/Infrastructure/Networking/Realtime/RealtimeRoutes.swift†L1-L220】
+## 5. Демонтаж провайдерских интерфейсов v1 ✅
+- `WorkflowSessionsClient` создаёт временные `LlmSession`/`SttSession`/`TtsSession` акторы через capability-фабрики, ожидает `providerModelListResponse`, `SttSessionEvent.modelSupportResponse` и `TtsSessionEvent.voiceListResponse` и завершает их без переходного `SessionFactory` или `LLMProvider` слоёв; провижнинг STT также построен на capability API.【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L5-L460】
+- Реал-тайм маршруты используют `WorkflowSessionsClient` для проб и листингов моделей, а попытки вызвать удалённый мост отвечают ошибкой вместо делегации старым провайдерам.【F:Valdis/ServerRuntime/RealtimeRoutes.swift†L5-L520】
+- DI-контейнер приложения собирает `WorkflowSessionsClient.live(...)` из capability-фабрик и прокидывает во все workflow/setup фичи, заменяя упоминания провайдерских клиентов v1.【F:Valdis/ValdisApp.swift†L136-L293】
+- Архитектурная документация отражает завершение демонтажа мостов `LLMProvider` и `SessionFactory`, фиксируя фабрики и тесты как единственные источники истины.【F:docs/architecture.md†L63-L88】
 
 ## Контрольный список приёмки
 - [x] Ни одна ветка `LlmCapabilityFactory` не возвращает переходный мост.
