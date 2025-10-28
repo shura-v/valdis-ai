@@ -314,18 +314,17 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.lastHandledTaskNonce = nil
         }
 
+        var activeTransition: RealtimeServerFeature.ActiveTransition?
         await store.send(.onAppear) { state in
             state.subscriberCount = 1
             state.pendingSnapshot = nil
             state.isExecuting = true
-            if let activeTransition = store.state.activeTransition {
-                state.activeTransition = activeTransition
-            } else {
-                XCTFail("Expected active transition to be created")
-            }
+            activeTransition = state.activeTransition
+            let transition = try XCTUnwrap(activeTransition)
+            XCTAssertEqual(transition.mode, .enabled(port: port))
         }
 
-        let activeTransition = try XCTUnwrap(store.state.activeTransition)
+        let activeTransition = try XCTUnwrap(activeTransition)
         await store.receive(
             .transitionFinished(id: activeTransition.id, mode: activeTransition.mode, result: .succeeded)
         ) { state in
@@ -467,18 +466,17 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.lastHandledTaskNonce = nil
         }
 
+        var activeTransition: RealtimeServerFeature.ActiveTransition?
         await store.send(.onAppear) { state in
             state.subscriberCount = 1
             state.pendingSnapshot = nil
             state.isExecuting = true
-            if let activeTransition = store.state.activeTransition {
-                state.activeTransition = activeTransition
-            } else {
-                XCTFail("Expected active transition to be created")
-            }
+            activeTransition = state.activeTransition
+            let transition = try XCTUnwrap(activeTransition)
+            XCTAssertEqual(transition.mode, .enabled(port: port))
         }
 
-        let activeTransition = try XCTUnwrap(store.state.activeTransition)
+        let activeTransition = try XCTUnwrap(activeTransition)
         let expectedFailure = RealtimeServerFeature.TransitionFailure(
             domain: error.domain ?? "RealtimeServer",
             code: error.code ?? -1,
