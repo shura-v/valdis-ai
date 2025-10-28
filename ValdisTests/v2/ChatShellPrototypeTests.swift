@@ -455,7 +455,12 @@ final class ChatShellPrototypeTests: XCTestCase {
     func testStreamLowerCursorIsIgnoredAndLogged() async throws {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
-        let provider = TestHistoryProvider(hydrateResult: [])
+        let confirmedCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 4_200_000_000),
+            lastMessageID: UUID()
+        )
+
+        let provider = TestHistoryProvider(hydrateResult: [.cursorAdvanced(confirmedCursor)])
         let historyClient = TestHistorySyncStateClient(clock: TestClock())
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
@@ -477,11 +482,6 @@ final class ChatShellPrototypeTests: XCTestCase {
         }
 
         await store.receive(.historyCursorLoaded(HistorySyncCursor()))
-
-        let confirmedCursor = HistorySyncCursor(
-            lastUpdatedAt: Date(timeIntervalSince1970: 4_200_000_000),
-            lastMessageID: UUID()
-        )
 
         await store.receive(.historyHydrateResponse(.success([.cursorAdvanced(confirmedCursor)]))) { state in
             state.historyEvents = [.cursorAdvanced(confirmedCursor)]
