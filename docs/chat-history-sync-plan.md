@@ -2,6 +2,8 @@
 
 План отражает текущее состояние temp-first синка: подтверждённые сообщения появляются только после snapshot-а, а live-поток используется для отметки temp-записей как подтверждённых. Исторические этапы (`Stage A–E`) больше не поддерживаются и заменены единым подходом из [`docs/inference.md`](inference.md#temp-first-confirmation-flow).
 
+> Последовательность фаз и объединённый чек-лист находятся в [`docs/tasks/temp-first-sync-and-inference.md`](tasks/temp-first-sync-and-inference.md); текущий документ дополняет его деталями стораджа.
+
 ## Temp-first поток подтверждения
 
 - **Snapshot как барьер.** Пока актор синка выполняет snapshot, все durable-записи остаются неизменными. Temp-сообщения отображаются в UI и получают `isAcknowledged = true` через live-события, но промоушен `Temp → Message` и запуск `response.create` откладываются до завершения snapshot-а. Это исключает ситуацию, когда сервер успевает включить новое сообщение в snapshot до того, как ack доберётся по live-подписке.
@@ -17,7 +19,7 @@
 
 ## Координация с инференсом
 
-Обязательные шаги temp-first синка выполняем вместе с изменениями инференса и фиксируем единым чек-листом в [`docs/inference.md`](inference.md#совместный-план-внедрения-temp-first-синка-и-инференса). Этот раздел дополняет его деталями со стороны стораджа:
+Обязательные шаги temp-first синка выполняем вместе с изменениями инференса и фиксируем единым чек-листом в [`docs/tasks/temp-first-sync-and-inference.md`](tasks/temp-first-sync-and-inference.md). Этот раздел дополняет его деталями со стороны стораджа:
 
 1. **HistorySyncStateClient и файл.** Актор остаётся единственным владельцем `Application Support/sync/state.json`, использует схему из [`sync/state.json`](tasks/sync-state-json.md), удаляет файл при несовместимой версии и не показывает прогресс-бар при сбросах.
 2. **Промоушен и монотонность.** Курсор `(lastSyncTimestamp, lastMessageID)` продвигается только после батчевого промоушена `Temp → Message` по завершении snapshot-а; live-события обновляют `isAcknowledged`, но не пишут в durable-слой.
@@ -26,7 +28,7 @@
 
 ## Приоритет внедрения
 
-- Stage E temp-first плана инференса ([`docs/inference.md`](inference.md#совместный-план-внедрения-temp-first-синка-и-инференса)) стартует только после того, как чек-лист temp-first синка выполнен и требования из [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md) подтверждены в тестах.
+- Phase 5 temp-first эпика ([`docs/tasks/temp-first-sync-and-inference.md`](tasks/temp-first-sync-and-inference.md)) стартует только после того, как чек-лист temp-first синка выполнен и требования из [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md) подтверждены в тестах.
 - Пока курсоры и сбросы не зафиксированы, любые доработки инференса ограничиваются поддержкой текущего барьера; расширения workflow не добавляем.
 
 ## Зафиксированные решения и зарезервированные расширения

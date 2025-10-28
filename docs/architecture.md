@@ -511,7 +511,7 @@ follow their own flows and do not rely on this optimistic layer.
 
 ## History synchronisation integration
 
-The joint checklist in [`docs/inference.md`](inference.md#совместный-план-внедрения-temp-first-синка-и-инференса)
+The joint checklist in [`docs/tasks/temp-first-sync-and-inference.md`](tasks/temp-first-sync-and-inference.md)
 describes how reducers, providers, and queues ship temp-first sync alongside inference.
 [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md) keeps the storage-specific rules,
 and both references align with the JSON contract from [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).

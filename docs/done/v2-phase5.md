@@ -37,7 +37,7 @@
 ### 2. Root (Session bootstrapping)
 - Подключить `RootFeature` к `SessionRegistry` (`docs/done/session-migration-plan.md`, Phase 3), гарантируя, что создание и уничтожение корневой сессии проходит через `v2` фабрики.
 - Перенести запуск гидратации/подписок на строгую последовательность `attach → hydrate → flush → subscribe`, не трогая UI. Root отвечает за корректную настройку `HistorySyncStateClient` и покрывается тестами, которые проверяют использование `CancelID.history`.
-- Вставка шага `reconcile(up)` между `hydrate` и `flush`, поднимающая локальные `create/edit/delete`, перенесена в Phase 6 (см. `docs/tasks/v2-phase6.md`). Phase 5 ограничивается подтверждением последовательности `attach → hydrate → flush → subscribe` и повторным использованием `CancelID.history`.
+- Вставка шага `reconcile(up)` между `hydrate` и `flush`, поднимающая локальные `create/edit/delete`, перенесена в Bidirectional phase (см. `docs/tasks/temp-first-sync-and-inference.md`). Phase 5 ограничивается подтверждением последовательности `attach → hydrate → flush → subscribe` и повторным использованием `CancelID.history`.
 - Чекпойнт: Root-редьюсер инициирует attach/hydrate/flush/subscribe без обращения к сервисам слоя v1; отмена Root-скоупа завершает `SessionRegistry` подписки.
 
 ### 3. List (History surface)
@@ -81,7 +81,7 @@
 ## Чек-лист готовности
 - [x] Для каждой изменённой фичи (Selection, Root, List, Conversation, SetupHealthCheck) обновлены или добавлены тесты, покрывающие happy-path и негативные сценарии на новых зависимостях.
 - [x] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет сервисы слоя v1.
-- [x] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Phase 6.
+- [x] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Bidirectional phase.
 - [x] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `WorkflowStorageClient` остаётся single-writer.
 - [x] Conversation-фича потребляет `AsyncStream<LlmSessionEvent>`, выполняет промоушены и обновляет курсоры в соответствии с Phase 4/History sync; fallback реализован локальным адаптером без фичфлагов.
 - [x] Инференс-поток документирован и покрыт интеграционными тестами, подтверждён порядок событий и дисциплина отмен.
