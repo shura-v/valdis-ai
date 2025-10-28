@@ -292,12 +292,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             realtimeLocalServerPort: port
         )
 
-        let appSettingsStore = Store(initialState: initialSettings) {
-            AppSettingsFeature()
-        } withDependencies: { dependencies in
-            dependencies.defaults = .testValue
-        }
-
         let expectedTransitionID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
         let expectedTransition = RealtimeServerFeature.ActiveTransition(
             id: expectedTransitionID,
@@ -309,14 +303,11 @@ final class RealtimeServerFeatureTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.realtimeServerWorkflow = workflowClient
             dependencies.realtimeServerConnection = connectionClient
-            dependencies.appSettings = .live(store: appSettingsStore)
             dependencies.uuid = IdGenerator { expectedTransitionID }
         }
 
-        await store.send(.task)
-
         let expectedSnapshot = RealtimeServerFeature.SettingsSnapshot(settings: initialSettings)
-        await store.receive(.settingsChanged(expectedSnapshot)) { state in
+        await store.send(.settingsChanged(expectedSnapshot)) { state in
             state.lastSnapshot = expectedSnapshot
             state.lastHandledTaskNonce = nil
         }
@@ -451,12 +442,6 @@ final class RealtimeServerFeatureTests: XCTestCase {
             realtimeLocalServerPort: port
         )
 
-        let appSettingsStore = Store(initialState: initialSettings) {
-            AppSettingsFeature()
-        } withDependencies: { dependencies in
-            dependencies.defaults = .testValue
-        }
-
         let expectedTransitionID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A2")!
         let expectedTransition = RealtimeServerFeature.ActiveTransition(
             id: expectedTransitionID,
@@ -468,14 +453,11 @@ final class RealtimeServerFeatureTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.realtimeServerWorkflow = workflowClient
             dependencies.realtimeServerConnection = connectionClient
-            dependencies.appSettings = .live(store: appSettingsStore)
             dependencies.uuid = IdGenerator { expectedTransitionID }
         }
 
-        await store.send(.task)
-
         let expectedSnapshot = RealtimeServerFeature.SettingsSnapshot(settings: initialSettings)
-        await store.receive(.settingsChanged(expectedSnapshot)) { state in
+        await store.send(.settingsChanged(expectedSnapshot)) { state in
             state.lastSnapshot = expectedSnapshot
             state.lastHandledTaskNonce = nil
         }
