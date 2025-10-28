@@ -386,7 +386,8 @@
 2. **Persist sync cursors outside SwiftData**
    - Implement `HistorySyncStateClient` (an actor under `v2` dependencies) that
      хранит данные по схеме из [`sync/state.json`](../sync-state-json.md) в каталоге
-     `Application Support/sync/state.json`.
+     `Application Support/sync/state.json`, который остаётся локальным и не
+     синхронизируется через iCloud.
    - Expose load/save APIs so reducers can read the cursor before attach and
      advance it only after confirmed server updates, соблюдая правила валидности
      из JSON-гайда.
