@@ -92,7 +92,7 @@
 >   coverage in `ValdisTests/v2/ConversationAuthorityTests.swift`.
 > - ✅ Provider descriptor routing exposes
 >   `conversationAuthority` (see
->   `Valdis/Core/v2/Providers/ProviderDescriptor+ConversationAuthority.swift`)
+>   `Valdis/Core/v2/Providers/ProviderDescriptor.swift`)
 >   and is covered by `ValdisTests/v2/ProviderDescriptorConversationAuthorityTests.swift`.
 > - ✅ Server-backed queue lifecycle and rename replay exercised by
 >   `ValdisTests/v2/LlmSessionServerBackedQueueTests.swift`, confirming the
