@@ -506,7 +506,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
         XCTAssertTrue(hasRetry)
 
         let connectingPort = 9_001
-        await client.setConnecting(attemptedPort: connectingPort)
+        await client.setConnecting(connectingPort)
         let statusAfterConnecting = context.status
         let attemptAfterConnecting = context.lastAttemptPort
         let errorAfterConnecting = context.lastError
@@ -515,20 +515,20 @@ final class RealtimeServerFeatureTests: XCTestCase {
         XCTAssertNil(errorAfterConnecting)
 
         let currentPort = 9_002
-        await client.setDisconnecting(currentPort: currentPort)
+        await client.setDisconnecting(currentPort)
         let statusAfterDisconnecting = context.status
         let attemptAfterDisconnecting = context.lastAttemptPort
         XCTAssertEqual(statusAfterDisconnecting, .disconnecting)
         XCTAssertEqual(attemptAfterDisconnecting, currentPort)
 
-        await client.setConnected(port: currentPort)
+        await client.setConnected(currentPort)
         let statusAfterConnected = context.status
         let attemptAfterConnected = context.lastAttemptPort
         XCTAssertEqual(statusAfterConnected, .connected)
         XCTAssertEqual(attemptAfterConnected, currentPort)
 
         let nsError = NSError(domain: "TestDomain", code: 7, userInfo: [NSLocalizedDescriptionKey: "Boom"])
-        await client.setError(nsError, attemptedPort: 9_003)
+        await client.setError(nsError, 9_003)
         let statusAfterError = context.status
         let errorAfterError = context.lastError as NSError?
         let attemptAfterError = context.lastAttemptPort
