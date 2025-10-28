@@ -173,7 +173,6 @@ struct ChatShellPrototype {
 
             case .historyStreamCompleted:
                 state.isHistoryStreaming = false
-                state.pendingCursor = nil
                 return .none
             }
         }
@@ -260,8 +259,9 @@ private extension ChatShellPrototype {
         if shouldClearPendingCursor {
             state.pendingCursor = nil
         } else if let pendingBefore = pendingCursorBeforeHydration {
-            if let cursor = lastCursor, pendingBefore.isLexicographicallyBefore(cursor) {
-                state.pendingCursor = cursor
+            if let cursor = lastCursor,
+               pendingBefore == cursor || pendingBefore.isLexicographicallyBefore(cursor) {
+                state.pendingCursor = nil
             } else {
                 state.pendingCursor = pendingBefore
             }
