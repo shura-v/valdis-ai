@@ -1,5 +1,7 @@
 # Next-generation session migration plan
 
+> **Status.** Основной стек фазы 1–5 завершён и проверен; документ архивирован. Двусторонний sync обслуживается Stage E temp-first сценария инференса и не трекается здесь.
+
 > **Scope**: Build the new provider/session stack alongside the existing UI.
 > The first phase focuses on carving out the core concurrency primitives,
 > codecs, and domain events without touching SwiftUI features. Once the
@@ -56,12 +58,12 @@
      `AsyncStream<ServerBackedSessionEvent>` from their `events()` API.
 
 > Tracking task: [`docs/done/v2-phase1.md`](done/v2-phase1.md) captures the
-> concrete checklist for this phase and will be updated as deliverables land.
+> concrete checklist for this phase and фиксирует реализованные deliverables.
 
 ## Phase 2 — Domain event facades
 
 > Tracking task: [`docs/done/v2-phase2.md`](done/v2-phase2.md) captures the
-> concrete checklist for this phase and is updated as work lands.
+> concrete checklist for this phase и описывает финальное состояние фазы.
 
 1. **LLM session contract**
    - Model `LlmSessionEvent: Equatable, Sendable` with explicit cases for
@@ -83,7 +85,7 @@
 ## Phase 3 — Parallel session stack
 
 > Tracking task: [`docs/done/v2-phase3.md`](done/v2-phase3.md) captures the
-> concrete checklist for this phase and will evolve alongside the rollout.
+> concrete checklist for this phase и документирует итоговую реализацию.
 
 > **Phase 3 completion summary**
 >
@@ -369,10 +371,11 @@
 
 ## Phase 4b — History synchronisation hookup
 
-> Подробные правила temp-first синка описаны в
-> [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md), а структура файла
-> зафиксирована в [`docs/sync-state-json.md`](sync-state-json.md). Этот этап
-> переносит их в новый сессионный стек без регрессий v1 UI.
+> Совместный чек-лист temp-first синка и инференса лежит в
+> [`docs/inference.md`](../../inference.md#совместный-план-внедрения-temp-first-синка-и-инференса).
+> Хранение курсоров и сбросы дополняются в [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md),
+> а структура файла зафиксирована в [`docs/tasks/sync-state-json.md`](../sync-state-json.md).
+> Этот этап переносит их в новый сессионный стек без регрессий v1 UI.
 
 1. **Introduce a dedicated provider**
    - Add `v2/HistoryProvider` protocols plus `ServerBackedHistoryProvider` and
@@ -383,14 +386,15 @@
 
 2. **Persist sync cursors outside SwiftData**
    - Implement `HistorySyncStateClient` (an actor under `v2` dependencies) that
-     хранит данные по схеме из [`sync/state.json`](sync-state-json.md) в каталоге
-     `Application Support/sync/state.json`.
+     хранит данные по схеме из [`sync/state.json`](../sync-state-json.md) в каталоге
+     `Application Support/sync/state.json`, который остаётся локальным и не
+     синхронизируется через iCloud.
    - Expose load/save APIs so reducers can read the cursor before attach and
      advance it only after confirmed server updates, соблюдая правила валидности
      из JSON-гайда.
 
    - When the active LLM or history provider changes, wipe `sync/state.json` per
-     [`HistorySyncStateClient.reset()`](sync-state-json.md) and trigger a fresh
+     [`HistorySyncStateClient.reset()`](../sync-state-json.md) and trigger a fresh
      conversation list + active history sync so reconnects start from a neutral
      cursor before hydrating again; server-backed history also resynchronises on
      reconnect and after app activation to keep cursors current.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L20-L197】
@@ -414,8 +418,9 @@
      - WebSocket handshakes include the persisted `(sinceTimestamp,
        lastMessageID)` pair so reconnects resume from the precise
        `(updatedAt, id)` tuple captured in
-       [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md) и структуру
-       курсора из [`docs/sync-state-json.md`](sync-state-json.md). REST
+      совместного плана (см. [`docs/inference.md`](../../inference.md#совместный-план-внедрения-temp-first-синка-и-инференса))
+      и структуру курсора из [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md)
+       и [`docs/tasks/sync-state-json.md`](../sync-state-json.md). REST
        transports owned by the server pass the same tuple as query parameters or
        request headers. Ollama / other client-owned REST integrations do not
        hydrate from the server, so they omit the cursor entirely and rely on
@@ -442,7 +447,7 @@ When writing tests, refer to [`docs/tests.md`](docs).
 
 1. **Reducer attach & cancellation discipline**
 
-   * Assert the `attach → hydrate → flush` order described in [`docs/architecture.md`](architecture.md) and confirm the reducer keeps history effects isolated behind `CancelID.history`.
+   * Assert the `attach → hydrate → flush` order described in [`docs/architecture.md`](../../architecture.md) and confirm the reducer keeps history effects isolated behind `CancelID.history`.
    * Verify reconnect triggers respect the single-writer contract by asserting **no storage mutations** happen **before** the hydrate step completes.
    * Assert **`CancelID.history` reuse cancels** the previous subscription deterministically (no double streams).
 
@@ -523,7 +528,7 @@ phases.
 - Connect `RootFeature` to `SessionRegistry` so attach/detach flows run entirely
   through the `v2` factories.
 - Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`). Phase 5 связывает flush и subscribe интеграционным тестом и подтверждает повторное использование `CancelID.history`.
-- Шаг `reconcile(up)` между `hydrate` и `flush`, поднимающий локальные create/edit/delete перед подпиской, вынесен в Phase 6 (см. ниже). Phase 5 фиксирует существующую дисциплину без upstream sync.
+- Шаг `reconcile(up)` между `hydrate` и `flush`, поднимающий локальные create/edit/delete перед подпиской, зафиксирован в разделе Stage E temp-first плана инференса ([`docs/inference.md`](../../inference.md#этапы-внедрения)). Phase 5 подтверждает существующую дисциплину без upstream sync и не расширяет Root.
 - Checkpoint: Root no longer calls the v1 services; cancelling the Root scope
   tears down registry subscriptions cleanly.
 
@@ -548,7 +553,7 @@ phases.
   cursors only on confirmed events.
 - Preserve the temp-first send queue: reducers hold pending `response.create`
   commands until the snapshot barrier confirms temps, then drain the queue in
-  order (see [`docs/architecture.md`](architecture.md#llm-inference-high-level)).
+  order (see [`docs/architecture.md`](../../architecture.md#llm-inference-high-level)).
 - Handle error/fallback logic locally inside the Conversation feature. No
   feature flags: fallbacks are additive adapters only.
 - Checkpoint: the runtime conversation is fully `v2` powered with the v1 code
@@ -561,7 +566,7 @@ phases.
   event handling/promotion in Conversation.
 - Honour the snapshot barrier: `response.create` commands stay queued until
   temp promotion confirms snapshot progress, then dispatch in order to avoid
-  racing storage (documented in [`docs/inference.md`](inference.md#temp-first-confirmation-flow)).
+  racing storage (documented in [`docs/inference.md`](../../inference.md#temp-first-confirmation-flow)).
 - Enforce the event order `message.created → response.created → response.completed | response.failed | response.cancelled`. A new
   `message.created` immediately cancels the in-flight inference via
   `CancelID.llmStream(conversationID)`; the old stream emits a single
@@ -634,35 +639,3 @@ phases.
   moves to Phase 7 because the current product configuration never exposes a
   loopback override in Phase 5.
 
-## Phase 6 — Bidirectional history reconcile
-
-Phase 6 extends the Root bootstrapping flow with upstream reconciliation so
-local drafts reach the server before history subscriptions resume. The detailed
-checklist lives in [`docs/tasks/v2-phase6.md`](tasks/v2-phase6.md).
-
-### Scope
-
-- Build on the Phase 5 boot sequence. The canonical order becomes
-  `attach → hydrate → reconcile(up) → flush → subscribe` for both the conversation
-  queue and history subscription.
-- Keep Selection/List/Conversation reducers unchanged aside from the new
-  reconcile triggers; UI remains untouched.
-
-### Goals
-
-- Diff local conversations/messages against server snapshots and enqueue
-  `create*`/`edit*`/`delete*` operations with client IDs before subscribing to
-  history events.
-- Maintain `no pre-hydrate writes`: storage mutations occur only after hydrate
-  completes and reconciliation determines the delta.
-- Preserve single-stream discipline by reusing `CancelID.history` across
-  triggers and finishing prior subscriptions before the new one starts.
-
-### Acceptance
-
-- Root integration tests confirm the full sequence, warn-only logging on flush
-  failures, and recovery after retries.
-- Diff helpers remain idempotent; repeated triggers do not recreate server
-  records or duplicate UI entries.
-- Subscribers never see history events before flush completes, even when flush
-  is delayed or fails.

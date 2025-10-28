@@ -81,7 +81,7 @@ buffered event handling. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.sw
 последовательность событий и не дергают легаси-провайдеры.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L88】【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 
 > **Migration note:** the incremental rollout of the next-generation session stack
-> is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
+> is archived in [`docs/done/session-migration-plan.md`](done/session-migration-plan.md). That
 > plan kept the v2 transports in a parallel pipeline until chat and setup flows
 > could consume capability factories directly. All experimental types still live
 > under the dedicated `v2` hierarchy so history remains intact, but the bridge to
@@ -234,12 +234,12 @@ idempotent work.
 > ℹ️  Before starting Phase 3 implementation work, run the mini pre-flight in the
 > migration plan to confirm `SessionKey` coverage, `ProviderError` logging, and
 > stream termination rules are all in place. See the
-> [`Phase 3` section](./session-migration-plan.md#phase-3--parallel-session-stack)
+> [`Phase 3` section](done/session-migration-plan.md#phase-3--parallel-session-stack)
 > for the checklist.
 
 These facets ship alongside the capability protocols defined for Phase 3 of the
 session migration plan (see
-[`docs/session-migration-plan.md`](./session-migration-plan.md)), keeping UI code
+[`docs/done/session-migration-plan.md`](done/session-migration-plan.md)), keeping UI code
 ignorant of provider-specific quirks.
 
 ### Lifecycle
@@ -511,9 +511,11 @@ follow their own flows and do not rely on this optimistic layer.
 
 ## History synchronisation integration
 
-The trimmed chat history sync plan in [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md)
-works hand-in-hand with the JSON contract from [`docs/sync-state-json.md`](sync-state-json.md)
-and fits directly into the parallel session stack inside the `v2` namespace:
+The joint checklist in [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md)
+describes how reducers, providers, and queues ship temp-first sync alongside inference.
+[`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md) keeps the storage-specific rules,
+and both references align with the JSON contract from [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).
+Together they plug directly into the parallel session stack inside the `v2` namespace:
 
 - **Dedicated provider** – History IO flows through a `HistoryProvider`
   dependency injected into features. The default implementation,
@@ -524,7 +526,7 @@ and fits directly into the parallel session stack inside the `v2` namespace:
 - **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID)` via a
   dedicated `HistorySyncStateClient` actor that owns
   `Application Support/sync/state.json`. The actor follows the
-  [`sync/state.json` schema](sync-state-json.md) and never touches SwiftData, so
+  [`sync/state.json` schema](tasks/sync-state-json.md) and never touches SwiftData, so
   `WorkflowStorageClient` remains the single writer for the database.
 - **Attach order** – `ChatShellFeature` first loads the cursor, calls
   `HistoryProvider.hydrate(since:)`, then subscribes with `CancelID.history`

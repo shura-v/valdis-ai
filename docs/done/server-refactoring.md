@@ -28,7 +28,7 @@
 - [x] Обновить ссылки и описания в `docs/architecture.md` и при необходимости в `docs/codestyle.md`, заменив упоминания workflow/коннектора на новую фичу.
 
 ## Ретро
-- Новый раннер `RealtimeServerWorkflowRunner` выполняет конфигурацию и запуск напрямую через async-операции без промежуточного `AsyncStream`. [Исходный код](../Valdis/ServerRuntime/RealtimeServerWorkflowRunner.swift)
-- Клиент `RealtimeServerWorkflowClient` теперь консолидирует переходы через `configure/start/stop/shutdown` и возвращает унифицированные `RealtimeServerEvent`. [Исходный код](../Valdis/Core/Dependencies/RealtimeServerWorkflowClient.swift)
-- Покрывающие тесты (`RealtimeServerFeatureTests`) проверяют переходы и обработку ошибок новой фичи. [Исходный код](../ValdisTests/RealtimeServerFeatureTests.swift)
+- Новый раннер `RealtimeServerWorkflowRunner` выполняет конфигурацию и запуск напрямую через async-операции без промежуточного `AsyncStream`. [Исходный код](../../Valdis/ServerRuntime/RealtimeServerWorkflowRunner.swift)
+- Клиент `RealtimeServerWorkflowClient` теперь консолидирует переходы через `configure/start/stop/shutdown` и возвращает унифицированные `RealtimeServerEvent`. [Исходный код](../../Valdis/Core/Dependencies/RealtimeServerWorkflowClient.swift)
+- Покрывающие тесты (`RealtimeServerFeatureTests`) проверяют переходы и обработку ошибок новой фичи. [Исходный код](../../ValdisTests/RealtimeServerFeatureTests.swift)
 

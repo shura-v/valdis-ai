@@ -1,7 +1,7 @@
 # Phase 5 — Feature migration (Selection → Root → List → Conversation)
 
 ## Контекст и уровень работ
-- Фаза 5 продолжает миграцию на стек `v2`, описанный в `docs/session-migration-plan.md`, но остаётся внутри существующих TCA-фич без изменения SwiftUI-компонентов. Меняем зависимости, маршрутизацию событий, сторедж и структуру `ViewState`, сохраняя верстку и тексты.
+- Фаза 5 продолжает миграцию на стек `v2`, описанный в `docs/done/session-migration-plan.md`, но остаётся внутри существующих TCA-фич без изменения SwiftUI-компонентов. Меняем зависимости, маршрутизацию событий, сторедж и структуру `ViewState`, сохраняя верстку и тексты.
 - Работаем на уровне редьюсеров, клиентов и `Dependencies`. `ViewState` можно и нужно расширять для подгрузки данных и состояния, но любые обновления подаются через существующие сторы; сами SwiftUI-компоненты и тексты не меняем.
 - Основной ориентир по артефактам и контрактам — `docs/done/v2-phase4.md`; Phase 5 опирается на уже реализованные storage alignment и history sync.
 
@@ -35,9 +35,9 @@
 - Чекпойнт: Selection повторно используется в Settings без форков логики; выбор модели и прогрессы в онбординге/настройках/health check опираются только на `v2` клиентов. История синхронизируется позже (Root/List), поэтому Selection не читает и не пишет курсоры.
 
 ### 2. Root (Session bootstrapping)
-- Подключить `RootFeature` к `SessionRegistry` (`docs/session-migration-plan.md`, Phase 3), гарантируя, что создание и уничтожение корневой сессии проходит через `v2` фабрики.
+- Подключить `RootFeature` к `SessionRegistry` (`docs/done/session-migration-plan.md`, Phase 3), гарантируя, что создание и уничтожение корневой сессии проходит через `v2` фабрики.
 - Перенести запуск гидратации/подписок на строгую последовательность `attach → hydrate → flush → subscribe`, не трогая UI. Root отвечает за корректную настройку `HistorySyncStateClient` и покрывается тестами, которые проверяют использование `CancelID.history`.
-- Вставка шага `reconcile(up)` между `hydrate` и `flush`, поднимающая локальные `create/edit/delete`, перенесена в Phase 6 (см. `docs/tasks/v2-phase6.md`). Phase 5 ограничивается подтверждением последовательности `attach → hydrate → flush → subscribe` и повторным использованием `CancelID.history`.
+- Вставка шага `reconcile(up)` между `hydrate` и `flush`, поднимающая локальные `create/edit/delete`, перенесена в Bidirectional phase (см. `docs/tasks/sync-and-inference.md`). Phase 5 ограничивается подтверждением последовательности `attach → hydrate → flush → subscribe` и повторным использованием `CancelID.history`.
 - Чекпойнт: Root-редьюсер инициирует attach/hydrate/flush/subscribe без обращения к сервисам слоя v1; отмена Root-скоупа завершает `SessionRegistry` подписки.
 
 ### 3. List (History surface)
@@ -81,7 +81,7 @@
 ## Чек-лист готовности
 - [x] Для каждой изменённой фичи (Selection, Root, List, Conversation, SetupHealthCheck) обновлены или добавлены тесты, покрывающие happy-path и негативные сценарии на новых зависимостях.
 - [x] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет сервисы слоя v1.
-- [x] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Phase 6.
+- [x] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Bidirectional phase.
 - [x] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `WorkflowStorageClient` остаётся single-writer.
 - [x] Conversation-фича потребляет `AsyncStream<LlmSessionEvent>`, выполняет промоушены и обновляет курсоры в соответствии с Phase 4/History sync; fallback реализован локальным адаптером без фичфлагов.
 - [x] Инференс-поток документирован и покрыт интеграционными тестами, подтверждён порядок событий и дисциплина отмен.
