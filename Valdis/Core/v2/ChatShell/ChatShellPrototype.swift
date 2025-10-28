@@ -230,7 +230,6 @@ private extension ChatShellPrototype {
 
                 filteredEvents.append(.completed)
                 state.isHistoryStreaming = false
-                shouldClearPendingCursor = true
 
             case .mutation:
                 filteredEvents.append(event)
@@ -321,7 +320,6 @@ private extension ChatShellPrototype {
 
             state.historyEvents.append(.completed)
             state.isHistoryStreaming = false
-            state.pendingCursor = nil
             return .none
 
         case .mutation:
