@@ -48,7 +48,7 @@ struct WhisperSelectionFeature {
         case downloadModel
         case deleteModel
         case setDeleteConfirmation(Bool)
-        case runtimeEvent(RuntimeEvent)
+        case response(Response)
     }
 
     struct InitialPayload: Equatable {
@@ -96,13 +96,17 @@ struct WhisperSelectionFeature {
                 state.isLoadingSupport = true
             }
 
-            var effects: [Effect<Action>] = []
+            var effect: Effect<Action> = .send(.validateSelection)
+
             if shouldReload {
-                effects.append(runLoadModelSupport(instanceId: instanceId, provider: provider))
+                effect = .merge(runLoadModelSupport(instanceId: instanceId, provider: provider), effect)
             }
 
-            effects.append(.send(.validateSelection))
-            return .merge(effects)
+            if let previousInstance, previousInstance != payload.instanceId {
+                effect = .merge(.cancel(id: CancelID.sttProbe(previousInstance)), effect)
+            }
+
+            return effect
 
         case .refreshModelSupport:
             guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
@@ -177,17 +181,17 @@ struct WhisperSelectionFeature {
             state.showDeleteConfirmation = isPresented
             return .none
 
-        case .runtimeEvent(let event):
-            switch event {
-            case .progress(let instanceId, let isActive):
-                guard instanceId == state.instanceId else { return .none }
-                state.isLoadingSupport = isActive
-                if isActive { state.errorMessage = nil }
+        case let .response(response):
+            guard state.instanceId == response.instanceId else { return .none }
+
+            switch response {
+            case let .progress(_, progress):
+                state.isLoadingSupport = progress.isActive
+                if progress.isActive { state.errorMessage = nil }
                 return .none
 
-            case .error(let instanceId, let message):
-                guard instanceId == state.instanceId else { return .none }
-                state.errorMessage = message
+            case let .failed(_, error):
+                state.errorMessage = error.message
                 state.isLoadingSupport = false
                 if state.isDownloading {
                     state.statusText = "Failed"
@@ -196,17 +200,12 @@ struct WhisperSelectionFeature {
                 }
                 return .none
 
-            case .llmModelsListed, .llmModelSelected, .ttsLanguagesListed, .ttsVoicesListed, .ttsLanguageSelected,
-                .ttsVoiceSelected, .ttsSelectionValidated:
-                return .none
-
-            case .sttModelSupportLoaded(let instanceId, let support):
-                guard instanceId == state.instanceId else { return .none }
-                state.modelSupport = support
+            case let .supportLoaded(_, support):
+                state.modelSupport = support.value
                 state.isLoadingSupport = false
                 state.errorMessage = nil
-                if state.selectedModel?.nonEmpty == nil, !support.defaultModel.isEmpty {
-                    state.selectedModel = support.defaultModel
+                if state.selectedModel?.nonEmpty == nil, !support.value.defaultModel.isEmpty {
+                    state.selectedModel = support.value.defaultModel
                 }
 
                 if state.pendingAutoApplyDefault, let model = state.selectedModel, !model.isEmpty {
@@ -223,60 +222,52 @@ struct WhisperSelectionFeature {
 
                 return .none
 
-            case .sttSelectionValidated(let instanceId, let installedSize, let isValid):
-                guard instanceId == state.instanceId else { return .none }
-                state.installedSize = installedSize
-                state.isSelectionValid = isValid
-                if !isValid {
+            case let .selectionEvaluated(_, validation):
+                state.installedSize = validation.installedSize
+                state.isSelectionValid = validation.isValid
+                if !validation.isValid {
                     state.statusText = "Idle"
                 }
                 return .none
 
-            case .sttDownloadStarted(let instanceId):
-                guard instanceId == state.instanceId else { return .none }
+            case .downloadStarted(_, _):
                 state.isDownloading = true
                 state.downloadFraction = nil
                 state.statusText = "Starting…"
                 state.errorMessage = nil
                 return .none
 
-            case .sttDownloadProgress(let instanceId, let fraction):
-                guard instanceId == state.instanceId else { return .none }
+            case let .downloadProgress(_, progress):
                 state.isDownloading = true
-                state.downloadFraction = fraction
-                state.statusText = "Downloading… \(Int((fraction * 100).rounded()))%"
+                state.downloadFraction = progress.fraction
+                state.statusText = "Downloading… \(Int((progress.fraction * 100).rounded()))%"
                 return .none
 
-            case .sttDownloadFinished(let instanceId, let installedSize):
-                guard instanceId == state.instanceId else { return .none }
+            case let .downloadFinished(_, result):
                 state.isDownloading = false
                 state.downloadFraction = nil
                 state.statusText = "Done"
-                state.installedSize = installedSize
+                state.installedSize = result.installedSize
                 return .none
 
-            case .sttDownloadCancelled(let instanceId):
-                guard instanceId == state.instanceId else { return .none }
+            case .downloadCancelled(_, _):
                 state.isDownloading = false
                 state.downloadFraction = nil
                 state.statusText = "Cancelled"
                 return .none
 
-            case .sttModelDeleted(let instanceId):
-                guard instanceId == state.instanceId else { return .none }
+            case .modelDeleted(_, _):
                 state.installedSize = 0
                 state.isSelectionValid = false
                 state.statusText = "Idle"
-                return .none
-            default:
                 return .none
             }
         }
     }
 
     private func runLoadModelSupport(instanceId: UUID, provider: ProviderDescriptor) -> Effect<Action> {
-        .run { send in
-            await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+        .run { [instanceId] send in
+            await send(.response(.progress(instanceId, .init(isActive: true))))
             do {
                 var descriptor = provider
                 descriptor.credentials = nil
@@ -286,27 +277,13 @@ struct WhisperSelectionFeature {
                 )
                 let support = try await session.loadModelSupport()
 
-                await send(
-                    .runtimeEvent(
-                        .sttModelSupportLoaded(
-                            instanceId: instanceId,
-                            support: support
-                        )
-                    )
-                )
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                await send(.response(.supportLoaded(instanceId, .init(value: support))))
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             } catch is CancellationError {
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             } catch {
-                await send(
-                    .runtimeEvent(
-                        .error(
-                            instanceId: instanceId,
-                            message: error.localizedDescription
-                        )
-                    )
-                )
-                await send(.runtimeEvent(.progress(instanceId: instanceId, isActive: false)))
+                await send(.response(.failed(instanceId, .init(message: error.localizedDescription))))
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             }
         }
         .cancellable(id: CancelID.sttProbe(instanceId), cancelInFlight: true)
@@ -327,16 +304,17 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action>
-    {
+    private func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action> {
         .run { send in
             guard let modelId, modelId.isEmpty == false else {
                 await send(
-                    .runtimeEvent(
-                        .sttSelectionValidated(
-                            instanceId: instanceId,
-                            installedSize: 0,
-                            isValid: false
+                    .response(
+                        .selectionEvaluated(
+                            instanceId,
+                            .init(
+                                installedSize: 0,
+                                isValid: false
+                            )
                         )
                     )
                 )
@@ -346,21 +324,25 @@ struct WhisperSelectionFeature {
             if let localURL = await workflowStorage.installables.localURL(.stt, providerKind, modelId) {
                 let size = localURL.size()
                 await send(
-                    .runtimeEvent(
-                        .sttSelectionValidated(
-                            instanceId: instanceId,
-                            installedSize: size,
-                            isValid: size > 0
+                    .response(
+                        .selectionEvaluated(
+                            instanceId,
+                            .init(
+                                installedSize: size,
+                                isValid: size > 0
+                            )
                         )
                     )
                 )
             } else {
                 await send(
-                    .runtimeEvent(
-                        .sttSelectionValidated(
-                            instanceId: instanceId,
-                            installedSize: 0,
-                            isValid: false
+                    .response(
+                        .selectionEvaluated(
+                            instanceId,
+                            .init(
+                                installedSize: 0,
+                                isValid: false
+                            )
                         )
                     )
                 )
@@ -369,8 +351,8 @@ struct WhisperSelectionFeature {
     }
 
     private func runDownload(instanceId: UUID, provider: ProviderDescriptor, modelId: String) -> Effect<Action> {
-        .run { send in
-            await send(.runtimeEvent(.sttDownloadStarted(instanceId: instanceId)))
+        .run { [instanceId] send in
+            await send(.response(.downloadStarted(instanceId, .init())))
             do {
                 var descriptor = provider
                 descriptor.credentials = nil
@@ -384,10 +366,10 @@ struct WhisperSelectionFeature {
                     { fraction in
                         Task {
                             await send(
-                                .runtimeEvent(
-                                    .sttDownloadProgress(
-                                        instanceId: instanceId,
-                                        fraction: fraction
+                                .response(
+                                    .downloadProgress(
+                                        instanceId,
+                                        .init(fraction: fraction)
                                     )
                                 )
                             )
@@ -405,42 +387,30 @@ struct WhisperSelectionFeature {
                 )
 
                 let size = localURL.size()
+                await send(.response(.downloadFinished(instanceId, .init(installedSize: size))))
                 await send(
-                    .runtimeEvent(
-                        .sttDownloadFinished(
-                            instanceId: instanceId,
-                            installedSize: size
-                        )
-                    )
-                )
-                await send(
-                    .runtimeEvent(
-                        .sttSelectionValidated(
-                            instanceId: instanceId,
-                            installedSize: size,
-                            isValid: size > 0
+                    .response(
+                        .selectionEvaluated(
+                            instanceId,
+                            .init(
+                                installedSize: size,
+                                isValid: size > 0
+                            )
                         )
                     )
                 )
             } catch is CancellationError {
-                await send(.runtimeEvent(.sttDownloadCancelled(instanceId: instanceId)))
+                await send(.response(.downloadCancelled(instanceId, .init())))
             } catch {
-                await send(
-                    .runtimeEvent(
-                        .error(
-                            instanceId: instanceId,
-                            message: error.localizedDescription
-                        )
-                    )
-                )
-                await send(.runtimeEvent(.sttDownloadCancelled(instanceId: instanceId)))
+                await send(.response(.failed(instanceId, .init(message: error.localizedDescription))))
+                await send(.response(.downloadCancelled(instanceId, .init())))
             }
         }
         .cancellable(id: CancelID.sttDownload(instanceId, modelId), cancelInFlight: true)
     }
 
     private func runDelete(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
-        .run { send in
+        .run { [instanceId] send in
             let removed = await workflowStorage.installables.delete(
                 WorkflowInstallableDelete(
                     capability: .stt,
@@ -450,18 +420,88 @@ struct WhisperSelectionFeature {
             )
 
             if removed {
-                await send(.runtimeEvent(.sttModelDeleted(instanceId: instanceId)))
+                await send(.response(.modelDeleted(instanceId, .init())))
             }
 
             await send(
-                .runtimeEvent(
-                    .sttSelectionValidated(
-                        instanceId: instanceId,
-                        installedSize: 0,
-                        isValid: false
+                .response(
+                    .selectionEvaluated(
+                        instanceId,
+                        .init(
+                            installedSize: 0,
+                            isValid: false
+                        )
                     )
                 )
             )
         }
     }
+}
+
+extension WhisperSelectionFeature.Action {
+    enum Response: Equatable {
+        case progress(UUID, Progress)
+        case failed(UUID, Failure)
+        case supportLoaded(UUID, SupportLoaded)
+        case selectionEvaluated(UUID, SelectionEvaluated)
+        case downloadStarted(UUID, DownloadStarted)
+        case downloadProgress(UUID, DownloadProgress)
+        case downloadFinished(UUID, DownloadFinished)
+        case downloadCancelled(UUID, DownloadCancelled)
+        case modelDeleted(UUID, ModelDeleted)
+
+        var instanceId: UUID {
+            switch self {
+            case let .progress(instanceId, _):
+                return instanceId
+            case let .failed(instanceId, _):
+                return instanceId
+            case let .supportLoaded(instanceId, _):
+                return instanceId
+            case let .selectionEvaluated(instanceId, _):
+                return instanceId
+            case let .downloadStarted(instanceId, _):
+                return instanceId
+            case let .downloadProgress(instanceId, _):
+                return instanceId
+            case let .downloadFinished(instanceId, _):
+                return instanceId
+            case let .downloadCancelled(instanceId, _):
+                return instanceId
+            case let .modelDeleted(instanceId, _):
+                return instanceId
+            }
+        }
+    }
+
+    struct Progress: Equatable {
+        var isActive: Bool
+    }
+
+    struct Failure: Equatable {
+        var message: String
+    }
+
+    struct SupportLoaded: Equatable {
+        var value: STTModelSupport
+    }
+
+    struct SelectionEvaluated: Equatable {
+        var installedSize: Int64
+        var isValid: Bool
+    }
+
+    struct DownloadStarted: Equatable {}
+
+    struct DownloadProgress: Equatable {
+        var fraction: Double
+    }
+
+    struct DownloadFinished: Equatable {
+        var installedSize: Int64
+    }
+
+    struct DownloadCancelled: Equatable {}
+
+    struct ModelDeleted: Equatable {}
 }
