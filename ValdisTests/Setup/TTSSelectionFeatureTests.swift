@@ -81,20 +81,38 @@ final class TTSSelectionFeatureTests: XCTestCase {
         XCTAssertFalse(store.state.isSelectionValid)
 
         await store.receive(
-            .runtimeEvent(.ttsSelectionValidated(instanceId: instanceId, isValid: false))
+            .response(
+                .validationUpdated(
+                    .init(instanceId: instanceId, isValid: false)
+                )
+            )
         )
         XCTAssertFalse(store.state.isSelectionValid)
 
-        await store.receive(.runtimeEvent(.progress(instanceId: instanceId, isActive: true)))
+        await store.receive(
+            .response(
+                .progress(
+                    .init(instanceId: instanceId, isActive: true)
+                )
+            )
+        )
 
         await store.receive(
-            .runtimeEvent(.ttsLanguagesListed(instanceId: instanceId, languages: ["en", "fr"]))
+            .response(
+                .languagesUpdated(
+                    .init(instanceId: instanceId, codes: ["en", "fr"])
+                )
+            )
         ) { state in
             state.languages = ["en", "fr"]
         }
 
         await store.receive(
-            .runtimeEvent(.ttsVoicesListed(instanceId: instanceId, voices: voices))
+            .response(
+                .voicesUpdated(
+                    .init(instanceId: instanceId, items: voices)
+                )
+            )
         ) { state in
             state.voices = voices
             state.selectedLanguage = "en"
@@ -108,23 +126,39 @@ final class TTSSelectionFeatureTests: XCTestCase {
         await store.receive(.applySelection)
 
         await store.receive(
-            .runtimeEvent(.ttsSelectionValidated(instanceId: instanceId, isValid: true))
+            .response(
+                .validationUpdated(
+                    .init(instanceId: instanceId, isValid: true)
+                )
+            )
         )
         XCTAssertTrue(store.state.isSelectionValid)
 
         await store.receive(
-            .runtimeEvent(.progress(instanceId: instanceId, isActive: false))
+            .response(
+                .progress(
+                    .init(instanceId: instanceId, isActive: false)
+                )
+            )
         ) { state in
             state.isBusy = false
         }
 
         await store.receive(
-            .runtimeEvent(.ttsLanguageSelected(instanceId: instanceId, languageCode: "en"))
+            .response(
+                .languagePersisted(
+                    .init(instanceId: instanceId, code: "en")
+                )
+            )
         )
         XCTAssertEqual(store.state.selectedLanguage, "en")
 
         await store.receive(
-            .runtimeEvent(.ttsVoiceSelected(instanceId: instanceId, voiceID: "ava"))
+            .response(
+                .voicePersisted(
+                    .init(instanceId: instanceId, id: "ava")
+                )
+            )
         )
         XCTAssertEqual(store.state.selectedVoiceID, "ava")
         await store.finish()
