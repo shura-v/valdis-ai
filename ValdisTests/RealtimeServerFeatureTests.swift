@@ -320,7 +320,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.pendingSnapshot = nil
             state.isExecuting = true
 
-            guard let transition = state.activeTransition else {
+            guard let transition = store.state.activeTransition else {
                 XCTFail("Expected active transition to be created")
                 return
             }
@@ -478,7 +478,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.pendingSnapshot = nil
             state.isExecuting = true
 
-            guard let transition = state.activeTransition else {
+            guard let transition = store.state.activeTransition else {
                 XCTFail("Expected active transition to be created")
                 return
             }
