@@ -93,9 +93,12 @@ struct RealtimeServerFeature {
 
                 state.lastHandledTaskNonce = nil
 
-                return .run { [connectionContext] _ in
-                    await connectionContext.clearRetryAction()
-                }
+                return .merge(
+                    .cancel(id: CancelID.transition),
+                    .run { [connectionContext] _ in
+                        await connectionContext.clearRetryAction()
+                    }
+                )
 
             case .retry:
                 state.taskNonce &+= 1
