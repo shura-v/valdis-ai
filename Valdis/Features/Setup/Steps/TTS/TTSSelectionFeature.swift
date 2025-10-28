@@ -153,7 +153,9 @@ struct TTSSelectionFeature {
                 state.languages = []
                 state.isBusy = false
                 state.isSelectionValid = false
-                return .none
+
+                guard let previousInstanceId else { return .none }
+                return .cancel(id: CancelID.ttsVoices(previousInstanceId))
             }
 
             let shouldReload = previousInstanceId != payload.instanceId || !hadVoices
