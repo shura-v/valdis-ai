@@ -47,7 +47,7 @@ struct RealtimeServerFeature {
     @Dependency(\.appSettings)
     private var appSettings
     @Dependency(\.uuid)
-    private var uuid
+    private var uuid: IdGenerator
 
     private let log = Logger(label: "RealtimeServerFeature")
 
@@ -209,7 +209,7 @@ private extension RealtimeServerFeature {
         let desiredMode = snapshot.makeDesiredMode()
         log.info("connectIfNeeded invoked -> desired \(desiredMode.logDescription)")
 
-        let transitionID = uuid()
+        let transitionID = uuid.next()
         state.activeTransition = ActiveTransition(id: transitionID, mode: desiredMode)
 
         log.info("starting transition to \(desiredMode.logDescription)")
