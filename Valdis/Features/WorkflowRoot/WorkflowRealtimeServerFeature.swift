@@ -14,15 +14,15 @@ struct WorkflowRealtimeServerFeature {
     struct State: Equatable {
         var progressByInstance: [UUID: Bool] = [:]
         var errorsByInstance: [UUID: WorkflowErrorEvent] = [:]
-        var statusByInstance: [UUID: RealtimeServerWorkflowStatus] = [:]
+        var statusByInstance: [UUID: WorkflowRealtimeServerStatus] = [:]
     }
 
     @CasePathable
     enum Action: Equatable {
-        case reconfigureRequested(RealtimeServerReconfigureIntent)
-        case startRequested(RealtimeServerStartIntent)
-        case stopRequested(RealtimeServerStopIntent)
-        case workflowEvent(RealtimeServerWorkflowEvent)
+        case reconfigureRequested(WorkflowRealtimeServerReconfigureRequest)
+        case startRequested(WorkflowRealtimeServerStartRequest)
+        case stopRequested(WorkflowRealtimeServerStopRequest)
+        case workflowEvent(UUID, RealtimeServerEvent)
         case workflowFinished(UUID)
         case delegate(DelegateAction)
     }
@@ -43,56 +43,53 @@ struct WorkflowRealtimeServerFeature {
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case let .reconfigureRequested(intent):
-                state.progressByInstance[intent.instanceId] = true
-                state.errorsByInstance[intent.instanceId] = nil
+            case let .reconfigureRequested(request):
+                state.progressByInstance[request.instanceId] = true
+                state.errorsByInstance[request.instanceId] = nil
 
                 return .merge(
-                    .send(.delegate(.progress(.init(instanceId: intent.instanceId, isActive: true)))),
-                    run(intent: .reconfigure(intent), instanceId: intent.instanceId)
+                    .send(.delegate(.progress(.init(instanceId: request.instanceId, isActive: true)))),
+                    runConfigure(request)
                 )
 
-            case let .startRequested(intent):
-                state.progressByInstance[intent.instanceId] = true
-                state.errorsByInstance[intent.instanceId] = nil
+            case let .startRequested(request):
+                state.progressByInstance[request.instanceId] = true
+                state.errorsByInstance[request.instanceId] = nil
 
                 return .merge(
-                    .send(.delegate(.progress(.init(instanceId: intent.instanceId, isActive: true)))),
-                    run(intent: .startLocal(intent), instanceId: intent.instanceId)
+                    .send(.delegate(.progress(.init(instanceId: request.instanceId, isActive: true)))),
+                    runStart(request)
                 )
 
-            case let .stopRequested(intent):
-                state.progressByInstance[intent.instanceId] = true
-                state.errorsByInstance[intent.instanceId] = nil
+            case let .stopRequested(request):
+                state.progressByInstance[request.instanceId] = true
+                state.errorsByInstance[request.instanceId] = nil
 
                 return .merge(
-                    .send(.delegate(.progress(.init(instanceId: intent.instanceId, isActive: true)))),
-                    run(intent: .stopLocal(intent), instanceId: intent.instanceId)
+                    .send(.delegate(.progress(.init(instanceId: request.instanceId, isActive: true)))),
+                    runStop(request)
                 )
 
-            case let .workflowEvent(event):
+            case let .workflowEvent(instanceId, event):
+                let status = WorkflowRealtimeServerStatus(event: event)
+                state.statusByInstance[instanceId] = status
+
+                let payload = WorkflowRealtimeServerStatusPayload(instanceId: instanceId, status: status)
+
                 switch event {
-                case let .status(instanceId, status):
-                    state.statusByInstance[instanceId] = status
-
-                    let payload = WorkflowRealtimeServerStatusPayload(instanceId: instanceId, status: status)
-
-                    switch status {
-                    case let .failed(failure):
-                        let error = WorkflowErrorEvent(
-                            instanceId: instanceId,
-                            message: failure.message
-                        )
-                        state.errorsByInstance[instanceId] = error
-                        return .merge(
-                            .send(.delegate(.event(.statusChanged(payload)))),
-                            .send(.delegate(.error(error)))
-                        )
-
-                    default:
-                        state.errorsByInstance[instanceId] = nil
-                        return .send(.delegate(.event(.statusChanged(payload))))
-                    }
+                case let .failed(error):
+                    let failure = WorkflowErrorEvent(
+                        instanceId: instanceId,
+                        message: error.message
+                    )
+                    state.errorsByInstance[instanceId] = failure
+                    return .merge(
+                        .send(.delegate(.event(.statusChanged(payload)))),
+                        .send(.delegate(.error(failure)))
+                    )
+                default:
+                    state.errorsByInstance[instanceId] = nil
+                    return .send(.delegate(.event(.statusChanged(payload))))
                 }
 
             case let .workflowFinished(instanceId):
@@ -121,14 +118,76 @@ struct WorkflowRealtimeServerFeature {
         }
     }
 
-    private func run(intent: ServerAppIntent, instanceId: UUID) -> Effect<Action> {
-        .run { [realtimeServerWorkflow] send in
-            let stream = await realtimeServerWorkflow.run(intent)
-            for await event in stream {
-                await send(.workflowEvent(event))
+    private func runConfigure(_ request: WorkflowRealtimeServerReconfigureRequest) -> Effect<Action> {
+        run(
+            instanceId: request.instanceId,
+            operation: { workflow in
+                await workflow.configure(request.configuration)
             }
+        )
+    }
+
+    private func runStart(_ request: WorkflowRealtimeServerStartRequest) -> Effect<Action> {
+        run(
+            instanceId: request.instanceId,
+            operation: { workflow in
+                await workflow.start(request.port)
+            }
+        )
+    }
+
+    private func runStop(_ request: WorkflowRealtimeServerStopRequest) -> Effect<Action> {
+        run(
+            instanceId: request.instanceId,
+            operation: { workflow in
+                await workflow.stop()
+            }
+        )
+    }
+
+    private func run(
+        instanceId: UUID,
+        operation: @escaping @Sendable (RealtimeServerWorkflowClient) async -> RealtimeServerEvent
+    ) -> Effect<Action> {
+        .run { [realtimeServerWorkflow] send in
+            let event = await operation(realtimeServerWorkflow)
+            await send(.workflowEvent(instanceId, event))
             await send(.workflowFinished(instanceId))
         }
         .cancellable(id: CancelID.server(instanceId), cancelInFlight: true)
+    }
+}
+
+struct WorkflowRealtimeServerReconfigureRequest: Equatable, Sendable {
+    let instanceId: UUID
+    let configuration: RealtimeServerConfiguration
+}
+
+struct WorkflowRealtimeServerStartRequest: Equatable, Sendable {
+    let instanceId: UUID
+    let port: Int
+}
+
+struct WorkflowRealtimeServerStopRequest: Equatable, Sendable {
+    let instanceId: UUID
+}
+
+enum WorkflowRealtimeServerStatus: Equatable, Sendable {
+    case configured(RealtimeServerConfiguration)
+    case started(RealtimeServerEndpoint)
+    case stopped
+    case failed(RealtimeServerError)
+
+    init(event: RealtimeServerEvent) {
+        switch event {
+        case let .configured(configuration):
+            self = .configured(configuration)
+        case let .started(endpoint):
+            self = .started(endpoint)
+        case .stopped:
+            self = .stopped
+        case let .failed(error):
+            self = .failed(error)
+        }
     }
 }
