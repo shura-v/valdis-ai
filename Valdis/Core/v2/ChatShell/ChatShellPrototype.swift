@@ -202,6 +202,7 @@ private extension ChatShellPrototype {
         var lastCursor: HistorySyncCursor?
         let pendingCursorBeforeHydration = state.pendingCursor
         var shouldClearPendingCursor = false
+        var didConfirmPendingCursor = false
 
         for event in events {
             switch event {
@@ -212,6 +213,11 @@ private extension ChatShellPrototype {
                 filteredEvents.append(.cursorAdvanced(cursor))
                 state.historyCursor = cursor
                 lastCursor = cursor
+
+                if let pendingCursorBeforeHydration,
+                   cursor == pendingCursorBeforeHydration {
+                    didConfirmPendingCursor = true
+                }
 
             case let .failure(error):
                 let wasStreaming = state.isHistoryStreaming
@@ -266,12 +272,7 @@ private extension ChatShellPrototype {
         if shouldClearPendingCursor {
             state.pendingCursor = nil
         } else if let pendingBefore = pendingCursorBeforeHydration {
-            if let cursor = lastCursor,
-               pendingBefore == cursor || pendingBefore.isLexicographicallyBefore(cursor) {
-                state.pendingCursor = nil
-            } else {
-                state.pendingCursor = pendingBefore
-            }
+            state.pendingCursor = didConfirmPendingCursor ? nil : pendingBefore
         }
 
         if effects.isEmpty {
