@@ -539,6 +539,9 @@ phases.
   runtime updates.
 - Perform message promotions inside the Phase 4 transactions and advance history
   cursors only on confirmed events.
+- Preserve the temp-first send queue: reducers hold pending `response.create`
+  commands until the snapshot barrier confirms temps, then drain the queue in
+  order (see [`docs/architecture.md`](architecture.md#llm-inference-high-level)).
 - Handle error/fallback logic locally inside the Conversation feature. No
   feature flags: fallbacks are additive adapters only.
 - Checkpoint: the runtime conversation is fully `v2` powered with the v1 code
@@ -549,6 +552,9 @@ phases.
 - Maintain a single inference flow across all phases: request composition in
   Selection, session boot and hydration in Root, history projection in List, and
   event handling/promotion in Conversation.
+- Honour the snapshot barrier: `response.create` commands stay queued until
+  temp promotion confirms snapshot progress, then dispatch in order to avoid
+  racing storage (documented in [`docs/inference.md`](inference.md#temp-first-confirmation-flow)).
 - Enforce the event order `message.created → response.created → response.completed | response.failed | response.cancelled`. A new
   `message.created` immediately cancels the in-flight inference via
   `CancelID.llmStream(conversationID)`; the old stream emits a single
@@ -577,6 +583,8 @@ phases.
 - [x] Conversation feature consumes `AsyncStream<LlmSessionEvent>`, performs
       promotions/history cursor updates per Phase 4, and keeps fallbacks local
       without feature flags.
+- [x] Temp-first send queue enforced: `response.create` stays deferred until
+      snapshot promotion confirms temps, then drains in order.
 - [x] Inference flow is documented and integration-tested for event order and
       cancellation discipline.
 - [x] Concurrency rules match `docs/codestyle.md`: callbacks `@Sendable`,
@@ -610,6 +618,8 @@ phases.
   `response.cancelled` and `finish()`, and `.error` is singular before finish.
 - Promotion/cursor guarantees: cancellations never promote assistant temps, and
   history cursors advance only on confirmed server events.
+- Snapshot barrier exercises: suspend snapshot to confirm sends stay queued, then
+  resume and verify queued `response.create` requests execute in recorded order.
 - Sendable/CancelID discipline: callbacks carry `@Sendable`, streams use
   `bufferingOldest:`, and reusing `CancelID.llmStream` cleanly cancels the prior
   stream.
