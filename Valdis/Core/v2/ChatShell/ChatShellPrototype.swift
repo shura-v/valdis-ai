@@ -244,13 +244,6 @@ private extension ChatShellPrototype {
         state.historyEvents.append(contentsOf: filteredEvents)
         state.historyProjection.apply(filteredEvents)
 
-        if let pending = state.pendingCursor {
-            let confirmedCursor = state.historyCursor
-            if pending == confirmedCursor || pending.isLexicographicallyBefore(confirmedCursor) {
-                state.pendingCursor = nil
-            }
-        }
-
         if let conversationID, let cursor = lastCursor {
             effects.append(
                 .run { _ in
