@@ -158,7 +158,7 @@ private actor ChatWorkflowCoordinator {
         }
 
         do {
-            try await cancelIfNeeded(
+            await cancelIfNeeded(
                 conversationID: event.conversation_id,
                 session: session
             )
@@ -259,14 +259,6 @@ private extension ChatWorkflowCoordinator {
             responseID: tracked.responseID
         )
 
-        let events = await session.events()
-
-        guard let preflight = activeResponses[conversationID],
-              preflight == tracked.responseID
-        else {
-            return
-        }
-
         do {
             try await session.cancelResponse(cancellation)
         } catch is CancellationError {
@@ -277,17 +269,15 @@ private extension ChatWorkflowCoordinator {
             return
         }
 
-        guard let pending = activeResponses[conversationID],
-              pending == tracked.responseID
-        else {
-            return
+        // Observe termination asynchronously to avoid blocking submit path
+        Task { [conversationID, trackedResponseID = tracked.responseID, session] in
+            let events = await session.events()
+            await self.waitForTermination(
+                conversationID: conversationID,
+                responseID: trackedResponseID,
+                events: events
+            )
         }
-
-        await waitForTermination(
-            conversationID: conversationID,
-            responseID: tracked.responseID,
-            events: events
-        )
     }
 
     func waitForTermination(
