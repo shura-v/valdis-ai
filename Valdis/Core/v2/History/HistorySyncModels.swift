@@ -4,7 +4,10 @@ struct HistorySyncCursor: Equatable, Sendable {
     var lastUpdatedAt: Date
     var lastMessageID: UUID?
 
-    init(lastUpdatedAt: Date = .distantPast, lastMessageID: UUID? = nil) {
+    init(
+        lastUpdatedAt: Date = Date(timeIntervalSince1970: 0),
+        lastMessageID: UUID? = nil
+    ) {
         self.lastUpdatedAt = lastUpdatedAt
         self.lastMessageID = lastMessageID
     }
