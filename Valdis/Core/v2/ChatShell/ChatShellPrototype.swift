@@ -193,6 +193,8 @@ private extension ChatShellPrototype {
         let conversationID = state.conversationID
         var effects: [Effect<Action>] = []
         var lastCursor: HistorySyncCursor?
+        let pendingCursorBeforeHydration = state.pendingCursor
+        var shouldClearPendingCursor = false
 
         for event in events {
             switch event {
@@ -213,6 +215,7 @@ private extension ChatShellPrototype {
                 filteredEvents.append(.failure(error))
                 state.historyError = error
                 state.isHistoryStreaming = false
+                shouldClearPendingCursor = true
 
                 if let conversationID, wasStreaming {
                     effects.append(.cancel(id: CancelID.history(conversationID)))
@@ -228,6 +231,7 @@ private extension ChatShellPrototype {
 
                 filteredEvents.append(.completed)
                 state.isHistoryStreaming = false
+                shouldClearPendingCursor = true
 
             case .mutation:
                 filteredEvents.append(event)
@@ -251,6 +255,16 @@ private extension ChatShellPrototype {
                 }
                 .cancellable(id: CancelID.historyPersistence(conversationID))
             )
+        }
+
+        if shouldClearPendingCursor {
+            state.pendingCursor = nil
+        } else if let pendingBefore = pendingCursorBeforeHydration {
+            if let cursor = lastCursor, pendingBefore.isLexicographicallyBefore(cursor) {
+                state.pendingCursor = cursor
+            } else {
+                state.pendingCursor = pendingBefore
+            }
         }
 
         if effects.isEmpty {
