@@ -65,9 +65,16 @@ struct LLMSelectionFeature {
             state.lastPersistedModel = snapshotSelection
             state.isSelectionValid = snapshotSelection != nil
 
+            let cancelPrevious: Effect<Action>
+            if let previousInstance, previousInstance != payload.instanceId {
+                cancelPrevious = .cancel(id: CancelID.llmList(previousInstance))
+            } else {
+                cancelPrevious = .none
+            }
+
             guard let instanceId = payload.instanceId, let provider = payload.provider else {
                 state.isSelectionValid = false
-                return .none
+                return cancelPrevious
             }
 
             let shouldReload = previousInstance != payload.instanceId || state.models.isEmpty
@@ -85,11 +92,7 @@ struct LLMSelectionFeature {
                 )
             }
 
-            if let previousInstance, previousInstance != payload.instanceId {
-                effect = .merge(.cancel(id: CancelID.llmList(previousInstance)), effect)
-            }
-
-            return effect
+            return .merge(cancelPrevious, effect)
 
         case let .refreshModels(forceRefresh):
             guard let instanceId = state.instanceId, let provider = state.provider else {
@@ -136,8 +139,12 @@ struct LLMSelectionFeature {
             return .none
 
         case let .response(response):
+            guard let instanceId = state.instanceId, instanceId == response.instanceId else {
+                return .none
+            }
+
             switch response {
-            case let .progress(progress):
+            case let .progress(_, progress):
                 state.isLoading = progress.isActive
                 if progress.isActive {
                     state.isSelectionValid = false
@@ -145,7 +152,7 @@ struct LLMSelectionFeature {
                 }
                 return .none
 
-            case let .failed(error):
+            case let .failed(_, error):
                 state.errorMessage = error.message
                 state.isLoading = false
                 if state.pendingSelection != nil {
@@ -155,7 +162,7 @@ struct LLMSelectionFeature {
                 }
                 return .send(.validateSelection)
 
-            case let .modelsLoaded(modelsLoaded):
+            case let .modelsLoaded(_, modelsLoaded):
                 state.models = modelsLoaded.models
                 state.isLoading = false
                 state.errorMessage = nil
@@ -189,7 +196,7 @@ struct LLMSelectionFeature {
 
                 return .send(.selectModel(first))
 
-            case let .selectionPersisted(selection):
+            case let .selectionPersisted(_, selection):
                 let sanitized = selection.modelId?.nonEmpty
                 state.selectedModel = sanitized
                 state.lastPersistedModel = sanitized
@@ -207,7 +214,7 @@ struct LLMSelectionFeature {
         forceRefresh: Bool
     ) -> Effect<Action> {
         .run { [instanceId] send in
-            await send(.response(.progress(.init(isActive: true))))
+            await send(.response(.progress(instanceId, .init(isActive: true))))
             do {
                 let session = try await workflowSessions.resolveLLM(
                     WorkflowLLMSessionRequest(
@@ -216,13 +223,27 @@ struct LLMSelectionFeature {
                     )
                 )
                 let models = try await session.listModels()
-                await send(.response(.modelsLoaded(.init(models: models))))
-                await send(.response(.progress(.init(isActive: false))))
+                await send(
+                    .response(
+                        .modelsLoaded(
+                            instanceId,
+                            .init(models: models)
+                        )
+                    )
+                )
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             } catch is CancellationError {
-                await send(.response(.progress(.init(isActive: false))))
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             } catch {
-                await send(.response(.failed(.init(message: error.localizedDescription))))
-                await send(.response(.progress(.init(isActive: false))))
+                await send(
+                    .response(
+                        .failed(
+                            instanceId,
+                            .init(message: error.localizedDescription)
+                        )
+                    )
+                )
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             }
         }
         .cancellable(id: CancelID.llmList(instanceId), cancelInFlight: true)
@@ -233,7 +254,7 @@ struct LLMSelectionFeature {
         providerKind: ProviderKind,
         modelId: String
     ) -> Effect<Action> {
-        .run { send in
+        .run { [instanceId] send in
             await workflowStorage.selections.apply(
                 WorkflowSelectionWrite(
                     capability: .llm,
@@ -244,17 +265,37 @@ struct LLMSelectionFeature {
                     clearParams: true
                 )
             )
-            await send(.response(.selectionPersisted(.init(modelId: modelId))))
+            await send(
+                .response(
+                    .selectionPersisted(
+                        instanceId,
+                        .init(modelId: modelId)
+                    )
+                )
+            )
         }
     }
 }
 
 extension LLMSelectionFeature.Action {
     enum Response: Equatable {
-        case progress(Progress)
-        case failed(Failure)
-        case modelsLoaded(ModelsLoaded)
-        case selectionPersisted(SelectionPersisted)
+        case progress(UUID, Progress)
+        case failed(UUID, Failure)
+        case modelsLoaded(UUID, ModelsLoaded)
+        case selectionPersisted(UUID, SelectionPersisted)
+
+        var instanceId: UUID {
+            switch self {
+            case let .progress(instanceId, _):
+                return instanceId
+            case let .failed(instanceId, _):
+                return instanceId
+            case let .modelsLoaded(instanceId, _):
+                return instanceId
+            case let .selectionPersisted(instanceId, _):
+                return instanceId
+            }
+        }
     }
 
     struct Progress: Equatable {

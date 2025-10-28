@@ -74,9 +74,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.isSelectionValid = false
         }
 
-        await store.receive(.response(.progress(.init(isActive: true))))
+        await store.receive(.response(.progress(instanceId, .init(isActive: true))))
 
-        await store.receive(.response(.modelsLoaded(.init(models: models)))) { state in
+        await store.receive(.response(.modelsLoaded(instanceId, .init(models: models)))) { state in
             state.models = models
             state.isLoading = false
             state.errorMessage = nil
@@ -87,7 +87,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.isSelectionValid = true
         }
 
-        await store.receive(.response(.progress(.init(isActive: false))))
+        await store.receive(.response(.progress(instanceId, .init(isActive: false))))
         await store.finish()
 
         let recordedRequests = await requestRecorder.snapshot()
@@ -162,7 +162,14 @@ final class LLMSelectionFeatureTests: XCTestCase {
         await store.receive(.validateSelection)
         XCTAssertTrue(store.state.isSelectionValid)
 
-        await store.receive(.response(.selectionPersisted(.init(modelId: models[1])))) { state in
+        await store.receive(
+            .response(
+                .selectionPersisted(
+                    instanceId,
+                    .init(modelId: models[1])
+                )
+            )
+        ) { state in
             state.selectedModel = models[1]
             state.lastPersistedModel = models[1]
             state.pendingSelection = nil
