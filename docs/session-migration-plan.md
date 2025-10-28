@@ -55,12 +55,12 @@
    - Update WebSocket session prototypes to surface
      `AsyncStream<ServerBackedSessionEvent>` from their `events()` API.
 
-> Tracking task: [`docs/tasks/v2-phase1.md`](tasks/v2-phase1.md) captures the
+> Tracking task: [`docs/done/v2-phase1.md`](done/v2-phase1.md) captures the
 > concrete checklist for this phase and will be updated as deliverables land.
 
 ## Phase 2 — Domain event facades
 
-> Tracking task: [`docs/tasks/v2-phase2.md`](tasks/v2-phase2.md) captures the
+> Tracking task: [`docs/done/v2-phase2.md`](done/v2-phase2.md) captures the
 > concrete checklist for this phase and is updated as work lands.
 
 1. **LLM session contract**
@@ -82,7 +82,7 @@
 
 ## Phase 3 — Parallel session stack
 
-> Tracking task: [`docs/tasks/v2-phase3.md`](tasks/v2-phase3.md) captures the
+> Tracking task: [`docs/done/v2-phase3.md`](done/v2-phase3.md) captures the
 > concrete checklist for this phase and will evolve alongside the rollout.
 
 > **Phase 3 completion summary**
@@ -473,7 +473,7 @@ When writing tests, refer to [`docs/tests.md`](docs).
 Phase 5 migrates the production features to the `v2` session stack without
 touching SwiftUI components. We reshape dependencies, storage access, and
 `ViewState` while preserving the rendered UI. The detailed marching order lives
-in [`docs/tasks/v2-phase5.md`](tasks/v2-phase5.md); the highlights below mirror
+in [`docs/done/v2-phase5.md`](done/v2-phase5.md); the highlights below mirror
 that document so Phase 5 stays aligned with the plan executed in previous
 phases.
 
@@ -573,7 +573,7 @@ phases.
 
 ### Documentation
 
-- Keep `docs/tasks/v2-phase5.md` as the authoritative checklist and update this
+- Keep `docs/done/v2-phase5.md` as the authoritative checklist and update this
   plan once subphases complete.
 - Reflect final architecture in `docs/architecture.md` when the migration wraps.
 
