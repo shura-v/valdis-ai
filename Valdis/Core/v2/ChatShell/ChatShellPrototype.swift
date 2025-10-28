@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct ChatShellPrototype {
@@ -12,6 +13,7 @@ struct ChatShellPrototype {
         var isHistoryAttached: Bool
         var isHistoryStreaming: Bool
         var historyProjection: ChatHistoryProjection
+        var pendingCursor: HistorySyncCursor?
 
         init(
             conversationID: UUID? = nil,
@@ -20,7 +22,8 @@ struct ChatShellPrototype {
             historyError: HistorySyncError? = nil,
             isHistoryAttached: Bool = false,
             isHistoryStreaming: Bool = false,
-            historyProjection: ChatHistoryProjection = ChatHistoryProjection()
+            historyProjection: ChatHistoryProjection = ChatHistoryProjection(),
+            pendingCursor: HistorySyncCursor? = nil
         ) {
             self.conversationID = conversationID
             self.historyCursor = historyCursor
@@ -29,6 +32,7 @@ struct ChatShellPrototype {
             self.isHistoryAttached = isHistoryAttached
             self.isHistoryStreaming = isHistoryStreaming
             self.historyProjection = historyProjection
+            self.pendingCursor = pendingCursor
         }
     }
 
@@ -44,6 +48,9 @@ struct ChatShellPrototype {
 
     @Dependency(\.historyProviderFactory) var historyProviderFactory
     @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
+
+    private let logger = Logger(label: "ChatShellPrototype")
+    private let nullIdentifierString = "00000000-0000-0000-0000-000000000000"
 
     private enum CancelID: Hashable {
         case history(UUID)
@@ -67,6 +74,7 @@ struct ChatShellPrototype {
                 state.historyError = nil
                 state.isHistoryAttached = true
                 state.isHistoryStreaming = true
+                state.pendingCursor = nil
 
                 let historySyncStateClient = historySyncStateClient
                 let historyProviderFactory = historyProviderFactory
@@ -122,6 +130,7 @@ struct ChatShellPrototype {
                 state.historyError = nil
                 state.isHistoryAttached = false
                 state.isHistoryStreaming = false
+                state.pendingCursor = nil
 
                 return .merge([
                     .cancel(id: CancelID.history(conversationID)),
@@ -136,7 +145,7 @@ struct ChatShellPrototype {
                 switch result {
                 case let .success(events):
                     let orderedEvents: [HistorySyncEvent] = events.sortedForHydration()
-                    return processHistoryEvents(orderedEvents, state: &state)
+                    return processHydrationEvents(orderedEvents, state: &state)
 
                 case let .failure(error):
                     state.isHistoryStreaming = false
@@ -156,10 +165,11 @@ struct ChatShellPrototype {
                         return .none
                     }
                 }
-                return processHistoryEvents([event], state: &state)
+                return processLiveEvent(event, state: &state)
 
             case .historyStreamCompleted:
                 state.isHistoryStreaming = false
+                state.pendingCursor = nil
                 return .none
             }
         }
@@ -167,7 +177,7 @@ struct ChatShellPrototype {
 }
 
 private extension ChatShellPrototype {
-    func processHistoryEvents(
+    func processHydrationEvents(
         _ events: [HistorySyncEvent],
         state: inout State
     ) -> Effect<Action> {
@@ -183,12 +193,12 @@ private extension ChatShellPrototype {
         for event in events {
             switch event {
             case let .cursorAdvanced(cursor):
-                if greatestCursor.isLexicographicallyBefore(cursor) {
-                    greatestCursor = cursor
-                    filteredEvents.append(.cursorAdvanced(cursor))
-                    state.historyCursor = cursor
-                    lastCursor = cursor
-                }
+                guard greatestCursor.isLexicographicallyBefore(cursor) else { continue }
+
+                greatestCursor = cursor
+                filteredEvents.append(.cursorAdvanced(cursor))
+                state.historyCursor = cursor
+                lastCursor = cursor
 
             case let .failure(error):
                 let wasStreaming = state.isHistoryStreaming
@@ -216,8 +226,6 @@ private extension ChatShellPrototype {
                 state.isHistoryStreaming = false
 
             case .mutation:
-                guard state.isHistoryStreaming else { continue }
-
                 filteredEvents.append(event)
             }
         }
@@ -231,6 +239,13 @@ private extension ChatShellPrototype {
 
         state.historyEvents.append(contentsOf: filteredEvents)
         state.historyProjection.apply(filteredEvents)
+
+        if let pending = state.pendingCursor {
+            let confirmedCursor = state.historyCursor
+            if pending == confirmedCursor || pending.isLexicographicallyBefore(confirmedCursor) {
+                state.pendingCursor = nil
+            }
+        }
 
         if let conversationID, let cursor = lastCursor {
             effects.append(
@@ -246,6 +261,88 @@ private extension ChatShellPrototype {
         }
 
         return .merge(effects)
+    }
+
+    func processLiveEvent(
+        _ event: HistorySyncEvent,
+        state: inout State
+    ) -> Effect<Action> {
+        switch event {
+        case let .cursorAdvanced(cursor):
+            if cursor == state.historyCursor || cursor.isLexicographicallyBefore(state.historyCursor) {
+                logIgnoredLiveCursor(cursor, reason: "at_or_before_confirmed", state: state)
+                return .none
+            }
+
+            if let pending = state.pendingCursor,
+               cursor == pending || cursor.isLexicographicallyBefore(pending) {
+                logIgnoredLiveCursor(cursor, reason: "at_or_before_pending", state: state)
+                return .none
+            }
+
+            state.pendingCursor = cursor
+            state.historyEvents.append(.cursorAdvanced(cursor))
+            return .none
+
+        case let .failure(error):
+            let wasStreaming = state.isHistoryStreaming
+            if wasStreaming == false, state.historyError != nil {
+                return .none
+            }
+
+            state.historyEvents.append(.failure(error))
+            state.historyError = error
+            state.isHistoryStreaming = false
+
+            guard let conversationID = state.conversationID, wasStreaming else {
+                return .none
+            }
+
+            return .merge([
+                .cancel(id: CancelID.history(conversationID)),
+                .run { send in
+                    await send(.historyStreamCompleted)
+                }
+            ])
+
+        case .completed:
+            guard state.isHistoryStreaming else { return .none }
+
+            state.historyEvents.append(.completed)
+            state.isHistoryStreaming = false
+            state.pendingCursor = nil
+            return .none
+
+        case .mutation:
+            state.historyEvents.append(event)
+            return .none
+        }
+    }
+
+    func logIgnoredLiveCursor(
+        _ cursor: HistorySyncCursor,
+        reason: String,
+        state: State
+    ) {
+        var metadata: Logger.Metadata = [
+            "reason": "\(reason)",
+            "incoming.lastSyncTimestamp": "\(cursor.lastUpdatedAt.timeIntervalSince1970)",
+            "incoming.lastMessageID": "\(cursor.lastMessageID?.uuidString.uppercased() ?? nullIdentifierString)"
+        ]
+
+        metadata["confirmed.lastSyncTimestamp"] = "\(state.historyCursor.lastUpdatedAt.timeIntervalSince1970)"
+        metadata["confirmed.lastMessageID"] = "\(state.historyCursor.lastMessageID?.uuidString.uppercased() ?? nullIdentifierString)"
+
+        if let pending = state.pendingCursor {
+            metadata["pending.lastSyncTimestamp"] = "\(pending.lastUpdatedAt.timeIntervalSince1970)"
+            metadata["pending.lastMessageID"] = "\(pending.lastMessageID?.uuidString.uppercased() ?? nullIdentifierString)"
+        }
+
+        if let conversationID = state.conversationID {
+            metadata["conversationID"] = "\(conversationID.uuidString.lowercased())"
+        }
+
+        logger.debug("live_cursor_ignored", metadata: metadata)
     }
 }
 
