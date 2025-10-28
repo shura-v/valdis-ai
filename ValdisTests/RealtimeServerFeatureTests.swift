@@ -298,12 +298,22 @@ final class RealtimeServerFeatureTests: XCTestCase {
             dependencies.defaults = .testValue
         }
 
+        let generatedTransitionID = LockedValue<UUID?>(nil)
+        var uuidGenerator = UUIDGenerator.incrementing
+
         let store = TestStore(initialState: RealtimeServerFeature.State()) {
             RealtimeServerFeature()
         } withDependencies: { dependencies in
             dependencies.realtimeServerWorkflow = workflowClient
             dependencies.realtimeServerConnection = connectionClient
             dependencies.appSettings = .live(store: appSettingsStore)
+            dependencies.uuid = UUIDGenerator {
+                let identifier = uuidGenerator()
+                generatedTransitionID.withValue { value in
+                    value = identifier
+                }
+                return identifier
+            }
         }
 
         await store.send(.task)
@@ -319,16 +329,25 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.pendingSnapshot = nil
             state.isExecuting = true
 
-            guard let transition = store.state.activeTransition else {
-                XCTFail("Expected active transition to be created")
-                return
-            }
-
-            XCTAssertEqual(transition.mode, .enabled(port: port))
+            let transitionIdentifier = try XCTUnwrap(
+                generatedTransitionID.get(),
+                "Expected active transition to be created"
+            )
+            let transition = RealtimeServerFeature.ActiveTransition(
+                id: transitionIdentifier,
+                mode: .enabled(port: port)
+            )
             state.activeTransition = transition
         }
 
-        let activeTransition = try XCTUnwrap(store.state.activeTransition)
+        let activeTransitionIdentifier = try XCTUnwrap(
+            generatedTransitionID.get(),
+            "Expected active transition identifier"
+        )
+        let activeTransition = RealtimeServerFeature.ActiveTransition(
+            id: activeTransitionIdentifier,
+            mode: .enabled(port: port)
+        )
         await store.receive(
             .transitionFinished(id: activeTransition.id, mode: activeTransition.mode, result: .succeeded)
         ) { state in
@@ -454,12 +473,22 @@ final class RealtimeServerFeatureTests: XCTestCase {
             dependencies.defaults = .testValue
         }
 
+        let generatedTransitionID = LockedValue<UUID?>(nil)
+        var uuidGenerator = UUIDGenerator.incrementing
+
         let store = TestStore(initialState: RealtimeServerFeature.State()) {
             RealtimeServerFeature()
         } withDependencies: { dependencies in
             dependencies.realtimeServerWorkflow = workflowClient
             dependencies.realtimeServerConnection = connectionClient
             dependencies.appSettings = .live(store: appSettingsStore)
+            dependencies.uuid = UUIDGenerator {
+                let identifier = uuidGenerator()
+                generatedTransitionID.withValue { value in
+                    value = identifier
+                }
+                return identifier
+            }
         }
 
         await store.send(.task)
@@ -475,16 +504,25 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.pendingSnapshot = nil
             state.isExecuting = true
 
-            guard let transition = store.state.activeTransition else {
-                XCTFail("Expected active transition to be created")
-                return
-            }
-
-            XCTAssertEqual(transition.mode, .enabled(port: port))
+            let transitionIdentifier = try XCTUnwrap(
+                generatedTransitionID.get(),
+                "Expected active transition to be created"
+            )
+            let transition = RealtimeServerFeature.ActiveTransition(
+                id: transitionIdentifier,
+                mode: .enabled(port: port)
+            )
             state.activeTransition = transition
         }
 
-        let activeTransition = try XCTUnwrap(store.state.activeTransition)
+        let transitionIdentifier = try XCTUnwrap(
+            generatedTransitionID.get(),
+            "Expected active transition identifier"
+        )
+        let activeTransition = RealtimeServerFeature.ActiveTransition(
+            id: transitionIdentifier,
+            mode: .enabled(port: port)
+        )
         let expectedFailure = RealtimeServerFeature.TransitionFailure(
             domain: error.domain ?? "RealtimeServer",
             code: error.code ?? -1,
