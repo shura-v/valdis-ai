@@ -311,6 +311,7 @@ private extension ChatShellPrototype {
             state.historyEvents.append(.failure(error))
             state.historyError = error
             state.isHistoryStreaming = false
+            state.pendingCursor = nil
 
             guard let conversationID = state.conversationID, wasStreaming else {
                 return .none
