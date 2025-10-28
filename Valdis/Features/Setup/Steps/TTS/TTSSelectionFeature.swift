@@ -235,10 +235,13 @@ struct TTSSelectionFeature {
         case .validateSelection:
             state.isSelectionValid = state.hasValidSelection
 
+            guard let instanceId = state.instanceId else { return .none }
+
             return .send(
                 .response(
                     .validationUpdated(
                         .init(
+                            instanceId: instanceId,
                             isValid: Self.validate(
                                 language: state.selectedLanguage,
                                 voiceID: state.selectedVoiceID
@@ -263,20 +266,24 @@ struct TTSSelectionFeature {
         case let .response(response):
             switch response {
             case let .progress(progress):
+                guard state.instanceId == progress.instanceId else { return .none }
                 state.isBusy = progress.isActive
                 if progress.isActive { state.error = nil }
                 return .none
 
             case let .failed(error):
+                guard state.instanceId == error.instanceId else { return .none }
                 state.error = error.message
                 state.isBusy = false
                 return .none
 
             case let .languagesUpdated(languages):
+                guard state.instanceId == languages.instanceId else { return .none }
                 state.applyLanguages(languages.codes)
                 return .none
 
             case let .voicesUpdated(voices):
+                guard state.instanceId == voices.instanceId else { return .none }
                 state.voices = voices.items
                 let didMutate = state.coerceSelections()
                 state.isSelectionValid = state.hasValidSelection
@@ -285,16 +292,19 @@ struct TTSSelectionFeature {
                 return .merge(effects)
 
             case let .languagePersisted(language):
+                guard state.instanceId == language.instanceId else { return .none }
                 state.selectedLanguage = language.code
                 state.isSelectionValid = state.hasValidSelection
                 return .none
 
             case let .voicePersisted(voice):
+                guard state.instanceId == voice.instanceId else { return .none }
                 state.selectedVoiceID = voice.id
                 state.isSelectionValid = state.hasValidSelection
                 return .none
 
             case let .validationUpdated(validation):
+                guard state.instanceId == validation.instanceId else { return .none }
                 state.isSelectionValid = validation.isValid
                 return .none
             }
@@ -309,7 +319,7 @@ extension TTSSelectionFeature {
         forceRefresh: Bool
     ) -> Effect<Action> {
         .run { [instanceId] send in
-            await send(.response(.progress(.init(isActive: true))))
+            await send(.response(.progress(.init(instanceId: instanceId, isActive: true))))
             do {
                 if forceRefresh, provider.kind == .apple {
                     await appleTTSVoices.invalidateVoiceCache()
@@ -324,14 +334,35 @@ extension TTSSelectionFeature {
                 let voices = try await session.listVoices()
                 let languages = Self.extractLanguages(from: voices)
 
-                await send(.response(.languagesUpdated(.init(codes: languages))))
-                await send(.response(.voicesUpdated(.init(items: voices))))
-                await send(.response(.progress(.init(isActive: false))))
+                await send(
+                    .response(
+                        .languagesUpdated(
+                            .init(instanceId: instanceId, codes: languages)
+                        )
+                    )
+                )
+                await send(
+                    .response(
+                        .voicesUpdated(
+                            .init(instanceId: instanceId, items: voices)
+                        )
+                    )
+                )
+                await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
             } catch is CancellationError {
-                await send(.response(.progress(.init(isActive: false))))
+                await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
             } catch {
-                await send(.response(.failed(.init(message: error.localizedDescription))))
-                await send(.response(.progress(.init(isActive: false))))
+                await send(
+                    .response(
+                        .failed(
+                            .init(
+                                instanceId: instanceId,
+                                message: error.localizedDescription
+                            )
+                        )
+                    )
+                )
+                await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
             }
         }
         .cancellable(id: CancelID.ttsVoices(instanceId), cancelInFlight: true)
@@ -354,7 +385,13 @@ extension TTSSelectionFeature {
                 )
             )
 
-            await send(.response(.languagePersisted(.init(code: languageCode))))
+            await send(
+                .response(
+                    .languagePersisted(
+                        .init(instanceId: instanceId, code: languageCode)
+                    )
+                )
+            )
         }
     }
 
@@ -375,7 +412,13 @@ extension TTSSelectionFeature {
 
             await workflowStorage.selections.apply(write)
 
-            await send(.response(.voicePersisted(.init(id: voiceID))))
+            await send(
+                .response(
+                    .voicePersisted(
+                        .init(instanceId: instanceId, id: voiceID)
+                    )
+                )
+            )
         }
     }
 
@@ -397,8 +440,20 @@ extension TTSSelectionFeature {
                 )
             )
 
-            await send(.response(.languagePersisted(.init(code: languageCode))))
-            await send(.response(.voicePersisted(.init(id: voiceID))))
+            await send(
+                .response(
+                    .languagePersisted(
+                        .init(instanceId: instanceId, code: languageCode)
+                    )
+                )
+            )
+            await send(
+                .response(
+                    .voicePersisted(
+                        .init(instanceId: instanceId, id: voiceID)
+                    )
+                )
+            )
         }
     }
 
@@ -429,30 +484,37 @@ extension TTSSelectionFeature.Action {
     }
 
     struct Progress: Equatable {
+        var instanceId: UUID
         var isActive: Bool
     }
 
     struct Failure: Equatable {
+        var instanceId: UUID
         var message: String
     }
 
     struct LanguagesUpdated: Equatable {
+        var instanceId: UUID
         var codes: [String]
     }
 
     struct VoicesUpdated: Equatable {
+        var instanceId: UUID
         var items: [TTSVoice]
     }
 
     struct LanguagePersisted: Equatable {
+        var instanceId: UUID
         var code: String?
     }
 
     struct VoicePersisted: Equatable {
+        var instanceId: UUID
         var id: String?
     }
 
     struct ValidationUpdated: Equatable {
+        var instanceId: UUID
         var isValid: Bool
     }
 }
