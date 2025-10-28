@@ -83,7 +83,7 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
-            state.pendingCursor = nil
+            state.pendingCursor = streamCursor
         }
 
         var persistedCursor = await historyClient.loadCursor(for: conversationID)
@@ -92,6 +92,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         await store.send(.historyHydrateResponse(.success([.cursorAdvanced(streamCursor)]))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
             state.historyCursor = streamCursor
+            state.pendingCursor = nil
         }
 
         persistedCursor = await historyClient.loadCursor(for: conversationID)
@@ -270,6 +271,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         await store.send(.historyHydrateResponse(.success([.cursorAdvanced(streamCursor)]))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
             state.historyCursor = streamCursor
+            state.pendingCursor = nil
         }
 
         let persistedAfterConfirmation = await historyClient.loadCursor(for: conversationID)

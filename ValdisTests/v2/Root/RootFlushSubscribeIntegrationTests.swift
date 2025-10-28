@@ -108,7 +108,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
 
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
-            state.pendingCursor = nil
+            state.pendingCursor = liveCursor
         }
 
         let savedCursors = await historyClient.savedCursors()
@@ -117,6 +117,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         await store.send(.historyHydrateResponse(.success([.cursorAdvanced(liveCursor)]))) { state in
             state.historyEvents.append(.cursorAdvanced(liveCursor))
             state.historyCursor = liveCursor
+            state.pendingCursor = nil
         }
 
         let confirmedCursors = await historyClient.savedCursors()
@@ -403,7 +404,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         await historyProvider.finish()
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
-            state.pendingCursor = nil
+            state.pendingCursor = liveCursor
         }
 
         let steps = await timeline.value()
