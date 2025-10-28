@@ -28,7 +28,10 @@ For code-level conventions referenced throughout this guide, see
 - **Realtime server coordination** – `WorkflowRealtimeServerFeature` talks directly to
   `RealtimeServerWorkflowRunner` via `RealtimeServerWorkflowClient`. The coordinator
   used by SwiftUI no longer needs the runtime bridge and can stream status updates
-  from the runner while remaining cancellable. 【F:Valdis/Features/WorkflowRoot/WorkflowRealtimeServerFeature.swift†L1-L160】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L260】
+  from the runner while remaining cancellable. All server runtime components that
+  power this workflow (`RealtimeRoutes`, `RealtimeServer`, `RealtimeServerManager`,
+  and the workflow runner itself) now live under `Valdis/ServerRuntime` to keep the
+  Vapor-backed surface isolated from the client networking stack. 【F:Valdis/Features/WorkflowRoot/WorkflowRealtimeServerFeature.swift†L1-L160】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L260】【F:Valdis/ServerRuntime/RealtimeServerManager.swift†L1-L74】
 - **Environment bootstrap** – `SelectionContextProvider` now invokes
   `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
   without routing through a global runtime. 【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
