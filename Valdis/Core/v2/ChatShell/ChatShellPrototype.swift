@@ -67,13 +67,8 @@ struct ChatShellPrototype {
             case let .attach(conversationID, descriptor):
                 var effects: [Effect<Action>] = []
                 let previousConversationID = state.conversationID
-                let previousPendingCursor = state.pendingCursor
-                let pendingCursorToRestore: HistorySyncCursor?
-                if let previousConversationID, previousConversationID == conversationID {
-                    pendingCursorToRestore = previousPendingCursor
-                } else {
-                    pendingCursorToRestore = nil
-                }
+                let isReattachingSameConversation = previousConversationID == conversationID
+
 
                 if let previous = previousConversationID {
                     effects.append(.cancel(id: CancelID.history(previous)))
@@ -86,7 +81,9 @@ struct ChatShellPrototype {
                 state.historyError = nil
                 state.isHistoryAttached = true
                 state.isHistoryStreaming = true
-                state.pendingCursor = pendingCursorToRestore
+                if isReattachingSameConversation == false {
+                    state.pendingCursor = nil
+                }
 
                 let historySyncStateClient = historySyncStateClient
                 let historyProviderFactory = historyProviderFactory
