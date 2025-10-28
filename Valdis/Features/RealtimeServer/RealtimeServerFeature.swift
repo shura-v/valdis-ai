@@ -46,6 +46,8 @@ struct RealtimeServerFeature {
     private var connectionContext
     @Dependency(\.appSettings)
     private var appSettings
+    @Dependency(\.uuid)
+    private var uuid: IdGenerator
 
     private let log = Logger(label: "RealtimeServerFeature")
 
@@ -207,7 +209,7 @@ private extension RealtimeServerFeature {
         let desiredMode = snapshot.makeDesiredMode()
         log.info("connectIfNeeded invoked -> desired \(desiredMode.logDescription)")
 
-        let transitionID = UUID()
+        let transitionID = uuid.next()
         state.activeTransition = ActiveTransition(id: transitionID, mode: desiredMode)
 
         log.info("starting transition to \(desiredMode.logDescription)")
@@ -280,7 +282,7 @@ private extension RealtimeServerFeature {
 
         switch desiredMode {
         case let .enabled(port):
-            await connection.setConnecting(attemptedPort: port)
+            await connection.setConnecting(port)
             let startEvent = await workflow.start(port)
             if Task.isCancelled { return .cancelled }
             return await resolve(
@@ -290,7 +292,7 @@ private extension RealtimeServerFeature {
             )
 
         case .disabled:
-            await connection.setDisconnecting(currentPort: nil)
+            await connection.setDisconnecting(nil)
             let stopEvent = await workflow.stop()
             if Task.isCancelled { return .cancelled }
             return await resolve(
@@ -310,7 +312,7 @@ private extension RealtimeServerFeature {
         case .configured:
             return nil
         case let .started(endpoint):
-            await connection.setConnected(port: endpoint.port)
+            await connection.setConnected(endpoint.port)
             return .succeeded
         case .stopped:
             await connection.setIdle()
