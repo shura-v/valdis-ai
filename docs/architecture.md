@@ -511,8 +511,9 @@ follow their own flows and do not rely on this optimistic layer.
 
 ## History synchronisation integration
 
-The chat history sync plan in [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md)
-fits directly into the parallel session stack and its `v2` namespace:
+The trimmed chat history sync plan in [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md)
+works hand-in-hand with the JSON contract from [`docs/sync-state-json.md`](sync-state-json.md)
+and fits directly into the parallel session stack inside the `v2` namespace:
 
 - **Dedicated provider** – History IO flows through a `HistoryProvider`
   dependency injected into features. The default implementation,
@@ -522,7 +523,8 @@ fits directly into the parallel session stack and its `v2` namespace:
   a single `AsyncStream<HistorySyncEvent>`.
 - **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID)` via a
   dedicated `HistorySyncStateClient` actor that owns
-  `Application Support/sync/state.json`. It never touches SwiftData, so
+  `Application Support/sync/state.json`. The actor follows the
+  [`sync/state.json` schema](sync-state-json.md) and never touches SwiftData, so
   `WorkflowStorageClient` remains the single writer for the database.
 - **Attach order** – `ChatShellFeature` first loads the cursor, calls
   `HistoryProvider.hydrate(since:)`, then subscribes with `CancelID.history`

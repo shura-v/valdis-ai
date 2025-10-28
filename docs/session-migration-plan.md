@@ -55,12 +55,12 @@
    - Update WebSocket session prototypes to surface
      `AsyncStream<ServerBackedSessionEvent>` from their `events()` API.
 
-> Tracking task: [`docs/tasks/v2-phase1.md`](tasks/v2-phase1.md) captures the
+> Tracking task: [`docs/done/v2-phase1.md`](done/v2-phase1.md) captures the
 > concrete checklist for this phase and will be updated as deliverables land.
 
 ## Phase 2 — Domain event facades
 
-> Tracking task: [`docs/tasks/v2-phase2.md`](tasks/v2-phase2.md) captures the
+> Tracking task: [`docs/done/v2-phase2.md`](done/v2-phase2.md) captures the
 > concrete checklist for this phase and is updated as work lands.
 
 1. **LLM session contract**
@@ -82,7 +82,7 @@
 
 ## Phase 3 — Parallel session stack
 
-> Tracking task: [`docs/tasks/v2-phase3.md`](tasks/v2-phase3.md) captures the
+> Tracking task: [`docs/done/v2-phase3.md`](done/v2-phase3.md) captures the
 > concrete checklist for this phase and will evolve alongside the rollout.
 
 > **Phase 3 completion summary**
@@ -369,9 +369,10 @@
 
 ## Phase 4b — History synchronisation hookup
 
-> Detailed cursor semantics and ordering live in
-> [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md). This phase wires
-> those rules into the new session stack without regressing the v1 UI.
+> Подробные правила temp-first синка описаны в
+> [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md), а структура файла
+> зафиксирована в [`docs/sync-state-json.md`](sync-state-json.md). Этот этап
+> переносит их в новый сессионный стек без регрессий v1 UI.
 
 1. **Introduce a dedicated provider**
    - Add `v2/HistoryProvider` protocols plus `ServerBackedHistoryProvider` and
@@ -382,12 +383,17 @@
 
 2. **Persist sync cursors outside SwiftData**
    - Implement `HistorySyncStateClient` (an actor under `v2` dependencies) that
-     stores `{ lastSyncTimestamp, lastMessageID }` in
+     хранит данные по схеме из [`sync/state.json`](sync-state-json.md) в каталоге
      `Application Support/sync/state.json`.
    - Expose load/save APIs so reducers can read the cursor before attach and
-     advance it only after confirmed server updates.
+     advance it only after confirmed server updates, соблюдая правила валидности
+     из JSON-гайда.
 
-   - When the active LLM or history provider changes, wipe `sync/state.json` and trigger a fresh conversation list + active history sync so reconnects start from a neutral cursor before hydrating again; server-backed history also resynchronises on reconnect and after app activation to keep cursors current.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L20-L197】
+   - When the active LLM or history provider changes, wipe `sync/state.json` per
+     [`HistorySyncStateClient.reset()`](sync-state-json.md) and trigger a fresh
+     conversation list + active history sync so reconnects start from a neutral
+     cursor before hydrating again; server-backed history also resynchronises on
+     reconnect and after app activation to keep cursors current.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L9-L155】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L20-L197】
 
 3. **Attach before sending commands**
    - Update the `ChatShell` prototype to read the cursor, call
@@ -408,7 +414,8 @@
      - WebSocket handshakes include the persisted `(sinceTimestamp,
        lastMessageID)` pair so reconnects resume from the precise
        `(updatedAt, id)` tuple captured in
-       [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md). REST
+       [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md) и структуру
+       курсора из [`docs/sync-state-json.md`](sync-state-json.md). REST
        transports owned by the server pass the same tuple as query parameters or
        request headers. Ollama / other client-owned REST integrations do not
        hydrate from the server, so they omit the cursor entirely and rely on
@@ -466,7 +473,7 @@ When writing tests, refer to [`docs/tests.md`](docs).
 Phase 5 migrates the production features to the `v2` session stack without
 touching SwiftUI components. We reshape dependencies, storage access, and
 `ViewState` while preserving the rendered UI. The detailed marching order lives
-in [`docs/tasks/v2-phase5.md`](tasks/v2-phase5.md); the highlights below mirror
+in [`docs/done/v2-phase5.md`](done/v2-phase5.md); the highlights below mirror
 that document so Phase 5 stays aligned with the plan executed in previous
 phases.
 
@@ -566,7 +573,7 @@ phases.
 
 ### Documentation
 
-- Keep `docs/tasks/v2-phase5.md` as the authoritative checklist and update this
+- Keep `docs/done/v2-phase5.md` as the authoritative checklist and update this
   plan once subphases complete.
 - Reflect final architecture in `docs/architecture.md` when the migration wraps.
 

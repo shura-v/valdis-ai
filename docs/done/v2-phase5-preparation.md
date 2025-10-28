@@ -6,7 +6,7 @@ Go — canonical boot sequence `attach → hydrate → flush → subscribe` со
 
 2) Матрица «план → фактические тесты»
 
-| План (docs/tasks/v2-phase4.md) | Тест(ы) | Статус | Действие |
+| План (docs/done/v2-phase4.md) | Тест(ы) | Статус | Действие |
 | --- | --- | --- | --- |
 | No pre-hydrate writes | ChatShellPrototypeTests.testHydrateCompletesBeforeStorageMutations【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L633-L695】 | Covered | — |
 | Single terminal error → finish() | ChatShellPrototypeTests.testHistoryStreamFailureCompletesAndIgnoresSubsequentEvents【F:ValdisTests/v2/ChatShellPrototypeTests.swift†L128-L193】 | Covered | — |
