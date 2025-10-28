@@ -182,13 +182,15 @@ struct WhisperSelectionFeature {
             return .none
 
         case let .response(response):
+            guard state.instanceId == response.instanceId else { return .none }
+
             switch response {
-            case let .progress(progress):
+            case let .progress(_, progress):
                 state.isLoadingSupport = progress.isActive
                 if progress.isActive { state.errorMessage = nil }
                 return .none
 
-            case let .failed(error):
+            case let .failed(_, error):
                 state.errorMessage = error.message
                 state.isLoadingSupport = false
                 if state.isDownloading {
@@ -198,7 +200,7 @@ struct WhisperSelectionFeature {
                 }
                 return .none
 
-            case let .supportLoaded(support):
+            case let .supportLoaded(_, support):
                 state.modelSupport = support.value
                 state.isLoadingSupport = false
                 state.errorMessage = nil
@@ -220,7 +222,7 @@ struct WhisperSelectionFeature {
 
                 return .none
 
-            case let .selectionEvaluated(validation):
+            case let .selectionEvaluated(_, validation):
                 state.installedSize = validation.installedSize
                 state.isSelectionValid = validation.isValid
                 if !validation.isValid {
@@ -228,33 +230,33 @@ struct WhisperSelectionFeature {
                 }
                 return .none
 
-            case .downloadStarted:
+            case .downloadStarted(_, _):
                 state.isDownloading = true
                 state.downloadFraction = nil
                 state.statusText = "Starting…"
                 state.errorMessage = nil
                 return .none
 
-            case let .downloadProgress(progress):
+            case let .downloadProgress(_, progress):
                 state.isDownloading = true
                 state.downloadFraction = progress.fraction
                 state.statusText = "Downloading… \(Int((progress.fraction * 100).rounded()))%"
                 return .none
 
-            case let .downloadFinished(result):
+            case let .downloadFinished(_, result):
                 state.isDownloading = false
                 state.downloadFraction = nil
                 state.statusText = "Done"
                 state.installedSize = result.installedSize
                 return .none
 
-            case .downloadCancelled:
+            case .downloadCancelled(_, _):
                 state.isDownloading = false
                 state.downloadFraction = nil
                 state.statusText = "Cancelled"
                 return .none
 
-            case .modelDeleted:
+            case .modelDeleted(_, _):
                 state.installedSize = 0
                 state.isSelectionValid = false
                 state.statusText = "Idle"
@@ -265,7 +267,7 @@ struct WhisperSelectionFeature {
 
     private func runLoadModelSupport(instanceId: UUID, provider: ProviderDescriptor) -> Effect<Action> {
         .run { [instanceId] send in
-            await send(.response(.progress(.init(isActive: true))))
+            await send(.response(.progress(instanceId, .init(isActive: true))))
             do {
                 var descriptor = provider
                 descriptor.credentials = nil
@@ -275,13 +277,13 @@ struct WhisperSelectionFeature {
                 )
                 let support = try await session.loadModelSupport()
 
-                await send(.response(.supportLoaded(.init(value: support))))
-                await send(.response(.progress(.init(isActive: false))))
+                await send(.response(.supportLoaded(instanceId, .init(value: support))))
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             } catch is CancellationError {
-                await send(.response(.progress(.init(isActive: false))))
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             } catch {
-                await send(.response(.failed(.init(message: error.localizedDescription))))
-                await send(.response(.progress(.init(isActive: false))))
+                await send(.response(.failed(instanceId, .init(message: error.localizedDescription))))
+                await send(.response(.progress(instanceId, .init(isActive: false))))
             }
         }
         .cancellable(id: CancelID.sttProbe(instanceId), cancelInFlight: true)
@@ -302,13 +304,13 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action>
-    {
+    private func runValidateSelection(instanceId: UUID, providerKind: ProviderKind, modelId: String?) -> Effect<Action> {
         .run { send in
             guard let modelId, modelId.isEmpty == false else {
                 await send(
                     .response(
                         .selectionEvaluated(
+                            instanceId,
                             .init(
                                 installedSize: 0,
                                 isValid: false
@@ -324,6 +326,7 @@ struct WhisperSelectionFeature {
                 await send(
                     .response(
                         .selectionEvaluated(
+                            instanceId,
                             .init(
                                 installedSize: size,
                                 isValid: size > 0
@@ -335,6 +338,7 @@ struct WhisperSelectionFeature {
                 await send(
                     .response(
                         .selectionEvaluated(
+                            instanceId,
                             .init(
                                 installedSize: 0,
                                 isValid: false
@@ -348,7 +352,7 @@ struct WhisperSelectionFeature {
 
     private func runDownload(instanceId: UUID, provider: ProviderDescriptor, modelId: String) -> Effect<Action> {
         .run { [instanceId] send in
-            await send(.response(.downloadStarted(.init())))
+            await send(.response(.downloadStarted(instanceId, .init())))
             do {
                 var descriptor = provider
                 descriptor.credentials = nil
@@ -364,6 +368,7 @@ struct WhisperSelectionFeature {
                             await send(
                                 .response(
                                     .downloadProgress(
+                                        instanceId,
                                         .init(fraction: fraction)
                                     )
                                 )
@@ -382,10 +387,11 @@ struct WhisperSelectionFeature {
                 )
 
                 let size = localURL.size()
-                await send(.response(.downloadFinished(.init(installedSize: size))))
+                await send(.response(.downloadFinished(instanceId, .init(installedSize: size))))
                 await send(
                     .response(
                         .selectionEvaluated(
+                            instanceId,
                             .init(
                                 installedSize: size,
                                 isValid: size > 0
@@ -394,17 +400,17 @@ struct WhisperSelectionFeature {
                     )
                 )
             } catch is CancellationError {
-                await send(.response(.downloadCancelled(.init())))
+                await send(.response(.downloadCancelled(instanceId, .init())))
             } catch {
-                await send(.response(.failed(.init(message: error.localizedDescription))))
-                await send(.response(.downloadCancelled(.init())))
+                await send(.response(.failed(instanceId, .init(message: error.localizedDescription))))
+                await send(.response(.downloadCancelled(instanceId, .init())))
             }
         }
         .cancellable(id: CancelID.sttDownload(instanceId, modelId), cancelInFlight: true)
     }
 
     private func runDelete(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
-        .run { send in
+        .run { [instanceId] send in
             let removed = await workflowStorage.installables.delete(
                 WorkflowInstallableDelete(
                     capability: .stt,
@@ -414,12 +420,13 @@ struct WhisperSelectionFeature {
             )
 
             if removed {
-                await send(.response(.modelDeleted(.init())))
+                await send(.response(.modelDeleted(instanceId, .init())))
             }
 
             await send(
                 .response(
                     .selectionEvaluated(
+                        instanceId,
                         .init(
                             installedSize: 0,
                             isValid: false
@@ -433,15 +440,38 @@ struct WhisperSelectionFeature {
 
 extension WhisperSelectionFeature.Action {
     enum Response: Equatable {
-        case progress(Progress)
-        case failed(Failure)
-        case supportLoaded(SupportLoaded)
-        case selectionEvaluated(SelectionEvaluated)
-        case downloadStarted(DownloadStarted)
-        case downloadProgress(DownloadProgress)
-        case downloadFinished(DownloadFinished)
-        case downloadCancelled(DownloadCancelled)
-        case modelDeleted(ModelDeleted)
+        case progress(UUID, Progress)
+        case failed(UUID, Failure)
+        case supportLoaded(UUID, SupportLoaded)
+        case selectionEvaluated(UUID, SelectionEvaluated)
+        case downloadStarted(UUID, DownloadStarted)
+        case downloadProgress(UUID, DownloadProgress)
+        case downloadFinished(UUID, DownloadFinished)
+        case downloadCancelled(UUID, DownloadCancelled)
+        case modelDeleted(UUID, ModelDeleted)
+
+        var instanceId: UUID {
+            switch self {
+            case let .progress(instanceId, _):
+                return instanceId
+            case let .failed(instanceId, _):
+                return instanceId
+            case let .supportLoaded(instanceId, _):
+                return instanceId
+            case let .selectionEvaluated(instanceId, _):
+                return instanceId
+            case let .downloadStarted(instanceId, _):
+                return instanceId
+            case let .downloadProgress(instanceId, _):
+                return instanceId
+            case let .downloadFinished(instanceId, _):
+                return instanceId
+            case let .downloadCancelled(instanceId, _):
+                return instanceId
+            case let .modelDeleted(instanceId, _):
+                return instanceId
+            }
+        }
     }
 
     struct Progress: Equatable {
