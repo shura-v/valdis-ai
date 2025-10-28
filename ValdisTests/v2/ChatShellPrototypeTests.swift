@@ -7,18 +7,19 @@ import XCTest
 
 @MainActor
 final class ChatShellPrototypeTests: XCTestCase {
-    private static let logRecorder = TestLogRecorder()
-    private static func makeReducer() -> ChatShellPrototype {
-        ChatShellPrototype(
+    private let logRecorder = TestLogRecorder()
+    private func makeReducer() -> ChatShellPrototype {
+        let recorder = logRecorder
+        return ChatShellPrototype(
             logger: Logger(label: "Test.ChatShellPrototype") { _ in
-                ChatShellTestLogHandler(recorder: logRecorder)
+                ChatShellTestLogHandler(recorder: recorder)
             }
         )
     }
 
     override func setUp() {
         super.setUp()
-        Self.logRecorder.reset()
+        logRecorder.reset()
     }
 
     func testAttachHydratesAndSubscribesBeforeStreaming() async throws {
@@ -42,7 +43,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -114,7 +115,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -158,7 +159,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -225,7 +226,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -321,7 +322,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         let historyClient = TestHistorySyncStateClient(clock: clock)
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -379,7 +380,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         let historyClient = TestHistorySyncStateClient(clock: clock)
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -417,7 +418,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         let firstSaveCalls = await historyClient.recordedSaveCalls()
         XCTAssertTrue(firstSaveCalls.isEmpty)
 
-        Self.logRecorder.reset()
+        logRecorder.reset()
 
         await provider.send(event: .cursorAdvanced(cursor))
 
@@ -432,7 +433,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         XCTAssertEqual(events, [.cursorAdvanced(cursor)])
         XCTAssertEqual(store.state.pendingCursor, cursor)
 
-        let logRecords = Self.logRecorder.drain()
+        let logRecords = logRecorder.drain()
         XCTAssertTrue(
             logRecords.contains(where: { record in
                 record.message == "live_cursor_ignored" &&
@@ -456,7 +457,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         let historyClient = TestHistorySyncStateClient(clock: TestClock())
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -498,7 +499,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         XCTAssertNil(store.state.pendingCursor)
         XCTAssertEqual(store.state.historyCursor, confirmedCursor)
 
-        let records = Self.logRecorder.drain()
+        let records = logRecorder.drain()
         XCTAssertTrue(
             records.contains(where: { record in
                 record.message == "live_cursor_ignored" &&
@@ -535,7 +536,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         ]
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { conversationID, _ in
@@ -677,7 +678,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -734,7 +735,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         let historyClient = TestHistorySyncStateClient(clock: clock)
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -797,7 +798,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         let historyClient = TestHistorySyncStateClient(clock: clock)
         let providerPool = HistoryProviderPool(providers: [firstProvider, secondProvider])
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -962,7 +963,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
@@ -1055,7 +1056,7 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
-            Self.makeReducer()
+            makeReducer()
         } withDependencies: { dependencies in
             dependencies.historySyncStateClient = historyClient
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
