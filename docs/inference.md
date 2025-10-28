@@ -1,7 +1,7 @@
 # Инференс LLM
 
 ## Общий конвейер
-> 🔗 **Temp-first confirmation — часть конвейера инференса:** сетевые `response.create` выполняются только после промоушена `Temp → Message`, а новое состояние разговора фиксируется snapshot-синком. Ниже весь поток сведён в единый сценарий; последовательность фаз и чек-лист синка с инференсом живут в [`docs/tasks/temp-first-sync-and-inference.md`](tasks/temp-first-sync-and-inference.md).
+> 🔗 **Temp-first confirmation — часть конвейера инференса:** сетевые `response.create` выполняются только после промоушена `Temp → Message`, а новое состояние разговора фиксируется snapshot-синком. Ниже весь поток сведён в единый сценарий; последовательность фаз и чек-лист синка с инференсом живут в [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md).
 
 1. `ChatConversationFeature` буферизует введённый текст, при необходимости создаёт новую беседу, пишет снапшот сообщения, помечает активность и переводит беседу в состояние `sending`, после чего инициирует сброс буфера.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L156-L268】
 2. `flushEffect` запрашивает активный дескриптор провайдера, проверяет необходимость сетевого подключения и повторно помечает беседу как `sending`, затем формирует `ProviderResponseCreateEvent` и вызывает `chatWorkflow.submit` для фактического запуска инференса; успешный запуск немедленно обновляет состояние беседы на `streaming`, чтобы UI увидел старт до прихода `responseCreated`.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L592】
@@ -54,11 +54,11 @@
 
 ### Этапы внедрения
 
-Фазовый rollout temp-first синка и инференса зафиксирован в [`docs/tasks/temp-first-sync-and-inference.md`](tasks/temp-first-sync-and-inference.md). Документ объединяет требования стораджа и редьюсеров в последовательность из пяти фаз — от Temp-слоя до двустороннего reconcile. Каждая следующая фаза стартует только после закрытия чек-листа предыдущей и выполнения требований [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).
+Фазовый rollout temp-first синка и инференса зафиксирован в [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md). Документ объединяет требования стораджа и редьюсеров в последовательность из пяти фаз — от Temp-слоя до двустороннего reconcile. Каждая следующая фаза стартует только после закрытия чек-листа предыдущей и выполнения требований [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).
 
 ### Совместный план внедрения temp-first синка и инференса
 
-Подробный чек-лист и распределение обязанностей между стораджем и инференсом ведутся в [`docs/tasks/temp-first-sync-and-inference.md`](tasks/temp-first-sync-and-inference.md). Этот документ выступает операционным источником истины, а текущий раздел фиксирует только принцип: snapshot остаётся барьером, Temp-записи промоутятся батчево, а live-поток лишь подтверждает `isAcknowledged`.
+Подробный чек-лист и распределение обязанностей между стораджем и инференсом ведутся в [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md). Этот документ выступает операционным источником истины, а текущий раздел фиксирует только принцип: snapshot остаётся барьером, Temp-записи промоутятся батчево, а live-поток лишь подтверждает `isAcknowledged`.
 
 ### Чек-лист
 

@@ -6,7 +6,7 @@
 
 | Документ | Статус | Кратко |
 | --- | --- | --- |
-| [`temp-first-sync-and-inference.md`](temp-first-sync-and-inference.md) | In progress | Единый эпик temp-first синка и инференса с фазами до двустороннего reconcile. |
+| [`sync-and-inference.md`](sync-and-inference.md) | In progress | Единый эпик temp-first синка и инференса с фазами до двустороннего reconcile. |
 | [`sync-state-json.md`](sync-state-json.md) | In progress | Схема файла состояния синка и требования к `HistorySyncStateClient`. |
 
 ## Завершённые фазы

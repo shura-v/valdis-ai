@@ -37,7 +37,7 @@
 ### 2. Root (Session bootstrapping)
 - Подключить `RootFeature` к `SessionRegistry` (`docs/done/session-migration-plan.md`, Phase 3), гарантируя, что создание и уничтожение корневой сессии проходит через `v2` фабрики.
 - Перенести запуск гидратации/подписок на строгую последовательность `attach → hydrate → flush → subscribe`, не трогая UI. Root отвечает за корректную настройку `HistorySyncStateClient` и покрывается тестами, которые проверяют использование `CancelID.history`.
-- Вставка шага `reconcile(up)` между `hydrate` и `flush`, поднимающая локальные `create/edit/delete`, перенесена в Bidirectional phase (см. `docs/tasks/temp-first-sync-and-inference.md`). Phase 5 ограничивается подтверждением последовательности `attach → hydrate → flush → subscribe` и повторным использованием `CancelID.history`.
+- Вставка шага `reconcile(up)` между `hydrate` и `flush`, поднимающая локальные `create/edit/delete`, перенесена в Bidirectional phase (см. `docs/tasks/sync-and-inference.md`). Phase 5 ограничивается подтверждением последовательности `attach → hydrate → flush → subscribe` и повторным использованием `CancelID.history`.
 - Чекпойнт: Root-редьюсер инициирует attach/hydrate/flush/subscribe без обращения к сервисам слоя v1; отмена Root-скоупа завершает `SessionRegistry` подписки.
 
 ### 3. List (History surface)
