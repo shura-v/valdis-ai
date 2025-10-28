@@ -326,6 +326,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
             }
 
             XCTAssertEqual(transition.mode, .enabled(port: port))
+            state.activeTransition = transition
             capturedTransition = transition
         }
 
@@ -483,6 +484,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
             }
 
             XCTAssertEqual(transition.mode, .enabled(port: port))
+            state.activeTransition = transition
             capturedTransition = transition
         }
 
