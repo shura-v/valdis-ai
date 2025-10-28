@@ -66,8 +66,10 @@ struct ChatShellPrototype {
             switch action {
             case let .attach(conversationID, descriptor):
                 var effects: [Effect<Action>] = []
+                let previousConversationID = state.conversationID
+                let previousPendingCursor = state.pendingCursor
 
-                if let previous = state.conversationID {
+                if let previous = previousConversationID {
                     effects.append(.cancel(id: CancelID.history(previous)))
                     effects.append(.cancel(id: CancelID.historyPersistence(previous)))
                 }
@@ -78,7 +80,11 @@ struct ChatShellPrototype {
                 state.historyError = nil
                 state.isHistoryAttached = true
                 state.isHistoryStreaming = true
-                state.pendingCursor = nil
+                if previousConversationID == conversationID {
+                    state.pendingCursor = previousPendingCursor
+                } else {
+                    state.pendingCursor = nil
+                }
 
                 let historySyncStateClient = historySyncStateClient
                 let historyProviderFactory = historyProviderFactory
