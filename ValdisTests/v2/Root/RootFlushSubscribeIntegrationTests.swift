@@ -101,20 +101,26 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
 
         await store.receive(.historyEvent(.cursorAdvanced(liveCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(liveCursor))
-            state.historyCursor = liveCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(liveCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = liveCursor
         }
 
         await historyProvider.finish()
 
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
+            state.pendingCursor = nil
         }
 
         let savedCursors = await historyClient.savedCursors()
-        XCTAssertEqual(savedCursors.last, liveCursor)
+        XCTAssertEqual(savedCursors.last, hydrateCursor)
+
+        await store.send(.historyHydrateResponse(.success([.cursorAdvanced(liveCursor)]))) { state in
+            state.historyEvents.append(.cursorAdvanced(liveCursor))
+            state.historyCursor = liveCursor
+        }
+
+        let confirmedCursors = await historyClient.savedCursors()
+        XCTAssertEqual(confirmedCursors.last, liveCursor)
 
         let steps = await timeline.value()
         XCTAssertEqual(steps, ["attach(h)", "hydrate(h)", "flush(q)", "subscribe(h)"])
@@ -219,10 +225,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         await firstProvider.emitLive(.cursorAdvanced(firstLiveCursor))
         await store.receive(.historyEvent(.cursorAdvanced(firstLiveCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(firstLiveCursor))
-            state.historyCursor = firstLiveCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(firstLiveCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = firstLiveCursor
         }
 
         await session.enqueueConversationOperation(.edit(id: conversationID, title: "Rename"))
@@ -267,10 +270,7 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         await secondProvider.emitLive(.cursorAdvanced(secondLiveCursor))
         await store.receive(.historyEvent(.cursorAdvanced(secondLiveCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(secondLiveCursor))
-            state.historyCursor = secondLiveCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(secondLiveCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = secondLiveCursor
         }
 
         await secondProvider.finish()
@@ -395,15 +395,13 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         await historyProvider.emitLive(.cursorAdvanced(liveCursor))
         await store.receive(.historyEvent(.cursorAdvanced(liveCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(liveCursor))
-            state.historyCursor = liveCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(liveCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = liveCursor
         }
 
         await historyProvider.finish()
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
+            state.pendingCursor = nil
         }
 
         let steps = await timeline.value()
