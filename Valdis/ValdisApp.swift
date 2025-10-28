@@ -237,7 +237,8 @@ struct ValdisApp: App {
 
             let environmentCoordinator = AppEnvironmentCoordinator(
                 realtimeServerWorkflow: realtimeServerWorkflowClient,
-                connectionContext: connectionContext
+                connectionContext: connectionContext,
+                appSettingsStore: appSettingsStore
             )
             _environmentCoordinator = StateObject(wrappedValue: environmentCoordinator)
 
@@ -363,19 +364,20 @@ struct ValdisApp: App {
 
     @ViewBuilder
     private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
-        RealtimeServerConnector(
-            coordinator: environmentCoordinator.realtimeServer,
-            settingsStore: appSettingsStore
-        ) {
-            withDependencies {
-                $0.chatRealtime = .live(agent: realtimeAgent)
-            } operation: {
-                SelectionContextProvider(runInitEnvironment: {
-                    await selectionBootstrapper.bootstrapSelectionsIfNeeded()
-                }) {
-                    content
-                }
+        withDependencies {
+            $0.chatRealtime = .live(agent: realtimeAgent)
+        } operation: {
+            SelectionContextProvider(runInitEnvironment: {
+                await selectionBootstrapper.bootstrapSelectionsIfNeeded()
+            }) {
+                content
             }
+        }
+        .onAppear {
+            environmentCoordinator.handleAppear()
+        }
+        .onDisappear {
+            environmentCoordinator.handleDisappear()
         }
         .modelContainer(modelContainer)
         .environmentObject(storage)
