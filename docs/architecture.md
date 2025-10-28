@@ -17,11 +17,14 @@ For code-level conventions referenced throughout this guide, see
   The live implementation wraps the existing `Storage` container so repositories and
   helper actors continue to enforce ordering. 【F:Valdis/Core/Dependencies/WorkflowStorageClients.swift†L1-L136】【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L206-L240】
 - **Capability orchestration** – LLM, STT, and TTS reducers resolve provider sessions
-  through `WorkflowSessionsClient`, perform network work, and emit the same
-  `RuntimeEvent` payloads that previously came from the runtime. Because the logic now
-  lives alongside UI state, progress and error handling stay local while persistence
-  still routes through the storage client. 【F:Valdis/Features/Setup/Capability/Providers/OllamaSetupFeature.swift†L96-L193】【F:Valdis/Features/Setup/Steps/TTS/TTSSelectionFeature.swift†L180-L374】【F:Valdis/Features/Setup/Steps/STT/Whisper/WhisperSelectionFeature.swift†L198-L360】
-  Features use `RuntimeEvent` strictly as an internal DTO, mapping each value onto their scoped actions before updating state.
+  through `WorkflowSessionsClient`, perform network work, and emit
+  feature-specific response values (for example,
+  `LLMSelectionFeature.Action.Response` and `TTSSelectionFeature.Action.Response`).
+  Because the logic now lives alongside UI state, progress and error handling stay
+  local while persistence still routes through the storage client.
+  Reducers no longer depend on a shared `RuntimeEvent` DTO; each domain maps
+  provider output directly onto its scoped actions before updating state.
+  【F:Valdis/Features/Setup/Capability/Providers/OllamaSetupFeature.swift†L96-L373】【F:Valdis/Features/Setup/Steps/TTS/TTSSelectionFeature.swift†L1-L520】【F:Valdis/Features/Setup/Steps/STT/Whisper/WhisperSelectionFeature.swift†L1-L460】
 - **Realtime server coordination** – `WorkflowRealtimeServerFeature` talks directly to
   `RealtimeServerWorkflowRunner` via `RealtimeServerWorkflowClient`. The coordinator
   used by SwiftUI no longer needs the runtime bridge and can stream status updates
@@ -44,8 +47,9 @@ For code-level conventions referenced throughout this guide, see
 1. Reducers receive strongly typed actions (e.g. “refresh TTS voices”) from SwiftUI.
 2. The reducer triggers the appropriate effect, resolves provider sessions via
    `WorkflowSessionsClient`, and performs the transport call.
-3. Results stream back as `RuntimeEvent` values so the rest of the feature can reuse
-   its existing event-handling logic while still working purely through reducer actions.
+3. Results stream back as reducer-defined response values so the rest of the feature
+   can reuse its existing event-handling logic while still working purely through
+   reducer actions.
 4. Any persistence happens through `WorkflowStorageClient`, which writes to SwiftData
    and updates derived caches such as `InstallableResourceRepo`.
 
@@ -573,9 +577,9 @@ its previous implementation while shedding the extra hop through the runtime act
 
 Provider setup (`CapabilitySetupFeature` and friends) and selection flows now emit
 requests directly to the dependency clients described above. Progress indicators,
-validation messages, and selection caches continue to react to `RuntimeEvent`
-payloads that the features immediately wrap in their action enums, so downstream UI
-components did not need to change. The tests for these
+validation messages, and selection caches react to the typed response payloads
+declared by each reducer, so downstream UI components do not depend on a shared
+event DTO. The tests for these
 reducers can substitute deterministic clients in place of live sessions or storage
 writes, enabling fine-grained assertions on previously opaque behaviour.
 `CapabilitySetupFeature` now sources provider lists via

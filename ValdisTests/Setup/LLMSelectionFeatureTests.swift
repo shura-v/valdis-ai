@@ -95,7 +95,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(recordedRequests.first?.descriptor.id, provider.id)
     }
 
-    func testSelectModelPersistsSelectionAndEmitsRuntimeEvent() async throws {
+    func testSelectModelPersistsSelection() async throws {
         let instanceId = UUID()
         let provider = ProviderDescriptor(id: UUID(), kind: .ollama)
         let models = ["llama-3", "mixtral-8x7b"]
