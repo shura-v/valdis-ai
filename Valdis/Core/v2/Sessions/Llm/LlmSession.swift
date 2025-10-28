@@ -106,7 +106,9 @@ actor LlmSession {
         }
 
         let result = try await queue.flush(using: facet)
-        await queue.recomputeActiveQueues(using: facet)
+        if result == .completed {
+            await queue.recomputeActiveQueues(using: facet)
+        }
         return result
     }
 
