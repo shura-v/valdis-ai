@@ -144,6 +144,136 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         XCTAssertEqual(counter.get(), 1)
     }
 
+    func testHydrateRequestsSortedSnapshotAndPromotes() async throws {
+        let recorder = PromotionRecorder()
+        let hydrateRecorder = HydrateCursorRecorder()
+        let (sessionStream, _) = AsyncStream.makeStream(
+            of: ServerBackedSessionEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        let workflowStorage = makeWorkflowStorage { temp, durable in
+            await recorder.record(temp: temp, durable: durable)
+        }
+
+        let firstUpdatedAt = Date(timeIntervalSince1970: 1_700_000_010)
+        let secondUpdatedAt = Date(timeIntervalSince1970: 1_700_000_020)
+        let conversationID = UUID()
+        let firstMessageID = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
+        let secondMessageID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+
+        let firstMessage = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: firstMessageID,
+            seq: 1,
+            role: .assistant,
+            text: "first",
+            createdAt: firstUpdatedAt,
+            updatedAt: firstUpdatedAt,
+            isDeleted: false
+        )
+
+        let secondMessage = ServerBackedLLMMessageCreatedEvent(
+            conversationID: conversationID,
+            messageID: secondMessageID,
+            seq: 2,
+            role: .assistant,
+            text: "second",
+            createdAt: secondUpdatedAt,
+            updatedAt: secondUpdatedAt,
+            isDeleted: false
+        )
+
+        let provider = ServerBackedHistoryProvider(
+            workflowStorage: workflowStorage,
+            hydrate: { cursor in
+                await hydrateRecorder.record(cursor)
+                return [
+                    .llm(.messageCreated(secondMessage)),
+                    .llm(.messageCreated(firstMessage))
+                ]
+            },
+            sessionEvents: { sessionStream }
+        )
+
+        let initialCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            lastMessageID: UUID()
+        )
+
+        let events = try await provider.hydrate(since: initialCursor)
+
+        let recordedCursor = await hydrateRecorder.values()
+        XCTAssertEqual(recordedCursor, [initialCursor])
+
+        let promotions = await recorder.values()
+        XCTAssertEqual(promotions.count, 2)
+        XCTAssertEqual(promotions[0].1.id, firstMessageID)
+        XCTAssertEqual(promotions[1].1.id, secondMessageID)
+
+        let expectedFirstCursor = HistorySyncCursor(
+            lastUpdatedAt: firstUpdatedAt,
+            lastMessageID: firstMessageID
+        )
+        let expectedSecondCursor = HistorySyncCursor(
+            lastUpdatedAt: secondUpdatedAt,
+            lastMessageID: secondMessageID
+        )
+
+        let expectedEvents: [HistorySyncEvent] = [
+            .mutation(
+                .promoteMessage(
+                    temp: TempMessageSnapshot(
+                        id: firstMessageID,
+                        conversationId: conversationID,
+                        role: .assistant,
+                        text: "first",
+                        createdAt: firstUpdatedAt,
+                        updatedAt: firstUpdatedAt,
+                        isAcknowledged: true
+                    ),
+                    durable: MessageSnapshot(
+                        id: firstMessageID,
+                        conversationId: conversationID,
+                        seq: 1,
+                        isDeleted: false,
+                        role: .assistant,
+                        text: "first",
+                        createdAt: firstUpdatedAt,
+                        updatedAt: firstUpdatedAt
+                    )
+                )
+            ),
+            .cursorAdvanced(expectedFirstCursor),
+            .mutation(
+                .promoteMessage(
+                    temp: TempMessageSnapshot(
+                        id: secondMessageID,
+                        conversationId: conversationID,
+                        role: .assistant,
+                        text: "second",
+                        createdAt: secondUpdatedAt,
+                        updatedAt: secondUpdatedAt,
+                        isAcknowledged: true
+                    ),
+                    durable: MessageSnapshot(
+                        id: secondMessageID,
+                        conversationId: conversationID,
+                        seq: 2,
+                        isDeleted: false,
+                        role: .assistant,
+                        text: "second",
+                        createdAt: secondUpdatedAt,
+                        updatedAt: secondUpdatedAt
+                    )
+                )
+            ),
+            .cursorAdvanced(expectedSecondCursor)
+        ]
+
+        XCTAssertEqual(events, expectedEvents)
+    }
+
     func testMessageCreatedPromotesTempAndAdvancesCursor() async throws {
         let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
@@ -654,6 +784,18 @@ private actor PromotionRecorder {
     }
 
     func values() -> [(TempMessageSnapshot, MessageSnapshot)] {
+        recorded
+    }
+}
+
+private actor HydrateCursorRecorder {
+    private var recorded: [HistorySyncCursor] = []
+
+    func record(_ cursor: HistorySyncCursor) {
+        recorded.append(cursor)
+    }
+
+    func values() -> [HistorySyncCursor] {
         recorded
     }
 }

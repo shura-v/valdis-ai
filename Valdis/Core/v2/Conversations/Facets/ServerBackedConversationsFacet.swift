@@ -54,6 +54,13 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
             logMessage: "Deleting server conversation"
         )
     }
+
+    func recomputeActiveQueues() async {
+        logger.debug(
+            "Requesting active queue recompute",
+            metadata: ["providerKind": .string(descriptor.kind.rawValue)]
+        )
+    }
 }
 
 private extension ServerBackedConversationsFacet {

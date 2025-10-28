@@ -94,6 +94,10 @@ actor ConversationOperationQueue {
             }
         }
     }
+
+    func recomputeActiveQueues(using facet: LlmConversationsFacet) async {
+        await facet.recomputeActiveQueues()
+    }
 }
 
 private extension ConversationOperationQueue {

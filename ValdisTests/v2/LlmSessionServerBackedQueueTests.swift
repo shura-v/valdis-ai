@@ -48,6 +48,25 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         XCTAssertTrue(pendingAfter.isEmpty)
     }
 
+    func testLifecycleRecomputesQueuesAfterFlush() async throws {
+        let facet = TestConversationsFacet()
+        let capability = QueueTestLlmCapability(conversationsFacet: facet)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked, connectionType: .serverBacked)
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let session = LlmSession(
+            descriptor: descriptor,
+            capability: capability,
+            policy: policy,
+            clock: ContinuousClock()
+        )
+
+        await session.enqueueConversationOperation(.create(id: UUID(), title: "One"))
+        _ = try await session.performServerBackedLifecycle(attach: {}, hydrate: {})
+
+        let recomputeCalls = await facet.recomputeCalls()
+        XCTAssertEqual(recomputeCalls, 1)
+    }
+
     func testQueueIdempotencyAcrossReconnects() async throws {
         let conversationID = UUID()
         let facet = TestConversationsFacet(createFailures: [conversationID: 1])
@@ -204,6 +223,7 @@ private actor TestConversationsFacet: LlmConversationsFacet {
     private let alwaysFailCreate: Set<UUID>
     private let alwaysFailEdit: Set<UUID>
     private let alwaysFailDelete: Set<UUID>
+    private var recomputeCount = 0
 
     init(
         createFailures: [UUID: Int] = [:],
@@ -256,6 +276,14 @@ private actor TestConversationsFacet: LlmConversationsFacet {
 
     func operations() -> [ConversationOp] {
         recorded
+    }
+
+    func recomputeActiveQueues() async {
+        recomputeCount += 1
+    }
+
+    func recomputeCalls() -> Int {
+        recomputeCount
     }
 }
 
