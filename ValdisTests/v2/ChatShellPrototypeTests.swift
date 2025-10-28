@@ -1,11 +1,29 @@
 import ComposableArchitecture
 import Dependencies
 import Foundation
+import Logging
 import XCTest
 @testable import Valdis
 
 @MainActor
 final class ChatShellPrototypeTests: XCTestCase {
+    private static let logRecorder = TestLogRecorder()
+    private static let bootstrapLogging: Void = {
+        LoggingSystem.bootstrap { _ in
+            ChatShellTestLogHandler(recorder: logRecorder)
+        }
+    }()
+
+    override class func setUp() {
+        super.setUp()
+        _ = bootstrapLogging
+    }
+
+    override func setUp() {
+        super.setUp()
+        Self.logRecorder.reset()
+    }
+
     func testAttachHydratesAndSubscribesBeforeStreaming() async throws {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
@@ -60,19 +78,25 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
-            state.historyCursor = streamCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(streamCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = streamCursor
         }
 
         await provider.finish()
 
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
+            state.pendingCursor = nil
         }
 
-        let persistedCursor = await historyClient.loadCursor(for: conversationID)
+        var persistedCursor = await historyClient.loadCursor(for: conversationID)
+        XCTAssertEqual(persistedCursor, hydrateCursor)
+
+        await store.send(.historyHydrateResponse(.success([.cursorAdvanced(streamCursor)]))) { state in
+            state.historyEvents.append(.cursorAdvanced(streamCursor))
+            state.historyCursor = streamCursor
+        }
+
+        persistedCursor = await historyClient.loadCursor(for: conversationID)
         XCTAssertEqual(persistedCursor, streamCursor)
 
         let calls = await provider.recordedCalls()
@@ -236,17 +260,22 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
-            state.historyCursor = streamCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(streamCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = streamCursor
         }
 
         await Task.yield()
         await Task.yield()
 
         let persistedAfterStream = await historyClient.loadCursor(for: conversationID)
-        XCTAssertEqual(persistedAfterStream, streamCursor)
+        XCTAssertEqual(persistedAfterStream, HistorySyncCursor())
+
+        await store.send(.historyHydrateResponse(.success([.cursorAdvanced(streamCursor)]))) { state in
+            state.historyEvents.append(.cursorAdvanced(streamCursor))
+            state.historyCursor = streamCursor
+        }
+
+        let persistedAfterConfirmation = await historyClient.loadCursor(for: conversationID)
+        XCTAssertEqual(persistedAfterConfirmation, streamCursor)
 
         await provider.finish()
 
@@ -382,20 +411,16 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.receive(.historyEvent(.cursorAdvanced(cursor))) { state in
             state.historyEvents.append(.cursorAdvanced(cursor))
-            state.historyCursor = cursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(cursor)])
-            state.historyProjection = projection
+            state.pendingCursor = cursor
         }
 
         await Task.yield()
         await clock.advance(by: .seconds(1))
 
-        var saveCalls = await historyClient.recordedSaveCalls()
-        XCTAssertEqual(saveCalls.count, 1)
-        let firstSave = saveCalls.first
-        XCTAssertEqual(firstSave?.conversationID, conversationID)
-        XCTAssertEqual(firstSave?.cursor, cursor)
+        let firstSaveCalls = await historyClient.recordedSaveCalls()
+        XCTAssertTrue(firstSaveCalls.isEmpty)
+
+        Self.logRecorder.reset()
 
         await provider.send(event: .cursorAdvanced(cursor))
 
@@ -403,14 +428,88 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await Task.yield()
 
-        saveCalls = await historyClient.recordedSaveCalls()
-        XCTAssertEqual(saveCalls.count, 1)
+        let saveCalls = await historyClient.recordedSaveCalls()
+        XCTAssertTrue(saveCalls.isEmpty)
 
         let events = store.state.historyEvents
         XCTAssertEqual(events, [.cursorAdvanced(cursor)])
+        XCTAssertEqual(store.state.pendingCursor, cursor)
+
+        let logRecords = Self.logRecorder.drain()
+        XCTAssertTrue(
+            logRecords.contains(where: { record in
+                record.message == "live_cursor_ignored" &&
+                record.metadata["reason"] == .string("at_or_before_pending")
+            })
+        )
 
         await provider.finish()
 
+        await store.receive(.historyStreamCompleted) { state in
+            state.isHistoryStreaming = false
+        }
+
+        await store.finish()
+    }
+
+    func testStreamLowerCursorIsIgnoredAndLogged() async throws {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let provider = TestHistoryProvider(hydrateResult: [])
+        let historyClient = TestHistorySyncStateClient(clock: TestClock())
+
+        let store = TestStore(initialState: ChatShellPrototype.State()) {
+            ChatShellPrototype()
+        } withDependencies: { dependencies in
+            dependencies.historySyncStateClient = historyClient
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
+                provider
+            }
+        }
+
+        await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
+            state.conversationID = conversationID
+            state.historyCursor = HistorySyncCursor()
+            state.historyEvents = []
+            state.historyError = nil
+            state.isHistoryAttached = true
+            state.isHistoryStreaming = true
+        }
+
+        await store.receive(.historyCursorLoaded(HistorySyncCursor()))
+
+        let confirmedCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 4_200_000_000),
+            lastMessageID: UUID()
+        )
+
+        await store.receive(.historyHydrateResponse(.success([.cursorAdvanced(confirmedCursor)]))) { state in
+            state.historyEvents = [.cursorAdvanced(confirmedCursor)]
+            state.historyCursor = confirmedCursor
+        }
+
+        let lowerCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 4_100_000_000),
+            lastMessageID: UUID()
+        )
+
+        await provider.send(event: .cursorAdvanced(lowerCursor))
+
+        await store.receive(.historyEvent(.cursorAdvanced(lowerCursor)))
+
+        XCTAssertEqual(store.state.historyEvents, [.cursorAdvanced(confirmedCursor)])
+        XCTAssertNil(store.state.pendingCursor)
+        XCTAssertEqual(store.state.historyCursor, confirmedCursor)
+
+        let records = Self.logRecorder.drain()
+        XCTAssertTrue(
+            records.contains(where: { record in
+                record.message == "live_cursor_ignored" &&
+                record.metadata["reason"] == .string("at_or_before_confirmed")
+            })
+        )
+
+        await provider.finish()
         await store.receive(.historyStreamCompleted) { state in
             state.isHistoryStreaming = false
         }
@@ -674,17 +773,14 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
-            state.historyCursor = streamCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(streamCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = streamCursor
         }
 
         await Task.yield()
         await clock.advance(by: .seconds(1))
 
         let savesAfterStream = await historyClient.recordedSaveCalls()
-        XCTAssertEqual(savesAfterStream.count, 1)
+        XCTAssertTrue(savesAfterStream.isEmpty)
 
         await provider.finish()
 
@@ -738,10 +834,7 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         await store.receive(.historyEvent(.cursorAdvanced(streamCursor))) { state in
             state.historyEvents.append(.cursorAdvanced(streamCursor))
-            state.historyCursor = streamCursor
-            var projection = state.historyProjection
-            projection.apply([.cursorAdvanced(streamCursor)])
-            state.historyProjection = projection
+            state.pendingCursor = streamCursor
         }
 
         await store.send(.attach(conversationID: conversationID, descriptor: descriptor)) { state in
@@ -757,10 +850,10 @@ final class ChatShellPrototypeTests: XCTestCase {
         await clock.advance(by: .seconds(1))
 
         let saveCalls = await historyClient.recordedSaveCalls()
-        XCTAssertEqual(saveCalls.count, 1)
+        XCTAssertTrue(saveCalls.isEmpty)
 
         let cancelledSaves = await historyClient.recordedCancelledSaves()
-        XCTAssertEqual(cancelledSaves, [conversationID])
+        XCTAssertTrue(cancelledSaves.isEmpty)
 
         let completedSaves = await historyClient.recordedCompletedSaves()
         XCTAssertTrue(completedSaves.isEmpty)
@@ -1131,6 +1224,81 @@ private actor TestHistorySyncStateClient: HistorySyncStateClientType {
 
     func recordedCompletedSaves() async -> [UUID] {
         completed
+    }
+}
+
+private final class TestLogRecorder: @unchecked Sendable {
+    private var records: [LogRecord]
+    private let lock: NSLock
+
+    init(records: [LogRecord] = [], lock: NSLock = NSLock()) {
+        self.records = records
+        self.lock = lock
+    }
+
+    func append(_ record: LogRecord) {
+        lock.lock()
+        records.append(record)
+        lock.unlock()
+    }
+
+    func reset() {
+        lock.lock()
+        records.removeAll()
+        lock.unlock()
+    }
+
+    func drain() -> [LogRecord] {
+        lock.lock()
+        let current = records
+        records.removeAll()
+        lock.unlock()
+        return current
+    }
+}
+
+private struct LogRecord {
+    var level: Logger.Level
+    var message: String
+    var metadata: Logger.Metadata
+}
+
+private struct ChatShellTestLogHandler: LogHandler {
+    var metadata: Logger.Metadata
+    var logLevel: Logger.Level
+    private let recorder: TestLogRecorder
+
+    init(
+        metadata: Logger.Metadata = [:],
+        logLevel: Logger.Level = .trace,
+        recorder: TestLogRecorder
+    ) {
+        self.metadata = metadata
+        self.logLevel = logLevel
+        self.recorder = recorder
+    }
+
+    subscript(metadataKey metadataKey: String) -> Logger.Metadata.Value? {
+        get { metadata[metadataKey] }
+        set { metadata[metadataKey] = newValue }
+    }
+
+    func log(
+        level: Logger.Level,
+        message: Logger.Message,
+        metadata: Logger.Metadata?,
+        source: String,
+        file: String,
+        function: String,
+        line: UInt
+    ) {
+        _ = (source, file, function, line)
+        var combined = self.metadata
+        if let metadata {
+            combined.merge(metadata) { _, new in new }
+        }
+        let record = LogRecord(level: level, message: message.description, metadata: combined)
+        recorder.append(record)
     }
 }
 
