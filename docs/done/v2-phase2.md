@@ -9,7 +9,7 @@
 - Для будущих фаз мы заранее ввели `SttSessionEvent` и `TtsSessionEvent`: команды распознавания и синтеза уже проверяются тестами, а сами события пока ограничиваются подключением и ошибками — большего на этом этапе не требуется.【F:Valdis/Core/v2/Sessions/Stt/SttSessionEvent.swift†L3-L7】【F:Valdis/Core/v2/Sessions/Tts/TtsSessionEvent.swift†L3-L7】【F:ValdisTests/v2/SttSessionTests.swift†L5-L54】【F:ValdisTests/v2/TtsSessionTests.swift†L5-L60】
 
 ### Как всё стыкуется
-1. Транспорт (веб-сокет или REST) по-прежнему отдаёт `ServerBackedSessionEvent`. REST-ветка покрывает как stateless серверные вызовы, описанные в плане миграции, так и локальный Ollama: он общается с демоном по HTTP через тот же фасад, поэтому в поток попадают реальные ответы локального инференса, а не только заглушки.【F:Valdis/Core/v2/Sessions/Llm/LlmSessionEventStream.swift†L3-L17】【F:docs/session-migration-plan.md†L322-L349】【F:Valdis/Core/Infrastructure/Providers/OllamaProvider.swift†L15-L128】
+1. Транспорт (веб-сокет или REST) по-прежнему отдаёт `ServerBackedSessionEvent`. REST-ветка покрывает как stateless серверные вызовы, описанные в плане миграции, так и локальный Ollama: он общается с демоном по HTTP через тот же фасад, поэтому в поток попадают реальные ответы локального инференса, а не только заглушки.【F:Valdis/Core/v2/Sessions/Llm/LlmSessionEventStream.swift†L3-L17】【F:docs/tasks/to-check/session-migration-plan.md†L322-L349】【F:Valdis/Core/Infrastructure/Providers/OllamaProvider.swift†L15-L128】
 2. Нативные capability (`OllamaLlmCapability` для HTTP и `ServerBackedLlmCapability` для серверных дескрипторов) подтверждают порядок событий — сначала `.connected`, затем создание ответа, стрим токенов и финальный статус. Тесты проверяют, что список моделей, отмены и завершения транслируются именно этими доменными кейсами.【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 3. STT/TTS-сессии получают такие же каркасы: `SessionPolicy` и `AsyncStream` с буфером, делегирование команд capability и завершение потока на ошибке. Благодаря этому вся тройка сессий выглядит одинаково и легко заменяется в тестах.【F:Valdis/Core/v2/Sessions/Stt/SttSession.swift†L9-L118】【F:Valdis/Core/v2/Sessions/Tts/TtsSession.swift†L9-L116】【F:ValdisTests/v2/SttSessionTests.swift†L5-L54】【F:ValdisTests/v2/TtsSessionTests.swift†L5-L60】
 
@@ -29,4 +29,4 @@
 - UI пока не использует новые события — интеграция с экранами и редьюсерами планируется после завершения параллельного стека.
 - Согласование payload-ов для будущих STT/TTS-событий будет уточнено, когда появится поддержка новых провайдеров.
 
-По мере продвижения держим синхронизацию с `docs/session-migration-plan.md`, чтобы прогресс фазы оставался прозрачным.
+По мере продвижения держим синхронизацию с `docs/tasks/to-check/session-migration-plan.md`, чтобы прогресс фазы оставался прозрачным.
