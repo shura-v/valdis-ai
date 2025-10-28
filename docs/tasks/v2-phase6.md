@@ -66,5 +66,6 @@
 
 - Завершённые фазы: [`docs/done/v2-phase4.md`](../done/v2-phase4.md),
   [`docs/done/v2-phase5.md`](../done/v2-phase5.md).
-- История sync state: [`docs/tasks/sync-state-json.md`](sync-state-json.md),
-  [`docs/chat-history-sync-plan.md`](../chat-history-sync-plan.md).
+- История sync state: чек-лист в [`docs/inference.md`](../inference.md#совместный-план-внедрения-temp-first-синка-и-инференса),
+  детали стораджа в [`docs/chat-history-sync-plan.md`](../chat-history-sync-plan.md) и схема
+  в [`docs/tasks/sync-state-json.md`](sync-state-json.md).

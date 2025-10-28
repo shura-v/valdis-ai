@@ -371,10 +371,11 @@
 
 ## Phase 4b — History synchronisation hookup
 
-> Подробные правила temp-first синка описаны в
-> [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md), а структура файла
-> зафиксирована в [`docs/tasks/sync-state-json.md`](../sync-state-json.md). Этот этап
-> переносит их в новый сессионный стек без регрессий v1 UI.
+> Совместный чек-лист temp-first синка и инференса лежит в
+> [`docs/inference.md`](../../inference.md#совместный-план-внедрения-temp-first-синка-и-инференса).
+> Хранение курсоров и сбросы дополняются в [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md),
+> а структура файла зафиксирована в [`docs/tasks/sync-state-json.md`](../sync-state-json.md).
+> Этот этап переносит их в новый сессионный стек без регрессий v1 UI.
 
 1. **Introduce a dedicated provider**
    - Add `v2/HistoryProvider` protocols plus `ServerBackedHistoryProvider` and
@@ -417,8 +418,9 @@
      - WebSocket handshakes include the persisted `(sinceTimestamp,
        lastMessageID)` pair so reconnects resume from the precise
        `(updatedAt, id)` tuple captured in
-      [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md) и структуру
-       курсора из [`docs/tasks/sync-state-json.md`](../sync-state-json.md). REST
+      совместного плана (см. [`docs/inference.md`](../../inference.md#совместный-план-внедрения-temp-first-синка-и-инференса))
+      и структуру курсора из [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md)
+       и [`docs/tasks/sync-state-json.md`](../sync-state-json.md). REST
        transports owned by the server pass the same tuple as query parameters or
        request headers. Ollama / other client-owned REST integrations do not
        hydrate from the server, so they omit the cursor entirely and rely on

@@ -511,9 +511,11 @@ follow their own flows and do not rely on this optimistic layer.
 
 ## History synchronisation integration
 
-The trimmed chat history sync plan in [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md)
-works hand-in-hand with the JSON contract from [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md)
-and fits directly into the parallel session stack inside the `v2` namespace:
+The joint checklist in [`docs/inference.md`](inference.md#совместный-план-внедрения-temp-first-синка-и-инференса)
+describes how reducers, providers, and queues ship temp-first sync alongside inference.
+[`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md) keeps the storage-specific rules,
+and both references align with the JSON contract from [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).
+Together they plug directly into the parallel session stack inside the `v2` namespace:
 
 - **Dedicated provider** – History IO flows through a `HistoryProvider`
   dependency injected into features. The default implementation,
