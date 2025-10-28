@@ -28,7 +28,7 @@ For code-level conventions referenced throughout this guide, see
 - **Realtime server coordination** – `WorkflowRealtimeServerFeature` talks directly to
   `RealtimeServerWorkflowRunner` via `RealtimeServerWorkflowClient`. The coordinator
   used by SwiftUI no longer needs the runtime bridge and can stream status updates
-  from the runner while remaining cancellable. 【F:Valdis/Features/WorkflowRoot/WorkflowRealtimeServerFeature.swift†L1-L160】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L1-L240】
+  from the runner while remaining cancellable. 【F:Valdis/Features/WorkflowRoot/WorkflowRealtimeServerFeature.swift†L1-L160】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L260】
 - **Environment bootstrap** – `SelectionContextProvider` now invokes
   `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
   without routing through a global runtime. 【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L17-L119】【F:Valdis/ValdisApp.swift†L300-L321】
@@ -40,7 +40,7 @@ For code-level conventions referenced throughout this guide, see
   `StoreOf<AppSettingsFeature>`, eliminating `@AppStorage` wrappers and keeping
   persistence side effects inside the reducer. Initial setup flows and the
   realtime connector derive their bindings from the store while dispatching
-  mutations back through reducer actions. 【F:Valdis/Core/Dependencies/DefaultsClient.swift†L1-L116】【F:Valdis/Features/Settings/AppSettingsFeature.swift†L1-L194】【F:Valdis/Features/InitialSetup/Setup/InitialSetupView.swift†L5-L106】【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L220】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L1-L120】【F:Valdis/Features/Setup/SetupTabsView.swift†L9-L96】
+  mutations back through reducer actions. 【F:Valdis/Core/Dependencies/DefaultsClient.swift†L1-L116】【F:Valdis/Features/Settings/AppSettingsFeature.swift†L1-L194】【F:Valdis/Features/InitialSetup/Setup/InitialSetupView.swift†L5-L106】【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L220】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L200】【F:Valdis/Features/Setup/SetupTabsView.swift†L9-L96】
 
 ## Intent flow today
 
