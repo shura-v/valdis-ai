@@ -19,135 +19,73 @@ actor RealtimeServerWorkflowRunner {
         self.settingsStore = settingsStore
     }
 
-    func run(intent: ServerAppIntent) async -> AsyncStream<RealtimeServerWorkflowEvent> {
-        switch intent {
-        case let .reconfigure(payload):
-            return await runReconfigure(payload)
-        case let .startLocal(payload):
-            return await runStartLocal(payload)
-        case let .stopLocal(payload):
-            return await runStopLocal(payload)
+    func configure(configuration: RealtimeServerConfiguration) async throws -> RealtimeServerEvent {
+        switch configuration {
+        case let .local(port):
+            log.info("Configuring realtime server for local mode", metadata: ["port": .stringConvertible(port)])
+            await settingsStore.send(.setLocalRealtimeServerEnabled(true))
+            await settingsStore.send(.setRealtimeLocalServerPort(port))
+        case .disabled:
+            log.info("Configuring realtime server for disabled mode")
+            await settingsStore.send(.setLocalRealtimeServerEnabled(false))
+        }
+        return .configured(configuration)
+    }
+
+    func start(port: Int) async throws -> RealtimeServerEvent {
+        log.info("Starting realtime server", metadata: ["port": .stringConvertible(port)])
+
+        await settingsStore.send(.setLocalRealtimeServerEnabled(true))
+        await settingsStore.send(.setRealtimeLocalServerPort(port))
+
+        do {
+            try Task.checkCancellation()
+            try await serverManager.restart(port: port)
+            try Task.checkCancellation()
+            let endpoint = RealtimeServerEndpoint(host: "127.0.0.1", port: port)
+            return .started(endpoint)
+        } catch is CancellationError {
+            log.info("Realtime server start cancelled", metadata: ["port": .stringConvertible(port)])
+            await serverManager.shutdown()
+            return .stopped
+        } catch {
+            log.error(
+                "Realtime server start failed",
+                metadata: [
+                    "port": .stringConvertible(port),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            throw makeError(from: error, attemptedPort: port)
         }
     }
 
-    private func runReconfigure(_ payload: RealtimeServerReconfigureIntent) async -> AsyncStream<RealtimeServerWorkflowEvent> {
-        AsyncStream { continuation in
-            let task = Task {
-                do {
-                    switch payload.configuration {
-                    case let .local(port):
-                        log.info("Reconfiguring realtime server for local mode", metadata: ["port": .stringConvertible(port)])
-                        await settingsStore.send(.setLocalRealtimeServerEnabled(true))
-                        await settingsStore.send(.setRealtimeLocalServerPort(port))
-                        continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
-                    case .disabled:
-                        log.info("Reconfiguring realtime server for disabled mode")
-                        await settingsStore.send(.setLocalRealtimeServerEnabled(false))
-                        continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
-                    }
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
+    func stop() async throws -> RealtimeServerEvent {
+        log.info("Stopping realtime server")
+        do {
+            try Task.checkCancellation()
+            await serverManager.shutdown()
+            try Task.checkCancellation()
+            return .stopped
+        } catch is CancellationError {
+            log.info("Realtime server stop cancelled")
+            return .stopped
+        } catch {
+            log.error(
+                "Realtime server stop failed",
+                metadata: ["error": .string(String(describing: error))]
+            )
+            throw makeError(from: error, attemptedPort: nil)
         }
     }
 
-    private func runStartLocal(_ payload: RealtimeServerStartIntent) async -> AsyncStream<RealtimeServerWorkflowEvent> {
-        AsyncStream { continuation in
-            let task = Task {
-                let port = payload.port
-                log.info(
-                    "Starting realtime server",
-                    metadata: ["instanceId": .stringConvertible(payload.instanceId), "port": .stringConvertible(port)]
-                )
-
-                continuation.yield(.status(instanceId: payload.instanceId, status: .starting(port: port)))
-
-                await settingsStore.send(.setLocalRealtimeServerEnabled(true))
-                await settingsStore.send(.setRealtimeLocalServerPort(port))
-
-                do {
-                    try Task.checkCancellation()
-                    try await serverManager.restart(port: port)
-                    try Task.checkCancellation()
-                    continuation.yield(.status(instanceId: payload.instanceId, status: .running(port: port)))
-                } catch is CancellationError {
-                    log.info("Realtime server start cancelled", metadata: ["port": .stringConvertible(port)])
-                    continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
-                } catch {
-                    let failure = makeFailure(from: error, attemptedPort: port)
-                    log.error(
-                        "Realtime server start failed",
-                        metadata: [
-                            "port": .stringConvertible(port),
-                            "error": .string(failure.message)
-                        ]
-                    )
-                    continuation.yield(.status(instanceId: payload.instanceId, status: .failed(failure)))
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+    func shutdown() async throws -> RealtimeServerEvent {
+        log.info("Shutting down realtime server")
+        await serverManager.shutdown()
+        return .stopped
     }
 
-    private func runStopLocal(_ payload: RealtimeServerStopIntent) async -> AsyncStream<RealtimeServerWorkflowEvent> {
-        AsyncStream { continuation in
-            let task = Task {
-                let currentPort = await MainActor.run {
-                    settingsStore.withState(\.realtimeLocalServerPort)
-                }
-                log.info(
-                    "Stopping realtime server",
-                    metadata: [
-                        "instanceId": .stringConvertible(payload.instanceId),
-                        "port": .stringConvertible(currentPort)
-                    ]
-                )
-                continuation.yield(.status(instanceId: payload.instanceId, status: .stopping(currentPort: currentPort)))
-                do {
-                    try Task.checkCancellation()
-                    await serverManager.shutdown()
-                    try Task.checkCancellation()
-                    continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
-                } catch is CancellationError {
-                    log.info("Realtime server stop cancelled", metadata: ["port": .stringConvertible(currentPort)])
-                    continuation.yield(.status(instanceId: payload.instanceId, status: .idle))
-                } catch {
-                    let failure = makeFailure(from: error, attemptedPort: currentPort)
-                    log.error(
-                        "Realtime server stop failed",
-                        metadata: [
-                            "port": .stringConvertible(currentPort),
-                            "error": .string(failure.message)
-                        ]
-                    )
-                    continuation.yield(.status(instanceId: payload.instanceId, status: .failed(failure)))
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
+    private func makeError(from error: Error, attemptedPort: Int?) -> RealtimeServerError {
+        RealtimeServerError(error: error, attemptedPort: attemptedPort)
     }
-
-    private func makeFailure(from error: Error, attemptedPort: Int?) -> RealtimeServerWorkflowFailure {
-        let nsError = error as NSError
-        let detail: String?
-        if let localized = (error as? LocalizedError)?.errorDescription, localized != nsError.localizedDescription {
-            detail = localized
-        } else {
-            detail = nil
-        }
-        return RealtimeServerWorkflowFailure(
-            message: nsError.localizedDescription,
-            detail: detail,
-            attemptedPort: attemptedPort,
-            code: nsError.code,
-            domain: nsError.domain
-        )
-    }
-}
-
-enum RealtimeServerWorkflowEvent: Equatable, Sendable {
-    case status(instanceId: UUID, status: RealtimeServerWorkflowStatus)
 }

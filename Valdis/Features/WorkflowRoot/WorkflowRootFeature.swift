@@ -216,5 +216,5 @@ enum WorkflowRealtimeServerDelegateEvent: Equatable, Sendable {
 
 struct WorkflowRealtimeServerStatusPayload: Equatable, Sendable {
     var instanceId: UUID
-    var status: RealtimeServerWorkflowStatus
+    var status: WorkflowRealtimeServerStatus
 }
