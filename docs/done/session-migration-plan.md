@@ -1,6 +1,6 @@
 # Next-generation session migration plan
 
-> **Status.** Основной стек фазы 1–5 завершён и ждёт проверки; двусторонний sync вынесен в Stage E temp-first сценария инференса и не трекается в этом документе.
+> **Status.** Основной стек фазы 1–5 завершён и проверен; документ архивирован. Двусторонний sync обслуживается Stage E temp-first сценария инференса и не трекается здесь.
 
 > **Scope**: Build the new provider/session stack alongside the existing UI.
 > The first phase focuses on carving out the core concurrency primitives,
@@ -58,12 +58,12 @@
      `AsyncStream<ServerBackedSessionEvent>` from their `events()` API.
 
 > Tracking task: [`docs/done/v2-phase1.md`](done/v2-phase1.md) captures the
-> concrete checklist for this phase and will be updated as deliverables land.
+> concrete checklist for this phase and фиксирует реализованные deliverables.
 
 ## Phase 2 — Domain event facades
 
 > Tracking task: [`docs/done/v2-phase2.md`](done/v2-phase2.md) captures the
-> concrete checklist for this phase and is updated as work lands.
+> concrete checklist for this phase и описывает финальное состояние фазы.
 
 1. **LLM session contract**
    - Model `LlmSessionEvent: Equatable, Sendable` with explicit cases for
@@ -85,7 +85,7 @@
 ## Phase 3 — Parallel session stack
 
 > Tracking task: [`docs/done/v2-phase3.md`](done/v2-phase3.md) captures the
-> concrete checklist for this phase and will evolve alongside the rollout.
+> concrete checklist for this phase и документирует итоговую реализацию.
 
 > **Phase 3 completion summary**
 >

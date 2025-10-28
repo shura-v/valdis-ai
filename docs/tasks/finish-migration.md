@@ -49,5 +49,5 @@
 
 ## Documentation
 
-- Синхронизировать `docs/done/v2-phase*.md` и `docs/tasks/to-check/session-migration-plan.md`
+- Синхронизировать `docs/done/v2-phase*.md` и `docs/done/session-migration-plan.md`
 - Обновить `docs/architecture.md`
