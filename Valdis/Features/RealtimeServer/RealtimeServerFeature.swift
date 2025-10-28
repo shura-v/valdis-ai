@@ -212,14 +212,11 @@ private extension RealtimeServerFeature {
 
         log.info("starting transition to \(desiredMode.logDescription)")
 
-        let serverInstanceId = state.serverInstanceId
-
         return .run { [realtimeServerWorkflow, connectionContext] send in
             await withTaskCancellationHandler {
                 let result = await Self.performTransition(
                     workflow: realtimeServerWorkflow,
                     connection: connectionContext,
-                    serverInstanceId: serverInstanceId,
                     desiredMode: desiredMode
                 )
                 await send(.transitionFinished(id: transitionID, mode: desiredMode, result: result))
@@ -256,146 +253,112 @@ private extension RealtimeServerFeature {
     static func performTransition(
         workflow: RealtimeServerWorkflowClient,
         connection: RealtimeServerConnectionClient,
-        serverInstanceId: UUID,
         desiredMode: ConnectionMode
     ) async -> TransitionResult {
         guard Task.isCancelled == false else { return .cancelled }
 
-        let reconfigureIntent = ServerAppIntent.reconfigure(
-            RealtimeServerReconfigureIntent(
-                instanceId: serverInstanceId,
-                configuration: desiredMode.configuration
-            )
-        )
+        let configureEvent = await workflow.configure(desiredMode.configuration)
 
-        let reconfigureResult = await runServerIntent(
-            workflow: workflow,
-            connection: connection,
-            serverInstanceId: serverInstanceId,
+        if Task.isCancelled { return .cancelled }
+
+        if let result = await evaluate(
+            event: configureEvent,
             desiredMode: desiredMode,
-            intent: reconfigureIntent
-        )
-
-        if case .failed = reconfigureResult {
-            return reconfigureResult
+            connection: connection
+        ) {
+            switch result {
+            case .succeeded:
+                if desiredMode == .disabled {
+                    return .succeeded
+                }
+            case .failed, .cancelled:
+                return result
+            }
         }
 
         guard Task.isCancelled == false else { return .cancelled }
 
         switch desiredMode {
         case let .enabled(port):
-            let startIntent = ServerAppIntent.startLocal(
-                RealtimeServerStartIntent(instanceId: serverInstanceId, port: port)
-            )
-            return await runServerIntent(
-                workflow: workflow,
-                connection: connection,
-                serverInstanceId: serverInstanceId,
-                desiredMode: desiredMode,
-                intent: startIntent
-            )
-        case .disabled:
-            let stopIntent = ServerAppIntent.stopLocal(
-                RealtimeServerStopIntent(instanceId: serverInstanceId)
-            )
-            return await runServerIntent(
-                workflow: workflow,
-                connection: connection,
-                serverInstanceId: serverInstanceId,
-                desiredMode: desiredMode,
-                intent: stopIntent
-            )
-        }
-    }
-
-    static func runServerIntent(
-        workflow: RealtimeServerWorkflowClient,
-        connection: RealtimeServerConnectionClient,
-        serverInstanceId: UUID,
-        desiredMode: ConnectionMode,
-        intent: ServerAppIntent
-    ) async -> TransitionResult {
-        guard Task.isCancelled == false else { return .cancelled }
-
-        let stream = await workflow.run(intent)
-        var result: TransitionResult = .succeeded
-
-        for await event in stream {
+            await connection.setConnecting(attemptedPort: port)
+            let startEvent = await workflow.start(port)
             if Task.isCancelled { return .cancelled }
+            return await resolve(
+                event: startEvent,
+                desiredMode: desiredMode,
+                connection: connection
+            )
 
-            if let outcome = await handle(event: event, desiredMode: desiredMode, serverInstanceId: serverInstanceId, connection: connection) {
-                switch outcome {
-                case .succeeded:
-                    result = .succeeded
-                    return result
-                case let .failed(failure):
-                    return .failed(failure)
-                case .cancelled:
-                    return .cancelled
-                }
-            }
+        case .disabled:
+            await connection.setDisconnecting(currentPort: nil)
+            let stopEvent = await workflow.stop()
+            if Task.isCancelled { return .cancelled }
+            return await resolve(
+                event: stopEvent,
+                desiredMode: desiredMode,
+                connection: connection
+            )
         }
-
-        return result
     }
 
-    static func handle(
-        event: RealtimeServerWorkflowEvent,
+    static func evaluate(
+        event: RealtimeServerEvent,
         desiredMode: ConnectionMode,
-        serverInstanceId: UUID,
         connection: RealtimeServerConnectionClient
     ) async -> TransitionResult? {
-        guard case let .status(instanceId, status) = event, instanceId == serverInstanceId else {
+        switch event {
+        case .configured:
             return nil
-        }
-        return await handle(status: status, desiredMode: desiredMode, connection: connection)
-    }
-
-    static func handle(
-        status: RealtimeServerWorkflowStatus,
-        desiredMode: ConnectionMode,
-        connection: RealtimeServerConnectionClient
-    ) async -> TransitionResult? {
-        switch status {
-        case .idle:
+        case let .started(endpoint):
+            await connection.setConnected(port: endpoint.port)
+            return .succeeded
+        case .stopped:
             await connection.setIdle()
-            if desiredMode == .disabled {
+            switch desiredMode {
+            case .enabled:
+                return .cancelled
+            case .disabled:
                 return .succeeded
             }
-            return nil
-        case let .starting(port):
-            await connection.setConnecting(attemptedPort: port)
-            return nil
-        case let .running(port):
-            await connection.setConnected(port: port)
-            return .succeeded
-        case let .stopping(currentPort):
-            await connection.setDisconnecting(currentPort: currentPort)
-            return nil
-        case let .failed(failure):
-            let (failureValue, error) = makeError(from: failure)
-            await connection.setError(error, failure.attemptedPort)
+        case let .failed(error):
+            let (failureValue, nsError) = makeError(from: error)
+            await connection.setError(nsError, error.attemptedPort)
             return .failed(failureValue)
         }
     }
 
+    static func resolve(
+        event: RealtimeServerEvent,
+        desiredMode: ConnectionMode,
+        connection: RealtimeServerConnectionClient
+    ) async -> TransitionResult {
+        if let outcome = await evaluate(
+            event: event,
+            desiredMode: desiredMode,
+            connection: connection
+        ) {
+            return outcome
+        }
+        return .succeeded
+    }
+
     static func makeError(
-        from failure: RealtimeServerWorkflowFailure
+        from error: RealtimeServerError
     ) -> (TransitionFailure, NSError) {
-        var userInfo: [String: Any] = [NSLocalizedDescriptionKey: failure.message]
-        if let detail = failure.detail, detail.isEmpty == false {
+        var userInfo: [String: Any] = [NSLocalizedDescriptionKey: error.message]
+        if let detail = error.detail, detail.isEmpty == false {
             userInfo[NSLocalizedFailureReasonErrorKey] = detail
         }
-        let domain = failure.domain ?? "RealtimeServer"
-        let code = failure.code ?? -1
-        let error = NSError(domain: domain, code: code, userInfo: userInfo)
+        let domain = error.domain ?? "RealtimeServer"
+        let code = error.code ?? -1
+        let nsError = NSError(domain: domain, code: code, userInfo: userInfo)
         let failureValue = TransitionFailure(
             domain: domain,
             code: code,
-            message: failure.message,
-            detail: failure.detail
+            message: error.message,
+            detail: error.detail
         )
-        return (failureValue, error)
+        return (failureValue, nsError)
     }
 }
 
