@@ -49,8 +49,12 @@ struct ChatShellPrototype {
     @Dependency(\.historyProviderFactory) var historyProviderFactory
     @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
 
-    private let logger = Logger(label: "ChatShellPrototype")
+    private let logger: Logger
     private let nullIdentifierString = "00000000-0000-0000-0000-000000000000"
+
+    init(logger: Logger = Logger(label: "ChatShellPrototype")) {
+        self.logger = logger
+    }
 
     private enum CancelID: Hashable {
         case history(UUID)
