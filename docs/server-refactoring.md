@@ -23,8 +23,8 @@
 - [x] Добавить краткое описание структуры в `docs/architecture.md`, указав, что все серверные runtime-компоненты живут под новым каталогом.
 
 ## Привести тесты и документацию к новой структуре
-- [ ] Переписать существующие тесты для `WorkflowRealtimeServerFeature` и `RealtimeServerConnectorCoordinator`, поместив их в `ValdisTests/RealtimeServerFeatureTests.swift`, проверяя новые действия и статусы фичи (см. `docs/tests.md`).
-- [ ] Добавить юнит-тесты для новых зависимостей (`RealtimeServerClient` и пр.), имитируя сценарии запуска/остановки/ошибок.
+- [x] Переписать существующие тесты для `WorkflowRealtimeServerFeature` и `RealtimeServerConnectorCoordinator`, поместив их в `ValdisTests/RealtimeServerFeatureTests.swift`, проверяя новые действия и статусы фичи (см. `docs/tests.md`).
+- [x] Добавить юнит-тесты для новых зависимостей (`RealtimeServerClient` и пр.), имитируя сценарии запуска/остановки/ошибок.
 - [x] Обновить ссылки и описания в `docs/architecture.md` и при необходимости в `docs/codestyle.md`, заменив упоминания workflow/коннектора на новую фичу.
 
 ## Ретро
