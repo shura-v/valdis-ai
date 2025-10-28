@@ -320,14 +320,13 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.pendingSnapshot = nil
             state.isExecuting = true
 
-            guard let transition = store.state.activeTransition else {
+            guard let transition = state.activeTransition else {
                 XCTFail("Expected active transition to be created")
                 return
             }
 
             XCTAssertEqual(transition.mode, .enabled(port: port))
             capturedTransition = transition
-            state.activeTransition = transition
         }
 
         let activeTransition = try XCTUnwrap(capturedTransition)
@@ -478,14 +477,13 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.pendingSnapshot = nil
             state.isExecuting = true
 
-            guard let transition = store.state.activeTransition else {
+            guard let transition = state.activeTransition else {
                 XCTFail("Expected active transition to be created")
                 return
             }
 
             XCTAssertEqual(transition.mode, .enabled(port: port))
             capturedTransition = transition
-            state.activeTransition = transition
         }
 
         let activeTransition = try XCTUnwrap(capturedTransition)
