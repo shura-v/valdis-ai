@@ -461,7 +461,8 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let provider = TestHistoryProvider(hydrateResult: [.cursorAdvanced(confirmedCursor)])
-        let historyClient = TestHistorySyncStateClient(clock: TestClock())
+        let clock = TestClock()
+        let historyClient = TestHistorySyncStateClient(clock: clock)
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
             makeReducer()
@@ -487,6 +488,9 @@ final class ChatShellPrototypeTests: XCTestCase {
             state.historyEvents = [.cursorAdvanced(confirmedCursor)]
             state.historyCursor = confirmedCursor
         }
+
+        await Task.yield()
+        await clock.advance(by: .seconds(1))
 
         let lowerCursor = HistorySyncCursor(
             lastUpdatedAt: Date(timeIntervalSince1970: 4_100_000_000),
