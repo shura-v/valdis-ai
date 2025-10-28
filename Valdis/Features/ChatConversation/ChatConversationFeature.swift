@@ -230,29 +230,10 @@ struct ChatConversationFeature {
                                 return
                             }
 
-                            do {
-                                try await withSession(
-                                    registry: sessionRegistry,
-                                    factory: llmCapabilityFactory,
-                                    policy: sessionPolicy,
-                                    descriptor: descriptor
-                                ) { session in
-                                    await session.enqueueConversationOperation(
-                                        .create(id: createdConversationID, title: nil)
-                                    )
-                                }
-                            } catch {
-                                await send(
-                                    ._conversationCreationFailed(
-                                        createdConversationID,
-                                        String(describing: error)
-                                    )
-                                )
-                                return
-                            }
-
+                            // Prepare startup operations only if the provider requires queued conversation operations
+                            let needsQueue = descriptor.conversationAuthority.requiresQueueing
                             let startup = SessionStartup(
-                                queueOperations: [.create(id: createdConversationID, title: nil)],
+                                queueOperations: needsQueue ? [.create(id: createdConversationID, title: nil)] : [],
                                 recovery: .init(conversationId: createdConversationID)
                             )
                             await send(

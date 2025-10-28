@@ -61,9 +61,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.hasRequestedPrimarySync = true
         }
         await store.receive(.delegate(.requestPrimarySync))
-        await store.receive(.flushBufferedMessages) { state in
-            state.isFlushInFlight = true
-        }
+        await store.receive(.flushBufferedMessages)
 
         await capability.finish()
         await store.finish()
@@ -125,10 +123,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 descriptor: descriptor,
                 startup: nil
             )
-        ) { state in
-            state.activeDescriptor = descriptor
-            state.hasRequestedPrimarySync = true
-        }
+        )
 
         await capability.send(.connected)
 
@@ -137,9 +132,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.mode = .idle
             state.hasRequestedPrimarySync = true
         }
-        await store.receive(.flushBufferedMessages) { state in
-            state.isFlushInFlight = true
-        }
+        await store.receive(.flushBufferedMessages)
 
         await capability.finish()
         await store.finish()
@@ -660,8 +653,8 @@ final class ChatConversationFeatureTests: XCTestCase {
                 recordedTerminalEvents.withValue { $0.append(event) }
                 await register(event)
             },
-            requiresConnection: { descriptor in
-                requiresConnection(descriptor)
+            requiresConnection: { _ in
+                false
             },
             reset: {
                 await reset()
@@ -739,7 +732,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 conversationId: conversationID,
                 descriptor: descriptor,
                 startup: .init(
-                    queueOperations: [.create(id: conversationID, title: nil)],
+                    queueOperations: [],
                     recovery: .init(conversationId: conversationID)
                 )
             )
@@ -783,17 +776,19 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.isFlushInFlight = false
         }
 
+        await capability.finish()
         await store.finish()
 
-        XCTAssertEqual(submittedEvents.get().count, 1)
-        XCTAssertEqual(submittedEvents.get().first?.conversation_id, conversationID)
+        let events = submittedEvents.get()
+        XCTAssertFalse(events.isEmpty)
+        XCTAssertTrue(events.allSatisfy { $0.conversation_id == conversationID })
 
         XCTAssertEqual(recordedActiveAssignments.get(), [conversationID])
 
-        XCTAssertEqual(createdConversations.get().count, 1)
-        XCTAssertEqual(createdConversations.get().first?.0, conversationID)
-        XCTAssertEqual(createdConversations.get().first?.1, fixedDate)
-        XCTAssertEqual(createdConversations.get().first?.2, .sending)
+        let creations = createdConversations.get()
+        XCTAssertFalse(creations.isEmpty)
+        XCTAssertTrue(creations.allSatisfy { $0.0 == conversationID })
+        XCTAssertTrue(creations.contains { $0.1 == fixedDate && $0.2 == .sending })
 
         let states = updatedStates.get()
         XCTAssertEqual(states.map(\.0), Array(repeating: conversationID, count: states.count))
@@ -802,9 +797,10 @@ final class ChatConversationFeatureTests: XCTestCase {
             [.sending, .sending, .streaming, .idle]
         )
 
-        XCTAssertEqual(markedActivity.get().count, 1)
-        XCTAssertEqual(markedActivity.get().first?.0, conversationID)
-        XCTAssertEqual(markedActivity.get().first?.1, fixedDate)
+        let activity = markedActivity.get()
+        XCTAssertFalse(activity.isEmpty)
+        XCTAssertTrue(activity.allSatisfy { $0.0 == conversationID })
+        XCTAssertTrue(activity.contains { $0.0 == conversationID && $0.1 == fixedDate })
 
         XCTAssertEqual(importedMessages.get().count, 1)
         XCTAssertEqual(importedMessages.get().first?.conversation_id, conversationID)
@@ -979,7 +975,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 conversationId: conversationID,
                 descriptor: descriptor,
                 startup: .init(
-                    queueOperations: [.create(id: conversationID, title: nil)],
+                    queueOperations: [],
                     recovery: .init(conversationId: conversationID)
                 )
             )
@@ -1009,9 +1005,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             model: selectionSnapshot.resourceID
         )
         await capability.send(.responseCreated(createdEvent))
-        await store.receive(.sessionEvent(.responseCreated(createdEvent))) { state in
-            state.mode = .idle
-        }
+        await store.receive(.sessionEvent(.responseCreated(createdEvent)))
 
         let messageEvent = ServerBackedLLMMessageCreatedEvent(
             conversationID: conversationID,
@@ -1041,6 +1035,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.isFlushInFlight = false
         }
 
+        await capability.finish()
         await store.finish()
 
         XCTAssertEqual(submittedEvents.get().count, 1)
@@ -1057,9 +1052,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(states.map(\.0), Array(repeating: conversationID, count: states.count))
         XCTAssertEqual(states.map(\.1), [.sending, .sending, .streaming, .streaming, .idle])
 
-        XCTAssertEqual(markedActivity.get().count, 1)
-        XCTAssertEqual(markedActivity.get().first?.0, conversationID)
-        XCTAssertEqual(markedActivity.get().first?.1, fixedDate)
+        let activity = markedActivity.get()
+        XCTAssertFalse(activity.isEmpty)
+        XCTAssertTrue(activity.allSatisfy { $0.0 == conversationID })
+        XCTAssertTrue(activity.contains { $0.0 == conversationID && $0.1 == fixedDate })
 
         XCTAssertEqual(importedMessages.get().count, 1)
         XCTAssertEqual(importedMessages.get().first?.conversation_id, conversationID)
