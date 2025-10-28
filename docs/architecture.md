@@ -326,35 +326,81 @@ provide the plumbing.
 ## LLM inference (high-level)
 
 The LLM stack keeps features in charge of orchestration while sessions execute
-the work and `WorkflowStorageClient` remains the single writer. Transport
-details never leak into reducers, preserving a consistent API whether inference
-runs locally (`local`), over `rest`, or via the `webSocket` transport.
+the work and `WorkflowStorageClient` remains the single writer. The pipeline now
+threads the **temp-first confirmation** flow into every send: reducers stage work
+locally, wait for a snapshot barrier, and only then authorise network
+`response.create` calls. Transport details never leak into reducers, preserving a
+consistent API whether inference runs locally (`local`), over `rest`, or via the
+`webSocket` transport.
 
 ### Ownership
 
 - **Reducers** – orchestrate flows as effects (start/cancel/retry), maintain UI
-  state, and assign `CancelID`s.
+  state, assign `CancelID`s, and hold a queue of deferred `response.create`
+  commands until the current snapshot confirms temps.
 - **`LlmSession`** – executes commands according to `connectionType` and emits
   domain events (`connected`, `message.created`, `response.created`,
   `response.completed` / `failed` / `cancelled`).
-- **`WorkflowStorageClient`** – stays the single writer that persists history
-  and reconciles optimistic records.
+- **`WorkflowStorageClient`** – stays the single writer that persists history,
+  reconciles optimistic records, and performs transactional promotion of
+  temps to durable entities.
 
-### Optimistic persistence
+### Snapshot-first pipeline
 
-- Use `TempConversation` and `TempMessage` in a local, non-iCloud SwiftData
-  configuration that never syncs to iCloud (exclude it from backups if
-  necessary).
-- Generate client-side identifiers for every temp record.
-  `TempConversation.id == Conversation.id` and `TempMessage.id == Message.id` so
-  promotion keeps the identifier stable.
-- Create `TempConversation` as soon as a new conversation starts and
-  `TempMessage(.user)` when the user sends input. Kick off
-  `TempMessage(.assistant)` when inference begins.
-- Reconcile against engine/server events, promote to durable `Conversation` or
-  `Message` records with the same ID, and delete the temp objects in the same
-  transaction.
-- Survives app restarts and enables deterministic retry after engine failures.
+1. **Buffer & stage** – `ChatConversationFeature` captures user input, creates a
+   `TempConversation` if needed, writes paired `TempMessage` records (user and
+   assistant shells with `isAcknowledged = false`), marks the conversation as
+   `sending`, and clears the UI buffer.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L156-L268】
+2. **Establish the barrier** – reducers ensure a snapshot sync is running for the
+   active conversation. While the sync is pending, all durable writes and
+   outbound `response.create` events are deferred to the send queue, but the UI
+   renders temps immediately so the conversation appears responsive.
+3. **Kick off coordination** – `flushEffect` resolves the active provider,
+   transitions the conversation to `streaming`, and hands the
+   `ProviderResponseCreateEvent` to the deferred queue so it can be released
+   once the barrier drops.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L592】
+4. **Reserve the session** – `ChatWorkflowCoordinator` cancels any prior
+   response, reserves an `LlmSession` via `SessionRegistry`, and prepares an
+   `LlmInferenceRequest` with the staged IDs. As documented in the
+   temp-first confirmation flow, the coordinator only forwards the request when
+   snapshot confirmation signals that temps are durable (see
+   [`docs/inference.md`](./inference.md#temp-first-confirmation-flow)).
+   【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L115-L276】
+5. **Confirm via snapshot** – the snapshot sync promotes every temp that the
+   server already acknowledged (`isAcknowledged = true`) and advances the
+   checkpoint. Once the snapshot completes, reducers drain the deferred queue,
+   dispatching `response.create` events sequentially.
+6. **Stream & reconcile** – `LlmSession` emits `message.created` and
+   `response.*` events. Reducers update conversation state (`streaming`, `idle`,
+   `error`), promote matching temps within a single storage transaction, delete
+   the temporary shells, and record terminal events so the workflow can release
+   the active response handle.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L432-L616】
+
+### Deferred send queue
+
+Reducers never interleave durable writes with unconfirmed sends. They maintain a
+per-conversation queue of pending `response.create` commands and only drain it
+after snapshot confirmation (see [`docs/inference.md`](./inference.md#temp-first-confirmation-flow)).
+This ensures retry cycles cannot outrun storage promotion and that idempotent
+server APIs remain the sole source of truth for message acknowledgement.
+
+```mermaid
+flowchart TD
+    A[Reducer receives user input] --> B[Write TempConversation/TempMessage]
+    B --> C[Ensure snapshot sync running]
+    C --> D[Enqueue response.create request]
+    D -->|Snapshot confirmed| E[Promote temps → Message]
+    E --> F[Drain queue via ChatWorkflowCoordinator]
+    F --> G[LlmSession streams events]
+    G --> H[Reducers reconcile + update UI]
+```
+
+While the barrier is active, reducers continue to accept new user input—the
+queue simply grows, and each entry carries the identifiers needed to resume
+after reconnects or app restarts. When conversation authority is server-backed,
+the queue also coordinates with `ConversationOperationQueue` so lifecycle
+commands (`createConversation`, `editConversation`, `deleteConversation`) obey
+the same snapshot discipline.【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L1-L161】
 
 ### Transport-agnostic event contract
 
@@ -393,12 +439,13 @@ step, sessions execute the work, and `WorkflowStorageClient` remains the single
 writer.
 
 1. Create `TempConversation` (when needed) and `TempMessage(.user)` with
-   client-generated IDs, then dispatch a command to `LlmSession`.
+   client-generated IDs, then enqueue the matching `response.create` command.
 2. If the provider advertises an `LlmConversationsFacet` with server authority,
-   fire `createConversation(id:title:)` alongside the local temp write. When the
-   user renames a conversation, dispatch `editConversation(id:title:)` to keep
-   the server copy aligned. Providers without the facet simply skip the command.
-3. Subscribe to `events()` with a `CancelID`.
+   enqueue lifecycle operations (`createConversation(id:title:)`,
+   `editConversation(id:title:)`) in the same queue so they execute after the
+   snapshot barrier. Providers without the facet simply skip the command.
+3. Subscribe to `events()` with a `CancelID` and monitor both session events and
+   snapshot completion signals.
 4. React to `message.created`, `response.created`, and
    `response.completed` / `failed` / `cancelled` to persist via
    `WorkflowStorageClient` and update UI-facing state in the reducer.
@@ -410,6 +457,15 @@ writer.
 `LlmSession` stays UI-agnostic—it only executes commands and reports progress.
 `SessionRegistry` manages lifecycle and sharing so features never touch
 transports directly.
+
+### Migration note
+
+The snapshot-gated send queue replaces the legacy “send immediately, reconcile
+later” workflow runtime. Reducers now own the backlog, temp promotion acts as
+the confirmation gate, and `response.create` no longer races ahead of storage
+promotion. Existing realtime runners stay on the same capability contracts, but
+the legacy provider pipeline is considered retired—new work should follow the
+queue-first order captured above and in [`docs/inference.md`](./inference.md).
 
 ### Scope
 
