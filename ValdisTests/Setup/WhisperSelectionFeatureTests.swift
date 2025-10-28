@@ -92,6 +92,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         await store.receive(
             .response(
                 .selectionEvaluated(
+                    instanceId,
                     .init(
                         installedSize: 0,
                         isValid: false
@@ -102,9 +103,9 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(store.state.installedSize, 0)
         XCTAssertFalse(store.state.isSelectionValid)
 
-        await store.receive(.response(.progress(.init(isActive: true))))
+        await store.receive(.response(.progress(instanceId, .init(isActive: true))))
 
-        await store.receive(.response(.supportLoaded(.init(value: support)))) { state in
+        await store.receive(.response(.supportLoaded(instanceId, .init(value: support)))) { state in
             state.modelSupport = support
             state.isLoadingSupport = false
             state.errorMessage = nil
@@ -116,11 +117,12 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         await store.receive(.validateSelection)
 
-        await store.receive(.response(.progress(.init(isActive: false))))
+        await store.receive(.response(.progress(instanceId, .init(isActive: false))))
 
         await store.receive(
             .response(
                 .selectionEvaluated(
+                    instanceId,
                     .init(
                         installedSize: expectedSize,
                         isValid: true
