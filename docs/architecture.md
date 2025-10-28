@@ -569,12 +569,14 @@ parameter changes tear down the old `CancelID` before starting the new one.
 
 ## Realtime server lifecycle
 
-`RealtimeServerConnectorCoordinator` now depends on `RealtimeServerWorkflowClient`
-instead of the removed runtime. It sends start/stop/reconfigure intents straight to
-`RealtimeServerWorkflowRunner` and reacts to streamed status events to keep the UI
-in sync. The coordinator retains the retry behaviour and cancellation guards from
-its previous implementation while shedding the extra hop through the runtime actor.
-【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L1-L240】
+`RealtimeServerFeature` fully replaces the deleted
+`RealtimeServerConnectorCoordinator`. The reducer observes
+`AppSettingsFeature` snapshots, derives the desired connection mode, and drives the
+workflow directly through `RealtimeServerWorkflowClient` while mirroring status
+updates to `RealtimeServerConnectionClient`. This keeps cancellation discipline,
+retry wiring, and progress reporting inside the feature instead of a helper
+object, and the dedicated tests assert transition outcomes for both success and
+failure flows. 【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L400】【F:ValdisTests/RealtimeServerFeatureTests.swift†L1-L420】
 
 ## Capability setup and selection
 
