@@ -105,7 +105,9 @@ actor LlmSession {
             return nil
         }
 
-        return try await queue.flush(using: facet)
+        let result = try await queue.flush(using: facet)
+        await queue.recomputeActiveQueues(using: facet)
+        return result
     }
 
     func events() -> AsyncStream<LlmSessionEvent> {

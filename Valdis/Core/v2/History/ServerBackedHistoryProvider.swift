@@ -11,6 +11,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     }
 
     private let workflowStorage: WorkflowStorageClient
+    private let loadHydrateEvents: @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent]
     private let makeSessionEvents: @Sendable () -> AsyncStream<ServerBackedSessionEvent>
 
     private var subscribers: [UUID: Subscriber] = [:]
@@ -21,9 +22,11 @@ actor ServerBackedHistoryProvider: HistoryProvider {
 
     init(
         workflowStorage: WorkflowStorageClient,
+        hydrate: @escaping @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent] = { _ in [] },
         sessionEvents: @escaping @Sendable () -> AsyncStream<ServerBackedSessionEvent>
     ) {
         self.workflowStorage = workflowStorage
+        loadHydrateEvents = hydrate
         makeSessionEvents = sessionEvents
     }
 
@@ -32,10 +35,41 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     }
 
     func hydrate(since cursor: HistorySyncCursor) async throws -> [HistorySyncEvent] {
-        _ = cursor
         try Task.checkCancellation()
         currentCursor = cursor
-        return []
+
+        let serverEvents = try await loadHydrateEvents(cursor)
+        try Task.checkCancellation()
+
+        guard serverEvents.isEmpty == false else { return [] }
+
+        var historyEvents: [HistorySyncEvent] = []
+
+        var messageEvents: [ServerBackedLLMMessageCreatedEvent] = []
+        var remainingEvents: [ServerBackedEvent] = []
+
+        for event in serverEvents {
+            if case let .llm(.messageCreated(message)) = event {
+                messageEvents.append(message)
+            } else {
+                remainingEvents.append(event)
+            }
+        }
+
+        if messageEvents.isEmpty == false {
+            let sortedMessages = messageEvents.sorted(by: Self.compareMessages)
+            for message in sortedMessages {
+                let mapped = await handleMessageCreated(message)
+                historyEvents.append(contentsOf: mapped)
+            }
+        }
+
+        for event in remainingEvents {
+            let mapped = await map(serverEvent: event)
+            historyEvents.append(contentsOf: mapped)
+        }
+
+        return historyEvents
     }
 
     func events() async -> AsyncStream<HistorySyncEvent> {
@@ -59,6 +93,16 @@ actor ServerBackedHistoryProvider: HistoryProvider {
 }
 
 extension ServerBackedHistoryProvider {
+    private static func compareMessages(
+        _ lhs: ServerBackedLLMMessageCreatedEvent,
+        _ rhs: ServerBackedLLMMessageCreatedEvent
+    ) -> Bool {
+        if lhs.updatedAt == rhs.updatedAt {
+            return lhs.messageID.uuidString.lowercased() < rhs.messageID.uuidString.lowercased()
+        }
+        return lhs.updatedAt < rhs.updatedAt
+    }
+
     fileprivate func startEventsIfNeeded() {
         guard outcome == nil, eventTask == nil else { return }
         eventTask = Task<Void, Never> { [weak self, makeSessionEvents] in
