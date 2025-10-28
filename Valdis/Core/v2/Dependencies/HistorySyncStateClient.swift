@@ -16,6 +16,10 @@ actor HistorySyncStateClient: HistorySyncStateClientType {
         timeZone: TimeZone(secondsFromGMT: 0)!,
         includingFractionalSeconds: true
     )
+    private static let legacyTimestampFormat = Date.ISO8601FormatStyle(
+        timeZone: TimeZone(secondsFromGMT: 0)!,
+        includingFractionalSeconds: false
+    )
     private static let minimumCursorDate = Date(timeIntervalSince1970: 0)
 
     struct Configuration: Sendable {
@@ -339,9 +343,13 @@ actor HistorySyncStateClient: HistorySyncStateClientType {
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             let timestamp = try container.decode(String.self, forKey: .lastSyncTimestamp)
-            let messageIdentifier = try container.decode(String.self, forKey: .lastMessageID)
+            let messageIdentifier = try container.decodeIfPresent(String.self, forKey: .lastMessageID)
 
-            guard let parsedDate = try? Date(timestamp, strategy: HistorySyncStateClient.timestampFormat) else {
+            if let parsedDate = try? Date(timestamp, strategy: HistorySyncStateClient.timestampFormat) {
+                self.lastSyncTimestamp = parsedDate
+            } else if let parsedDate = try? Date(timestamp, strategy: HistorySyncStateClient.legacyTimestampFormat) {
+                self.lastSyncTimestamp = parsedDate
+            } else {
                 throw DecodingError.dataCorruptedError(
                     forKey: .lastSyncTimestamp,
                     in: container,
@@ -349,20 +357,22 @@ actor HistorySyncStateClient: HistorySyncStateClientType {
                 )
             }
 
-            let normalizedIdentifier = messageIdentifier.uppercased()
-            if normalizedIdentifier == HistorySyncStateClient.uuidNullString {
-                self.lastMessageID = nil
-            } else if let uuid = UUID(uuidString: normalizedIdentifier) {
-                self.lastMessageID = uuid
+            if let messageIdentifier {
+                let normalizedIdentifier = messageIdentifier.uppercased()
+                if normalizedIdentifier == HistorySyncStateClient.uuidNullString {
+                    self.lastMessageID = nil
+                } else if let uuid = UUID(uuidString: normalizedIdentifier) {
+                    self.lastMessageID = uuid
+                } else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .lastMessageID,
+                        in: container,
+                        debugDescription: "Invalid UUID string"
+                    )
+                }
             } else {
-                throw DecodingError.dataCorruptedError(
-                    forKey: .lastMessageID,
-                    in: container,
-                    debugDescription: "Invalid UUID string"
-                )
+                self.lastMessageID = nil
             }
-
-            self.lastSyncTimestamp = parsedDate
         }
 
         func encode(to encoder: Encoder) throws {
