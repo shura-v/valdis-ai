@@ -314,7 +314,16 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.lastHandledTaskNonce = nil
         }
 
-        await store.send(.onAppear)
+        await store.send(.onAppear) { state in
+            state.subscriberCount = 1
+            state.pendingSnapshot = nil
+            state.isExecuting = true
+            if let activeTransition = store.state.activeTransition {
+                state.activeTransition = activeTransition
+            } else {
+                XCTFail("Expected active transition to be created")
+            }
+        }
 
         let activeTransition = try XCTUnwrap(store.state.activeTransition)
         await store.receive(
@@ -458,7 +467,16 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.lastHandledTaskNonce = nil
         }
 
-        await store.send(.onAppear)
+        await store.send(.onAppear) { state in
+            state.subscriberCount = 1
+            state.pendingSnapshot = nil
+            state.isExecuting = true
+            if let activeTransition = store.state.activeTransition {
+                state.activeTransition = activeTransition
+            } else {
+                XCTFail("Expected active transition to be created")
+            }
+        }
 
         let activeTransition = try XCTUnwrap(store.state.activeTransition)
         let expectedFailure = RealtimeServerFeature.TransitionFailure(
