@@ -80,13 +80,15 @@ struct OllamaSetupFeature {
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
 
+            let cancelConfigure: Effect<Action> = .cancel(id: CancelID.configure)
+
             guard
                 let instanceId = payload.instanceId,
                 let providerKind = payload.providerKind,
                 state.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             else {
                 state.isValid = false
-                return .none
+                return cancelConfigure
             }
 
             state.isChecking = true
@@ -95,7 +97,7 @@ struct OllamaSetupFeature {
 
             let normalizedBaseURL = state.baseURL.normalizedURL()
 
-            return .run { send in
+            let probeEffect: Effect<Action> = .run { send in
                 await send(.response(.progress(.init(isActive: true))))
                 do {
                     var descriptor = ProviderDescriptor(
@@ -135,6 +137,8 @@ struct OllamaSetupFeature {
                 }
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)
+
+            return .merge(cancelConfigure, probeEffect)
 
         case let .setBaseURL(rawValue):
             if state.baseURL != rawValue {
