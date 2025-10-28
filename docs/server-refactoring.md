@@ -1,10 +1,10 @@
 # Server Runtime Refactoring Plan
 
 ## Сформировать RealtimeServerFeature вместо RealtimeServerConnector
-- [ ] Создать `Valdis/Features/RealtimeServer/RealtimeServerFeature.swift`, перенеся из `Valdis/Features/Realtime/RealtimeServerConnector.swift` всю логику управления состоянием и побочными эффектами в `@Reducer` с `@ObservableState`.
-- [ ] Заменить `RealtimeServerConnectorCoordinator` на зависимость через `Dependency(\.realtimeServerWorkflow)` и интегрировать state bindings к `AppSettingsFeature` через действия/селекторы, а не через прямой `Store`.
-- [ ] Обновить `Valdis/ValdisApp.swift` и `Valdis/Core/Composition/AppEnvironmentCoordinator.swift`, чтобы скопить новую фичу, убрав `RealtimeServerConnector` из SwiftUI-иерархии.
-- [ ] Удалить оставшийся SwiftUI-обёрточный код в `Valdis/Features/Realtime/RealtimeServerConnector.swift` после миграции.
+- [x] Создать `Valdis/Features/RealtimeServer/RealtimeServerFeature.swift`, перенеся из `Valdis/Features/Realtime/RealtimeServerConnector.swift` всю логику управления состоянием и побочными эффектами в `@Reducer` с `@ObservableState`.
+- [x] Заменить `RealtimeServerConnectorCoordinator` на зависимость через `Dependency(\.realtimeServerWorkflow)` и интегрировать state bindings к `AppSettingsFeature` через действия/селекторы, а не через прямой `Store`.
+- [x] Обновить `Valdis/ValdisApp.swift` и `Valdis/Core/Composition/AppEnvironmentCoordinator.swift`, чтобы скопить новую фичу, убрав `RealtimeServerConnector` из SwiftUI-иерархии.
+- [x] Удалить оставшийся SwiftUI-обёрточный код в `Valdis/Features/Realtime/RealtimeServerConnector.swift` после миграции.
 
 ## Переписать RealtimeServerWorkflowRunner и клиентский контракт
 - [ ] Обновить `Valdis/Core/Dependencies/RealtimeServerWorkflowClient.swift`, чтобы метод `run` возвращал новые события (например, `RealtimeServerEvent`), устранив `RealtimeServerWorkflowEvent`.
@@ -21,5 +21,5 @@
 ## Привести тесты и документацию к новой структуре
 - [ ] Переписать существующие тесты для `WorkflowRealtimeServerFeature` и `RealtimeServerConnectorCoordinator`, поместив их в `ValdisTests/RealtimeServerFeatureTests.swift`, проверяя новые действия и статусы фичи (см. `docs/tests.md`).
 - [ ] Добавить юнит-тесты для новых зависимостей (`RealtimeServerClient` и пр.), имитируя сценарии запуска/остановки/ошибок.
-- [ ] Обновить ссылки и описания в `docs/architecture.md` и при необходимости в `docs/codestyle.md`, заменив упоминания workflow/коннектора на новую фичу.
+- [x] Обновить ссылки и описания в `docs/architecture.md` и при необходимости в `docs/codestyle.md`, заменив упоминания workflow/коннектора на новую фичу.
 

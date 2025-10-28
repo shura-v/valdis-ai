@@ -130,7 +130,7 @@ We are standardizing on [The Composable Architecture (TCA)](https://github.com/p
 - **Prepare view payloads on the main actor.** If you need to create initial state snapshots for `.task(id:)`, collect them on the main actor before sending them into the store.
 - **Adopt modern SwiftUI change handlers.** Use the two-argument `.onChange(of:_:)` closure to access the new value directly instead of re-reading state.
 - **Avoid unnecessary main-actor hops for read-only state.** You can safely read observable object properties such as IDs on the current actor when no mutation occurs.
-- **Bridge settings through the store.** Views should observe `StoreOf<AppSettingsFeature>` directly, deriving bindings from state and sending actions for every mutation. Persisted values flow through the feature’s `DefaultsClient` dependency, keeping `UserDefaults` IO out of SwiftUI and preventing property-wrapper feedback loops. 【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L220】【F:Valdis/Features/Realtime/RealtimeServerConnector.swift†L1-L120】【F:Valdis/Core/Dependencies/DefaultsClient.swift†L1-L116】
+- **Bridge settings through the store.** Views should observe `StoreOf<AppSettingsFeature>` directly, deriving bindings from state and sending actions for every mutation. Persisted values flow through the feature’s `DefaultsClient` dependency, keeping `UserDefaults` IO out of SwiftUI and preventing property-wrapper feedback loops. 【F:Valdis/Features/Setup/Steps/Server/ServerSetupView.swift†L19-L220】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L200】【F:Valdis/Core/Dependencies/DefaultsClient.swift†L1-L116】
 
 Document any additional migration findings here so we can prevent regressions in future TCA work.
 
