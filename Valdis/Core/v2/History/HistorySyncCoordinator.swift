@@ -73,11 +73,15 @@ actor HistorySyncCoordinator {
                     weakContinuation.yield(event)
                 }
             } catch {
-                let error = HistorySyncError(
+                let errorDescription = String(describing: error)
+                let snapshotError = HistorySyncError(
                     message: "Snapshot load failed",
-                    details: ["error": String(describing: error)]
+                    details: ["error": errorDescription]
                 )
-                weakContinuation.yield(.failure(error))
+                weakContinuation.yield(.failure(snapshotError))
+
+                await handleSnapshotFailureAfterSnapshotError(errorDescription: errorDescription)
+                return
             }
 
             await finishSnapshotBarrier()
@@ -216,6 +220,27 @@ private extension HistorySyncCoordinator {
 
         let request = pendingDurableRequests.remove(at: index)
         request.continuation.resume(throwing: CancellationError())
+    }
+
+    private func handleSnapshotFailureAfterSnapshotError(errorDescription: String) async {
+        logger.error(
+            "History snapshot failed; cancelling pending work",
+            metadata: ["error": "\(errorDescription)"]
+        )
+
+        let liveTask = liveTask
+        self.liveTask = nil
+        liveTask?.cancel()
+
+        let continuation = activeContinuation
+        activeContinuation = nil
+        continuation?.finish()
+
+        await failPendingRequestsWithCancellation()
+
+        snapshotTask = nil
+        phase = .idle
+        hasReleasedBarrier = false
     }
 
     private func handleStreamTermination() async {
