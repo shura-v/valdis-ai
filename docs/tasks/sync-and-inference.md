@@ -40,6 +40,14 @@
    - `reset()` удаляет итоговый файл и очищает кэш в памяти, после чего следующая операция вернёт курсор по умолчанию (`1970-01-01T00:00:00.000Z`, `uuid_null`).
    - Хранилище живёт в `Application Support/sync`, не попадает в iCloud, инициализируется лениво и валидирует `version` при каждом чтении.
 
+### Реализация по задачам
+
+1. **Оркестровка барьера.** Расширить `HistorySyncCoordinator`, чтобы он поднимал барьер snapshot-а, запускал гидратацию и live-подписку параллельно и блокировал `ConversationOperationQueue`/`response.create` до завершения промоушена батча.
+2. **Транзакционный промоушен.** В `MessagesRepository.promote(tempBatch:)` (или эквивалентном слое хранения) собрать единый `perform {}` с `upsert Message` → `delete Temp` → продвижение курсора при строгом сравнении `(timestamp, messageID)`.
+3. **Live-события во время snapshot-а.** `HistorySyncCoordinator` через `ServerBackedHistoryProvider` маршрутизирует `HistorySyncEvent.message*` в `TempMessagesRepository`: пока `barrierState == .raised`, обрабатываем только `TempMessage.isAcknowledged` или добавляем запись в очередь «unresolved acks» без обращения к durable-слою. После снятия барьера координатор переигрывает очередь и запускает `MessagesRepository.promote(tempBatch:)` для подтверждённых батчей. Покрыть интеграционным тестом в `ValdisTests/HistorySyncCoordinatorLiveEventsTests.swift`.
+4. **`HistorySyncStateClient`.** Реализовать актор `HistorySyncStateClient` (`Valdis/Core/HistorySync/HistorySyncStateClient.swift`) с методами `load()`, `update(conversationID:cursor:)` и `reset()`, который сериализует состояние во временный файл и атомарно заменяет `Application Support/sync/state.json` через `FileManager.replaceItemAt`. При смене провайдера/версии вызывается `reset()`, а чтение игнорирует iCloud. Добавить файловые тесты в `ValdisTests/HistorySyncStateClientTests.swift`.
+5. **Идемпотентность повторного snapshot-а.** Дополнить `HistorySyncCoordinator`, чтобы он сравнивал входящий `SyncCursor` со значением из `HistorySyncStateClient` и пропускал запись, если курсор не продвигается вперёд. Повторные батчи не меняют checkpoint и логируются как no-op. Проверить в `ValdisTests/HistorySyncCoordinatorTests.swift`, что идентичные snapshot-циклы не откатывают состояние.
+
 ### Архитектура и контракты
 
 - **Потоки синка.** Snapshot, live-подписка и промоушен управляются `HistorySyncCoordinator`. Координатор держит флаги `snapshotState = pending | running | completed` и `barrierState = raised | released`, чтобы TCA-редьюсер читал статус без гонок.
