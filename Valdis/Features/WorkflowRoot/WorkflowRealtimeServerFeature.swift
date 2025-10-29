@@ -172,6 +172,18 @@ struct WorkflowRealtimeServerStopRequest: Equatable, Sendable {
     let instanceId: UUID
 }
 
+struct WorkflowProgressEvent: Equatable, Sendable {
+    var instanceId: UUID
+    var isActive: Bool
+}
+
+struct WorkflowErrorEvent: Equatable, Sendable {
+    var instanceId: UUID
+    var message: String
+}
+
+extension WorkflowErrorEvent: Error {}
+
 enum WorkflowRealtimeServerStatus: Equatable, Sendable {
     case configured(RealtimeServerConfiguration)
     case started(RealtimeServerEndpoint)
@@ -190,4 +202,13 @@ enum WorkflowRealtimeServerStatus: Equatable, Sendable {
             self = .failed(error)
         }
     }
+}
+
+enum WorkflowRealtimeServerDelegateEvent: Equatable, Sendable {
+    case statusChanged(WorkflowRealtimeServerStatusPayload)
+}
+
+struct WorkflowRealtimeServerStatusPayload: Equatable, Sendable {
+    var instanceId: UUID
+    var status: WorkflowRealtimeServerStatus
 }
