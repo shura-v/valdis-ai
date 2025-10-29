@@ -1,10 +1,29 @@
-# Workflow orchestration
+# Orchestration layer (former “workflow”)
 
 Valdis no longer funnels capability work through the monolithic `WorkflowRuntime`
 actor. Each reducer now collaborates with a focused dependency surface to perform
 provider IO, persist selections, and coordinate embedded services. The result is a
 pure-TCA architecture that keeps side effects explicit while preserving the
 single-writer guarantees described in the earlier runtime design.
+
+> **Terminology refresh.** The legacy word “workflow” stuck around while the
+> migration was in flight. To better match the current architecture, we are
+> evaluating three candidate replacements:
+>
+> - **Orchestration layer** – highlights that the clients and sessions now act as
+>   a conductor across transports and storage, without implying a single
+>   long-lived runtime.
+> - **Session pipeline** – emphasises the hot path where requests acquire an
+>   `LlmSession`, stream events, and promote history, mapping closely to how the
+>   capability stack behaves today.
+> - **Capability mesh** – focuses on the dependency clients (`llm`, `stt`, `tts`,
+>   storage) that interlock to serve reducers. This reflects the fact that each
+>   capability can be swapped independently while preserving the shared
+>   persistence guarantees.
+>
+> Until we settle on one label, documentation may reference both “workflow” and
+> the candidate term side-by-side. Code symbol renames will follow once a final
+> choice lands.
 
 For code-level conventions referenced throughout this guide, see
 [`docs/codestyle.md`](./codestyle.md).
