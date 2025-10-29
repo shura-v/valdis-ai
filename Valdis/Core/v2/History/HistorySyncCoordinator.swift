@@ -138,17 +138,15 @@ actor HistorySyncCoordinator {
             let requestID = UUID()
             try await withTaskCancellationHandler(
                 operation: { @Sendable () async throws -> Void in
-                    try await withCheckedThrowingContinuation { continuation in
-                        let request = DurableRequest(
-                            id: requestID,
-                            operation: operation,
-                            continuation: continuation
-                        )
-                        pendingDurableRequests.append(request)
-                    }
+                    try await self.enqueueDurableRequest(
+                        id: requestID,
+                        operation: operation
+                    )
                 },
                 onCancel: { @Sendable in
-                    Task { await self.cancelDurableRequest(id: requestID) }
+                    Task<Void, Never> { @Sendable () async -> Void in
+                        await self.cancelDurableRequest(id: requestID)
+                    }
                 }
             )
         }
@@ -156,6 +154,20 @@ actor HistorySyncCoordinator {
 }
 
 private extension HistorySyncCoordinator {
+    private func enqueueDurableRequest(
+        id: UUID,
+        operation: @escaping @Sendable () async throws -> Void
+    ) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            let request = DurableRequest(
+                id: id,
+                operation: operation,
+                continuation: continuation
+            )
+            pendingDurableRequests.append(request)
+        }
+    }
+
     private func finishSnapshotBarrier() async {
         guard hasReleasedBarrier == false else { return }
         hasReleasedBarrier = true
