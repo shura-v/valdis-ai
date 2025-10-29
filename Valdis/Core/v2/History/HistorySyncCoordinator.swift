@@ -120,7 +120,10 @@ actor HistorySyncCoordinator {
                 )
                 weakContinuation.yield(.failure(snapshotError))
 
-                await handleSnapshotFailureAfterSnapshotError(errorDescription: errorDescription)
+                guard let self else {
+                    return
+                }
+                await self.handleSnapshotFailureAfterSnapshotError(errorDescription: errorDescription)
                 return
             }
 
