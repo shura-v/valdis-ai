@@ -241,13 +241,13 @@ private extension RealtimeServerFeature {
         var previous: SettingsSnapshot?
         let initialSnapshot = SettingsSnapshot(settings: store.state)
         previous = initialSnapshot
-        await send(.settingsChanged(initialSnapshot))
+        send(.settingsChanged(initialSnapshot))
 
         for await state in AsyncPublisher(store.publisher) {
             let snapshot = SettingsSnapshot(settings: state)
             if snapshot != previous {
                 previous = snapshot
-                await send(.settingsChanged(snapshot))
+                send(.settingsChanged(snapshot))
             }
         }
     }
