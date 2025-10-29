@@ -18,6 +18,8 @@ final class HistorySyncCoordinatorTests: XCTestCase {
         let coordinator = HistorySyncCoordinator(metrics: metrics)
 
         let snapshotContinuation = LockedValue<CheckedContinuation<[HistorySyncEvent], Error>?>(nil)
+        let liveStreamContinuation = LockedValue<AsyncStream<HistorySyncEvent>.Continuation?>(nil)
+
         let stream = await coordinator.start(
             loadSnapshot: {
                 try await withCheckedThrowingContinuation { continuation in
@@ -26,7 +28,7 @@ final class HistorySyncCoordinatorTests: XCTestCase {
             },
             subscribe: {
                 AsyncStream { continuation in
-                    continuation.finish()
+                    liveStreamContinuation.set(continuation)
                 }
             }
         )
@@ -44,6 +46,7 @@ final class HistorySyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(executed.get(), [])
 
         snapshotContinuation.get()?.resume(returning: [])
+        liveStreamContinuation.get()?.finish()
 
         let completion = await iterator.next()
         XCTAssertNil(completion)
