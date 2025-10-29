@@ -5,7 +5,6 @@ import XCTest
 final class ServerBackedHistoryProviderTests: XCTestCase {
     func testEventsFinishWhenProviderDeinitializes() async {
         var provider: ServerBackedHistoryProvider? = ServerBackedHistoryProvider(
-            storageClient: .testNoop,
             sessionEvents: {
                 AsyncStream { _ in }
             }
@@ -25,7 +24,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         let expected = HistorySyncError(message: errorEvent.message, details: errorEvent.details)
 
         let provider = ServerBackedHistoryProvider(
-            storageClient: .testNoop,
             sessionEvents: {
                 AsyncStream { continuation in
                     continuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
@@ -69,7 +67,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
 
         var provider: ServerBackedHistoryProvider? = ServerBackedHistoryProvider(
-            storageClient: .testNoop,
             sessionEvents: { sessionStream }
         )
 
@@ -107,7 +104,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         let counter = LockedCounter()
 
         let provider = ServerBackedHistoryProvider(
-            storageClient: .testNoop,
             sessionEvents: {
                 counter.inc()
                 return AsyncStream { continuation in
@@ -145,24 +141,11 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     }
 
     func testHydrateRequestsSortedSnapshotAndPromotes() async throws {
-        let recorder = PromotionRecorder()
         let hydrateRecorder = HydrateCursorRecorder()
         let (sessionStream, _) = AsyncStream.makeStream(
             of: ServerBackedSessionEvent.self,
             bufferingPolicy: .unbounded
         )
-
-        let storageClient = makeStorageDependency { temp, durable in
-            await recorder.record(temp: temp, durable: durable)
-            return MessagePromotionResult(
-                promotedMessageIDs: [durable.id],
-                cursor: MessagePromotionCursor(
-                    lastSyncTimestamp: durable.updatedAt,
-                    lastMessageID: durable.id
-                ),
-                didAdvanceCursor: true
-            )
-        }
 
         let firstUpdatedAt = Date(timeIntervalSince1970: 1_700_000_010)
         let secondUpdatedAt = Date(timeIntervalSince1970: 1_700_000_020)
@@ -193,7 +176,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
 
         let provider = ServerBackedHistoryProvider(
-            storageClient: storageClient,
             hydrate: { cursor in
                 await hydrateRecorder.record(cursor)
                 return [
@@ -213,11 +195,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         let recordedCursor = await hydrateRecorder.values()
         XCTAssertEqual(recordedCursor, [initialCursor])
-
-        let promotions = await recorder.values()
-        XCTAssertEqual(promotions.count, 2)
-        XCTAssertEqual(promotions[0].1.id, firstMessageID)
-        XCTAssertEqual(promotions[1].1.id, secondMessageID)
 
         let expectedFirstCursor = HistorySyncCursor(
             lastUpdatedAt: firstUpdatedAt,
@@ -283,28 +260,12 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     }
 
     func testMessageCreatedPromotesTempAndAdvancesCursor() async throws {
-        let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
             of: ServerBackedSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
-        let storageClient = makeStorageDependency { temp, durable in
-            await recorder.record(temp: temp, durable: durable)
-            return MessagePromotionResult(
-                promotedMessageIDs: [durable.id],
-                cursor: MessagePromotionCursor(
-                    lastSyncTimestamp: durable.updatedAt,
-                    lastMessageID: durable.id
-                ),
-                didAdvanceCursor: true
-            )
-        }
-
-        let provider = ServerBackedHistoryProvider(
-            storageClient: storageClient,
-            sessionEvents: { sessionStream }
-        )
+        let provider = ServerBackedHistoryProvider(sessionEvents: { sessionStream })
 
         let hydrateEvents = try await provider.hydrate(since: HistorySyncCursor())
         XCTAssertTrue(hydrateEvents.isEmpty)
@@ -336,9 +297,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             received.append(event)
         }
 
-        let promotions = await recorder.values()
-        XCTAssertEqual(promotions.count, 1)
-
         let expectedTemp = TempMessageSnapshot(
             id: messageID,
             conversationId: conversationID,
@@ -360,9 +318,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             updatedAt: updatedAt
         )
 
-        XCTAssertEqual(promotions.first?.0, expectedTemp)
-        XCTAssertEqual(promotions.first?.1, expectedDurable)
-
         let expectedCursor = HistorySyncCursor(lastUpdatedAt: updatedAt, lastMessageID: messageID)
         XCTAssertEqual(
             received,
@@ -374,28 +329,12 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     }
 
     func testDuplicateMessageCreatedIsDropped() async throws {
-        let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
             of: ServerBackedSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
-        let storageClient = makeStorageDependency { temp, durable in
-            await recorder.record(temp: temp, durable: durable)
-            return MessagePromotionResult(
-                promotedMessageIDs: [durable.id],
-                cursor: MessagePromotionCursor(
-                    lastSyncTimestamp: durable.updatedAt,
-                    lastMessageID: durable.id
-                ),
-                didAdvanceCursor: true
-            )
-        }
-
-        let provider = ServerBackedHistoryProvider(
-            storageClient: storageClient,
-            sessionEvents: { sessionStream }
-        )
+        let provider = ServerBackedHistoryProvider(sessionEvents: { sessionStream })
 
         _ = try await provider.hydrate(since: HistorySyncCursor())
 
@@ -431,34 +370,16 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             remainder.append(event)
         }
 
-        let promotions = await recorder.values()
-        XCTAssertEqual(promotions.count, 1)
         XCTAssertTrue(remainder.isEmpty)
     }
 
     func testLexicographicOrderingAdvancesCursor() async throws {
-        let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
             of: ServerBackedSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
-        let storageClient = makeStorageDependency { temp, durable in
-            await recorder.record(temp: temp, durable: durable)
-            return MessagePromotionResult(
-                promotedMessageIDs: [durable.id],
-                cursor: MessagePromotionCursor(
-                    lastSyncTimestamp: durable.updatedAt,
-                    lastMessageID: durable.id
-                ),
-                didAdvanceCursor: true
-            )
-        }
-
-        let provider = ServerBackedHistoryProvider(
-            storageClient: storageClient,
-            sessionEvents: { sessionStream }
-        )
+        let provider = ServerBackedHistoryProvider(sessionEvents: { sessionStream })
 
         _ = try await provider.hydrate(since: HistorySyncCursor())
 
@@ -521,9 +442,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             remainder.append(event)
         }
 
-        let promotions = await recorder.values()
-        XCTAssertEqual(promotions.count, 2)
-
         let expectedTempA = TempMessageSnapshot(
             id: idA,
             conversationId: conversationID,
@@ -564,11 +482,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             updatedAt: baseDate
         )
 
-        XCTAssertEqual(promotions[0].0, expectedTempA)
-        XCTAssertEqual(promotions[0].1, expectedDurableA)
-        XCTAssertEqual(promotions[1].0, expectedTempB)
-        XCTAssertEqual(promotions[1].1, expectedDurableB)
-
         XCTAssertEqual(
             [firstMutation, firstCursor, secondMutation, secondCursor].compactMap { $0 },
             [
@@ -582,28 +495,12 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     }
 
     func testMessageCreatedWithLowerIdentifierThanCursorIsDropped() async throws {
-        let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
             of: ServerBackedSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
-        let storageClient = makeStorageDependency { temp, durable in
-            await recorder.record(temp: temp, durable: durable)
-            return MessagePromotionResult(
-                promotedMessageIDs: [durable.id],
-                cursor: MessagePromotionCursor(
-                    lastSyncTimestamp: durable.updatedAt,
-                    lastMessageID: durable.id
-                ),
-                didAdvanceCursor: true
-            )
-        }
-
-        let provider = ServerBackedHistoryProvider(
-            storageClient: storageClient,
-            sessionEvents: { sessionStream }
-        )
+        let provider = ServerBackedHistoryProvider(sessionEvents: { sessionStream })
 
         _ = try await provider.hydrate(since: HistorySyncCursor())
 
@@ -651,9 +548,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             remainder.append(event)
         }
 
-        let promotions = await recorder.values()
-        XCTAssertEqual(promotions.count, 1)
-
         let expectedTemp = TempMessageSnapshot(
             id: higherIdentifier,
             conversationId: conversationID,
@@ -675,9 +569,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             updatedAt: baseDate
         )
 
-        XCTAssertEqual(promotions.first?.0, expectedTemp)
-        XCTAssertEqual(promotions.first?.1, expectedDurable)
-
         XCTAssertEqual(
             [firstMutation, firstCursor].compactMap { $0 },
             [
@@ -690,28 +581,12 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     }
 
     func testDeleteMessageSoftDeletesAndAdvancesCursor() async throws {
-        let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
             of: ServerBackedSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
-        let storageClient = makeStorageDependency { temp, durable in
-            await recorder.record(temp: temp, durable: durable)
-            return MessagePromotionResult(
-                promotedMessageIDs: [durable.id],
-                cursor: MessagePromotionCursor(
-                    lastSyncTimestamp: durable.updatedAt,
-                    lastMessageID: durable.id
-                ),
-                didAdvanceCursor: true
-            )
-        }
-
-        let provider = ServerBackedHistoryProvider(
-            storageClient: storageClient,
-            sessionEvents: { sessionStream }
-        )
+        let provider = ServerBackedHistoryProvider(sessionEvents: { sessionStream })
 
         _ = try await provider.hydrate(since: HistorySyncCursor())
 
@@ -741,22 +616,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             received.append(event)
         }
 
-        let promotions = await recorder.values()
-        XCTAssertEqual(promotions.count, 1)
-
-        let durable = MessageSnapshot(
-            id: messageID,
-            conversationId: conversationID,
-            seq: 1,
-            isDeleted: true,
-            role: .assistant,
-            text: "",
-            createdAt: updatedAt,
-            updatedAt: updatedAt
-        )
-
-        XCTAssertEqual(promotions.first?.1, durable)
-
         let cursor = HistorySyncCursor(lastUpdatedAt: updatedAt, lastMessageID: messageID)
         XCTAssertEqual(
             received,
@@ -767,72 +626,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
     }
 
-    func testPromotionFailureEmitsFailure() async {
-        enum StubError: Error { case failed }
-
-        let (sessionStream, continuation) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
-            bufferingPolicy: .unbounded
-        )
-
-        let storageClient = makeStorageDependency { _, _ in
-            throw StubError.failed
-        }
-
-        let provider = ServerBackedHistoryProvider(
-            storageClient: storageClient,
-            sessionEvents: { sessionStream }
-        )
-
-        _ = try? await provider.hydrate(since: HistorySyncCursor())
-
-        let stream = await provider.events()
-        var iterator = stream.makeAsyncIterator()
-
-        let now = Date()
-        let conversationID = UUID()
-        let messageID = UUID()
-
-        let message = ServerBackedLLMMessageCreatedEvent(
-            conversationID: conversationID,
-            messageID: messageID,
-            seq: 1,
-            role: .assistant,
-            text: "failure",
-            createdAt: now,
-            updatedAt: now,
-            isDeleted: false
-        )
-
-        continuation.yield(.message(.llm(.messageCreated(message))))
-        continuation.finish()
-
-        let first = await iterator.next()
-        let second = await iterator.next()
-
-        guard let firstEvent = first else {
-            XCTFail("Expected failure event")
-            return
-        }
-
-        guard case .failure = firstEvent else {
-            XCTFail("Expected failure event")
-            return
-        }
-
-        XCTAssertNil(second)
-    }
-}
-
-private actor PromotionRecorder {
-    private var recorded: [(TempMessageSnapshot, MessageSnapshot)] = []
-
-    func record(temp: TempMessageSnapshot, durable: MessageSnapshot) {
-        recorded.append((temp, durable))
-    }
-
-    func values() -> [(TempMessageSnapshot, MessageSnapshot)] {
-        recorded
     }
 }
 
@@ -846,32 +639,4 @@ private actor HydrateCursorRecorder {
     func values() -> [HistorySyncCursor] {
         recorded
     }
-}
-
-private func makeStorageDependency(
-    promote: @escaping @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> MessagePromotionResult
-) -> StorageClient {
-    StorageClient(
-        selections: .init(apply: { _ in }),
-        providerInstances: .init(
-            list: { _ in [] },
-            edit: { _ in nil },
-            snapshot: { _ in nil },
-            kind: { _ in nil }
-        ),
-        installables: .init(
-            edit: { _ in },
-            delete: { _ in false },
-            localURL: { _, _, _ in nil }
-        ),
-        conversations: .unimplemented,
-        tempHistory: .init(
-            createConversation: { _ in },
-            createMessage: { _ in },
-            promoteConversation: { _, _ in },
-            promoteMessage: promote,
-            deleteConversation: { _ in },
-            deleteMessage: { _ in }
-        )
-    )
 }

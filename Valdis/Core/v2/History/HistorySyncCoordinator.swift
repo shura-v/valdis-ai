@@ -1,6 +1,25 @@
 import Foundation
 import Logging
 
+protocol TempMessagesRepository: Sendable {
+    func acknowledge(temp: TempMessageSnapshot) async throws -> Bool
+}
+
+protocol MessagesRepository: Sendable {
+    func promote(tempBatch: TempPromotionBatch) async throws
+}
+
+struct TempPromotionRecord: Equatable, Sendable {
+    var temp: TempMessageSnapshot
+    var durable: MessageSnapshot
+}
+
+struct TempPromotionBatch: Equatable, Sendable {
+    var id: UUID
+    var snapshotCompletedAt: Date
+    var records: [TempPromotionRecord]
+}
+
 actor HistorySyncCoordinator {
     enum Phase: Equatable, Sendable {
         case idle
@@ -28,8 +47,16 @@ actor HistorySyncCoordinator {
         var continuation: CheckedContinuation<Void, Error>
     }
 
+    private struct PendingPromotion: Sendable {
+        var temp: TempMessageSnapshot
+        var durable: MessageSnapshot
+    }
+
     private let logger: Logger
     private let metrics: Metrics
+    private let tempMessagesRepository: TempMessagesRepository
+    private let messagesRepository: MessagesRepository
+    private let now: @Sendable () -> Date
 
     private var phase: Phase = .idle
     private var hasReleasedBarrier = false
@@ -38,13 +65,25 @@ actor HistorySyncCoordinator {
     private var snapshotTask: Task<Void, Never>?
     private var liveTask: Task<Void, Never>?
     private var activeContinuation: AsyncStream<HistorySyncEvent>.Continuation?
+    private var pendingPromotion: [PendingPromotion] = []
+    private var pendingAcknowledgement: [PendingPromotion] = []
+    private var pendingAcknowledgementIdentifiers: Set<UUID> = []
+    private var pendingPromotionIdentifiers: Set<UUID> = []
+    private var lastSnapshotCompletionDate: Date
 
     init(
         logger: Logger = Logger(label: "HistorySyncCoordinator"),
-        metrics: Metrics = Metrics()
+        metrics: Metrics = Metrics(),
+        tempMessagesRepository: TempMessagesRepository = TempMessagesRepositoryNoop(),
+        messagesRepository: MessagesRepository = MessagesRepositoryNoop(),
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.logger = logger
         self.metrics = metrics
+        self.tempMessagesRepository = tempMessagesRepository
+        self.messagesRepository = messagesRepository
+        self.now = now
+        lastSnapshotCompletionDate = now()
     }
 
     func start(
@@ -66,10 +105,11 @@ actor HistorySyncCoordinator {
         )
         activeContinuation = continuation
 
-        snapshotTask = Task { [weakContinuation = continuation] in
+        snapshotTask = Task { [weak self, weakContinuation = continuation] in
             do {
                 let events = try await loadSnapshot()
                 for event in events {
+                    await self?.handleSnapshotEvent(event)
                     weakContinuation.yield(event)
                 }
             } catch {
@@ -87,10 +127,11 @@ actor HistorySyncCoordinator {
             await finishSnapshotBarrier()
         }
 
-        liveTask = Task { [weakContinuation = continuation] in
+        liveTask = Task { [weak self, weakContinuation = continuation] in
             let liveStream = await subscribe()
             var iterator = liveStream.makeAsyncIterator()
             while let event = await iterator.next() {
+                await self?.handleLiveStreamEvent(event)
                 weakContinuation.yield(event)
             }
             weakContinuation.finish()
@@ -110,6 +151,10 @@ actor HistorySyncCoordinator {
         await failPendingRequestsWithCancellation()
         phase = .idle
         hasReleasedBarrier = false
+        pendingPromotion.removeAll(keepingCapacity: true)
+        pendingAcknowledgement.removeAll(keepingCapacity: true)
+        pendingAcknowledgementIdentifiers.removeAll(keepingCapacity: true)
+        pendingPromotionIdentifiers.removeAll(keepingCapacity: true)
     }
 
     func currentPhase() -> Phase {
@@ -182,6 +227,8 @@ private extension HistorySyncCoordinator {
 
         await drainPendingRequests()
         phase = .live
+        lastSnapshotCompletionDate = now()
+        await processPendingPromotionsAfterBarrier()
 
         let waiters = barrierWaiters
         barrierWaiters.removeAll(keepingCapacity: true)
@@ -220,6 +267,126 @@ private extension HistorySyncCoordinator {
 
         let request = pendingDurableRequests.remove(at: index)
         request.continuation.resume(throwing: CancellationError())
+    }
+
+    private func handleSnapshotEvent(_ event: HistorySyncEvent) async {
+        guard case let .mutation(mutation) = event else { return }
+        if case let .promoteMessage(temp, durable) = mutation {
+            let promotion = PendingPromotion(temp: temp, durable: durable)
+            if await acknowledge(promotion) {
+                enqueuePromotion(promotion)
+            } else {
+                enqueueAcknowledgement(promotion)
+            }
+        }
+    }
+
+    private func handleLiveStreamEvent(_ event: HistorySyncEvent) async {
+        guard case let .mutation(mutation) = event else { return }
+        guard case let .promoteMessage(temp, durable) = mutation else { return }
+
+        let promotion = PendingPromotion(temp: temp, durable: durable)
+
+        if isBarrierRaised {
+            if await acknowledge(promotion) {
+                enqueuePromotion(promotion)
+            } else {
+                enqueueAcknowledgement(promotion)
+            }
+            return
+        }
+
+        if await acknowledge(promotion) {
+            enqueuePromotion(promotion)
+            await processPendingPromotionsAfterBarrier()
+        } else {
+            enqueueAcknowledgement(promotion)
+        }
+    }
+
+    private var isBarrierRaised: Bool {
+        switch phase {
+        case .idle, .live:
+            return false
+        case .snapshot, .promoting:
+            return true
+        }
+    }
+
+    private func acknowledge(_ promotion: PendingPromotion) async -> Bool {
+        do {
+            let didAcknowledge = try await tempMessagesRepository.acknowledge(temp: promotion.temp)
+            if didAcknowledge == false {
+                logger.debug(
+                    "ack_missing_temp",
+                    metadata: ["id": "\(promotion.temp.id.uuidString)"]
+                )
+            }
+            return didAcknowledge
+        } catch {
+            logger.error(
+                "Failed to acknowledge temp message",
+                metadata: [
+                    "id": "\(promotion.temp.id.uuidString)",
+                    "error": "\(String(describing: error))"
+                ]
+            )
+            return false
+        }
+    }
+
+    private func processPendingPromotionsAfterBarrier() async {
+        guard isBarrierRaised == false else { return }
+
+        if pendingAcknowledgement.isEmpty == false {
+            var unresolved: [PendingPromotion] = []
+            for candidate in pendingAcknowledgement {
+                if await acknowledge(candidate) {
+                    enqueuePromotion(candidate)
+                    pendingAcknowledgementIdentifiers.remove(candidate.temp.id)
+                } else {
+                    unresolved.append(candidate)
+                }
+            }
+            pendingAcknowledgement = unresolved
+            pendingAcknowledgementIdentifiers = Set(unresolved.map(\.temp.id))
+        }
+
+        await flushPendingPromotions()
+    }
+
+    private func flushPendingPromotions() async {
+        guard pendingPromotion.isEmpty == false else { return }
+
+        let batch = TempPromotionBatch(
+            id: UUID(),
+            snapshotCompletedAt: lastSnapshotCompletionDate,
+            records: pendingPromotion.map { TempPromotionRecord(temp: $0.temp, durable: $0.durable) }
+        )
+
+        do {
+            try await messagesRepository.promote(tempBatch: batch)
+            pendingPromotion.removeAll(keepingCapacity: true)
+            pendingPromotionIdentifiers.removeAll(keepingCapacity: true)
+        } catch {
+            logger.error(
+                "Failed to promote pending temp messages",
+                metadata: ["error": "\(String(describing: error))"]
+            )
+        }
+    }
+
+    private func enqueuePromotion(_ promotion: PendingPromotion) {
+        pendingAcknowledgementIdentifiers.remove(promotion.temp.id)
+        if pendingPromotionIdentifiers.insert(promotion.temp.id).inserted {
+            pendingPromotion.append(promotion)
+        }
+    }
+
+    private func enqueueAcknowledgement(_ promotion: PendingPromotion) {
+        if pendingAcknowledgementIdentifiers.insert(promotion.temp.id).inserted {
+            pendingAcknowledgement.append(promotion)
+        }
     }
 
     private func handleSnapshotFailureAfterSnapshotError(errorDescription: String) async {
@@ -308,4 +475,12 @@ private extension HistorySyncCoordinator {
 
 extension HistorySyncCoordinator.Metrics {
     static let noop = HistorySyncCoordinator.Metrics()
+}
+
+private struct TempMessagesRepositoryNoop: TempMessagesRepository {
+    func acknowledge(temp: TempMessageSnapshot) async throws -> Bool { false }
+}
+
+private struct MessagesRepositoryNoop: MessagesRepository {
+    func promote(tempBatch: TempPromotionBatch) async throws {}
 }

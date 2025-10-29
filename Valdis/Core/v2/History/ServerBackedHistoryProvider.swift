@@ -10,7 +10,6 @@ actor ServerBackedHistoryProvider: HistoryProvider {
         case failed(HistorySyncError)
     }
 
-    private let storageClient: StorageClient
     private let loadHydrateEvents: @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent]
     private let makeSessionEvents: @Sendable () -> AsyncStream<ServerBackedSessionEvent>
 
@@ -21,11 +20,9 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     fileprivate nonisolated let terminationBag = TerminationBag()
 
     init(
-        storageClient: StorageClient,
         hydrate: @escaping @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent] = { _ in [] },
         sessionEvents: @escaping @Sendable () -> AsyncStream<ServerBackedSessionEvent>
     ) {
-        self.storageClient = storageClient
         loadHydrateEvents = hydrate
         makeSessionEvents = sessionEvents
     }
@@ -288,39 +285,15 @@ extension ServerBackedHistoryProvider {
             updatedAt: message.updatedAt
         )
 
-        let promotionResult: MessagePromotionResult
-        do {
-            promotionResult = try await storageClient.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
-        } catch {
-            let failure = HistorySyncError(
-                message: "Failed to promote message",
-                details: ["id": message.messageID.uuidString, "error": String(describing: error)]
-            )
-            return [.failure(failure)]
-        }
-
-        let previousCursor = currentCursor
-        let candidateCursor = HistorySyncCursor(
-            lastUpdatedAt: promotionResult.cursor.lastSyncTimestamp,
-            lastMessageID: promotionResult.cursor.lastMessageID
-        )
-
-        let didAdvanceCursor = candidateCursor.isLexicographicallyAfter(previousCursor)
-        if didAdvanceCursor {
-            currentCursor = candidateCursor
-        }
+        currentCursor = eventCursor
 
         var events: [HistorySyncEvent] = []
-        if promotionResult.promotedMessageIDs.contains(durableSnapshot.id) {
-            if message.isDeleted {
-                events.append(.mutation(.deleteMessage(message.messageID)))
-            } else {
-                events.append(.mutation(.promoteMessage(temp: tempSnapshot, durable: durableSnapshot)))
-            }
+        if message.isDeleted {
+            events.append(.mutation(.deleteMessage(message.messageID)))
+        } else {
+            events.append(.mutation(.promoteMessage(temp: tempSnapshot, durable: durableSnapshot)))
         }
-        if didAdvanceCursor {
-            events.append(.cursorAdvanced(candidateCursor))
-        }
+        events.append(.cursorAdvanced(eventCursor))
         return events
     }
 }
