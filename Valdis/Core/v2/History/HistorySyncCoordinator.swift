@@ -153,12 +153,9 @@ actor HistorySyncCoordinator {
     func stop() async {
         await cancelActiveTasks()
         await failPendingRequestsWithCancellation()
+        resetPendingState()
         phase = .idle
         hasReleasedBarrier = false
-        pendingPromotion.removeAll(keepingCapacity: true)
-        pendingAcknowledgement.removeAll(keepingCapacity: true)
-        pendingAcknowledgementIdentifiers.removeAll(keepingCapacity: true)
-        pendingPromotionIdentifiers.removeAll(keepingCapacity: true)
     }
 
     func currentPhase() -> Phase {
@@ -410,6 +407,7 @@ private extension HistorySyncCoordinator {
         await failPendingRequestsWithCancellation()
 
         snapshotTask = nil
+        resetPendingState()
         phase = .idle
         hasReleasedBarrier = false
     }
@@ -427,6 +425,7 @@ private extension HistorySyncCoordinator {
             await finishActiveTasksPreservingSnapshot()
         }
 
+        resetPendingState()
         phase = .idle
         hasReleasedBarrier = false
     }
@@ -468,6 +467,13 @@ private extension HistorySyncCoordinator {
         for waiter in waiters {
             waiter.resume()
         }
+    }
+
+    private func resetPendingState() {
+        pendingPromotion.removeAll(keepingCapacity: true)
+        pendingAcknowledgement.removeAll(keepingCapacity: true)
+        pendingAcknowledgementIdentifiers.removeAll(keepingCapacity: true)
+        pendingPromotionIdentifiers.removeAll(keepingCapacity: true)
     }
 
     func makeCompletedStream() -> AsyncStream<HistorySyncEvent> {
