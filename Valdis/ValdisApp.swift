@@ -189,7 +189,9 @@ struct ValdisApp: App {
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
                 selection: selection,
-                workflowSessions: workflowSessionsClient
+                workflowSessions: workflowSessionsClient,
+                llmCapabilityFactory: llmCapabilityFactory,
+                sessionPolicy: sessionPolicy
             )
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerWorkflowRunner(
