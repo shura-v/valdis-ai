@@ -63,7 +63,7 @@ struct StorageTempHistoryClient: Sendable {
     var createConversation: @Sendable (TempConversationSnapshot) async throws -> Void
     var createMessage: @Sendable (TempMessageSnapshot) async throws -> Void
     var promoteConversation: @Sendable (TempConversationSnapshot, ConversationSnapshot) async throws -> Void
-    var promoteMessage: @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> Void
+    var promoteMessage: @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> MessagePromotionResult
     var deleteConversation: @Sendable (UUID) async throws -> Void
     var deleteMessage: @Sendable (UUID) async throws -> Void
 }
@@ -204,7 +204,7 @@ private extension StorageTempHistoryClient {
                 try await storage.conversations.promote(temp: temp, durable: durable)
             },
             promoteMessage: { temp, durable in
-                try await storage.messages.promote(temp: temp, durable: durable)
+                try await storage.messageStore.promote(temp: temp, durable: durable)
             },
             deleteConversation: { id in
                 try await storage.tempConversations.delete(id)
@@ -369,7 +369,14 @@ extension StorageTempHistoryClient {
             createConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.createConversation"),
             createMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.createMessage"),
             promoteConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.promoteConversation"),
-            promoteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.promoteMessage"),
+            promoteMessage: { _, _ in
+                XCTFail("StorageTempHistoryClient.promoteMessage is unimplemented")
+                return MessagePromotionResult(
+                    promotedMessageIDs: [],
+                    cursor: MessagePromotionCursor(),
+                    didAdvanceCursor: false
+                )
+            },
             deleteConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteConversation"),
             deleteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteMessage")
         )

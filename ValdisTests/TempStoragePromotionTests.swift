@@ -116,7 +116,8 @@ final class TempStoragePromotionTests: XCTestCase {
             createdAt: createdAt,
             updatedAt: createdAt
         )
-        try await client.tempHistory.promoteMessage(tempMessage, durableMessage)
+        let result = try await client.tempHistory.promoteMessage(tempMessage, durableMessage)
+        XCTAssertEqual(result.promotedMessageIDs, [messageId])
 
         let context = ModelContext(storage.modelContainer)
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageId })
@@ -152,7 +153,7 @@ final class TempStoragePromotionTests: XCTestCase {
         )
 
         await XCTAssertThrowsErrorAsync(
-            try await client.tempHistory.promoteMessage(temp, durable)
+        _ = try await client.tempHistory.promoteMessage(temp, durable)
         ) { error in
             guard case let TempPromotionError.identifierMismatch(expected, actual) = error else {
                 return XCTFail("Unexpected error: \(error)")
@@ -225,7 +226,7 @@ final class TempStoragePromotionTests: XCTestCase {
         )
 
         try await client.tempHistory.createMessage(tempSnapshot)
-        try await client.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
+        _ = try await client.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
 
         let context = ModelContext(storage.modelContainer)
         let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == messageId })

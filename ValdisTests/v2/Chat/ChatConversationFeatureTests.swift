@@ -293,7 +293,13 @@ final class ChatConversationFeatureTests: XCTestCase {
                 }
             },
             promoteConversation: { _, _ in },
-            promoteMessage: { _, _ in },
+            promoteMessage: { _, _ in
+                MessagePromotionResult(
+                    promotedMessageIDs: [],
+                    cursor: MessagePromotionCursor(),
+                    didAdvanceCursor: false
+                )
+            },
             deleteConversation: { _ in },
             deleteMessage: { _ in }
         )
@@ -518,6 +524,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                 promotions.withValue { storage in
                     storage.append((temp, durable))
                 }
+                return MessagePromotionResult(
+                    promotedMessageIDs: [durable.id],
+                    cursor: MessagePromotionCursor(
+                        lastSyncTimestamp: durable.updatedAt,
+                        lastMessageID: durable.id
+                    ),
+                    didAdvanceCursor: true
+                )
             },
             deleteConversation: { _ in },
             deleteMessage: { _ in }
@@ -743,6 +757,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                 promotedMessages.withValue { storage in
                     storage.append((temp, durable))
                 }
+                return MessagePromotionResult(
+                    promotedMessageIDs: [durable.id],
+                    cursor: MessagePromotionCursor(
+                        lastSyncTimestamp: durable.updatedAt,
+                        lastMessageID: durable.id
+                    ),
+                    didAdvanceCursor: true
+                )
             },
             deleteConversation: { _ in },
             deleteMessage: { _ in }
@@ -1000,6 +1022,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                 promotedMessages.withValue { storage in
                     storage.append((temp, durable))
                 }
+                return MessagePromotionResult(
+                    promotedMessageIDs: [durable.id],
+                    cursor: MessagePromotionCursor(
+                        lastSyncTimestamp: durable.updatedAt,
+                        lastMessageID: durable.id
+                    ),
+                    didAdvanceCursor: true
+                )
             },
             deleteConversation: { _ in },
             deleteMessage: { _ in }

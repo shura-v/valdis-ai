@@ -288,8 +288,9 @@ extension ServerBackedHistoryProvider {
             updatedAt: message.updatedAt
         )
 
+        let promotionResult: MessagePromotionResult
         do {
-            try await storageClient.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
+            promotionResult = try await storageClient.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
         } catch {
             let failure = HistorySyncError(
                 message: "Failed to promote message",
@@ -298,15 +299,28 @@ extension ServerBackedHistoryProvider {
             return [.failure(failure)]
         }
 
-        currentCursor = eventCursor
+        let previousCursor = currentCursor
+        let candidateCursor = HistorySyncCursor(
+            lastUpdatedAt: promotionResult.cursor.lastSyncTimestamp,
+            lastMessageID: promotionResult.cursor.lastMessageID
+        )
+
+        let didAdvanceCursor = candidateCursor.isLexicographicallyAfter(previousCursor)
+        if didAdvanceCursor {
+            currentCursor = candidateCursor
+        }
 
         var events: [HistorySyncEvent] = []
-        if message.isDeleted {
-            events.append(.mutation(.deleteMessage(message.messageID)))
-        } else {
-            events.append(.mutation(.promoteMessage(temp: tempSnapshot, durable: durableSnapshot)))
+        if promotionResult.promotedMessageIDs.contains(durableSnapshot.id) {
+            if message.isDeleted {
+                events.append(.mutation(.deleteMessage(message.messageID)))
+            } else {
+                events.append(.mutation(.promoteMessage(temp: tempSnapshot, durable: durableSnapshot)))
+            }
         }
-        events.append(.cursorAdvanced(eventCursor))
+        if didAdvanceCursor {
+            events.append(.cursorAdvanced(candidateCursor))
+        }
         return events
     }
 }

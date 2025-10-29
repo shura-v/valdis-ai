@@ -511,7 +511,7 @@ struct ChatConversationFeature {
                         try await tempHistory.createMessage(tempSnapshot)
                     } catch {}
                     do {
-                        try await tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
+                        _ = try await tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
                     } catch {}
                 },
                 .run { [conversations] _ in

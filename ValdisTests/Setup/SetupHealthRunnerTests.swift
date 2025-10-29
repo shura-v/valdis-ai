@@ -129,7 +129,13 @@ final class SetupHealthRunnerTests: XCTestCase {
                 createConversation: { _ in },
                 createMessage: { _ in },
                 promoteConversation: { _, _ in },
-                promoteMessage: { _, _ in },
+                promoteMessage: { _, _ in
+                    MessagePromotionResult(
+                        promotedMessageIDs: [],
+                        cursor: MessagePromotionCursor(),
+                        didAdvanceCursor: false
+                    )
+                },
                 deleteConversation: { _ in },
                 deleteMessage: { _ in }
             )
@@ -275,7 +281,13 @@ final class SetupHealthRunnerTests: XCTestCase {
                 createConversation: { _ in },
                 createMessage: { _ in },
                 promoteConversation: { _, _ in },
-                promoteMessage: { _, _ in },
+                promoteMessage: { _, _ in
+                    MessagePromotionResult(
+                        promotedMessageIDs: [],
+                        cursor: MessagePromotionCursor(),
+                        didAdvanceCursor: false
+                    )
+                },
                 deleteConversation: { _ in },
                 deleteMessage: { _ in }
             )
