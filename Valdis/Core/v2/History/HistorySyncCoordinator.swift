@@ -125,7 +125,10 @@ actor HistorySyncCoordinator {
         _ operation: @escaping @Sendable () async throws -> Void
     ) async throws {
         switch phase {
-        case .idle, .live where hasReleasedBarrier:
+        case .idle:
+            try await operation()
+
+        case .live where hasReleasedBarrier:
             try await operation()
 
         case .live:
@@ -134,10 +137,7 @@ actor HistorySyncCoordinator {
         case .snapshot, .promoting:
             let requestID = UUID()
             try await withTaskCancellationHandler(
-                handler: {
-                    Task { await self.cancelDurableRequest(id: requestID) }
-                },
-                operation: {
+                operation: { @Sendable () async throws -> Void in
                     try await withCheckedThrowingContinuation { continuation in
                         let request = DurableRequest(
                             id: requestID,
@@ -146,6 +146,9 @@ actor HistorySyncCoordinator {
                         )
                         pendingDurableRequests.append(request)
                     }
+                },
+                onCancel: { @Sendable in
+                    Task { await self.cancelDurableRequest(id: requestID) }
                 }
             )
         }
@@ -153,7 +156,7 @@ actor HistorySyncCoordinator {
 }
 
 private extension HistorySyncCoordinator {
-    func finishSnapshotBarrier() async {
+    private func finishSnapshotBarrier() async {
         guard hasReleasedBarrier == false else { return }
         hasReleasedBarrier = true
         phase = .promoting
@@ -171,7 +174,7 @@ private extension HistorySyncCoordinator {
         logger.info("History snapshot barrier released")
     }
 
-    func drainPendingRequests() async {
+    private func drainPendingRequests() async {
         while pendingDurableRequests.isEmpty == false {
             let requests = pendingDurableRequests
             pendingDurableRequests.removeAll(keepingCapacity: true)
@@ -182,7 +185,7 @@ private extension HistorySyncCoordinator {
         }
     }
 
-    func execute(_ request: DurableRequest) async {
+    private func execute(_ request: DurableRequest) async {
         do {
             try await request.operation()
             request.continuation.resume(returning: ())
@@ -191,7 +194,7 @@ private extension HistorySyncCoordinator {
         }
     }
 
-    func cancelDurableRequest(id: UUID) async {
+    private func cancelDurableRequest(id: UUID) async {
         guard let index = pendingDurableRequests.firstIndex(where: { $0.id == id }) else {
             return
         }
@@ -200,7 +203,7 @@ private extension HistorySyncCoordinator {
         request.continuation.resume(throwing: CancellationError())
     }
 
-    func cancelActiveTasks() async {
+    private func cancelActiveTasks() async {
         let snapshotTask = snapshotTask
         self.snapshotTask = nil
         snapshotTask?.cancel()
@@ -211,7 +214,7 @@ private extension HistorySyncCoordinator {
         activeContinuation = nil
     }
 
-    func failPendingRequestsWithCancellation() async {
+    private func failPendingRequestsWithCancellation() async {
         let requests = pendingDurableRequests
         pendingDurableRequests.removeAll(keepingCapacity: true)
         for request in requests {
