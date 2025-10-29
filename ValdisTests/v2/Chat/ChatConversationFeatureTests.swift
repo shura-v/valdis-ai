@@ -502,6 +502,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
+        let createdTemps = LockedValue<[TempMessageSnapshot]>([])
+        let promotions = LockedValue<[(TempMessageSnapshot, MessageSnapshot)]>([])
+
         var storageClient = StorageClient.unimplemented
         storageClient.tempHistory = StorageTempHistoryClient(
             createConversation: { _ in },
@@ -727,8 +730,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 state: state
             )
         }
-        let createdTemps = LockedValue<[TempMessageSnapshot]>([])
-        let promotedMessages = LockedValue<[(TempMessageSnapshot, MessageSnapshot)]>([])
         var storageClient = StorageClient.unimplemented
         storageClient.tempHistory = StorageTempHistoryClient(
             createConversation: { _ in },
