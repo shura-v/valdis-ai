@@ -253,7 +253,7 @@ private struct LogRecord {
     var metadata: [String: String]
 }
 
-private final class LogRecorder {
+private final class LogRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var records: [LogRecord] = []
 
