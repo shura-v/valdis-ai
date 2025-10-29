@@ -139,7 +139,7 @@ final class SetupHealthRunnerTests: XCTestCase {
             settingsStore: appSettingsStore,
             selection: selection,
             sessions: sessionsClient,
-            storageClient: storageClient
+            storage: storageClient
         )
 
         let stream = runner.run(request: .init(minStepDuration: .zero))
@@ -285,7 +285,7 @@ final class SetupHealthRunnerTests: XCTestCase {
             settingsStore: appSettingsStore,
             selection: selection,
             sessions: sessionsClient,
-            storageClient: storageClient
+            storage: storageClient
         )
 
         let stream = runner.run(request: .init(minStepDuration: .zero))

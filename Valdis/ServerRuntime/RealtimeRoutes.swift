@@ -752,7 +752,7 @@ private extension RealtimeRoutes {
                 policy: sessionPolicy
             )
 
-            let events = session.events()
+            let events = await session.events()
             let eventTask = Task<Void, Never> { [weak self] in
                 await self?.consumeSessionEvents(
                     events: events,
