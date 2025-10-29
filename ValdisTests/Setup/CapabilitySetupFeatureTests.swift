@@ -37,9 +37,9 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
 
         store.dependencies.uuid = IdGenerator { UUID() }
-        store.dependencies.workflowStorage = WorkflowStorageClient(
-            selections: WorkflowSelectionClient(apply: { _ in }),
-            providerInstances: WorkflowProviderInstancesClient(
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(apply: { _ in }),
+            providerInstances: StorageProviderInstancesClient(
                 list: { capability in
                     XCTAssertEqual(capability, .llm)
                     return snapshots
@@ -88,7 +88,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             endpointScope: .inApp
         )
 
-        let storage = WorkflowStorageSpy(providerSnapshots: [snapshot])
+        let storage = StorageDependencySpy(providerSnapshots: [snapshot])
 
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
@@ -103,7 +103,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
 
         store.dependencies.uuid = IdGenerator { UUID() }
-        store.dependencies.workflowStorage = storage.client()
+        store.dependencies.storageClient = storage.client()
 
         await store.send(.selectProvider(providerID)) { state in
             state.pendingProviderId = providerID
@@ -118,15 +118,15 @@ final class CapabilitySetupFeatureTests: XCTestCase {
     }
 }
 
-private final class WorkflowStorageSpy: @unchecked Sendable {
+private final class StorageDependencySpy: @unchecked Sendable {
     private actor State {
-        var writes: [WorkflowSelectionWrite] = []
+        var writes: [StorageSelectionWrite] = []
 
-        func record(_ write: WorkflowSelectionWrite) {
+        func record(_ write: StorageSelectionWrite) {
             writes.append(write)
         }
 
-        func snapshot() -> [WorkflowSelectionWrite] {
+        func snapshot() -> [StorageSelectionWrite] {
             writes
         }
     }
@@ -138,14 +138,14 @@ private final class WorkflowStorageSpy: @unchecked Sendable {
         self.snapshots = providerSnapshots
     }
 
-    func client() -> WorkflowStorageClient {
-        WorkflowStorageClient(
-            selections: WorkflowSelectionClient(
+    func client() -> StorageClient {
+        StorageClient(
+            selections: StorageSelectionClient(
                 apply: { write in
                     await self.state.record(write)
                 }
             ),
-            providerInstances: WorkflowProviderInstancesClient(
+            providerInstances: StorageProviderInstancesClient(
                 list: { _ in self.snapshots },
                 edit: { _ in nil },
                 snapshot: { _ in nil },
@@ -157,7 +157,7 @@ private final class WorkflowStorageSpy: @unchecked Sendable {
         )
     }
 
-    func selectionWrites() async -> [WorkflowSelectionWrite] {
+    func selectionWrites() async -> [StorageSelectionWrite] {
         await state.snapshot()
     }
 }

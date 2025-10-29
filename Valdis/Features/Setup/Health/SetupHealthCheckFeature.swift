@@ -57,7 +57,7 @@ struct SetupHealthCheckFeature {
     enum Action: Equatable {
         case start(restart: Bool)
         case cancel
-        case runnerEvent(SetupHealthWorkflowEvent)
+        case runnerEvent(SetupHealthEvent)
         case delegate(DelegateAction)
     }
 
@@ -65,7 +65,7 @@ struct SetupHealthCheckFeature {
         case finishedSuccessfully
     }
 
-    @Dependency(\.setupHealthWorkflowRunner) var runner
+    @Dependency(\.setupHealthRunner) var runner
 
     enum CancelID { case healthCheck }
 
@@ -77,7 +77,7 @@ struct SetupHealthCheckFeature {
                 state.visibleCount = 0
             }
             state.isRunning = true
-            let request = SetupHealthWorkflowRequest(minStepDuration: state.minStepDuration)
+            let request = SetupHealthRequest(minStepDuration: state.minStepDuration)
             return .run { send in
                 let events = await runner.run(request)
                 for await event in events {

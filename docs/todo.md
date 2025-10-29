@@ -9,7 +9,7 @@
 - **Phase 3a – Chat list effects + state parity**
   - [ ] Port conversation list load/reload/timeout flows into `ChatListFeature`, reusing `CancelID.listRequest` semantics from
         `docs/architecture.md` to cancel duplicate loads and disconnect-driven refreshes.
-  - [ ] Move rename/delete intents behind reducer actions and verify fire-and-forget behaviour via `ChatWorkflowClient` façade
+  - [ ] Move rename/delete intents behind reducer actions and verify fire-and-forget behaviour via `ChatClient` façade
         calls.
   - [ ] Land `ChatListFeatureTests` that cover duplicate load cancellation, timeout expiry, and realtime directory event
         handling with deterministic clients.
@@ -17,7 +17,7 @@
   - [ ] Move conversation selection, history replay, buffered message flushing, and workflow submission into
         `ChatConversationFeature`, mapping the existing cancel IDs to reducer effects as outlined in `docs/architecture.md`.
   - [ ] Replace direct storage mutations with `ConversationsClient` / `MessagesClient` calls and route workflow submission
-        through `ChatWorkflowClient.providerSessions()`.
+        through `ChatClient.providerSessions()`.
   - [ ] Extend `ChatConversationFeatureTests` to validate creation acknowledgement, history replay gating, buffered flush
         after history, disconnect recovery, and workflow retry semantics.
 - **Phase 3c – Shared façade reuse & integration harness**

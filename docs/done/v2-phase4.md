@@ -32,7 +32,7 @@
 
 ### Как всё стыкуется
 1. При `attach` редьюсер загружает сохранённый курсор, создаёт провайдер и сначала выполняет `hydrate`, чтобы восполнить историю, а затем подписывается на поток живых событий.【F:Valdis/Core/v2/ChatShell/ChatShellPrototype.swift†L101-L150】
-2. Каждый входящий батч сортируется по правилам `updatedAt/id`, промоушены временных записей выполняются транзакционно через `WorkflowStorageClient`, а курсор двигается только если новая пара лексикографически больше текущей.【F:Valdis/Core/v2/History/HistorySyncModels.swift†L29-L200】【F:Valdis/Core/v2/History/ServerBackedHistoryProvider.swift†L201-L270】
+2. Каждый входящий батч сортируется по правилам `updatedAt/id`, промоушены временных записей выполняются транзакционно через `StorageClient`, а курсор двигается только если новая пара лексикографически больше текущей.【F:Valdis/Core/v2/History/HistorySyncModels.swift†L29-L200】【F:Valdis/Core/v2/History/ServerBackedHistoryProvider.swift†L201-L270】
 3. После успешного продвижения курсора актор `HistorySyncStateClient` записывает новую отметку в JSON, а отмена по `CancelID.history` гарантированно закрывает стрим перед повторным подключением.【F:Valdis/Core/v2/ChatShell/ChatShellPrototype.swift†L267-L331】【F:Valdis/Core/v2/Dependencies/HistorySyncStateClient.swift†L94-L188】
 
 ### Чек-лист готовности

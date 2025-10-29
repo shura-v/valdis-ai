@@ -29,10 +29,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.conversations.updateState = { _, _ in }
         store.dependencies.messages.importMessages = { _ in }
         store.dependencies.messages.upsert = { _ in }
-        store.dependencies.chatWorkflow.submit = { _, _ in }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chat.submit = { _, _ in }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.chatSelection.llmSelection = { nil }
 
         await store.send(.setActiveConversation(conversationID)) { state in
@@ -103,10 +103,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.conversations.markActivity = { _, _ in }
         store.dependencies.messages.importMessages = { _ in }
         store.dependencies.messages.upsert = { _ in }
-        store.dependencies.chatWorkflow.submit = { _, _ in }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chat.submit = { _, _ in }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
 
         await store.send(.setActiveConversation(nextConversationID)) { state in
             state.activeConversationId = nextConversationID
@@ -289,14 +289,14 @@ final class ChatConversationFeatureTests: XCTestCase {
             }
         }
         store.dependencies.messages.importMessages = { _ in }
-        store.dependencies.chatWorkflow.submit = { event, _ in
+        store.dependencies.chat.submit = { event, _ in
             submittedEvents.withValue { storage in
                 storage.append(event)
             }
         }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.uuid = IdGenerator {
             generatedUUIDs.withValue { storage in
                 if storage.isEmpty {
@@ -437,10 +437,10 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.submit = { event, _ in
+        store.dependencies.chat.requiresConnection = { _ in false }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.submit = { event, _ in
             submittedConversationIDs.withValue { storage in
                 storage.append(event.conversation_id)
             }
@@ -504,10 +504,10 @@ final class ChatConversationFeatureTests: XCTestCase {
             }
         }
         store.dependencies.conversations.updateState = { _, _ in }
-        store.dependencies.chatWorkflow.submit = { _, _ in }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chat.submit = { _, _ in }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.chatSelection.llmProviderDescriptor = { nil }
         store.dependencies.chatSelection.llmSelection = { nil }
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
@@ -549,14 +549,14 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.chatWorkflow.registerTerminalEvent = { event in
+        store.dependencies.chat.registerTerminalEvent = { event in
             recordedEvents.withValue { storage in
                 storage.append(event)
             }
         }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.submit = { _, _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.submit = { _, _ in }
         store.dependencies.conversations.updateState = { _, _ in }
 
         let payload = ServerBackedLLMResponseCancelledEvent(
@@ -613,18 +613,18 @@ final class ChatConversationFeatureTests: XCTestCase {
         )
 
         let liveFactory = LlmCapabilityFactory { _ in capability }
-        let liveWorkflow = ChatWorkflowClient.live(
+        let liveClient = ChatClient.live(
             registry: registry,
             capabilityFactory: liveFactory,
             policy: policy,
             uuid: idGenerator
         )
 
-        let submit = liveWorkflow.submit
-        let cancel = liveWorkflow.cancelActive
-        let register = liveWorkflow.registerTerminalEvent
-        let requiresConnection = liveWorkflow.requiresConnection
-        let reset = liveWorkflow.reset
+        let submit = liveClient.submit
+        let cancel = liveClient.cancelActive
+        let register = liveClient.registerTerminalEvent
+        let requiresConnection = liveClient.requiresConnection
+        let reset = liveClient.reset
 
         let selectionSnapshot = RoleSelectionSnapshot(
             instanceId: providerID,
@@ -641,7 +641,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         store.dependencies.uuid = idGenerator
         store.dependencies.date = DateGenerator { fixedDate }
-        store.dependencies.chatWorkflow = ChatWorkflowClient(
+        store.dependencies.chat = ChatClient(
             submit: { event, descriptor in
                 submittedEvents.withValue { $0.append(event) }
                 try await submit(event, descriptor)
@@ -856,18 +856,18 @@ final class ChatConversationFeatureTests: XCTestCase {
             capability
         }
 
-        let liveWorkflow = ChatWorkflowClient.live(
+        let liveClient = ChatClient.live(
             registry: registry,
             capabilityFactory: capabilityFactory,
             policy: policy,
             uuid: idGenerator
         )
 
-        let submit = liveWorkflow.submit
-        let cancel = liveWorkflow.cancelActive
-        let register = liveWorkflow.registerTerminalEvent
-        let requiresConnection = liveWorkflow.requiresConnection
-        let reset = liveWorkflow.reset
+        let submit = liveClient.submit
+        let cancel = liveClient.cancelActive
+        let register = liveClient.registerTerminalEvent
+        let requiresConnection = liveClient.requiresConnection
+        let reset = liveClient.reset
 
         let selectionSnapshot = RoleSelectionSnapshot(
             instanceId: providerID,
@@ -884,7 +884,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         store.dependencies.uuid = idGenerator
         store.dependencies.date = DateGenerator { fixedDate }
-        store.dependencies.chatWorkflow = ChatWorkflowClient(
+        store.dependencies.chat = ChatClient(
             submit: { event, descriptor in
                 submittedEvents.withValue { $0.append(event) }
                 try await submit(event, descriptor)

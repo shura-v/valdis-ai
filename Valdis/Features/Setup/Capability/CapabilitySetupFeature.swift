@@ -60,7 +60,7 @@ struct CapabilitySetupFeature {
         case mode(ModeReducer.Action)
     }
 
-    @Dependency(\.workflowStorage) private var workflowStorage
+    @Dependency(\.storageClient) private var storageClient
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -84,7 +84,7 @@ struct CapabilitySetupFeature {
                 }
 
                 let capability = payload.capability
-                let storage = workflowStorage
+                let storage = storageClient
 
                 effects.append(
                     .run { [capability, storage] send in
@@ -129,7 +129,7 @@ struct CapabilitySetupFeature {
                 state.selectedProviderId = instanceId
 
                 let capability = state.capability
-                let storage = workflowStorage
+                let storage = storageClient
                 return .run { [capability, storage] _ in
                     await storage.selections.apply(
                         .init(

@@ -2,36 +2,36 @@ import ComposableArchitecture
 import Foundation
 import XCTestDynamicOverlay
 
-struct WorkflowSessionsClient: Sendable {
-    var resolveLLM: @Sendable (WorkflowLLMSessionRequest) async throws -> WorkflowLLMSession
-    var resolveTTS: @Sendable (WorkflowTTSSessionRequest) async throws -> WorkflowTTSSession
-    var resolveSTT: @Sendable (WorkflowSTTSessionRequest) async throws -> WorkflowSTTSession
+struct SessionsClient: Sendable {
+    var resolveLLM: @Sendable (LLMSessionRequest) async throws -> LLMSession
+    var resolveTTS: @Sendable (TTSSessionRequest) async throws -> TTSSession
+    var resolveSTT: @Sendable (STTSessionRequest) async throws -> STTSession
 }
 
-struct WorkflowLLMSessionRequest: Equatable, Sendable {
+struct LLMSessionRequest: Equatable, Sendable {
     var descriptor: ProviderDescriptor
     /// `nil` keeps persisted secrets, an empty string clears the secret, any other value overrides credentials inline.
     var secretOverride: String?
 }
 
-struct WorkflowTTSSessionRequest: Equatable, Sendable {
+struct TTSSessionRequest: Equatable, Sendable {
     var descriptor: ProviderDescriptor
 }
 
-struct WorkflowSTTSessionRequest: Equatable, Sendable {
+struct STTSessionRequest: Equatable, Sendable {
     var descriptor: ProviderDescriptor
 }
 
-struct WorkflowLLMSession: Sendable {
+struct LLMSession: Sendable {
     var listModels: @Sendable () async throws -> [String]
     var probeConnection: @Sendable () async throws -> Void
 }
 
-struct WorkflowTTSSession: Sendable {
+struct TTSSession: Sendable {
     var listVoices: @Sendable () async throws -> [TTSVoice]
 }
 
-struct WorkflowSTTSession: Sendable {
+struct STTSession: Sendable {
     var loadModelSupport: @Sendable () async throws -> STTModelSupport
     var download: @Sendable (
         _ modelId: String,
@@ -40,14 +40,14 @@ struct WorkflowSTTSession: Sendable {
     ) async throws -> URL
 }
 
-extension WorkflowSessionsClient {
+extension SessionsClient {
     static func live(
         llmFactory: LlmCapabilityFactory,
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
         policy: SessionPolicy
     ) -> Self {
-        let resolver = WorkflowSessionResolver(
+        let resolver = SessionResolver(
             llmFactory: llmFactory,
             sttFactory: sttFactory,
             ttsFactory: ttsFactory,
@@ -68,34 +68,34 @@ extension WorkflowSessionsClient {
     }
 }
 
-extension WorkflowSessionsClient {
+extension SessionsClient {
     static let unimplemented = Self(
         resolveLLM: { _ in
-            XCTFail("WorkflowSessionsClient.resolveLLM is unimplemented")
-            return WorkflowLLMSession(
-                listModels: { throw WorkflowSessionsUnimplementedError() },
-                probeConnection: { throw WorkflowSessionsUnimplementedError() }
+            XCTFail("SessionsClient.resolveLLM is unimplemented")
+            return LLMSession(
+                listModels: { throw SessionsUnimplementedError() },
+                probeConnection: { throw SessionsUnimplementedError() }
             )
         },
         resolveTTS: { _ in
-            XCTFail("WorkflowSessionsClient.resolveTTS is unimplemented")
-            return WorkflowTTSSession(
-                listVoices: { throw WorkflowSessionsUnimplementedError() }
+            XCTFail("SessionsClient.resolveTTS is unimplemented")
+            return TTSSession(
+                listVoices: { throw SessionsUnimplementedError() }
             )
         },
         resolveSTT: { _ in
-            XCTFail("WorkflowSessionsClient.resolveSTT is unimplemented")
-            return WorkflowSTTSession(
-                loadModelSupport: { throw WorkflowSessionsUnimplementedError() },
-                download: { _, _, _ in throw WorkflowSessionsUnimplementedError() }
+            XCTFail("SessionsClient.resolveSTT is unimplemented")
+            return STTSession(
+                loadModelSupport: { throw SessionsUnimplementedError() },
+                download: { _, _, _ in throw SessionsUnimplementedError() }
             )
         }
     )
 }
 
-private struct WorkflowSessionsUnimplementedError: Error, Sendable {}
+private struct SessionsUnimplementedError: Error, Sendable {}
 
-private actor WorkflowSessionResolver {
+private actor SessionResolver {
     private let llmFactory: LlmCapabilityFactory
     private let sttFactory: SttCapabilityFactory
     private let ttsFactory: TtsCapabilityFactory
@@ -113,13 +113,13 @@ private actor WorkflowSessionResolver {
         self.policy = policy
     }
 
-    func resolveLLM(_ request: WorkflowLLMSessionRequest) async throws -> WorkflowLLMSession {
+    func resolveLLM(_ request: LLMSessionRequest) async throws -> LLMSession {
         let descriptor = normalizedLLMDescriptor(
             request.descriptor,
             secretOverride: request.secretOverride
         )
 
-        return WorkflowLLMSession(
+        return LLMSession(
             listModels: { [self, descriptor] in
                 try await self.listModels(descriptor: descriptor)
             },
@@ -129,20 +129,20 @@ private actor WorkflowSessionResolver {
         )
     }
 
-    func resolveTTS(_ request: WorkflowTTSSessionRequest) async throws -> WorkflowTTSSession {
+    func resolveTTS(_ request: TTSSessionRequest) async throws -> TTSSession {
         let descriptor = request.descriptor
 
-        return WorkflowTTSSession(
+        return TTSSession(
             listVoices: { [self, descriptor] in
                 try await self.listVoices(descriptor: descriptor)
             }
         )
     }
 
-    func resolveSTT(_ request: WorkflowSTTSessionRequest) async throws -> WorkflowSTTSession {
+    func resolveSTT(_ request: STTSessionRequest) async throws -> STTSession {
         let descriptor = request.descriptor
 
-        return WorkflowSTTSession(
+        return STTSession(
             loadModelSupport: { [self, descriptor] in
                 try await self.loadModelSupport(descriptor: descriptor)
             },
@@ -158,7 +158,7 @@ private actor WorkflowSessionResolver {
     }
 }
 
-private extension WorkflowSessionResolver {
+private extension SessionResolver {
     func normalizedLLMDescriptor(
         _ descriptor: ProviderDescriptor,
         secretOverride: String?
@@ -459,13 +459,13 @@ private extension WorkflowSessionResolver {
     }
 }
 
-private enum WorkflowSessionsClientKey: DependencyKey {
-    static let liveValue = WorkflowSessionsClient.unimplemented
+private enum SessionsClientKey: DependencyKey {
+    static let liveValue = SessionsClient.unimplemented
 }
 
 extension DependencyValues {
-    var workflowSessions: WorkflowSessionsClient {
-        get { self[WorkflowSessionsClientKey.self] }
-        set { self[WorkflowSessionsClientKey.self] = newValue }
+    var sessions: SessionsClient {
+        get { self[SessionsClientKey.self] }
+        set { self[SessionsClientKey.self] = newValue }
     }
 }

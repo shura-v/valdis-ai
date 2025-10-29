@@ -24,7 +24,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteConversationPreservesIdentifier() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let conversationId = UUID()
         let createdAt = Date()
@@ -60,7 +60,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteConversationIdentifierMismatch() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let temp = TempConversationSnapshot(
             id: UUID(),
@@ -91,7 +91,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteMessagePreservesIdentifier() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let conversationId = UUID()
         let messageId = UUID()
@@ -130,7 +130,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteMessageIdentifierMismatch() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let temp = TempMessageSnapshot(
             id: UUID(),
@@ -164,7 +164,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteConversationDeletesTempAfterDurableWrite() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let conversationId = UUID()
         let createdAt = Date()
@@ -197,7 +197,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteMessageDeletesTempAfterDurableWrite() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let conversationId = UUID()
         let messageId = UUID()

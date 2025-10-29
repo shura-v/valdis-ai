@@ -23,7 +23,7 @@ actor CancellationRecorder {
     }
 }
 
-extension WorkflowStorageClient {
+extension StorageClient {
     static var testNoop: Self {
         Self(
             selections: .init(apply: { _ in }),

@@ -1,5 +1,5 @@
 //
-//  WorkflowStorageClients.swift
+//  StorageClients.swift
 //  Valdis
 //
 //  Created by ChatGPT on 2025-10-30.
@@ -9,40 +9,40 @@ import ComposableArchitecture
 import Foundation
 import XCTestDynamicOverlay
 
-struct WorkflowStorageClient: Sendable {
-    var selections: WorkflowSelectionClient
-    var providerInstances: WorkflowProviderInstancesClient
-    var installables: WorkflowInstallablesClient
-    var conversations: WorkflowConversationsClient
-    var tempHistory: WorkflowTempHistoryClient
+struct StorageClient: Sendable {
+    var selections: StorageSelectionClient
+    var providerInstances: StorageProviderInstancesClient
+    var installables: StorageInstallablesClient
+    var conversations: StorageConversationsClient
+    var tempHistory: StorageTempHistoryClient
 }
 
-struct WorkflowSelectionClient: Sendable {
-    var apply: @Sendable (WorkflowSelectionWrite) async -> Void
+struct StorageSelectionClient: Sendable {
+    var apply: @Sendable (StorageSelectionWrite) async -> Void
 }
 
-struct WorkflowSelectionWrite: Equatable, Sendable {
+struct StorageSelectionWrite: Equatable, Sendable {
     var capability: Capability
     var providerKind: ProviderKind
     var instanceId: UUID
     var resourceID: String?
-    var params: WorkflowSelectionParams
+    var params: StorageSelectionParams
     var clearParams: Bool
 }
 
-enum WorkflowSelectionParams: Equatable, Sendable {
+enum StorageSelectionParams: Equatable, Sendable {
     case none
     case ttsVoice(TTSParams?)
 }
 
-struct WorkflowProviderInstancesClient: Sendable {
+struct StorageProviderInstancesClient: Sendable {
     var list: @Sendable (_ capability: Capability) async -> [ProviderSnapshot]
-    var edit: @Sendable (WorkflowProviderInstanceEdit) async -> UUID?
+    var edit: @Sendable (StorageProviderInstanceEdit) async -> UUID?
     var snapshot: @Sendable (UUID) async -> ProviderInstanceSnapshot?
     var kind: @Sendable (UUID) async -> ProviderKind?
 }
 
-struct WorkflowProviderInstanceEdit: Equatable, Sendable {
+struct StorageProviderInstanceEdit: Equatable, Sendable {
     var id: UUID
     var baseURL: String?
     var storageKind: StorageKind?
@@ -53,13 +53,13 @@ struct WorkflowProviderInstanceEdit: Equatable, Sendable {
     var secretSynchronizable: Bool?
 }
 
-struct WorkflowInstallablesClient: Sendable {
-    var edit: @Sendable (WorkflowInstallableEdit) async -> Void
-    var delete: @Sendable (WorkflowInstallableDelete) async -> Bool
+struct StorageInstallablesClient: Sendable {
+    var edit: @Sendable (StorageInstallableEdit) async -> Void
+    var delete: @Sendable (StorageInstallableDelete) async -> Bool
     var localURL: @Sendable (_ capability: Capability, _ kind: ProviderKind, _ resourceID: String) async -> URL?
 }
 
-struct WorkflowTempHistoryClient: Sendable {
+struct StorageTempHistoryClient: Sendable {
     var createConversation: @Sendable (TempConversationSnapshot) async throws -> Void
     var createMessage: @Sendable (TempMessageSnapshot) async throws -> Void
     var promoteConversation: @Sendable (TempConversationSnapshot, ConversationSnapshot) async throws -> Void
@@ -68,7 +68,7 @@ struct WorkflowTempHistoryClient: Sendable {
     var deleteMessage: @Sendable (UUID) async throws -> Void
 }
 
-struct WorkflowConversationsClient: Sendable {
+struct StorageConversationsClient: Sendable {
     var importConversation: @Sendable (ConversationDTO) async throws -> Void
     var importConversations: @Sendable ([ConversationDTO]) async throws -> Void
     var create: @Sendable (String?, Date, ConversationState) async throws -> UUID
@@ -84,20 +84,20 @@ struct WorkflowConversationsClient: Sendable {
     var listOrderedByActivity: @Sendable () async throws -> [ConversationSnapshot]
 }
 
-struct WorkflowInstallableEdit: Equatable, Sendable {
+struct StorageInstallableEdit: Equatable, Sendable {
     var capability: Capability
     var kind: ProviderKind
     var resourceID: String
     var localPath: URL
 }
 
-struct WorkflowInstallableDelete: Equatable, Sendable {
+struct StorageInstallableDelete: Equatable, Sendable {
     var capability: Capability
     var kind: ProviderKind
     var resourceID: String
 }
 
-extension WorkflowStorageClient {
+extension StorageClient {
     static func live(storage: Storage) -> Self {
         Self(
             selections: .live(storage: storage),
@@ -109,7 +109,7 @@ extension WorkflowStorageClient {
     }
 }
 
-private extension WorkflowSelectionClient {
+private extension StorageSelectionClient {
     static func live(storage: Storage) -> Self {
         Self(
             apply: { write in
@@ -134,7 +134,7 @@ private extension WorkflowSelectionClient {
     }
 }
 
-private extension WorkflowProviderInstancesClient {
+private extension StorageProviderInstancesClient {
     static func live(storage: Storage) -> Self {
         Self(
             list: { capability in
@@ -162,7 +162,7 @@ private extension WorkflowProviderInstancesClient {
     }
 }
 
-private extension WorkflowInstallablesClient {
+private extension StorageInstallablesClient {
     static func live(storage: Storage) -> Self {
         Self(
             edit: { edit in
@@ -191,7 +191,7 @@ private extension WorkflowInstallablesClient {
     }
 }
 
-private extension WorkflowTempHistoryClient {
+private extension StorageTempHistoryClient {
     static func live(storage: Storage) -> Self {
         Self(
             createConversation: { snapshot in
@@ -216,7 +216,7 @@ private extension WorkflowTempHistoryClient {
     }
 }
 
-private extension WorkflowConversationsClient {
+private extension StorageConversationsClient {
     static func live(storage: Storage) -> Self {
         Self(
             importConversation: { dto in try await storage.conversations.importConversation(dto) },
@@ -304,7 +304,7 @@ private extension WorkflowConversationsClient {
     }
 }
 
-extension WorkflowStorageClient {
+extension StorageClient {
     static var unimplemented: Self {
         Self(
             selections: .unimplemented,
@@ -316,98 +316,98 @@ extension WorkflowStorageClient {
     }
 }
 
-extension WorkflowSelectionClient {
+extension StorageSelectionClient {
     static var unimplemented: Self {
         Self(
-            apply: { _ in XCTFail("WorkflowSelectionClient.apply is unimplemented") }
+            apply: { _ in XCTFail("StorageSelectionClient.apply is unimplemented") }
         )
     }
 }
 
-extension WorkflowProviderInstancesClient {
+extension StorageProviderInstancesClient {
     static var unimplemented: Self {
         Self(
             list: { _ in
-                XCTFail("WorkflowProviderInstancesClient.list is unimplemented")
+                XCTFail("StorageProviderInstancesClient.list is unimplemented")
                 return []
             },
             edit: { _ in
-                XCTFail("WorkflowProviderInstancesClient.edit is unimplemented")
+                XCTFail("StorageProviderInstancesClient.edit is unimplemented")
                 return nil
             },
             snapshot: { _ in
-                XCTFail("WorkflowProviderInstancesClient.snapshot is unimplemented")
+                XCTFail("StorageProviderInstancesClient.snapshot is unimplemented")
                 return nil
             },
             kind: { _ in
-                XCTFail("WorkflowProviderInstancesClient.kind is unimplemented")
+                XCTFail("StorageProviderInstancesClient.kind is unimplemented")
                 return nil
             }
         )
     }
 }
 
-extension WorkflowInstallablesClient {
+extension StorageInstallablesClient {
     static var unimplemented: Self {
         Self(
-            edit: { _ in XCTFail("WorkflowInstallablesClient.edit is unimplemented") },
+            edit: { _ in XCTFail("StorageInstallablesClient.edit is unimplemented") },
             delete: { _ in
-                XCTFail("WorkflowInstallablesClient.delete is unimplemented")
+                XCTFail("StorageInstallablesClient.delete is unimplemented")
                 return false
             },
             localURL: { _, _, _ in
-                XCTFail("WorkflowInstallablesClient.localURL is unimplemented")
+                XCTFail("StorageInstallablesClient.localURL is unimplemented")
                 return nil
             }
         )
     }
 }
 
-extension WorkflowTempHistoryClient {
+extension StorageTempHistoryClient {
     static var unimplemented: Self {
         Self(
-            createConversation: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.createConversation"),
-            createMessage: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.createMessage"),
-            promoteConversation: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.promoteConversation"),
-            promoteMessage: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.promoteMessage"),
-            deleteConversation: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.deleteConversation"),
-            deleteMessage: XCTestDynamicOverlay.unimplemented("WorkflowTempHistoryClient.deleteMessage")
+            createConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.createConversation"),
+            createMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.createMessage"),
+            promoteConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.promoteConversation"),
+            promoteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.promoteMessage"),
+            deleteConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteConversation"),
+            deleteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteMessage")
         )
     }
 }
 
-extension WorkflowConversationsClient {
+extension StorageConversationsClient {
     static var unimplemented: Self {
         Self(
-            importConversation: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.importConversation"),
-            importConversations: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.importConversations"),
+            importConversation: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.importConversation"),
+            importConversations: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.importConversations"),
             create: { _, _, _ in
-                XCTFail("WorkflowConversationsClient.create is unimplemented")
+                XCTFail("StorageConversationsClient.create is unimplemented")
                 return UUID()
             },
-            createWithId: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.createWithId"),
-            upsert: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.upsert"),
+            createWithId: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.createWithId"),
+            upsert: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.upsert"),
             rename: { _, _ in
-                XCTFail("WorkflowConversationsClient.rename is unimplemented")
+                XCTFail("StorageConversationsClient.rename is unimplemented")
                 return nil
             },
             delete: { _ in
-                XCTFail("WorkflowConversationsClient.delete is unimplemented")
+                XCTFail("StorageConversationsClient.delete is unimplemented")
                 return nil
             },
-            markActivity: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.markActivity"),
-            updateState: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.updateState"),
-            setDeletionState: XCTestDynamicOverlay.unimplemented("WorkflowConversationsClient.setDeletionState"),
+            markActivity: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.markActivity"),
+            updateState: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.updateState"),
+            setDeletionState: XCTestDynamicOverlay.unimplemented("StorageConversationsClient.setDeletionState"),
             deletionState: { _ in
-                XCTFail("WorkflowConversationsClient.deletionState is unimplemented")
+                XCTFail("StorageConversationsClient.deletionState is unimplemented")
                 return nil
             },
             snapshot: { _ in
-                XCTFail("WorkflowConversationsClient.snapshot is unimplemented")
+                XCTFail("StorageConversationsClient.snapshot is unimplemented")
                 return nil
             },
             listOrderedByActivity: {
-                XCTFail("WorkflowConversationsClient.listOrderedByActivity is unimplemented")
+                XCTFail("StorageConversationsClient.listOrderedByActivity is unimplemented")
                 return []
             }
         )
@@ -416,26 +416,26 @@ extension WorkflowConversationsClient {
 
 // MARK: - Global namespace for factories (avoids scattered static inits)
 enum AppClients {
-    enum WorkflowStorage {
+    enum StorageDependency {
         /// Live factory re-exposed via a stable global namespace
-        static func live(_ storage: Storage) -> WorkflowStorageClient {
-            WorkflowStorageClient.live(storage: storage)
+        static func live(_ storage: Storage) -> StorageClient {
+            StorageClient.live(storage: storage)
         }
         /// Unimplemented factory (computed, so no static-init order issues)
-        static var unimplemented: WorkflowStorageClient {
-            WorkflowStorageClient.unimplemented
+        static var unimplemented: StorageClient {
+            StorageClient.unimplemented
         }
     }
 }
 
-private enum WorkflowStorageClientKey: DependencyKey {
-    static var liveValue: WorkflowStorageClient { .unimplemented }
-    static var testValue: WorkflowStorageClient { .unimplemented }
+private enum StorageClientKey: DependencyKey {
+    static var liveValue: StorageClient { .unimplemented }
+    static var testValue: StorageClient { .unimplemented }
 }
 
 extension DependencyValues {
-    var workflowStorage: WorkflowStorageClient {
-        get { self[WorkflowStorageClientKey.self] }
-        set { self[WorkflowStorageClientKey.self] = newValue }
+    var storageClient: StorageClient {
+        get { self[StorageClientKey.self] }
+        set { self[StorageClientKey.self] = newValue }
     }
 }

@@ -20,9 +20,9 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             WhisperSelectionFeature()
         }
 
-        store.dependencies.workflowSessions = WorkflowSessionsClient(
+        store.dependencies.sessions = SessionsClient(
             resolveLLM: { _ in
-                WorkflowLLMSession(
+                LLMSession(
                     listModels: {
                         []
                     },
@@ -30,7 +30,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                 )
             },
             resolveTTS: { _ in
-                WorkflowTTSSession(
+                TTSSession(
                     listVoices: {
                         []
                     }
@@ -38,7 +38,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             },
             resolveSTT: { request in
                 XCTAssertEqual(request.descriptor.id, provider.id)
-                return WorkflowSTTSession(
+                return STTSession(
                     loadModelSupport: {
                         support
                     },
@@ -48,12 +48,12 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                 )
             }
         )
-        store.dependencies.workflowStorage = WorkflowStorageClient(
-            selections: WorkflowSelectionClient(apply: { write in
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(apply: { write in
                 await selectionRecorder.record(write)
             }),
             providerInstances: .unimplemented,
-            installables: WorkflowInstallablesClient(
+            installables: StorageInstallablesClient(
                 edit: { _ in },
                 delete: { _ in false },
                 localURL: { capability, kind, resourceID in
@@ -149,13 +149,13 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 }
 
 private actor SelectionWriteRecorder {
-    private var writes: [WorkflowSelectionWrite] = []
+    private var writes: [StorageSelectionWrite] = []
 
-    func record(_ write: WorkflowSelectionWrite) {
+    func record(_ write: StorageSelectionWrite) {
         writes.append(write)
     }
 
-    func snapshot() -> [WorkflowSelectionWrite] {
+    func snapshot() -> [StorageSelectionWrite] {
         writes
     }
 }

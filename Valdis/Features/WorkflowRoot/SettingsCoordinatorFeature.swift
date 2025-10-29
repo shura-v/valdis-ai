@@ -1,5 +1,5 @@
 //
-//  WorkflowSettingsFeature.swift
+//  SettingsCoordinatorFeature.swift
 //  Valdis
 //
 //  Created by ChatGPT on 2025-10-30.
@@ -9,32 +9,32 @@ import ComposableArchitecture
 import Foundation
 
 @Reducer
-struct WorkflowSettingsFeature {
+struct SettingsCoordinatorFeature {
     @ObservableState
     struct State: Equatable {
         var progressByInstance: [UUID: Bool] = [:]
-        var errorsByInstance: [UUID: WorkflowErrorEvent] = [:]
-        var snapshotsByInstance: [UUID: WorkflowSettingsSnapshot] = [:]
+        var errorsByInstance: [UUID: CoordinatorErrorEvent] = [:]
+        var snapshotsByInstance: [UUID: SettingsSnapshot] = [:]
     }
 
     @CasePathable
     enum Action: Equatable {
-        case setFirstLaunchRequested(WorkflowSettingsSetFirstLaunchIntent)
-        case setFirstLaunchResponse(UUID, Result<WorkflowSettingsSnapshot, WorkflowErrorEvent>)
-        case setInitialSetupCompleteRequested(WorkflowSettingsSetInitialSetupCompleteIntent)
-        case setInitialSetupCompleteResponse(UUID, Result<WorkflowSettingsSnapshot, WorkflowErrorEvent>)
+        case setFirstLaunchRequested(SettingsSetFirstLaunchIntent)
+        case setFirstLaunchResponse(UUID, Result<SettingsSnapshot, CoordinatorErrorEvent>)
+        case setInitialSetupCompleteRequested(SettingsSetInitialSetupCompleteIntent)
+        case setInitialSetupCompleteResponse(UUID, Result<SettingsSnapshot, CoordinatorErrorEvent>)
         case delegate(DelegateAction)
     }
 
     @CasePathable
     enum DelegateAction: Equatable, Sendable {
-        case progress(WorkflowProgressEvent)
-        case snapshotUpdated(WorkflowSettingsSnapshotPayload)
-        case failed(WorkflowErrorEvent)
+        case progress(CoordinatorProgressEvent)
+        case snapshotUpdated(SettingsSnapshotPayload)
+        case failed(CoordinatorErrorEvent)
     }
 
-    @Dependency(\.workflowSettings)
-    private var workflowSettings
+    @Dependency(\.settingsClient)
+    private var settingsClient
 
     enum CancelID: Hashable {
         case request(UUID)
@@ -46,13 +46,13 @@ struct WorkflowSettingsFeature {
             case let .setFirstLaunchRequested(intent):
                 state.progressByInstance[intent.instanceId] = true
                 state.errorsByInstance[intent.instanceId] = nil
-                let progressEvent = WorkflowProgressEvent(instanceId: intent.instanceId, isActive: true)
+                let progressEvent = CoordinatorProgressEvent(instanceId: intent.instanceId, isActive: true)
 
                 return .merge(
                     .send(.delegate(.progress(progressEvent))),
-                    .run { [workflowSettings] send in
+                    .run { [settingsClient] send in
                         do {
-                            let snapshot = try await workflowSettings.setFirstLaunch(intent)
+                            let snapshot = try await settingsClient.setFirstLaunch(intent)
                             await send(.setFirstLaunchResponse(intent.instanceId, .success(snapshot)))
                         } catch {
                             await send(
@@ -68,13 +68,13 @@ struct WorkflowSettingsFeature {
 
             case let .setFirstLaunchResponse(instanceId, result):
                 state.progressByInstance[instanceId] = false
-                let progressEvent = WorkflowProgressEvent(instanceId: instanceId, isActive: false)
+                let progressEvent = CoordinatorProgressEvent(instanceId: instanceId, isActive: false)
 
                 switch result {
                 case let .success(snapshot):
                     state.snapshotsByInstance[instanceId] = snapshot
                     state.errorsByInstance[instanceId] = nil
-                    let payload = WorkflowSettingsSnapshotPayload(instanceId: instanceId, snapshot: snapshot)
+                    let payload = SettingsSnapshotPayload(instanceId: instanceId, snapshot: snapshot)
 
                     return .merge(
                         .send(.delegate(.progress(progressEvent))),
@@ -93,13 +93,13 @@ struct WorkflowSettingsFeature {
             case let .setInitialSetupCompleteRequested(intent):
                 state.progressByInstance[intent.instanceId] = true
                 state.errorsByInstance[intent.instanceId] = nil
-                let progressEvent = WorkflowProgressEvent(instanceId: intent.instanceId, isActive: true)
+                let progressEvent = CoordinatorProgressEvent(instanceId: intent.instanceId, isActive: true)
 
                 return .merge(
                     .send(.delegate(.progress(progressEvent))),
-                    .run { [workflowSettings] send in
+                    .run { [settingsClient] send in
                         do {
-                            let snapshot = try await workflowSettings.setInitialSetupComplete(intent)
+                            let snapshot = try await settingsClient.setInitialSetupComplete(intent)
                             await send(.setInitialSetupCompleteResponse(intent.instanceId, .success(snapshot)))
                         } catch {
                             await send(
@@ -115,13 +115,13 @@ struct WorkflowSettingsFeature {
 
             case let .setInitialSetupCompleteResponse(instanceId, result):
                 state.progressByInstance[instanceId] = false
-                let progressEvent = WorkflowProgressEvent(instanceId: instanceId, isActive: false)
+                let progressEvent = CoordinatorProgressEvent(instanceId: instanceId, isActive: false)
 
                 switch result {
                 case let .success(snapshot):
                     state.snapshotsByInstance[instanceId] = snapshot
                     state.errorsByInstance[instanceId] = nil
-                    let payload = WorkflowSettingsSnapshotPayload(instanceId: instanceId, snapshot: snapshot)
+                    let payload = SettingsSnapshotPayload(instanceId: instanceId, snapshot: snapshot)
 
                     return .merge(
                         .send(.delegate(.progress(progressEvent))),
@@ -157,33 +157,33 @@ struct WorkflowSettingsFeature {
     }
 }
 
-typealias WorkflowSettingsDelegateEvent = WorkflowSettingsFeature.DelegateAction
+typealias SettingsDelegateEvent = SettingsCoordinatorFeature.DelegateAction
 
-struct WorkflowSettingsSetFirstLaunchIntent: Equatable, Sendable {
+struct SettingsSetFirstLaunchIntent: Equatable, Sendable {
     var instanceId: UUID
     var isFirstLaunch: Bool
 }
 
-struct WorkflowSettingsSetInitialSetupCompleteIntent: Equatable, Sendable {
+struct SettingsSetInitialSetupCompleteIntent: Equatable, Sendable {
     var instanceId: UUID
     var isInitialSetupComplete: Bool
 }
 
-struct WorkflowSettingsSnapshot: Equatable, Sendable {
+struct SettingsSnapshot: Equatable, Sendable {
     var isFirstLaunch: Bool
     var isInitialSetupComplete: Bool
     var isLocalRealtimeServerEnabled: Bool
     var realtimeLocalServerPort: Int
 }
 
-struct WorkflowSettingsSnapshotPayload: Equatable, Sendable {
+struct SettingsSnapshotPayload: Equatable, Sendable {
     var instanceId: UUID
-    var snapshot: WorkflowSettingsSnapshot
+    var snapshot: SettingsSnapshot
 }
 
-extension WorkflowSettingsFeature {
-    private static func errorEvent(_ error: Error, instanceId: UUID) -> WorkflowErrorEvent {
-        WorkflowErrorEvent(
+extension SettingsCoordinatorFeature {
+    private static func errorEvent(_ error: Error, instanceId: UUID) -> CoordinatorErrorEvent {
+        CoordinatorErrorEvent(
             instanceId: instanceId,
             message: String(describing: error)
         )

@@ -1,5 +1,5 @@
 //
-//  SetupHealthWorkflowRunner.swift
+//  SetupHealthRunner.swift
 //  Valdis
 //
 //  Created by OpenAI's ChatGPT on 2025-09-24.
@@ -12,7 +12,7 @@ import Logging
 fileprivate typealias ProvisioningHandler = @Sendable (ModelProvisioningRequest) async throws -> Void
 
 @MainActor
-final class SetupHealthWorkflowRunner {
+final class SetupHealthRunner {
     private struct RunnerError: LocalizedError, Equatable {
         let message: String
         var errorDescription: String? { message }
@@ -20,23 +20,23 @@ final class SetupHealthWorkflowRunner {
 
     private let selection: SelectionContext
     private let settingsStore: StoreOf<AppSettingsFeature>
-    private let workflowSessions: WorkflowSessionsClient
-    private let workflowStorage: WorkflowStorageClient
-    private let logger = Logger(label: "SetupHealthWorkflowRunner")
+    private let sessions: SessionsClient
+    private let storage: StorageClient
+    private let logger = Logger(label: "SetupHealthRunner")
 
     init(
         settingsStore: StoreOf<AppSettingsFeature>,
         selection: SelectionContext,
-        workflowSessions: WorkflowSessionsClient,
-        workflowStorage: WorkflowStorageClient
+        sessions: SessionsClient,
+        storage: StorageClient
     ) {
         self.selection = selection
         self.settingsStore = settingsStore
-        self.workflowSessions = workflowSessions
-        self.workflowStorage = workflowStorage
+        self.sessions = sessions
+        self.storage = storage
     }
 
-    func run(request: SetupHealthWorkflowRequest) -> AsyncStream<SetupHealthWorkflowEvent> {
+    func run(request: SetupHealthRequest) -> AsyncStream<SetupHealthEvent> {
         AsyncStream { continuation in
             let task = Task<Void, Never> { @MainActor [weak self] in
                 guard let self else { return }
@@ -49,10 +49,10 @@ final class SetupHealthWorkflowRunner {
     }
 }
 
-private extension SetupHealthWorkflowRunner {
+private extension SetupHealthRunner {
     func execute(
-        request: SetupHealthWorkflowRequest,
-        continuation: AsyncStream<SetupHealthWorkflowEvent>.Continuation
+        request: SetupHealthRequest,
+        continuation: AsyncStream<SetupHealthEvent>.Continuation
     ) async {
         let items = makeItems()
         continuation.yield(.bootstrap(items))
@@ -193,8 +193,8 @@ private extension SetupHealthWorkflowRunner {
         let descriptor = ProviderDescriptor(provider: provider)
 
         do {
-            let session = try await workflowSessions.resolveLLM(
-                WorkflowLLMSessionRequest(descriptor: descriptor, secretOverride: nil)
+            let session = try await sessions.resolveLLM(
+                LLMSessionRequest(descriptor: descriptor, secretOverride: nil)
             )
             try await session.probeConnection()
             return .success(())
@@ -219,8 +219,8 @@ private extension SetupHealthWorkflowRunner {
         let descriptor = ProviderDescriptor(provider: provider)
 
         do {
-            let session = try await workflowSessions.resolveLLM(
-                WorkflowLLMSessionRequest(descriptor: descriptor, secretOverride: nil)
+            let session = try await sessions.resolveLLM(
+                LLMSessionRequest(descriptor: descriptor, secretOverride: nil)
             )
             let models = try await session.listModels()
             guard models.contains(modelID) else {
@@ -246,12 +246,12 @@ private extension SetupHealthWorkflowRunner {
         let storageKind = provider.storageKind
         let connectionType = provider.connectionType
         let providerKind = provider.providerKind
-        let sessions = workflowSessions
-        let storageClient = workflowStorage
+        let sessions = sessions
+        let storageClient = storage
 
         let downloadHandler: ProvisioningHandler = { request in
             let session = try await sessions.resolveSTT(
-                WorkflowSTTSessionRequest(descriptor: descriptor)
+                STTSessionRequest(descriptor: descriptor)
             )
             let support = try await session.loadModelSupport()
             if support.supportedModels.isEmpty == false,
@@ -312,13 +312,13 @@ private extension SetupHealthWorkflowRunner {
         let descriptor = ProviderDescriptor(provider: provider)
         let storageKind = provider.storageKind
         let connectionType = provider.connectionType
-        let sessions = workflowSessions
+        let sessions = sessions
 
         let normalizedLanguage = baseLanguageCode(from: language)
 
         let ensureHandler: ProvisioningHandler = { _ in
             let session = try await sessions.resolveTTS(
-                WorkflowTTSSessionRequest(descriptor: descriptor)
+                TTSSessionRequest(descriptor: descriptor)
             )
             let voices = try await session.listVoices()
             let matching = voices.filter { voice in

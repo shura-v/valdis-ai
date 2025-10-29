@@ -4,8 +4,8 @@ import XCTest
 
 @MainActor
 final class RealtimeServerFeatureTests: XCTestCase {
-    func testWorkflowReconfigureSuccess() async {
-        enum WorkflowCall: Equatable, Sendable {
+    func testReconfigureSuccess() async {
+        enum ClientCall: Equatable, Sendable {
             case configure(RealtimeServerConfiguration)
             case start(Int)
             case stop
@@ -14,12 +14,12 @@ final class RealtimeServerFeatureTests: XCTestCase {
 
         let instanceId = UUID()
         let configuration = RealtimeServerConfiguration.local(port: 9_001)
-        let calls = LockedValue<[WorkflowCall]>([])
+        let calls = LockedValue<[ClientCall]>([])
 
-        let store = TestStore(initialState: WorkflowRealtimeServerFeature.State()) {
-            WorkflowRealtimeServerFeature()
+        let store = TestStore(initialState: RealtimeServerCoordinatorFeature.State()) {
+            RealtimeServerCoordinatorFeature()
         } withDependencies: { dependencies in
-            dependencies.realtimeServerWorkflow = .init(
+            dependencies.realtimeServerClient = .init(
                 configure: { configuration in
                     calls.withValue { value in
                         value.append(.configure(configuration))
@@ -47,7 +47,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
             )
         }
 
-        let request = WorkflowRealtimeServerReconfigureRequest(instanceId: instanceId, configuration: configuration)
+        let request = RealtimeServerReconfigureRequest(instanceId: instanceId, configuration: configuration)
 
         await store.send(.reconfigureRequested(request)) {
             $0.progressByInstance[instanceId] = true
@@ -56,15 +56,15 @@ final class RealtimeServerFeatureTests: XCTestCase {
 
         await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: true))))
 
-        await store.receive(.workflowEvent(instanceId, .configured(configuration))) { state in
+        await store.receive(.serverEvent(instanceId, .configured(configuration))) { state in
             state.statusByInstance[instanceId] = .configured(configuration)
             state.errorsByInstance[instanceId] = nil
         }
 
-        let payload = WorkflowRealtimeServerStatusPayload(instanceId: instanceId, status: .configured(configuration))
+        let payload = RealtimeServerStatusPayload(instanceId: instanceId, status: .configured(configuration))
         await store.receive(.delegate(.event(.statusChanged(payload))))
 
-        await store.receive(.workflowFinished(instanceId)) { state in
+        await store.receive(.operationFinished(instanceId)) { state in
             state.progressByInstance[instanceId] = false
         }
 
@@ -74,8 +74,8 @@ final class RealtimeServerFeatureTests: XCTestCase {
         XCTAssertEqual(recorded, [.configure(configuration)])
     }
 
-    func testWorkflowStartFailureEmitsError() async {
-        enum WorkflowCall: Equatable, Sendable {
+    func testStartFailureEmitsError() async {
+        enum ClientCall: Equatable, Sendable {
             case configure(RealtimeServerConfiguration)
             case start(Int)
             case stop
@@ -91,12 +91,12 @@ final class RealtimeServerFeatureTests: XCTestCase {
             code: 1,
             domain: "TestDomain"
         )
-        let calls = LockedValue<[WorkflowCall]>([])
+        let calls = LockedValue<[ClientCall]>([])
 
-        let store = TestStore(initialState: WorkflowRealtimeServerFeature.State()) {
-            WorkflowRealtimeServerFeature()
+        let store = TestStore(initialState: RealtimeServerCoordinatorFeature.State()) {
+            RealtimeServerCoordinatorFeature()
         } withDependencies: { dependencies in
-            dependencies.realtimeServerWorkflow = .init(
+            dependencies.realtimeServerClient = .init(
                 configure: { configuration in
                     calls.withValue { value in
                         value.append(.configure(configuration))
@@ -124,7 +124,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
             )
         }
 
-        let request = WorkflowRealtimeServerStartRequest(instanceId: instanceId, port: port)
+        let request = RealtimeServerStartRequest(instanceId: instanceId, port: port)
 
         await store.send(.startRequested(request)) {
             $0.progressByInstance[instanceId] = true
@@ -133,30 +133,30 @@ final class RealtimeServerFeatureTests: XCTestCase {
 
         await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: true))))
 
-        await store.receive(.workflowEvent(instanceId, .failed(failure))) { state in
+        await store.receive(.serverEvent(instanceId, .failed(failure))) { state in
             state.statusByInstance[instanceId] = .failed(failure)
-            let expectedError = WorkflowErrorEvent(instanceId: instanceId, message: failure.message)
+            let expectedError = CoordinatorErrorEvent(instanceId: instanceId, message: failure.message)
             state.errorsByInstance[instanceId] = expectedError
         }
 
-        let payload = WorkflowRealtimeServerStatusPayload(instanceId: instanceId, status: .failed(failure))
+        let payload = RealtimeServerStatusPayload(instanceId: instanceId, status: .failed(failure))
         await store.receive(.delegate(.event(.statusChanged(payload))))
 
-        let expectedError = WorkflowErrorEvent(instanceId: instanceId, message: failure.message)
+        let expectedError = CoordinatorErrorEvent(instanceId: instanceId, message: failure.message)
         await store.receive(.delegate(.error(expectedError))) { state in
             state.progressByInstance[instanceId] = false
             state.errorsByInstance[instanceId] = expectedError
         }
 
-        await store.receive(.workflowFinished(instanceId))
+        await store.receive(.operationFinished(instanceId))
         await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: false))))
 
         let recorded = calls.get()
         XCTAssertEqual(recorded, [.start(port)])
     }
 
-    func testWorkflowStopSuccess() async {
-        enum WorkflowCall: Equatable, Sendable {
+    func testStopSuccess() async {
+        enum ClientCall: Equatable, Sendable {
             case configure(RealtimeServerConfiguration)
             case start(Int)
             case stop
@@ -164,12 +164,12 @@ final class RealtimeServerFeatureTests: XCTestCase {
         }
 
         let instanceId = UUID()
-        let calls = LockedValue<[WorkflowCall]>([])
+        let calls = LockedValue<[ClientCall]>([])
 
-        let store = TestStore(initialState: WorkflowRealtimeServerFeature.State()) {
-            WorkflowRealtimeServerFeature()
+        let store = TestStore(initialState: RealtimeServerCoordinatorFeature.State()) {
+            RealtimeServerCoordinatorFeature()
         } withDependencies: { dependencies in
-            dependencies.realtimeServerWorkflow = .init(
+            dependencies.realtimeServerClient = .init(
                 configure: { configuration in
                     calls.withValue { value in
                         value.append(.configure(configuration))
@@ -197,7 +197,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
             )
         }
 
-        let request = WorkflowRealtimeServerStopRequest(instanceId: instanceId)
+        let request = RealtimeServerStopRequest(instanceId: instanceId)
 
         await store.send(.stopRequested(request)) {
             $0.progressByInstance[instanceId] = true
@@ -206,15 +206,15 @@ final class RealtimeServerFeatureTests: XCTestCase {
 
         await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: true))))
 
-        await store.receive(.workflowEvent(instanceId, .stopped)) { state in
+        await store.receive(.serverEvent(instanceId, .stopped)) { state in
             state.statusByInstance[instanceId] = .stopped
             state.errorsByInstance[instanceId] = nil
         }
 
-        let payload = WorkflowRealtimeServerStatusPayload(instanceId: instanceId, status: .stopped)
+        let payload = RealtimeServerStatusPayload(instanceId: instanceId, status: .stopped)
         await store.receive(.delegate(.event(.statusChanged(payload))))
 
-        await store.receive(.workflowFinished(instanceId)) { state in
+        await store.receive(.operationFinished(instanceId)) { state in
             state.progressByInstance[instanceId] = false
         }
 
@@ -225,7 +225,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
     }
 
     func testRealtimeServerStartsWhenSettingsEnableLocalServer() async throws {
-        enum WorkflowCall: Equatable, Sendable {
+        enum ClientCall: Equatable, Sendable {
             case configure(RealtimeServerConfiguration)
             case start(Int)
             case stop
@@ -238,24 +238,24 @@ final class RealtimeServerFeatureTests: XCTestCase {
         }
 
         let port = 9_001
-        let workflowCalls = LockedValue<[WorkflowCall]>([])
+        let clientCalls = LockedValue<[ClientCall]>([])
         let connectionCalls = LockedValue<[ConnectionCall]>([])
 
-        let workflowClient = RealtimeServerWorkflowClient(
+        let serverClient = RealtimeServerClient(
             configure: { configuration in
-                workflowCalls.withValue { value in
+                clientCalls.withValue { value in
                     value.append(.configure(configuration))
                 }
                 return .configured(configuration)
             },
             start: { receivedPort in
-                workflowCalls.withValue { value in
+                clientCalls.withValue { value in
                     value.append(.start(receivedPort))
                 }
                 return .started(.init(host: "127.0.0.1", port: receivedPort))
             },
             stop: {
-                workflowCalls.withValue { value in
+                clientCalls.withValue { value in
                     value.append(.stop)
                 }
                 return .stopped
@@ -301,7 +301,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
         let store = TestStore(initialState: RealtimeServerFeature.State()) {
             RealtimeServerFeature()
         } withDependencies: { dependencies in
-            dependencies.realtimeServerWorkflow = workflowClient
+            dependencies.realtimeServerClient = serverClient
             dependencies.realtimeServerConnection = connectionClient
             dependencies.uuid = IdGenerator { expectedTransitionID }
         }
@@ -332,9 +332,9 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.lastHandledTaskNonce = state.taskNonce
         }
 
-        let recordedWorkflow = workflowCalls.get()
+        let recordedClient = clientCalls.get()
         XCTAssertEqual(
-            recordedWorkflow,
+            recordedClient,
             [
                 .configure(.local(port: port)),
                 .start(port)
@@ -361,7 +361,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
     }
 
     func testRealtimeServerStartFailurePropagatesError() async throws {
-        enum WorkflowCall: Equatable, Sendable {
+        enum ClientCall: Equatable, Sendable {
             case configure(RealtimeServerConfiguration)
             case start(Int)
             case stop
@@ -381,24 +381,24 @@ final class RealtimeServerFeatureTests: XCTestCase {
             code: 99,
             domain: "TestDomain"
         )
-        let workflowCalls = LockedValue<[WorkflowCall]>([])
+        let clientCalls = LockedValue<[ClientCall]>([])
         let connectionCalls = LockedValue<[ConnectionCall]>([])
 
-        let workflowClient = RealtimeServerWorkflowClient(
+        let serverClient = RealtimeServerClient(
             configure: { configuration in
-                workflowCalls.withValue { value in
+                clientCalls.withValue { value in
                     value.append(.configure(configuration))
                 }
                 return .configured(configuration)
             },
             start: { receivedPort in
-                workflowCalls.withValue { value in
+                clientCalls.withValue { value in
                     value.append(.start(receivedPort))
                 }
                 return .failed(error)
             },
             stop: {
-                workflowCalls.withValue { value in
+                clientCalls.withValue { value in
                     value.append(.stop)
                 }
                 return .stopped
@@ -451,7 +451,7 @@ final class RealtimeServerFeatureTests: XCTestCase {
         let store = TestStore(initialState: RealtimeServerFeature.State()) {
             RealtimeServerFeature()
         } withDependencies: { dependencies in
-            dependencies.realtimeServerWorkflow = workflowClient
+            dependencies.realtimeServerClient = serverClient
             dependencies.realtimeServerConnection = connectionClient
             dependencies.uuid = IdGenerator { expectedTransitionID }
         }
@@ -489,9 +489,9 @@ final class RealtimeServerFeatureTests: XCTestCase {
             state.lastHandledTaskNonce = state.taskNonce
         }
 
-        let recordedWorkflow = workflowCalls.get()
+        let recordedClient = clientCalls.get()
         XCTAssertEqual(
-            recordedWorkflow,
+            recordedClient,
             [
                 .configure(.local(port: port)),
                 .start(port)
