@@ -625,8 +625,6 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             ]
         )
     }
-
-    }
 }
 
 private actor HydrateCursorRecorder {

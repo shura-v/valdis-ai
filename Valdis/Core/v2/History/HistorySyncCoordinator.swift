@@ -106,10 +106,14 @@ actor HistorySyncCoordinator {
         activeContinuation = continuation
 
         snapshotTask = Task { [weak self, weakContinuation = continuation] in
+            guard let self else {
+                return
+            }
+
             do {
                 let events = try await loadSnapshot()
                 for event in events {
-                    await self?.handleSnapshotEvent(event)
+                    await self.handleSnapshotEvent(event)
                     weakContinuation.yield(event)
                 }
             } catch {
@@ -120,9 +124,6 @@ actor HistorySyncCoordinator {
                 )
                 weakContinuation.yield(.failure(snapshotError))
 
-                guard let self else {
-                    return
-                }
                 await self.handleSnapshotFailureAfterSnapshotError(errorDescription: errorDescription)
                 return
             }
