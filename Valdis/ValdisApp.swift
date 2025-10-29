@@ -224,6 +224,7 @@ struct ValdisApp: App {
                     policy: sessionPolicy,
                     uuid: .live
                 )
+                $0.storageClient = storageClient
                 $0.historyProviderFactory = HistoryProviderFactory { _, _ in
                     LocalHistoryProvider(storageClient: storageClient)
                 }
