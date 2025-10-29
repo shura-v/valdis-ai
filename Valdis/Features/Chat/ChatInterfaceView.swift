@@ -126,6 +126,7 @@ private struct ChatConversationTCARenderer: View {
 
     @Query private var conversation: [Conversation]
     @Query private var messages: [Message]
+    @Query private var tempMessages: [TempMessage]
 
     init(
         conversationId: UUID,
@@ -148,11 +149,21 @@ private struct ChatConversationTCARenderer: View {
                 SortDescriptor(\.id, order: .forward)
             ]
         )
+        _tempMessages = Query(
+            filter: #Predicate { $0.conversationId == conversationId },
+            sort: [
+                SortDescriptor(\.createdAt, order: .forward),
+                SortDescriptor(\.id, order: .forward)
+            ]
+        )
     }
 
     var body: some View {
         let conversationState = conversation.first?.state ?? .idle
-        let snapshots = messages.map { $0.toSnapshot() }
+        let snapshots = Self.merge(
+            durable: messages.map { $0.toSnapshot() },
+            temps: tempMessages.map { $0.toSnapshot() }
+        )
 
         ChatConversationView(
             messages: snapshots,
@@ -162,5 +173,42 @@ private struct ChatConversationTCARenderer: View {
             availableHeight: availableHeight,
             onRetry: onRetry
         )
+    }
+
+    private static func merge(
+        durable: [MessageSnapshot],
+        temps: [TempMessageSnapshot]
+    ) -> [MessageSnapshot] {
+        var merged: [UUID: MessageSnapshot] = [:]
+        merged.reserveCapacity(durable.count + temps.count)
+
+        for message in durable {
+            merged[message.id] = message
+        }
+
+        for temp in temps {
+            let existing = merged[temp.id]
+            let seq = existing?.seq ?? 0
+            let isDeleted = existing?.isDeleted ?? false
+            merged[temp.id] = temp.toMessageSnapshot(
+                seq: seq,
+                isDeleted: isDeleted
+            )
+        }
+
+        var combined = Array(merged.values)
+        combined.sort { lhs, rhs in
+            if lhs.createdAt != rhs.createdAt {
+                return lhs.createdAt < rhs.createdAt
+            }
+
+            if lhs.seq != rhs.seq {
+                return lhs.seq < rhs.seq
+            }
+
+            return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
+        }
+
+        return combined
     }
 }
