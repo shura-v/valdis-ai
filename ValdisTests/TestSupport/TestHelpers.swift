@@ -57,7 +57,13 @@ extension StorageClient {
                 createConversation: { _ async throws in },
                 createMessage: { _ async throws in },
                 promoteConversation: { _, _ async throws in },
-                promoteMessage: { _, _ async throws in },
+                promoteMessage: { _, _ async throws -> MessagePromotionResult in
+                    MessagePromotionResult(
+                        promotedMessageIDs: [],
+                        cursor: MessagePromotionCursor(),
+                        didAdvanceCursor: false
+                    )
+                },
                 deleteConversation: { _ async throws in },
                 deleteMessage: { _ async throws in }
             )

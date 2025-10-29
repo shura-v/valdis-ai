@@ -154,6 +154,14 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let firstUpdatedAt = Date(timeIntervalSince1970: 1_700_000_010)
@@ -283,6 +291,14 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
@@ -366,6 +382,14 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
@@ -421,6 +445,14 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
@@ -558,6 +590,14 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
@@ -658,6 +698,14 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
         let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
@@ -801,7 +849,7 @@ private actor HydrateCursorRecorder {
 }
 
 private func makeStorageDependency(
-    promote: @escaping @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> Void
+    promote: @escaping @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> MessagePromotionResult
 ) -> StorageClient {
     StorageClient(
         selections: .init(apply: { _ in }),
