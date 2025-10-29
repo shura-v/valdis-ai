@@ -665,7 +665,6 @@ final class ChatConversationFeatureTests: XCTestCase {
         let submit = liveClient.submit
         let cancel = liveClient.cancelActive
         let register = liveClient.registerTerminalEvent
-        let requiresConnection = liveClient.requiresConnection
         let reset = liveClient.reset
 
         let selectionSnapshot = RoleSelectionSnapshot(

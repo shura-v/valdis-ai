@@ -151,7 +151,8 @@ private extension MessageStore {
             promotedIDs.append(durable.id)
         }
 
-        let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == temp.id })
+        let tempId = temp.id
+        let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == tempId })
         if let record = try context.fetch(tempFetch).first {
             context.delete(record)
         }
