@@ -881,6 +881,8 @@ final class ChatConversationFeatureTests: XCTestCase {
         let recordedActiveAssignments = LockedValue<[UUID?]>([])
         let markedActivity = LockedValue<[(UUID, Date)]>([])
         let latestStates = LockedValue<[UUID: ConversationState]>([:])
+        let createdTemps = LockedValue<[TempMessageSnapshot]>([])
+        let promotedMessages = LockedValue<[(TempMessageSnapshot, MessageSnapshot)]>([])
 
         let registry = SessionRegistry()
         let policy = SessionPolicy(eventBufferLimit: 8)
