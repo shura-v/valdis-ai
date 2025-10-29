@@ -172,6 +172,7 @@ private extension HistorySyncCoordinator {
 
     private func finishSnapshotBarrier() async {
         guard hasReleasedBarrier == false else { return }
+        guard phase == .snapshot || phase == .promoting else { return }
         hasReleasedBarrier = true
         phase = .promoting
 
