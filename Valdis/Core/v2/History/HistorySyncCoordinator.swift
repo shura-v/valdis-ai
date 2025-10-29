@@ -218,11 +218,18 @@ private extension HistorySyncCoordinator {
     }
 
     private func handleStreamTermination() async {
-        if hasReleasedBarrier == false {
-            await finishSnapshotBarrier()
-        }
+        let barrierWasRaised = phase != .idle && hasReleasedBarrier == false
 
         await cancelActiveTasks()
+        await failPendingRequestsWithCancellation()
+
+        if barrierWasRaised {
+            metrics.recordBarrierReleased()
+            logger.info("History snapshot barrier cancelled during stream termination")
+        }
+
+        phase = .idle
+        hasReleasedBarrier = false
     }
 
     private func cancelActiveTasks() async {
