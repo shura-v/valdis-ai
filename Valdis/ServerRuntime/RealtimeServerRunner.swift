@@ -1,5 +1,5 @@
 //
-//  RealtimeServerWorkflowRunner.swift
+//  RealtimeServerRunner.swift
 //  Valdis
 //
 //  Created by OpenAI on 2025-10-27.
@@ -9,10 +9,10 @@ import ComposableArchitecture
 import Foundation
 import Logging
 
-actor RealtimeServerWorkflowRunner {
+actor RealtimeServerRunner {
     private let serverManager: RealtimeServerManager
     private let settingsStore: StoreOf<AppSettingsFeature>
-    private let log = Logger(label: "RealtimeServerWorkflowRunner")
+    private let log = Logger(label: "RealtimeServerRunner")
 
     init(serverManager: RealtimeServerManager, settingsStore: StoreOf<AppSettingsFeature>) {
         self.serverManager = serverManager

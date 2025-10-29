@@ -129,8 +129,8 @@ struct TTSSelectionFeature {
         var snapshot: RoleSelectionSnapshot<TTSParams>?
     }
 
-    @Dependency(\.workflowSessions) var workflowSessions
-    @Dependency(\.workflowStorage) var workflowStorage
+    @Dependency(\.sessions) var sessions
+    @Dependency(\.storageClient) var storageClient
     @Dependency(\.appleTTSVoices) var appleTTSVoices
 
     enum CancelID: Hashable {
@@ -328,8 +328,8 @@ extension TTSSelectionFeature {
                 var descriptor = provider
                 descriptor.credentials = nil
 
-                let session = try await workflowSessions.resolveTTS(
-                    WorkflowTTSSessionRequest(descriptor: descriptor)
+                let session = try await sessions.resolveTTS(
+                    TTSSessionRequest(descriptor: descriptor)
                 )
                 let voices = try await session.listVoices()
                 let languages = Self.extractLanguages(from: voices)
@@ -374,8 +374,8 @@ extension TTSSelectionFeature {
         languageCode: String?
     ) -> Effect<Action> {
         .run { send in
-            await workflowStorage.selections.apply(
-                WorkflowSelectionWrite(
+            await storageClient.selections.apply(
+                StorageSelectionWrite(
                     capability: .tts,
                     providerKind: providerKind,
                     instanceId: instanceId,
@@ -401,16 +401,16 @@ extension TTSSelectionFeature {
         voiceID: String?
     ) -> Effect<Action> {
         .run { send in
-            let write = WorkflowSelectionWrite(
+            let write = StorageSelectionWrite(
                 capability: .tts,
                 providerKind: providerKind,
                 instanceId: instanceId,
                 resourceID: nil,
-                params: voiceID.map { WorkflowSelectionParams.ttsVoice(TTSParams(voiceID: $0)) } ?? .none,
+                params: voiceID.map { StorageSelectionParams.ttsVoice(TTSParams(voiceID: $0)) } ?? .none,
                 clearParams: voiceID == nil
             )
 
-            await workflowStorage.selections.apply(write)
+            await storageClient.selections.apply(write)
 
             await send(
                 .response(
@@ -429,8 +429,8 @@ extension TTSSelectionFeature {
         voiceID: String?
     ) -> Effect<Action> {
         .run { send in
-            await workflowStorage.selections.apply(
-                WorkflowSelectionWrite(
+            await storageClient.selections.apply(
+                StorageSelectionWrite(
                     capability: .tts,
                     providerKind: providerKind,
                     instanceId: instanceId,

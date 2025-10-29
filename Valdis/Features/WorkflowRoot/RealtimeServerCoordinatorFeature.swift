@@ -1,5 +1,5 @@
 //
-//  WorkflowRealtimeServerFeature.swift
+//  RealtimeServerCoordinatorFeature.swift
 //  Valdis
 //
 //  Created by ChatGPT on 2025-10-30.
@@ -9,32 +9,32 @@ import ComposableArchitecture
 import Foundation
 
 @Reducer
-struct WorkflowRealtimeServerFeature {
+struct RealtimeServerCoordinatorFeature {
     @ObservableState
     struct State: Equatable {
         var progressByInstance: [UUID: Bool] = [:]
-        var errorsByInstance: [UUID: WorkflowErrorEvent] = [:]
-        var statusByInstance: [UUID: WorkflowRealtimeServerStatus] = [:]
+        var errorsByInstance: [UUID: CoordinatorErrorEvent] = [:]
+        var statusByInstance: [UUID: RealtimeServerStatus] = [:]
     }
 
     @CasePathable
     enum Action: Equatable {
-        case reconfigureRequested(WorkflowRealtimeServerReconfigureRequest)
-        case startRequested(WorkflowRealtimeServerStartRequest)
-        case stopRequested(WorkflowRealtimeServerStopRequest)
-        case workflowEvent(UUID, RealtimeServerEvent)
-        case workflowFinished(UUID)
+        case reconfigureRequested(RealtimeServerReconfigureRequest)
+        case startRequested(RealtimeServerStartRequest)
+        case stopRequested(RealtimeServerStopRequest)
+        case serverEvent(UUID, RealtimeServerEvent)
+        case operationFinished(UUID)
         case delegate(DelegateAction)
     }
 
     enum DelegateAction: Equatable, Sendable {
-        case progress(WorkflowProgressEvent)
-        case error(WorkflowErrorEvent)
-        case event(WorkflowRealtimeServerDelegateEvent)
+        case progress(CoordinatorProgressEvent)
+        case error(CoordinatorErrorEvent)
+        case event(RealtimeServerDelegateEvent)
     }
 
-    @Dependency(\.realtimeServerWorkflow)
-    private var realtimeServerWorkflow
+    @Dependency(\.realtimeServerClient)
+    private var realtimeServerClient
 
     enum CancelID: Hashable {
         case server(UUID)
@@ -70,15 +70,15 @@ struct WorkflowRealtimeServerFeature {
                     runStop(request)
                 )
 
-            case let .workflowEvent(instanceId, event):
-                let status = WorkflowRealtimeServerStatus(event: event)
+            case let .serverEvent(instanceId, event):
+                let status = RealtimeServerStatus(event: event)
                 state.statusByInstance[instanceId] = status
 
-                let payload = WorkflowRealtimeServerStatusPayload(instanceId: instanceId, status: status)
+                let payload = RealtimeServerStatusPayload(instanceId: instanceId, status: status)
 
                 switch event {
                 case let .failed(error):
-                    let failure = WorkflowErrorEvent(
+                    let failure = CoordinatorErrorEvent(
                         instanceId: instanceId,
                         message: error.message
                     )
@@ -92,7 +92,7 @@ struct WorkflowRealtimeServerFeature {
                     return .send(.delegate(.event(.statusChanged(payload))))
                 }
 
-            case let .workflowFinished(instanceId):
+            case let .operationFinished(instanceId):
                 state.progressByInstance[instanceId] = false
                 return .send(.delegate(.progress(.init(instanceId: instanceId, isActive: false))))
 
@@ -118,73 +118,73 @@ struct WorkflowRealtimeServerFeature {
         }
     }
 
-    private func runConfigure(_ request: WorkflowRealtimeServerReconfigureRequest) -> Effect<Action> {
+    private func runConfigure(_ request: RealtimeServerReconfigureRequest) -> Effect<Action> {
         run(
             instanceId: request.instanceId,
-            operation: { workflow in
-                await workflow.configure(request.configuration)
+            operation: { client in
+                await client.configure(request.configuration)
             }
         )
     }
 
-    private func runStart(_ request: WorkflowRealtimeServerStartRequest) -> Effect<Action> {
+    private func runStart(_ request: RealtimeServerStartRequest) -> Effect<Action> {
         run(
             instanceId: request.instanceId,
-            operation: { workflow in
-                await workflow.start(request.port)
+            operation: { client in
+                await client.start(request.port)
             }
         )
     }
 
-    private func runStop(_ request: WorkflowRealtimeServerStopRequest) -> Effect<Action> {
+    private func runStop(_ request: RealtimeServerStopRequest) -> Effect<Action> {
         run(
             instanceId: request.instanceId,
-            operation: { workflow in
-                await workflow.stop()
+            operation: { client in
+                await client.stop()
             }
         )
     }
 
     private func run(
         instanceId: UUID,
-        operation: @escaping @Sendable (RealtimeServerWorkflowClient) async -> RealtimeServerEvent
+        operation: @escaping @Sendable (RealtimeServerClient) async -> RealtimeServerEvent
     ) -> Effect<Action> {
-        .run { [realtimeServerWorkflow] send in
-            let event = await operation(realtimeServerWorkflow)
-            await send(.workflowEvent(instanceId, event))
-            await send(.workflowFinished(instanceId))
+        .run { [realtimeServerClient] send in
+            let event = await operation(realtimeServerClient)
+            await send(.serverEvent(instanceId, event))
+            await send(.operationFinished(instanceId))
         }
         .cancellable(id: CancelID.server(instanceId), cancelInFlight: true)
     }
 }
 
-struct WorkflowRealtimeServerReconfigureRequest: Equatable, Sendable {
+struct RealtimeServerReconfigureRequest: Equatable, Sendable {
     let instanceId: UUID
     let configuration: RealtimeServerConfiguration
 }
 
-struct WorkflowRealtimeServerStartRequest: Equatable, Sendable {
+struct RealtimeServerStartRequest: Equatable, Sendable {
     let instanceId: UUID
     let port: Int
 }
 
-struct WorkflowRealtimeServerStopRequest: Equatable, Sendable {
+struct RealtimeServerStopRequest: Equatable, Sendable {
     let instanceId: UUID
 }
 
-struct WorkflowProgressEvent: Equatable, Sendable {
+struct CoordinatorProgressEvent: Equatable, Sendable {
     var instanceId: UUID
     var isActive: Bool
 }
 
-struct WorkflowErrorEvent: Equatable, Sendable {
+struct CoordinatorErrorEvent: Equatable, Sendable {
     var instanceId: UUID
     var message: String
 }
 
-extension WorkflowErrorEvent: Error {}
+extension CoordinatorErrorEvent: Error {}
 
-enum WorkflowRealtimeServerStatus: Equatable, Sendable {
+enum RealtimeServerStatus: Equatable, Sendable {
     case configured(RealtimeServerConfiguration)
     case started(RealtimeServerEndpoint)
     case stopped
@@ -204,11 +204,11 @@ enum WorkflowRealtimeServerStatus: Equatable, Sendable {
     }
 }
 
-enum WorkflowRealtimeServerDelegateEvent: Equatable, Sendable {
-    case statusChanged(WorkflowRealtimeServerStatusPayload)
+enum RealtimeServerDelegateEvent: Equatable, Sendable {
+    case statusChanged(RealtimeServerStatusPayload)
 }
 
-struct WorkflowRealtimeServerStatusPayload: Equatable, Sendable {
+struct RealtimeServerStatusPayload: Equatable, Sendable {
     var instanceId: UUID
-    var status: WorkflowRealtimeServerStatus
+    var status: RealtimeServerStatus
 }

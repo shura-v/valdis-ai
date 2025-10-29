@@ -17,10 +17,9 @@
   reducers must never downcast payloads or deal with untyped envelopes.
 - Centralise serialization logic so transports (REST, `webSocket`, `local`)
   and sessions can share codecs without leaking JSON glue into TCA domains.
-- Continue using `WorkflowStorageClient` as the single writer. The `Workflow*`
-  prefix reflects the v1 storage/session surface we already ship; during
-  the migration, those clients remain the sole code paths that persist or
-  promote records.
+- Continue using `StorageClient` as the single writer. The storage-facing
+  clients remain the sole code paths that persist or promote records while
+  v1 and v2 stacks coexist.
 - House every new parallel implementation type under a dedicated `v2`
   namespace (e.g. `Valdis/Core/v2/...`) so existing and experimental stacks stay
   decoupled while we iterate.
@@ -42,7 +41,7 @@
      conforming to `Codable`, `Equatable`, and `Sendable`.
    - Replace `RealtimeEvent` glue with `ServerBackedEvent` value types that
      represent concrete server messages (e.g. `ProviderModelListResponseEvent`,
-     `WorkflowSessionErrorEvent`). Eliminate `toJSON` / `fromJSON` utilities.
+    session error events). Eliminate `toJSON` / `fromJSON` utilities.
 
 2. **Implement `ServerBackedCodec`**
    - Provide bidirectional transforms between envelopes and strongly typed
@@ -359,7 +358,7 @@
    - Add `TempConversation` alongside `TempMessage` in the local SwiftData
      configuration. Both entities should share the same `id` as their durable
      counterpart when promoted.
-   - Extend `WorkflowStorageClient` with helpers to create, promote, and delete
+   - Extend `StorageClient` with helpers to create, promote, and delete
      temp records transactionally.
    - Add explicit assertions and tests ensuring promotions never mutate the
      identifier when moving records from temp to durable storage.
@@ -382,7 +381,7 @@
      `LocalHistoryProvider` implementations. Both expose
      `hydrate(since:) -> [HistorySyncEvent]` and `events() -> AsyncStream<HistorySyncEvent>`.
    - Keep transports hidden behind the provider; it consumes session events and
-     translates them into storage edits via `WorkflowStorageClient`.
+     translates them into storage edits via `StorageClient`.
 
 2. **Persist sync cursors outside SwiftData**
    - Implement `HistorySyncStateClient` (an actor under `v2` dependencies) that
@@ -459,7 +458,7 @@ When writing tests, refer to [`docs/tests.md`](docs).
 
 3. **History provider integration surface**
 
-   * Cover the interaction between `HistoryProvider` and `WorkflowStorageClient`, ensuring **deduplication by `(updatedAt, id)`** and **transactional promotions** follow the merge flow (single transaction, then delete temps).
+   * Cover the interaction between `HistoryProvider` and `StorageClient`, ensuring **deduplication by `(updatedAt, id)`** and **transactional promotions** follow the merge flow (single transaction, then delete temps).
    * Validate merged `@Query` rendering stays stable when temps promote to durable entities: **final list sorted by `(createdAt, id)`**; no flicker/duplication.
    * Assert **`id` preservation** on `TempConversation/TempMessage → Conversation/Message` promotions (byte-for-byte).
 
@@ -538,7 +537,7 @@ phases.
   4. Views continue reading from `ViewState`, so changes stay in storage clients
   and dependencies.
 - Route all storage access through the `v2` `ConversationsClient` and
-  `ChatWorkflowClient`, which in turn rely on `WorkflowStorageClient` as the
+  `ChatClient`, which in turn rely on `StorageClient` as the
   single writer while preserving `(createdAt, id)` ordering and deduplicating on
   `(updatedAt, id)`.
 - Checkpoint: list features no longer touch the v1 services directly and honour
@@ -590,7 +589,7 @@ phases.
       honours `attach → hydrate → flush → subscribe` with `CancelID.history`,
       добавляя покрытие, которое связывает flush очереди и подписку истории.
 - [x] List feature reads merged history projections, preserves `(createdAt, id)`
-      ordering, dedupes by `(updatedAt, id)`, and relies on `WorkflowStorageClient`
+      ordering, dedupes by `(updatedAt, id)`, and relies on `StorageClient`
       as the single writer.
 - [x] Conversation feature consumes `AsyncStream<LlmSessionEvent>`, performs
       promotions/history cursor updates per Phase 4, and keeps fallbacks local

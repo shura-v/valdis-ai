@@ -6,7 +6,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
     private let selection: SelectionContext
     private let realtime: RealtimeDependencies
-    private let workflowSessions: WorkflowSessionsClient
+    private let sessions: SessionsClient
     private let llmCapabilityFactory: LlmCapabilityFactory
     private let sessionPolicy: SessionPolicy
     private var realtimeContext: LlmRealtimeContext { realtime.context }
@@ -21,14 +21,14 @@ final class RealtimeRoutes: @unchecked Sendable {
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
         selection: SelectionContext,
-        workflowSessions: WorkflowSessionsClient,
+        sessions: SessionsClient,
         llmCapabilityFactory: LlmCapabilityFactory,
         sessionPolicy: SessionPolicy
     ) {
         self.storage = storage
         self.selection = selection
         self.realtime = realtimeDeps
-        self.workflowSessions = workflowSessions
+        self.sessions = sessions
         self.llmCapabilityFactory = llmCapabilityFactory
         self.sessionPolicy = sessionPolicy
 
@@ -632,8 +632,8 @@ final class RealtimeRoutes: @unchecked Sendable {
 
             do {
                 let descriptor = ProviderDescriptor(provider: providerInstance)
-                let session = try await workflowSessions.resolveLLM(
-                    WorkflowLLMSessionRequest(
+        let session = try await sessions.resolveLLM(
+                    LLMSessionRequest(
                         descriptor: descriptor,
                         secretOverride: nil
                     )
@@ -692,8 +692,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             let models: [String]
             if let provider = selection.llmProvider {
                 let descriptor = ProviderDescriptor(provider: provider)
-                let session = try await workflowSessions.resolveLLM(
-                    WorkflowLLMSessionRequest(
+                let session = try await sessions.resolveLLM(
+                    LLMSessionRequest(
                         descriptor: descriptor,
                         secretOverride: nil
                     )

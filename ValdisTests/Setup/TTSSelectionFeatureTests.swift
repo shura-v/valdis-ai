@@ -18,9 +18,9 @@ final class TTSSelectionFeatureTests: XCTestCase {
             TTSSelectionFeature()
         }
 
-        store.dependencies.workflowSessions = WorkflowSessionsClient(
+        store.dependencies.sessions = SessionsClient(
             resolveLLM: { _ in
-                WorkflowLLMSession(
+                LLMSession(
                     listModels: {
                         []
                     },
@@ -29,14 +29,14 @@ final class TTSSelectionFeatureTests: XCTestCase {
             },
             resolveTTS: { request in
                 XCTAssertEqual(request.descriptor.id, provider.id)
-                return WorkflowTTSSession(
+                return TTSSession(
                     listVoices: {
                         voices
                     }
                 )
             },
             resolveSTT: { _ in
-                WorkflowSTTSession(
+                STTSession(
                     loadModelSupport: {
                         .empty
                     },
@@ -46,8 +46,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
                 )
             }
         )
-        store.dependencies.workflowStorage = WorkflowStorageClient(
-            selections: WorkflowSelectionClient(apply: { write in
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(apply: { write in
                 await selectionRecorder.record(write)
             }),
             providerInstances: .unimplemented,
@@ -176,13 +176,13 @@ final class TTSSelectionFeatureTests: XCTestCase {
 }
 
 private actor SelectionWriteRecorder {
-    private var writes: [WorkflowSelectionWrite] = []
+    private var writes: [StorageSelectionWrite] = []
 
-    func record(_ write: WorkflowSelectionWrite) {
+    func record(_ write: StorageSelectionWrite) {
         writes.append(write)
     }
 
-    func snapshot() -> [WorkflowSelectionWrite] {
+    func snapshot() -> [StorageSelectionWrite] {
         writes
     }
 }

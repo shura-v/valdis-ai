@@ -86,7 +86,7 @@ struct ChatConversationFeature {
     @Dependency(\.messages) var messages
     @Dependency(\.chatSettings) var chatSettings
     @Dependency(\.chatSelection) var chatSelection
-    @Dependency(\.chatWorkflow) var chatWorkflow
+    @Dependency(\.chat) var chatClient
     @Dependency(\.date) var date
     @Dependency(\.uuid) var uuid
     @Dependency(\.sessionRegistry) var sessionRegistry
@@ -507,7 +507,7 @@ struct ChatConversationFeature {
             var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseCompleted(response),
-                    chatWorkflow: chatWorkflow
+                    chatClient: chatClient
                 ),
                 .run { [conversations] _ in
                     await updateConversationState(
@@ -533,7 +533,7 @@ struct ChatConversationFeature {
             var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseFailed(response),
-                    chatWorkflow: chatWorkflow
+                    chatClient: chatClient
                 ),
                 .run { [conversations] _ in
                     await updateConversationState(
@@ -559,7 +559,7 @@ struct ChatConversationFeature {
             var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseCancelled(response),
-                    chatWorkflow: chatWorkflow
+                    chatClient: chatClient
                 ),
                 .run { [conversations] _ in
                     await updateConversationState(
@@ -589,12 +589,12 @@ struct ChatConversationFeature {
     ) -> Effect<Action> {
         guard messages.isEmpty == false else { return .none }
         return .run { [
-            chatWorkflow,
+            chatClient,
             chatSelection,
             conversations
         ] send in
             guard let descriptor = await chatSelection.llmProviderDescriptor() else { return }
-            let requiresConnection = chatWorkflow.requiresConnection(descriptor)
+            let requiresConnection = chatClient.requiresConnection(descriptor)
             if requiresConnection && isConnected == false {
                 return
             }
@@ -611,7 +611,7 @@ struct ChatConversationFeature {
                 params: selection?.params
             )
             do {
-                try await chatWorkflow.submit(event, descriptor)
+                try await chatClient.submit(event, descriptor)
                 let currentState: ConversationState?
                 do {
                     currentState = try await conversations.snapshot(conversationId)?.state
@@ -651,10 +651,10 @@ private func makeMessageDTO(
 
 private func registerTerminalEffect(
     _ event: LlmSessionEvent,
-    chatWorkflow: ChatWorkflowClient
+    chatClient: ChatClient
 ) -> Effect<ChatConversationFeature.Action> {
     .run { _ in
-        await chatWorkflow.registerTerminalEvent(event)
+        await chatClient.registerTerminalEvent(event)
     }
 }
 

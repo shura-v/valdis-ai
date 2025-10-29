@@ -10,7 +10,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
         case failed(HistorySyncError)
     }
 
-    private let workflowStorage: WorkflowStorageClient
+    private let storageClient: StorageClient
     private let loadHydrateEvents: @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent]
     private let makeSessionEvents: @Sendable () -> AsyncStream<ServerBackedSessionEvent>
 
@@ -21,11 +21,11 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     fileprivate nonisolated let terminationBag = TerminationBag()
 
     init(
-        workflowStorage: WorkflowStorageClient,
+        storageClient: StorageClient,
         hydrate: @escaping @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent] = { _ in [] },
         sessionEvents: @escaping @Sendable () -> AsyncStream<ServerBackedSessionEvent>
     ) {
-        self.workflowStorage = workflowStorage
+        self.storageClient = storageClient
         loadHydrateEvents = hydrate
         makeSessionEvents = sessionEvents
     }
@@ -289,7 +289,7 @@ extension ServerBackedHistoryProvider {
         )
 
         do {
-            try await workflowStorage.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
+            try await storageClient.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
         } catch {
             let failure = HistorySyncError(
                 message: "Failed to promote message",

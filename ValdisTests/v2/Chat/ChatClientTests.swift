@@ -2,7 +2,7 @@
 import Foundation
 import XCTest
 
-final class ChatWorkflowClientTests: XCTestCase {
+final class ChatClientTests: XCTestCase {
     func testSubmitCancelsActiveInferenceBeforeStartingNext() async throws {
         let capability = TestCapability()
         let registry = SessionRegistry()
@@ -20,7 +20,7 @@ final class ChatWorkflowClientTests: XCTestCase {
             }
         }
 
-        let client = ChatWorkflowClient.live(
+        let client = ChatClient.live(
             registry: registry,
             capabilityFactory: factory,
             policy: policy,
@@ -103,7 +103,7 @@ final class ChatWorkflowClientTests: XCTestCase {
             }
         }
 
-        let client = ChatWorkflowClient.live(
+        let client = ChatClient.live(
             registry: registry,
             capabilityFactory: factory,
             policy: policy,

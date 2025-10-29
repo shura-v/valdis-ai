@@ -3,20 +3,20 @@ import XCTest
 @testable import Valdis
 
 @MainActor
-final class WorkflowSettingsFeatureTests: XCTestCase {
+final class SettingsCoordinatorFeatureTests: XCTestCase {
     func testSetFirstLaunchSuccess() async {
         let instanceId = UUID()
-        let expectedSnapshot = WorkflowSettingsSnapshot(
+        let expectedSnapshot = SettingsSnapshot(
             isFirstLaunch: false,
             isInitialSetupComplete: true,
             isLocalRealtimeServerEnabled: true,
             realtimeLocalServerPort: 4567
         )
 
-        let store = TestStore(initialState: WorkflowSettingsFeature.State()) {
-            WorkflowSettingsFeature()
+        let store = TestStore(initialState: SettingsCoordinatorFeature.State()) {
+            SettingsCoordinatorFeature()
         } withDependencies: {
-            $0.workflowSettings.setFirstLaunch = { intent in
+            $0.settingsClient.setFirstLaunch = { intent in
                 XCTAssertEqual(intent.instanceId, instanceId)
                 XCTAssertFalse(intent.isFirstLaunch)
                 return expectedSnapshot
@@ -44,10 +44,10 @@ final class WorkflowSettingsFeatureTests: XCTestCase {
 
         let instanceId = UUID()
 
-        let store = TestStore(initialState: WorkflowSettingsFeature.State()) {
-            WorkflowSettingsFeature()
+        let store = TestStore(initialState: SettingsCoordinatorFeature.State()) {
+            SettingsCoordinatorFeature()
         } withDependencies: {
-            $0.workflowSettings.setFirstLaunch = { _ in throw TestError.failed }
+            $0.settingsClient.setFirstLaunch = { _ in throw TestError.failed }
         }
 
         await store.send(.setFirstLaunchRequested(.init(instanceId: instanceId, isFirstLaunch: true))) {
@@ -56,7 +56,7 @@ final class WorkflowSettingsFeatureTests: XCTestCase {
         }
 
         await store.receive(.delegate(.progress(.init(instanceId: instanceId, isActive: true))))
-        let expectedError = WorkflowErrorEvent(instanceId: instanceId, message: String(describing: TestError.failed))
+        let expectedError = CoordinatorErrorEvent(instanceId: instanceId, message: String(describing: TestError.failed))
 
         await store.receive(.setFirstLaunchResponse(instanceId, .failure(expectedError))) {
             $0.progressByInstance[instanceId] = false
@@ -69,17 +69,17 @@ final class WorkflowSettingsFeatureTests: XCTestCase {
 
     func testSetInitialSetupCompleteSuccess() async {
         let instanceId = UUID()
-        let expectedSnapshot = WorkflowSettingsSnapshot(
+        let expectedSnapshot = SettingsSnapshot(
             isFirstLaunch: false,
             isInitialSetupComplete: true,
             isLocalRealtimeServerEnabled: false,
             realtimeLocalServerPort: 5000
         )
 
-        let store = TestStore(initialState: WorkflowSettingsFeature.State()) {
-            WorkflowSettingsFeature()
+        let store = TestStore(initialState: SettingsCoordinatorFeature.State()) {
+            SettingsCoordinatorFeature()
         } withDependencies: {
-            $0.workflowSettings.setInitialSetupComplete = { intent in
+            $0.settingsClient.setInitialSetupComplete = { intent in
                 XCTAssertEqual(intent.instanceId, instanceId)
                 XCTAssertTrue(intent.isInitialSetupComplete)
                 return expectedSnapshot
