@@ -93,7 +93,9 @@ actor HistorySyncCoordinator {
         }
 
         continuation.onTermination = { @Sendable _ in
-            Task { await self.cancelActiveTasks() }
+            Task<Void, Never> { @Sendable () async -> Void in
+                await self.handleStreamTermination()
+            }
         }
 
         return stream
@@ -213,6 +215,14 @@ private extension HistorySyncCoordinator {
 
         let request = pendingDurableRequests.remove(at: index)
         request.continuation.resume(throwing: CancellationError())
+    }
+
+    private func handleStreamTermination() async {
+        if hasReleasedBarrier == false {
+            await finishSnapshotBarrier()
+        }
+
+        await cancelActiveTasks()
     }
 
     private func cancelActiveTasks() async {
