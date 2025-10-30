@@ -709,8 +709,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
         store.dependencies.chatSelection.llmContext = constantLlmContext(
             selection: selectionSnapshot,
-            provider: provider,
-            authority: .client
+            provider: provider
         )
         store.dependencies.chatSettings.activeConversationId = { nil }
         store.dependencies.chatSettings.setActiveConversationId = { id in
@@ -979,8 +978,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
         store.dependencies.chatSelection.llmContext = constantLlmContext(
             selection: selectionSnapshot,
-            provider: provider,
-            authority: .client
+            provider: provider
         )
         store.dependencies.chatSettings.activeConversationId = { nil }
         store.dependencies.chatSettings.setActiveConversationId = { id in
@@ -1166,15 +1164,12 @@ final class ChatConversationFeatureTests: XCTestCase {
 
 private func constantLlmContext(
     selection: RoleSelectionSnapshot<LLMParams>? = nil,
-    provider: ProviderSnapshot? = nil,
-    authority: ConversationAuthority? = nil
+    provider: ProviderSnapshot? = nil
 ) -> @Sendable () async -> LlmSelectionContext {
-    let resolvedAuthority = authority ?? provider?.conversationAuthority
-    return {
+    {
         LlmSelectionContext(
             selection: selection,
-            provider: provider,
-            conversationAuthority: resolvedAuthority
+            provider: provider
         )
     }
 }
