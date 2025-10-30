@@ -4,7 +4,7 @@ import ComposableArchitecture
 @testable import Valdis
 
 @MainActor
-final class SetupHealthWorkflowRunnerTests: XCTestCase {
+final class SetupHealthRunnerTests: XCTestCase {
     func testRunProducesSuccessWhenAllChecksPass() async throws {
         let appSettingsStore = Store(initialState: AppSettingsFeature.State()) {
             AppSettingsFeature()
@@ -78,17 +78,17 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
         let ttsLanguageCapture = ttsLanguage
         let ttsVoiceIDCapture = ttsVoiceID
 
-        let workflowSessionsClient = WorkflowSessionsClient(
+        let sessionsClient = SessionsClient(
             resolveLLM: { [llmProviderID, llmModelIDCapture] request in
                 XCTAssertEqual(request.descriptor.id, llmProviderID)
-                return WorkflowLLMSession(
+                return LLMSession(
                     listModels: { [llmModelIDCapture, "fallback"] },
                     probeConnection: {}
                 )
             },
             resolveTTS: { [ttsProviderID, ttsLanguageCapture, ttsVoiceIDCapture] request in
                 XCTAssertEqual(request.descriptor.id, ttsProviderID)
-                return WorkflowTTSSession(
+                return TTSSession(
                     listVoices: {
                         [
                             TTSVoice(id: ttsVoiceIDCapture, name: "Voice", language: ttsLanguageCapture),
@@ -99,7 +99,7 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
             },
             resolveSTT: { [sttProviderID, sttModelIDCapture, sttFileURL] request in
                 XCTAssertEqual(request.descriptor.id, sttProviderID)
-                return WorkflowSTTSession(
+                return STTSession(
                     loadModelSupport: {
                         STTModelSupport(defaultModel: sttModelIDCapture, supportedModels: [sttModelIDCapture])
                     },
@@ -108,15 +108,15 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
             }
         )
 
-        let workflowStorageClient = WorkflowStorageClient(
-            selections: WorkflowSelectionClient(apply: { _ in }),
-            providerInstances: WorkflowProviderInstancesClient(
+        let storageClient = StorageClient(
+            selections: StorageSelectionClient(apply: { _ in }),
+            providerInstances: StorageProviderInstancesClient(
                 list: { _ in [] },
                 edit: { _ in nil },
                 snapshot: { _ in nil },
                 kind: { _ in nil }
             ),
-            installables: WorkflowInstallablesClient(
+            installables: StorageInstallablesClient(
                 edit: { _ in },
                 delete: { _ in false },
                 localURL: { capability, _, resourceID in
@@ -125,26 +125,32 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
                 }
             ),
             conversations: .unimplemented,
-            tempHistory: WorkflowTempHistoryClient(
+            tempHistory: StorageTempHistoryClient(
                 createConversation: { _ in },
                 createMessage: { _ in },
                 promoteConversation: { _, _ in },
-                promoteMessage: { _, _ in },
+                promoteMessage: { _, _ in
+                    MessagePromotionResult(
+                        promotedMessageIDs: [],
+                        cursor: MessagePromotionCursor(),
+                        didAdvanceCursor: false
+                    )
+                },
                 deleteConversation: { _ in },
                 deleteMessage: { _ in }
             )
         )
 
-        let runner = SetupHealthWorkflowRunner(
+        let runner = SetupHealthRunner(
             settingsStore: appSettingsStore,
             selection: selection,
-            workflowSessions: workflowSessionsClient,
-            workflowStorage: workflowStorageClient
+            sessions: sessionsClient,
+            storage: storageClient
         )
 
         let stream = runner.run(request: .init(minStepDuration: .zero))
         var iterator = stream.makeAsyncIterator()
-        var events: [SetupHealthWorkflowEvent] = []
+        var events: [SetupHealthEvent] = []
         while let event = await iterator.next() {
             events.append(event)
         }
@@ -233,22 +239,22 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
         let ttsLanguageCapture = ttsLanguage
         let ttsVoiceIDCapture = ttsVoiceID
 
-        let workflowSessionsClient = WorkflowSessionsClient(
+        let sessionsClient = SessionsClient(
             resolveLLM: { [llmModelIDCapture] _ in
-                WorkflowLLMSession(
+                LLMSession(
                     listModels: { [llmModelIDCapture] },
                     probeConnection: {}
                 )
             },
             resolveTTS: { [ttsLanguageCapture, ttsVoiceIDCapture] _ in
-                WorkflowTTSSession(
+                TTSSession(
                     listVoices: {
                         [TTSVoice(id: ttsVoiceIDCapture, name: "Voice", language: ttsLanguageCapture)]
                     }
                 )
             },
             resolveSTT: { [sttModelIDCapture] _ in
-                WorkflowSTTSession(
+                STTSession(
                     loadModelSupport: {
                         STTModelSupport(defaultModel: sttModelIDCapture, supportedModels: [sttModelIDCapture])
                     },
@@ -257,40 +263,46 @@ final class SetupHealthWorkflowRunnerTests: XCTestCase {
             }
         )
 
-        let workflowStorageClient = WorkflowStorageClient(
-            selections: WorkflowSelectionClient(apply: { _ in }),
-            providerInstances: WorkflowProviderInstancesClient(
+        let storageClient = StorageClient(
+            selections: StorageSelectionClient(apply: { _ in }),
+            providerInstances: StorageProviderInstancesClient(
                 list: { _ in [] },
                 edit: { _ in nil },
                 snapshot: { _ in nil },
                 kind: { _ in nil }
             ),
-            installables: WorkflowInstallablesClient(
+            installables: StorageInstallablesClient(
                 edit: { _ in },
                 delete: { _ in false },
                 localURL: { _, _, _ in nil }
             ),
             conversations: .unimplemented,
-            tempHistory: WorkflowTempHistoryClient(
+            tempHistory: StorageTempHistoryClient(
                 createConversation: { _ in },
                 createMessage: { _ in },
                 promoteConversation: { _, _ in },
-                promoteMessage: { _, _ in },
+                promoteMessage: { _, _ in
+                    MessagePromotionResult(
+                        promotedMessageIDs: [],
+                        cursor: MessagePromotionCursor(),
+                        didAdvanceCursor: false
+                    )
+                },
                 deleteConversation: { _ in },
                 deleteMessage: { _ in }
             )
         )
 
-        let runner = SetupHealthWorkflowRunner(
+        let runner = SetupHealthRunner(
             settingsStore: appSettingsStore,
             selection: selection,
-            workflowSessions: workflowSessionsClient,
-            workflowStorage: workflowStorageClient
+            sessions: sessionsClient,
+            storage: storageClient
         )
 
         let stream = runner.run(request: .init(minStepDuration: .zero))
         var iterator = stream.makeAsyncIterator()
-        var events: [SetupHealthWorkflowEvent] = []
+        var events: [SetupHealthEvent] = []
         while let event = await iterator.next() {
             events.append(event)
         }

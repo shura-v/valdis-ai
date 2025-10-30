@@ -79,7 +79,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
             service: service
         )
 
-        guard let provisioning = await capability.modelProvisioning else {
+        guard let provisioning = capability.modelProvisioning else {
             XCTFail("Expected provisioning capability")
             return
         }

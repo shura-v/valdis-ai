@@ -252,7 +252,7 @@ extension ChatRootFeature {
         @Dependency(\.chatSelection) private var selection
         @Dependency(\.chatSettings) private var settings
         @Dependency(\.sessionRegistry) private var sessionRegistry
-        @Dependency(\.chatWorkflow) private var chatWorkflow
+        @Dependency(\.chat) private var chatClient
         @Dependency(\.llmCapabilityFactory) private var capabilityFactory
         @Dependency(\.sessionPolicy) private var sessionPolicy
 
@@ -351,10 +351,10 @@ extension ChatRootFeature {
 
                 case .providerSelectionChanged:
                     let sessionRegistry = self.sessionRegistry
-                    let chatWorkflow = self.chatWorkflow
+                    let chatClient = self.chatClient
                     return .run { _ in
                         await sessionRegistry.reset(capability: .llm)
-                        await chatWorkflow.reset()
+                        await chatClient.reset()
                     }
 
                 case .history:

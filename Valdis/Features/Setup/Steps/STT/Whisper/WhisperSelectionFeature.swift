@@ -57,8 +57,8 @@ struct WhisperSelectionFeature {
         var snapshot: RoleSelectionSnapshot<STTParams>?
     }
 
-    @Dependency(\.workflowSessions) var workflowSessions
-    @Dependency(\.workflowStorage) var workflowStorage
+    @Dependency(\.sessions) var sessions
+    @Dependency(\.storageClient) var storageClient
 
     enum CancelID: Hashable {
         case sttProbe(UUID)
@@ -272,8 +272,8 @@ struct WhisperSelectionFeature {
                 var descriptor = provider
                 descriptor.credentials = nil
 
-                let session = try await workflowSessions.resolveSTT(
-                    WorkflowSTTSessionRequest(descriptor: descriptor)
+                let session = try await sessions.resolveSTT(
+                    STTSessionRequest(descriptor: descriptor)
                 )
                 let support = try await session.loadModelSupport()
 
@@ -291,8 +291,8 @@ struct WhisperSelectionFeature {
 
     private func runApplySelection(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
         .run { _ in
-            await workflowStorage.selections.apply(
-                WorkflowSelectionWrite(
+            await storageClient.selections.apply(
+                StorageSelectionWrite(
                     capability: .stt,
                     providerKind: providerKind,
                     instanceId: instanceId,
@@ -321,7 +321,7 @@ struct WhisperSelectionFeature {
                 return
             }
 
-            if let localURL = await workflowStorage.installables.localURL(.stt, providerKind, modelId) {
+            if let localURL = await storageClient.installables.localURL(.stt, providerKind, modelId) {
                 let size = localURL.size()
                 await send(
                     .response(
@@ -357,8 +357,8 @@ struct WhisperSelectionFeature {
                 var descriptor = provider
                 descriptor.credentials = nil
 
-                let session = try await workflowSessions.resolveSTT(
-                    WorkflowSTTSessionRequest(descriptor: descriptor)
+                let session = try await sessions.resolveSTT(
+                    STTSessionRequest(descriptor: descriptor)
                 )
                 let localURL = try await session.download(
                     modelId,
@@ -377,8 +377,8 @@ struct WhisperSelectionFeature {
                     }
                 )
 
-                await workflowStorage.installables.edit(
-                    WorkflowInstallableEdit(
+                await storageClient.installables.edit(
+                    StorageInstallableEdit(
                         capability: .stt,
                         kind: provider.kind,
                         resourceID: modelId,
@@ -411,8 +411,8 @@ struct WhisperSelectionFeature {
 
     private func runDelete(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
         .run { [instanceId] send in
-            let removed = await workflowStorage.installables.delete(
-                WorkflowInstallableDelete(
+            let removed = await storageClient.installables.delete(
+                StorageInstallableDelete(
                     capability: .stt,
                     kind: providerKind,
                     resourceID: modelId

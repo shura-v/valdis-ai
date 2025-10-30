@@ -40,8 +40,8 @@ struct LLMSelectionFeature {
         var snapshot: RoleSelectionSnapshot<LLMParams>?
     }
 
-    @Dependency(\.workflowSessions) var workflowSessions
-    @Dependency(\.workflowStorage) var workflowStorage
+    @Dependency(\.sessions) var sessions
+    @Dependency(\.storageClient) var storageClient
 
     enum CancelID: Hashable {
         case llmList(UUID)
@@ -216,8 +216,8 @@ struct LLMSelectionFeature {
         .run { [instanceId] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
             do {
-                let session = try await workflowSessions.resolveLLM(
-                    WorkflowLLMSessionRequest(
+                let session = try await sessions.resolveLLM(
+                    LLMSessionRequest(
                         descriptor: provider,
                         secretOverride: nil
                     )
@@ -255,8 +255,8 @@ struct LLMSelectionFeature {
         modelId: String
     ) -> Effect<Action> {
         .run { [instanceId] send in
-            await workflowStorage.selections.apply(
-                WorkflowSelectionWrite(
+            await storageClient.selections.apply(
+                StorageSelectionWrite(
                     capability: .llm,
                     providerKind: providerKind,
                     instanceId: instanceId,

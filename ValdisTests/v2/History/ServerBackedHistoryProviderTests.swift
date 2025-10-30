@@ -5,7 +5,7 @@ import XCTest
 final class ServerBackedHistoryProviderTests: XCTestCase {
     func testEventsFinishWhenProviderDeinitializes() async {
         var provider: ServerBackedHistoryProvider? = ServerBackedHistoryProvider(
-            workflowStorage: .testNoop,
+            storageClient: .testNoop,
             sessionEvents: {
                 AsyncStream { _ in }
             }
@@ -25,7 +25,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         let expected = HistorySyncError(message: errorEvent.message, details: errorEvent.details)
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: .testNoop,
+            storageClient: .testNoop,
             sessionEvents: {
                 AsyncStream { continuation in
                     continuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
@@ -69,7 +69,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
 
         var provider: ServerBackedHistoryProvider? = ServerBackedHistoryProvider(
-            workflowStorage: .testNoop,
+            storageClient: .testNoop,
             sessionEvents: { sessionStream }
         )
 
@@ -107,7 +107,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         let counter = LockedCounter()
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: .testNoop,
+            storageClient: .testNoop,
             sessionEvents: {
                 counter.inc()
                 return AsyncStream { continuation in
@@ -152,8 +152,16 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             bufferingPolicy: .unbounded
         )
 
-        let workflowStorage = makeWorkflowStorage { temp, durable in
+        let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let firstUpdatedAt = Date(timeIntervalSince1970: 1_700_000_010)
@@ -185,7 +193,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         )
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: workflowStorage,
+            storageClient: storageClient,
             hydrate: { cursor in
                 await hydrateRecorder.record(cursor)
                 return [
@@ -281,12 +289,20 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             bufferingPolicy: .unbounded
         )
 
-        let workflowStorage = makeWorkflowStorage { temp, durable in
+        let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: workflowStorage,
+            storageClient: storageClient,
             sessionEvents: { sessionStream }
         )
 
@@ -364,12 +380,20 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             bufferingPolicy: .unbounded
         )
 
-        let workflowStorage = makeWorkflowStorage { temp, durable in
+        let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: workflowStorage,
+            storageClient: storageClient,
             sessionEvents: { sessionStream }
         )
 
@@ -419,12 +443,20 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             bufferingPolicy: .unbounded
         )
 
-        let workflowStorage = makeWorkflowStorage { temp, durable in
+        let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: workflowStorage,
+            storageClient: storageClient,
             sessionEvents: { sessionStream }
         )
 
@@ -556,12 +588,20 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             bufferingPolicy: .unbounded
         )
 
-        let workflowStorage = makeWorkflowStorage { temp, durable in
+        let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: workflowStorage,
+            storageClient: storageClient,
             sessionEvents: { sessionStream }
         )
 
@@ -656,12 +696,20 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             bufferingPolicy: .unbounded
         )
 
-        let workflowStorage = makeWorkflowStorage { temp, durable in
+        let storageClient = makeStorageDependency { temp, durable in
             await recorder.record(temp: temp, durable: durable)
+            return MessagePromotionResult(
+                promotedMessageIDs: [durable.id],
+                cursor: MessagePromotionCursor(
+                    lastSyncTimestamp: durable.updatedAt,
+                    lastMessageID: durable.id
+                ),
+                didAdvanceCursor: true
+            )
         }
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: workflowStorage,
+            storageClient: storageClient,
             sessionEvents: { sessionStream }
         )
 
@@ -727,12 +775,12 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             bufferingPolicy: .unbounded
         )
 
-        let workflowStorage = makeWorkflowStorage { _, _ in
+        let storageClient = makeStorageDependency { _, _ in
             throw StubError.failed
         }
 
         let provider = ServerBackedHistoryProvider(
-            workflowStorage: workflowStorage,
+            storageClient: storageClient,
             sessionEvents: { sessionStream }
         )
 
@@ -800,10 +848,10 @@ private actor HydrateCursorRecorder {
     }
 }
 
-private func makeWorkflowStorage(
-    promote: @escaping @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> Void
-) -> WorkflowStorageClient {
-    WorkflowStorageClient(
+private func makeStorageDependency(
+    promote: @escaping @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> MessagePromotionResult
+) -> StorageClient {
+    StorageClient(
         selections: .init(apply: { _ in }),
         providerInstances: .init(
             list: { _ in [] },

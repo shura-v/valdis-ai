@@ -15,16 +15,16 @@ final class LLMSelectionFeatureTests: XCTestCase {
             updatedAt: Date()
         )
 
-        let requestRecorder = WorkflowLLMRequestRecorder()
+        let requestRecorder = LLMRequestRecorder()
 
         let store = TestStore(initialState: LLMSelectionFeature.State()) {
             LLMSelectionFeature()
         }
 
-        store.dependencies.workflowSessions = WorkflowSessionsClient(
+        store.dependencies.sessions = SessionsClient(
             resolveLLM: { request in
                 await requestRecorder.record(request)
-                return WorkflowLLMSession(
+                return LLMSession(
                     listModels: {
                         models
                     },
@@ -32,14 +32,14 @@ final class LLMSelectionFeatureTests: XCTestCase {
                 )
             },
             resolveTTS: { _ in
-                WorkflowTTSSession(
+                TTSSession(
                     listVoices: {
                         []
                     }
                 )
             },
             resolveSTT: { _ in
-                WorkflowSTTSession(
+                STTSession(
                     loadModelSupport: {
                         .empty
                     },
@@ -49,7 +49,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
                 )
             }
         )
-        store.dependencies.workflowStorage = .testNoop
+        store.dependencies.storageClient = .testNoop
 
         let payload = LLMSelectionFeature.InitialPayload(
             instanceId: instanceId,
@@ -115,8 +115,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
             LLMSelectionFeature()
         }
 
-        store.dependencies.workflowStorage = WorkflowStorageClient(
-            selections: WorkflowSelectionClient(apply: { write in
+        store.dependencies.storageClient = StorageClient(
+            selections: StorageSelectionClient(apply: { write in
                 await selectionRecorder.record(write)
             }),
             providerInstances: .unimplemented,
@@ -124,9 +124,9 @@ final class LLMSelectionFeatureTests: XCTestCase {
             conversations: .unimplemented,
             tempHistory: .unimplemented
         )
-        store.dependencies.workflowSessions = WorkflowSessionsClient(
+        store.dependencies.sessions = SessionsClient(
             resolveLLM: { _ in
-                WorkflowLLMSession(
+                LLMSession(
                     listModels: {
                         models
                     },
@@ -134,14 +134,14 @@ final class LLMSelectionFeatureTests: XCTestCase {
                 )
             },
             resolveTTS: { _ in
-                WorkflowTTSSession(
+                TTSSession(
                     listVoices: {
                         []
                     }
                 )
             },
             resolveSTT: { _ in
-                WorkflowSTTSession(
+                STTSession(
                     loadModelSupport: {
                         .empty
                     },
@@ -192,26 +192,26 @@ final class LLMSelectionFeatureTests: XCTestCase {
     }
 }
 
-private actor WorkflowLLMRequestRecorder {
-    private var requests: [WorkflowLLMSessionRequest] = []
+private actor LLMRequestRecorder {
+    private var requests: [LLMSessionRequest] = []
 
-    func record(_ request: WorkflowLLMSessionRequest) {
+    func record(_ request: LLMSessionRequest) {
         requests.append(request)
     }
 
-    func snapshot() -> [WorkflowLLMSessionRequest] {
+    func snapshot() -> [LLMSessionRequest] {
         requests
     }
 }
 
 private actor SelectionWriteRecorder {
-    private var writes: [WorkflowSelectionWrite] = []
+    private var writes: [StorageSelectionWrite] = []
 
-    func record(_ write: WorkflowSelectionWrite) {
+    func record(_ write: StorageSelectionWrite) {
         writes.append(write)
     }
 
-    func snapshot() -> [WorkflowSelectionWrite] {
+    func snapshot() -> [StorageSelectionWrite] {
         writes
     }
 }

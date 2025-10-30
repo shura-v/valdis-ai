@@ -1,5 +1,5 @@
 //
-//  RealtimeServerWorkflowClient.swift
+//  RealtimeServerClient.swift
 //  Valdis
 //
 //  Created by ChatGPT on 2025-10-30.
@@ -9,15 +9,15 @@ import ComposableArchitecture
 import Foundation
 import XCTestDynamicOverlay
 
-struct RealtimeServerWorkflowClient: Sendable {
+struct RealtimeServerClient: Sendable {
     var configure: @Sendable (_ configuration: RealtimeServerConfiguration) async -> RealtimeServerEvent
     var start: @Sendable (_ port: Int) async -> RealtimeServerEvent
     var stop: @Sendable () async -> RealtimeServerEvent
     var shutdown: @Sendable () async -> RealtimeServerEvent
 }
 
-extension RealtimeServerWorkflowClient {
-    static func live(runner: RealtimeServerWorkflowRunner) -> Self {
+extension RealtimeServerClient {
+    static func live(runner: RealtimeServerRunner) -> Self {
         Self(
             configure: { configuration in
                 await runOperation {
@@ -54,35 +54,35 @@ extension RealtimeServerWorkflowClient {
     }
 }
 
-extension RealtimeServerWorkflowClient {
+extension RealtimeServerClient {
     static let unimplemented = Self(
         configure: { _ in
-            XCTFail("RealtimeServerWorkflowClient.configure is unimplemented")
+            XCTFail("RealtimeServerClient.configure is unimplemented")
             return .failed(.init(message: "unimplemented", detail: nil, attemptedPort: nil, code: nil, domain: nil))
         },
         start: { _ in
-            XCTFail("RealtimeServerWorkflowClient.start is unimplemented")
+            XCTFail("RealtimeServerClient.start is unimplemented")
             return .failed(.init(message: "unimplemented", detail: nil, attemptedPort: nil, code: nil, domain: nil))
         },
         stop: {
-            XCTFail("RealtimeServerWorkflowClient.stop is unimplemented")
+            XCTFail("RealtimeServerClient.stop is unimplemented")
             return .failed(.init(message: "unimplemented", detail: nil, attemptedPort: nil, code: nil, domain: nil))
         },
         shutdown: {
-            XCTFail("RealtimeServerWorkflowClient.shutdown is unimplemented")
+            XCTFail("RealtimeServerClient.shutdown is unimplemented")
             return .failed(.init(message: "unimplemented", detail: nil, attemptedPort: nil, code: nil, domain: nil))
         }
     )
 }
 
-private enum RealtimeServerWorkflowClientKey: DependencyKey {
-    static let liveValue = RealtimeServerWorkflowClient.unimplemented
+private enum RealtimeServerClientKey: DependencyKey {
+    static let liveValue = RealtimeServerClient.unimplemented
 }
 
 extension DependencyValues {
-    var realtimeServerWorkflow: RealtimeServerWorkflowClient {
-        get { self[RealtimeServerWorkflowClientKey.self] }
-        set { self[RealtimeServerWorkflowClientKey.self] = newValue }
+    var realtimeServerClient: RealtimeServerClient {
+        get { self[RealtimeServerClientKey.self] }
+        set { self[RealtimeServerClientKey.self] = newValue }
     }
 }
 

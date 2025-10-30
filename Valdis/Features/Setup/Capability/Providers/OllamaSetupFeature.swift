@@ -62,9 +62,9 @@ struct OllamaSetupFeature {
         var authKind: AuthKind
     }
 
-    @Dependency(\.workflowSessions) var workflowSessions
-    @Dependency(\.workflowStorage) var workflowStorage
-    @Dependency(\.workflowSecrets) var workflowSecrets
+    @Dependency(\.sessions) var sessions
+    @Dependency(\.storageClient) var storageClient
+    @Dependency(\.secretsClient) var secretsClient
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -124,15 +124,15 @@ struct OllamaSetupFeature {
                     )
                     descriptor.credentials = nil
 
-                    let session = try await workflowSessions.resolveLLM(
-                        WorkflowLLMSessionRequest(
+                    let session = try await sessions.resolveLLM(
+                        LLMSessionRequest(
                             descriptor: descriptor,
                             secretOverride: nil
                         )
                     )
                     try await session.probeConnection()
 
-                    let hasSecret = await workflowSecrets.hasSecret(keychainRef)
+                    let hasSecret = await secretsClient.hasSecret(keychainRef)
                     await send(
                         .response(
                             .providerReady(
@@ -229,8 +229,8 @@ struct OllamaSetupFeature {
                     )
                     descriptor.credentials = nil
 
-                    let session = try await workflowSessions.resolveLLM(
-                        WorkflowLLMSessionRequest(
+                    let session = try await sessions.resolveLLM(
+                        LLMSessionRequest(
                             descriptor: descriptor,
                             secretOverride: secret
                         )
@@ -244,8 +244,8 @@ struct OllamaSetupFeature {
                         secretArgument = nil
                     }
 
-                    _ = await workflowStorage.providerInstances.edit(
-                        WorkflowProviderInstanceEdit(
+                    _ = await storageClient.providerInstances.edit(
+                        StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: normalizedBaseURL,
                             storageKind: nil,
@@ -256,8 +256,8 @@ struct OllamaSetupFeature {
                         )
                     )
 
-                    await workflowStorage.selections.apply(
-                        WorkflowSelectionWrite(
+                    await storageClient.selections.apply(
+                        StorageSelectionWrite(
                             capability: .llm,
                             providerKind: providerKind,
                             instanceId: instanceId,
@@ -267,7 +267,7 @@ struct OllamaSetupFeature {
                         )
                     )
 
-                    let snapshot = await workflowStorage.providerInstances.snapshot(instanceId)
+                    let snapshot = await storageClient.providerInstances.snapshot(instanceId)
                     let resolvedBaseURL = snapshot?.baseURL ?? normalizedBaseURL
                     let resolvedKeychainRef = snapshot?.keychainRef ?? keychainRef
 
@@ -275,7 +275,7 @@ struct OllamaSetupFeature {
                     if let secret {
                         hasSecret = !secret.isEmpty
                     } else {
-                        hasSecret = await workflowSecrets.hasSecret(resolvedKeychainRef)
+                        hasSecret = await secretsClient.hasSecret(resolvedKeychainRef)
                     }
 
                     await send(

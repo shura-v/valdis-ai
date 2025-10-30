@@ -24,7 +24,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteConversationPreservesIdentifier() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let conversationId = UUID()
         let createdAt = Date()
@@ -60,7 +60,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteConversationIdentifierMismatch() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let temp = TempConversationSnapshot(
             id: UUID(),
@@ -91,7 +91,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteMessagePreservesIdentifier() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let conversationId = UUID()
         let messageId = UUID()
@@ -116,7 +116,8 @@ final class TempStoragePromotionTests: XCTestCase {
             createdAt: createdAt,
             updatedAt: createdAt
         )
-        try await client.tempHistory.promoteMessage(tempMessage, durableMessage)
+        let result = try await client.tempHistory.promoteMessage(tempMessage, durableMessage)
+        XCTAssertEqual(result.promotedMessageIDs, [messageId])
 
         let context = ModelContext(storage.modelContainer)
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageId })
@@ -130,7 +131,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteMessageIdentifierMismatch() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let temp = TempMessageSnapshot(
             id: UUID(),
@@ -152,7 +153,7 @@ final class TempStoragePromotionTests: XCTestCase {
         )
 
         await XCTAssertThrowsErrorAsync(
-            try await client.tempHistory.promoteMessage(temp, durable)
+        _ = try await client.tempHistory.promoteMessage(temp, durable)
         ) { error in
             guard case let TempPromotionError.identifierMismatch(expected, actual) = error else {
                 return XCTFail("Unexpected error: \(error)")
@@ -164,7 +165,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteConversationDeletesTempAfterDurableWrite() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let conversationId = UUID()
         let createdAt = Date()
@@ -197,7 +198,7 @@ final class TempStoragePromotionTests: XCTestCase {
 
     func testPromoteMessageDeletesTempAfterDurableWrite() async throws {
         let storage = try makeStorage()
-        let client = WorkflowStorageClient.live(storage: storage)
+        let client = StorageClient.live(storage: storage)
 
         let conversationId = UUID()
         let messageId = UUID()
@@ -225,7 +226,7 @@ final class TempStoragePromotionTests: XCTestCase {
         )
 
         try await client.tempHistory.createMessage(tempSnapshot)
-        try await client.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
+        _ = try await client.tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
 
         let context = ModelContext(storage.modelContainer)
         let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == messageId })

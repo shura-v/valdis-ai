@@ -83,15 +83,15 @@ struct ChatConversationFeature {
     }
 
     @Dependency(\.conversations) var conversations
-    @Dependency(\.messages) var messages
     @Dependency(\.chatSettings) var chatSettings
     @Dependency(\.chatSelection) var chatSelection
-    @Dependency(\.chatWorkflow) var chatWorkflow
+    @Dependency(\.chat) var chatClient
     @Dependency(\.date) var date
     @Dependency(\.uuid) var uuid
     @Dependency(\.sessionRegistry) var sessionRegistry
     @Dependency(\.llmCapabilityFactory) var llmCapabilityFactory
     @Dependency(\.sessionPolicy) var sessionPolicy
+    @Dependency(\.storageClient) var storageClient
 
     private enum CancelID: Hashable {
         case sessionStream
@@ -178,21 +178,20 @@ struct ChatConversationFeature {
                     createdAt: now
                 )
 
-                let snapshot = MessageSnapshot(
+                let tempSnapshot = TempMessageSnapshot(
                     id: messageId,
                     conversationId: conversationId,
-                    seq: 0,
-                    isDeleted: false,
                     role: .user,
                     text: normalized,
                     createdAt: now,
-                    updatedAt: now
+                    updatedAt: now,
+                    isAcknowledged: false
                 )
 
                 let resolvedConversationID = conversationId
                 let createdConversationID = createdConversationId
-                let persistSnapshot = snapshot
                 let timestamp = now
+                let tempHistory = storageClient.tempHistory
 
                 var effects: [Effect<Action>] = []
 
@@ -200,11 +199,23 @@ struct ChatConversationFeature {
                     .run { [
                         chatSettings,
                         conversations,
-                        messages,
-                        chatSelection
+                        chatSelection,
+                        tempHistory,
+                        tempSnapshot,
+                        timestamp
                     ] send in
                         if let createdConversationID {
                             await chatSettings.setActiveConversationId(createdConversationID)
+                            let tempConversation = TempConversationSnapshot(
+                                id: createdConversationID,
+                                title: nil,
+                                createdAt: timestamp,
+                                lastActivityAt: timestamp,
+                                state: .sending
+                            )
+                            do {
+                                try await tempHistory.createConversation(tempConversation)
+                            } catch {}
                             do {
                                 try await conversations.createWithId(
                                     createdConversationID,
@@ -213,6 +224,7 @@ struct ChatConversationFeature {
                                     .sending
                                 )
                             } catch {
+                                try? await tempHistory.deleteConversation(createdConversationID)
                                 await send(
                                     ._conversationCreationFailed(
                                         createdConversationID,
@@ -246,7 +258,7 @@ struct ChatConversationFeature {
                         }
 
                         do {
-                            try await messages.upsert(persistSnapshot)
+                            try await tempHistory.createMessage(tempSnapshot)
                         } catch {}
 
                         await markActivity(
@@ -473,10 +485,34 @@ struct ChatConversationFeature {
                state.mode == .loading {
                 state.mode = .idle
             }
-            let dto = makeMessageDTO(from: message)
+            let tempHistory = storageClient.tempHistory
+            let tempSnapshot = TempMessageSnapshot(
+                id: message.messageID,
+                conversationId: message.conversationID,
+                role: message.role,
+                text: message.text,
+                createdAt: message.createdAt,
+                updatedAt: message.updatedAt,
+                isAcknowledged: true
+            )
+            let durableSnapshot = MessageSnapshot(
+                id: message.messageID,
+                conversationId: message.conversationID,
+                seq: message.seq,
+                isDeleted: message.isDeleted,
+                role: message.role,
+                text: message.text,
+                createdAt: message.createdAt,
+                updatedAt: message.updatedAt
+            )
             return .merge([
-                .run { [messages] _ in
-                    try? await messages.importMessages([dto])
+                .run { [tempHistory, tempSnapshot, durableSnapshot] _ in
+                    do {
+                        try await tempHistory.createMessage(tempSnapshot)
+                    } catch {}
+                    do {
+                        _ = try await tempHistory.promoteMessage(tempSnapshot, durableSnapshot)
+                    } catch {}
                 },
                 .run { [conversations] _ in
                     await markActivity(
@@ -507,7 +543,7 @@ struct ChatConversationFeature {
             var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseCompleted(response),
-                    chatWorkflow: chatWorkflow
+                    chatClient: chatClient
                 ),
                 .run { [conversations] _ in
                     await updateConversationState(
@@ -533,7 +569,7 @@ struct ChatConversationFeature {
             var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseFailed(response),
-                    chatWorkflow: chatWorkflow
+                    chatClient: chatClient
                 ),
                 .run { [conversations] _ in
                     await updateConversationState(
@@ -559,7 +595,7 @@ struct ChatConversationFeature {
             var effects: [Effect<Action>] = [
                 registerTerminalEffect(
                     .responseCancelled(response),
-                    chatWorkflow: chatWorkflow
+                    chatClient: chatClient
                 ),
                 .run { [conversations] _ in
                     await updateConversationState(
@@ -589,12 +625,12 @@ struct ChatConversationFeature {
     ) -> Effect<Action> {
         guard messages.isEmpty == false else { return .none }
         return .run { [
-            chatWorkflow,
+            chatClient,
             chatSelection,
             conversations
         ] send in
             guard let descriptor = await chatSelection.llmProviderDescriptor() else { return }
-            let requiresConnection = chatWorkflow.requiresConnection(descriptor)
+            let requiresConnection = chatClient.requiresConnection(descriptor)
             if requiresConnection && isConnected == false {
                 return
             }
@@ -611,7 +647,7 @@ struct ChatConversationFeature {
                 params: selection?.params
             )
             do {
-                try await chatWorkflow.submit(event, descriptor)
+                try await chatClient.submit(event, descriptor)
                 let currentState: ConversationState?
                 do {
                     currentState = try await conversations.snapshot(conversationId)?.state
@@ -634,27 +670,12 @@ struct ChatConversationFeature {
     }
 }
 
-private func makeMessageDTO(
-    from event: ServerBackedLLMMessageCreatedEvent
-) -> MessageDTO {
-    MessageDTO(
-        id: event.messageID,
-        conversation_id: event.conversationID,
-        seq: event.seq,
-        is_deleted: event.isDeleted,
-        role: event.role,
-        text: event.text,
-        created_at: event.createdAt,
-        updated_at: event.updatedAt
-    )
-}
-
 private func registerTerminalEffect(
     _ event: LlmSessionEvent,
-    chatWorkflow: ChatWorkflowClient
+    chatClient: ChatClient
 ) -> Effect<ChatConversationFeature.Action> {
     .run { _ in
-        await chatWorkflow.registerTerminalEvent(event)
+        await chatClient.registerTerminalEvent(event)
     }
 }
 

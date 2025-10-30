@@ -1,5 +1,5 @@
 //
-//  SetupHealthWorkflow.swift
+//  SetupHealth.swift
 //  Valdis
 //
 //  Created by OpenAI's ChatGPT on 2025-09-24.
@@ -41,11 +41,11 @@ struct SetupHealthItemDescriptor: Equatable, Sendable {
     }
 }
 
-struct SetupHealthWorkflowRequest: Equatable, Sendable {
+struct SetupHealthRequest: Equatable, Sendable {
     var minStepDuration: Duration
 }
 
-enum SetupHealthWorkflowEvent: Equatable, Sendable {
+enum SetupHealthEvent: Equatable, Sendable {
     case bootstrap([SetupHealthItemDescriptor])
     case statusChanged(id: UUID, status: SetupHealthStatus)
     case revealNext(id: UUID)
