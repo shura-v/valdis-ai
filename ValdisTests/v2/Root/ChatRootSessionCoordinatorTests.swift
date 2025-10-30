@@ -7,10 +7,10 @@ import XCTest
 final class ChatRootSessionCoordinatorTests: XCTestCase {
     func testBootstrapPerformsLifecycleBeforeSubscribe() async throws {
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let provider = makeProviderSnapshot(
             kind: .serverBacked
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         let historyProvider = RecordingHistoryProvider()
         let historyClient = StaticHistorySyncStateClient()
@@ -18,9 +18,9 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let store = TestStore(initialState: ChatRootFeature.State()) {
             ChatRootFeature()
         } withDependencies: { dependencies in
-            dependencies.chatSelection = ChatSelectionClient(
-                llmSelection: { nil },
-                llmProviderDescriptor: { descriptor }
+            dependencies.chatSelection = makeChatSelectionClient(
+                provider: provider,
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -146,10 +146,10 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let overrideConversationID = UUID()
         XCTAssertNotEqual(fallbackConversationID, overrideConversationID)
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let provider = makeProviderSnapshot(
             kind: .serverBacked
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         let historyProvider = RecordingHistoryProvider()
         let historyClient = StaticHistorySyncStateClient()
@@ -157,9 +157,9 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let store = TestStore(initialState: ChatRootFeature.State()) {
             ChatRootFeature()
         } withDependencies: { dependencies in
-            dependencies.chatSelection = ChatSelectionClient(
-                llmSelection: { nil },
-                llmProviderDescriptor: { descriptor }
+            dependencies.chatSelection = makeChatSelectionClient(
+                provider: provider,
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { fallbackConversationID },
@@ -289,17 +289,18 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
     func testBootstrapWithLocalProviderSkipsHistoryAttach() async throws {
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let provider = makeProviderSnapshot(
             kind: .ollama,
+            baseURL: "http://localhost"
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         let store = TestStore(initialState: ChatRootFeature.State()) {
             ChatRootFeature()
         } withDependencies: { dependencies in
-            dependencies.chatSelection = ChatSelectionClient(
-                llmSelection: { nil },
-                llmProviderDescriptor: { descriptor }
+            dependencies.chatSelection = makeChatSelectionClient(
+                provider: provider,
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -364,10 +365,10 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
     func testConversationRequestHistoryBootstrapsSession() async {
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
+        let provider = makeProviderSnapshot(
+            kind: .serverBacked
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         let store = TestStore(
             initialState: ChatRootFeature.State(
@@ -388,9 +389,9 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         ) {
             ChatRootFeature()
         } withDependencies: { dependencies in
-            dependencies.chatSelection = ChatSelectionClient(
-                llmSelection: { nil },
-                llmProviderDescriptor: { nil }
+            dependencies.chatSelection = makeChatSelectionClient(
+                provider: nil,
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -435,6 +436,39 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         await store.finish()
     }
+}
+
+private func makeChatSelectionClient(
+    provider: ProviderSnapshot?,
+    selection: RoleSelectionSnapshot<LLMParams>?
+) -> ChatSelectionClient {
+    ChatSelectionClient(
+        llmSelection: { selection },
+        llmProvider: { provider },
+        llmContext: {
+            LlmSelectionContext(
+                selection: selection,
+                provider: provider
+            )
+        }
+    )
+}
+
+private func makeProviderSnapshot(
+    id: UUID = UUID(),
+    kind: ProviderKind,
+    baseURL: String = "https://example.com"
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: id,
+        capability: .llm,
+        kind: kind,
+        label: "Test Provider",
+        baseURL: baseURL,
+        authKind: .none,
+        keychainRef: "kc.test.\(UUID().uuidString)",
+        updatedAt: .now
+    )
 }
 
 private struct TestLlmCapability: LlmCapability {

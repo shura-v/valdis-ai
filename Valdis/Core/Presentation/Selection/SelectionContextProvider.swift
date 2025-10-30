@@ -127,9 +127,10 @@ struct SelectionContextProvider<Content: View>: View {
             )
         }
 
-        store.llmProvider = llmSel.first.flatMap { rs in
+        let llmProvider = llmSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
+        store.llmProvider = llmProvider
         store.sttProvider = sttSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
@@ -145,16 +146,16 @@ struct SelectionContextProvider<Content: View>: View {
 
         selectionMonitor.update(
             llm: store.llm,
-            provider: store.llmProvider
+            authority: llmProvider?.conversationAuthority
         )
     }
 
     @MainActor
-    private func fetchProvider(_ id: UUID?) -> ProviderInstance? {
+    private func fetchProvider(_ id: UUID?) -> ProviderSnapshot? {
         guard let id, id != IdGenerator.null else { return nil }
         var fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         fd.fetchLimit = 1
-        return try? modelContext.fetch(fd).first
+        return try? modelContext.fetch(fd).first?.toSnapshot()
     }
 
     @MainActor

@@ -9,7 +9,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let monitor = SelectionChangeMonitor()
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
-        monitor.update(llm: nil, provider: nil)
+        monitor.update(llm: nil, authority: nil)
 
         let newSelection = RoleSelectionSnapshot<LLMParams>(
             instanceId: UUID(),
@@ -18,9 +18,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             updatedAt: .now
         )
 
-        let serverProvider = makeProvider(connectionType: .serverBacked)
-
-        monitor.update(llm: newSelection, provider: serverProvider)
+        monitor.update(llm: newSelection, authority: .server)
         await monitor.drain()
 
         let resetCallCountAfterFirstUpdate = await historyClient.resetCallCount
@@ -32,7 +30,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             .conversation(.requestHistory(shouldFlush: false))
         )
 
-        monitor.update(llm: newSelection, provider: serverProvider)
+        monitor.update(llm: newSelection, authority: .server)
         await monitor.drain()
 
         let resetCallCountAfterSecondUpdate = await historyClient.resetCallCount
@@ -53,11 +51,9 @@ final class SelectionChangeMonitorTests: XCTestCase {
             updatedAt: .now
         )
 
-        let localProvider = makeProvider(connectionType: .http)
-        monitor.update(llm: llmSelection, provider: localProvider)
+        monitor.update(llm: llmSelection, authority: .client)
 
-        let serverProvider = makeProvider(connectionType: .serverBacked)
-        monitor.update(llm: llmSelection, provider: serverProvider)
+        monitor.update(llm: llmSelection, authority: .server)
         await monitor.drain()
 
         let resetCallCountAfterHistoryChange = await historyClient.resetCallCount
@@ -77,9 +73,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             params: nil,
             updatedAt: .now
         )
-        let serverProvider = makeProvider(connectionType: .serverBacked)
-
-        monitor.update(llm: llmSelection, provider: serverProvider)
+        monitor.update(llm: llmSelection, authority: .server)
         monitor.handleServerBackedConnectionOpened()
         await monitor.drain()
 
@@ -105,9 +99,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             params: nil,
             updatedAt: .now
         )
-        let localProvider = makeProvider(connectionType: .http)
-
-        monitor.update(llm: llmSelection, provider: localProvider)
+        monitor.update(llm: llmSelection, authority: .client)
         monitor.handleServerBackedConnectionOpened()
         await monitor.drain()
 
@@ -128,9 +120,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             params: nil,
             updatedAt: .now
         )
-        let serverProvider = makeProvider(connectionType: .serverBacked)
-
-        monitor.update(llm: llmSelection, provider: serverProvider)
+        monitor.update(llm: llmSelection, authority: .server)
         monitor.handleAppActivation()
         await monitor.drain()
 
@@ -142,22 +132,6 @@ final class SelectionChangeMonitorTests: XCTestCase {
             dispatcher.recordedActions[1],
             .conversation(.requestHistory(shouldFlush: false))
         )
-    }
-}
-
-private extension SelectionChangeMonitorTests {
-    func makeProvider(connectionType: ConnectionType) -> ProviderInstance {
-        let provider = ProviderInstance()
-        provider.id = UUID()
-        switch connectionType {
-        case .serverBacked:
-            provider.providerKind = .serverBacked
-        case .http:
-            provider.providerKind = .ollama
-        case .onDevice:
-            provider.providerKind = .apple
-        }
-        return provider
     }
 }
 

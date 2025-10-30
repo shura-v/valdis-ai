@@ -7,11 +7,8 @@ import XCTest
 final class ChatConversationFeatureTests: XCTestCase {
     func testSetActiveConversationStartsSessionAndHandlesConnection() async throws {
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://example.com",
-        )
+        let provider = makeProviderSnapshot(kind: .serverBacked, baseURL: "https://example.com")
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
 
@@ -19,7 +16,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmProvider = { provider }
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
         store.dependencies.sessionRegistry = registry
         store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
@@ -31,6 +28,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chat.registerTerminalEvent = { _ in }
         store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            provider: provider
+        )
 
         await store.send(.setActiveConversation(conversationID)) { state in
             state.activeConversationId = conversationID
@@ -67,11 +68,8 @@ final class ChatConversationFeatureTests: XCTestCase {
     func testSwitchingConversationDoesNotTriggerPrimarySyncWhenDescriptorMatches() async throws {
         let initialConversationID = UUID()
         let nextConversationID = UUID()
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://example.com",
-        )
+        let provider = makeProviderSnapshot(kind: .serverBacked, baseURL: "https://example.com")
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
 
@@ -89,8 +87,12 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmProvider = { provider }
         store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            provider: provider
+        )
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
         store.dependencies.sessionRegistry = registry
         store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
@@ -134,11 +136,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
     func testReselectErroredConversationRetriesBootstrap() async throws {
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://example.com",
-        )
+        let provider = makeProviderSnapshot(kind: .serverBacked, baseURL: "https://example.com")
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
 
@@ -156,11 +155,16 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmProvider = { provider }
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
         store.dependencies.sessionRegistry = registry
         store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
         store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
+        store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            provider: provider
+        )
 
         await store.send(.setActiveConversation(conversationID)) { state in
             state.activeConversationId = conversationID
@@ -186,11 +190,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
     func testSessionErrorResetsConnectionFlags() async {
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://example.com",
-        )
+        let provider = makeProviderSnapshot(kind: .serverBacked, baseURL: "https://example.com")
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
 
@@ -225,11 +226,11 @@ final class ChatConversationFeatureTests: XCTestCase {
     }
 
     func testSendTextCreatesConversationQueuesOperationAndFlushes() async throws {
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let provider = makeProviderSnapshot(
             kind: .serverBacked,
-            baseURL: "https://example.com",
+            baseURL: "https://example.com"
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
         let conversationID = UUID()
@@ -247,15 +248,18 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
-        store.dependencies.chatSelection.llmSelection = {
-            RoleSelectionSnapshot<LLMParams>(
-                instanceId: UUID(),
-                resourceID: "test-model",
-                params: nil,
-                updatedAt: fixedDate
-            )
-        }
+        let selectionSnapshot = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "test-model",
+            params: nil,
+            updatedAt: fixedDate
+        )
+        store.dependencies.chatSelection.llmProvider = { provider }
+        store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: selectionSnapshot,
+            provider: provider
+        )
         store.dependencies.chatSettings.setActiveConversationId = { value in
             activeConversationAssignments.withValue { storage in
                 storage.append(value)
@@ -411,11 +415,11 @@ final class ChatConversationFeatureTests: XCTestCase {
         let activeMessageID = UUID()
         let otherMessageID = UUID()
         let submittedConversationIDs = LockedValue<[UUID]>([])
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let provider = makeProviderSnapshot(
             kind: .serverBacked,
-            baseURL: "https://example.com",
+            baseURL: "https://example.com"
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         let activeBuffered = ChatConversationFeature.State.BufferedMessage(
             id: activeMessageID,
@@ -457,7 +461,11 @@ final class ChatConversationFeatureTests: XCTestCase {
             }
         }
         store.dependencies.chatSelection.llmSelection = { nil }
-        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmProvider = { provider }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            provider: provider
+        )
         store.dependencies.conversations.updateState = { _, _ in }
 
         await store.send(.flushBufferedMessages) { state in
@@ -541,8 +549,12 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chat.cancelActive = { _, _ in }
         store.dependencies.chat.registerTerminalEvent = { _ in }
         store.dependencies.chat.requiresConnection = { _ in false }
-        store.dependencies.chatSelection.llmProviderDescriptor = { nil }
+        store.dependencies.chatSelection.llmProvider = { nil }
         store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            provider: nil
+        )
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
 
         let event = ServerBackedLLMMessageCreatedEvent(
@@ -641,11 +653,12 @@ final class ChatConversationFeatureTests: XCTestCase {
         let policy = SessionPolicy(eventBufferLimit: 8)
         let capability = TestLlmCapability()
 
-        let descriptor = ProviderDescriptor(
+        let provider = makeProviderSnapshot(
             id: providerID,
             kind: .ollama,
-            baseURL: "http://localhost:11434",
+            baseURL: "http://localhost:11434"
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         let liveFactory = LlmCapabilityFactory { _ in capability }
         let liveClient = ChatClient.live(
@@ -697,8 +710,12 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.sessionRegistry = registry
         store.dependencies.llmCapabilityFactory = liveFactory
         store.dependencies.sessionPolicy = policy
-        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmProvider = { provider }
         store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: selectionSnapshot,
+            provider: provider
+        )
         store.dependencies.chatSettings.activeConversationId = { nil }
         store.dependencies.chatSettings.setActiveConversationId = { id in
             recordedActiveAssignments.withValue { $0.append(id) }
@@ -900,11 +917,12 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let registry = SessionRegistry()
         let policy = SessionPolicy(eventBufferLimit: 8)
-        let descriptor = ProviderDescriptor(
+        let provider = makeProviderSnapshot(
             id: providerID,
             kind: .ollama,
-            baseURL: "http://localhost:11434",
+            baseURL: "http://localhost:11434"
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         let capability = TestLlmCapability()
         let capabilityFactory = LlmCapabilityFactory { _ in
@@ -961,8 +979,12 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.sessionRegistry = registry
         store.dependencies.llmCapabilityFactory = capabilityFactory
         store.dependencies.sessionPolicy = policy
-        store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmProvider = { provider }
         store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: selectionSnapshot,
+            provider: provider
+        )
         store.dependencies.chatSettings.activeConversationId = { nil }
         store.dependencies.chatSettings.setActiveConversationId = { id in
             recordedActiveAssignments.withValue { $0.append(id) }
@@ -1143,6 +1165,35 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(store.state.mode, .idle)
         XCTAssertTrue(store.state.bufferedMessages.isEmpty)
     }
+}
+
+private func constantLlmContext(
+    selection: RoleSelectionSnapshot<LLMParams>? = nil,
+    provider: ProviderSnapshot? = nil
+) -> @Sendable () async -> LlmSelectionContext {
+    {
+        LlmSelectionContext(
+            selection: selection,
+            provider: provider
+        )
+    }
+}
+
+private func makeProviderSnapshot(
+    id: UUID = UUID(),
+    kind: ProviderKind = .serverBacked,
+    baseURL: String = "https://example.com"
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: id,
+        capability: .llm,
+        kind: kind,
+        label: "Test Provider",
+        baseURL: baseURL,
+        authKind: .none,
+        keychainRef: "kc.test.\(UUID().uuidString)",
+        updatedAt: .now
+    )
 }
 
 private actor TestLlmCapability: LlmCapability {

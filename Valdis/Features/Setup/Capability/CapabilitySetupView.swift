@@ -260,13 +260,13 @@ extension CapabilitySetupView {
         case .llm:
             let provider = selection.llmProvider
             guard let provider else { return .none }
-            switch provider.providerKind {
+            switch provider.kind {
             case .ollama:
                 let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
                 return .ollama(
                     .init(
                         instanceId: provider.id,
-                        providerKind: provider.providerKind,
+                        providerKind: provider.kind,
                         baseURL: provider.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL,
                         keychainRef: provider.keychainRef,
                         hasStoredSecret: hasSecret,
