@@ -292,7 +292,6 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .ollama,
-            connectionType: .http
         )
 
         let store = TestStore(initialState: ChatRootFeature.State()) {
@@ -368,7 +367,6 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
 
         let store = TestStore(

@@ -9,7 +9,6 @@ final class SessionRegistryTests: XCTestCase {
             id: providerID,
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
 
         let keyA = SessionKey(

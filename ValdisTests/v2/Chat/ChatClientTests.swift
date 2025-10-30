@@ -31,7 +31,6 @@ final class ChatClientTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
 
         let conversationID = UUID()
@@ -114,7 +113,6 @@ final class ChatClientTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
 
         let conversationID = UUID()

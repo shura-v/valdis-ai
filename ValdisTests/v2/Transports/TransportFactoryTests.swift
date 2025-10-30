@@ -89,8 +89,7 @@ private extension TransportFactoryTests {
         ProviderDescriptor(
             id: UUID(),
             kind: kind,
-            connectionType: connectionType
-        )
+       )
     }
 }
 
