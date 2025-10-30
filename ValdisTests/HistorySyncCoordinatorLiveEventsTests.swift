@@ -191,12 +191,18 @@ private struct TempMessagesRepositorySpy: TempMessagesRepository {
 
         init(responses: [UUID: Bool]) {
             self.responses = responses
-            acknowledged = []
+            self.acknowledged = []
         }
 
-        func record(snapshot: TempMessageSnapshot) -> Bool {
-            acknowledged.append(snapshot)
-            return responses[snapshot.id] ?? false
+        func recordBatch(snapshots: [TempMessageSnapshot]) -> Set<UUID> {
+            var acked: Set<UUID> = []
+            for snapshot in snapshots {
+                acknowledged.append(snapshot)
+                if responses[snapshot.id] == true {
+                    acked.insert(snapshot.id)
+                }
+            }
+            return acked
         }
 
         func update(response: Bool, for id: UUID) {
@@ -214,14 +220,17 @@ private struct TempMessagesRepositorySpy: TempMessagesRepository {
         storage = Storage(responses: responses)
     }
 
-    func acknowledge(temp: TempMessageSnapshot) async throws -> Bool {
-        await storage.record(snapshot: temp)
+    // batch ACK, as expected by the coordinator
+    func acknowledge(temps: [TempMessageSnapshot]) async throws -> Set<UUID> {
+        await storage.recordBatch(snapshots: temps)
     }
 
+    // helper to change response in tests
     func setResponse(_ value: Bool, for id: UUID) async {
         await storage.update(response: value, for: id)
     }
 
+    // helper to inspect what was ACKed
     func acknowledgedSnapshots() async -> [TempMessageSnapshot] {
         await storage.loadAcknowledged()
     }
