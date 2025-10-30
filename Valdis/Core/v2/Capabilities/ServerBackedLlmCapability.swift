@@ -284,7 +284,7 @@ private extension ServerBackedLlmCapability {
 
 private extension ServerBackedLlmCapability {
     func install(continuation: AsyncStream<LlmSessionEvent>.Continuation) {
-        if let continuationIdentifier {
+        if let _ = continuationIdentifier {
             self.continuation?.finish()
             logger.debug(
                 "Replacing existing continuation",

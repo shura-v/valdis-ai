@@ -213,4 +213,20 @@ public extension TempMessageSnapshot {
             isAcknowledged: isAcknowledged
         )
     }
+
+    func toMessageSnapshot(
+        seq: Int = 0,
+        isDeleted: Bool = false
+    ) -> MessageSnapshot {
+        MessageSnapshot(
+            id: id,
+            conversationId: conversationId,
+            seq: seq,
+            isDeleted: isDeleted,
+            role: role,
+            text: text,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+    }
 }

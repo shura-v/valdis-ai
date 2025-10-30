@@ -1,10 +1,10 @@
 import XCTest
 @testable import Valdis
 
-final class WorkflowConversationsClientTests: XCTestCase {
+final class StorageConversationsClientTests: XCTestCase {
     func testListOrderedByActivityMergesTempAndDurable() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
-        let workflowStorage = WorkflowStorageClient.live(storage: storage)
+        let storageClient = StorageClient.live(storage: storage)
 
         let earlier = Date(timeIntervalSince1970: 1_700_000_000)
         let later = Date(timeIntervalSince1970: 1_700_000_100)
@@ -28,7 +28,7 @@ final class WorkflowConversationsClientTests: XCTestCase {
         )
         try await storage.tempConversations.create(temp)
 
-        let snapshots = try await workflowStorage.conversations.listOrderedByActivity()
+        let snapshots = try await storageClient.conversations.listOrderedByActivity()
         XCTAssertEqual(snapshots.count, 2)
         XCTAssertEqual(snapshots[0].id, temp.id)
         XCTAssertEqual(snapshots[1].id, durable.id)
@@ -36,7 +36,7 @@ final class WorkflowConversationsClientTests: XCTestCase {
 
     func testListOrderedByActivityDeduplicatesByLastActivityAndIdentifier() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
-        let workflowStorage = WorkflowStorageClient.live(storage: storage)
+        let storageClient = StorageClient.live(storage: storage)
 
         let timestamp = Date(timeIntervalSince1970: 1_700_100_000)
         let identifier = UUID()
@@ -60,14 +60,14 @@ final class WorkflowConversationsClientTests: XCTestCase {
         )
         try await storage.tempConversations.create(temp)
 
-        let snapshots = try await workflowStorage.conversations.listOrderedByActivity()
+        let snapshots = try await storageClient.conversations.listOrderedByActivity()
         XCTAssertEqual(snapshots.map(\.id), [identifier])
         XCTAssertEqual(snapshots.first?.title, durable.title)
     }
 
     func testListOrderedByActivityPrefersNewerSnapshotForDuplicateIdentifiers() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
-        let workflowStorage = WorkflowStorageClient.live(storage: storage)
+        let storageClient = StorageClient.live(storage: storage)
 
         let identifier = UUID()
         let durableCreatedAt = Date(timeIntervalSince1970: 1_700_200_000)
@@ -93,7 +93,7 @@ final class WorkflowConversationsClientTests: XCTestCase {
         )
         try await storage.tempConversations.create(temp)
 
-        let snapshots = try await workflowStorage.conversations.listOrderedByActivity()
+        let snapshots = try await storageClient.conversations.listOrderedByActivity()
         XCTAssertEqual(snapshots.map(\.id), [identifier])
         XCTAssertEqual(snapshots.first?.title, temp.title)
         XCTAssertEqual(snapshots.first?.lastActivityAt, tempLastActivity)

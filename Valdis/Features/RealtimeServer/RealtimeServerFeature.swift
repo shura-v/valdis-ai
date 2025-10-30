@@ -40,8 +40,8 @@ struct RealtimeServerFeature {
         case transitionFinished(id: UUID, mode: ConnectionMode, result: TransitionResult)
     }
 
-    @Dependency(\.realtimeServerWorkflow)
-    private var realtimeServerWorkflow
+    @Dependency(\.realtimeServerClient)
+    private var realtimeServerClient
     @Dependency(\.realtimeServerConnection)
     private var connectionContext
     @Dependency(\.appSettings)
@@ -214,10 +214,10 @@ private extension RealtimeServerFeature {
 
         log.info("starting transition to \(desiredMode.logDescription)")
 
-        return .run { [realtimeServerWorkflow, connectionContext] send in
+        return .run { [realtimeServerClient, connectionContext] send in
             await withTaskCancellationHandler {
                 let result = await Self.performTransition(
-                    workflow: realtimeServerWorkflow,
+                    client: realtimeServerClient,
                     connection: connectionContext,
                     desiredMode: desiredMode
                 )
@@ -253,13 +253,13 @@ private extension RealtimeServerFeature {
     }
 
     static func performTransition(
-        workflow: RealtimeServerWorkflowClient,
+        client: RealtimeServerClient,
         connection: RealtimeServerConnectionClient,
         desiredMode: ConnectionMode
     ) async -> TransitionResult {
         guard Task.isCancelled == false else { return .cancelled }
 
-        let configureEvent = await workflow.configure(desiredMode.configuration)
+        let configureEvent = await client.configure(desiredMode.configuration)
 
         if Task.isCancelled { return .cancelled }
 
@@ -283,7 +283,7 @@ private extension RealtimeServerFeature {
         switch desiredMode {
         case let .enabled(port):
             await connection.setConnecting(port)
-            let startEvent = await workflow.start(port)
+            let startEvent = await client.start(port)
             if Task.isCancelled { return .cancelled }
             return await resolve(
                 event: startEvent,
@@ -293,7 +293,7 @@ private extension RealtimeServerFeature {
 
         case .disabled:
             await connection.setDisconnecting(nil)
-            let stopEvent = await workflow.stop()
+            let stopEvent = await client.stop()
             if Task.isCancelled { return .cancelled }
             return await resolve(
                 event: stopEvent,

@@ -1,17 +1,17 @@
 # Инференс LLM
 
 ## Общий конвейер
-> 🔗 **Temp-first confirmation — часть конвейера инференса:** сетевые `response.create` выполняются только после промоушена `Temp → Message`, а новое состояние разговора фиксируется snapshot-синком. Ниже весь поток сведён в единый сценарий.
+> 🔗 **Temp-first confirmation — часть конвейера инференса:** сетевые `response.create` выполняются только после промоушена `Temp → Message`, а новое состояние разговора фиксируется snapshot-синком. Ниже весь поток сведён в единый сценарий; последовательность фаз и чек-лист синка с инференсом живут в [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md).
 
 1. `ChatConversationFeature` буферизует введённый текст, при необходимости создаёт новую беседу, пишет снапшот сообщения, помечает активность и переводит беседу в состояние `sending`, после чего инициирует сброс буфера.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L156-L268】
-2. `flushEffect` запрашивает активный дескриптор провайдера, проверяет необходимость сетевого подключения и повторно помечает беседу как `sending`, затем формирует `ProviderResponseCreateEvent` и вызывает `chatWorkflow.submit` для фактического запуска инференса; успешный запуск немедленно обновляет состояние беседы на `streaming`, чтобы UI увидел старт до прихода `responseCreated`.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L592】
-3. `ChatWorkflowCoordinator` собирает промпт, отменяет предыдущий ответ при необходимости, резервирует `LlmSession` через реестр и передаёт туда `LlmInferenceRequest`, отслеживая активный `responseID` для последующего завершения.【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L115-L168】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L221-L276】
-4. Сессия создаётся через `SessionRegistry`: фабрика капабилити строит конкретный адаптер, `LlmSession` хранится до завершения и гарантированно сворачивается через `teardown` при освобождении ключа.【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L329-L344】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L647-L694】
+2. `flushEffect` запрашивает активный дескриптор провайдера, проверяет необходимость сетевого подключения и повторно помечает беседу как `sending`, затем формирует `ProviderResponseCreateEvent` и вызывает `chatClient.submit` для фактического запуска инференса; успешный запуск немедленно обновляет состояние беседы на `streaming`, чтобы UI увидел старт до прихода `responseCreated`.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L592】
+3. `ChatCoordinator` собирает промпт, отменяет предыдущий ответ при необходимости, резервирует `LlmSession` через реестр и передаёт туда `LlmInferenceRequest`, отслеживая активный `responseID` для последующего завершения.【F:Valdis/Core/Dependencies/ChatClient.swift†L115-L168】【F:Valdis/Core/Dependencies/ChatClient.swift†L221-L276】
+4. Сессия создаётся через `SessionRegistry`: фабрика капабилити строит конкретный адаптер, `LlmSession` хранится до завершения и гарантированно сворачивается через `teardown` при освобождении ключа.【F:Valdis/Core/Dependencies/ChatClient.swift†L329-L344】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L647-L694】
 5. `LlmSession` определяет модель владения историей (client/server), на лету подключает очередь операций и транслирует события всем подписчикам через `AsyncStream`, автоматически отдавая `connected`, ошибки и терминальные статусы.【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L14-L142】【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L164-L193】
 6. Обработчик событий в `ChatConversationFeature` импортирует новые сообщения, обновляет состояние беседы (`streaming`, `idle`, `error`) и регистрирует терминальные события в workflow, чтобы освободить трекинг активного ответа.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L432-L547】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L609-L616】
 
-> ⚠️ `InferenceWorkflowRunner` не участвует в стандартной цепочке `chatWorkflow.submit`. Редьюсер формирует `ProviderResponseCreateEvent` и сразу передаёт его в `ChatWorkflowCoordinator`, который сам резервирует `LlmSession` и запускает капабилити без вызовов легаси-провайдерских API.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L588】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L116-L180】
-> `InferenceWorkflowRunner` используется только в realtime-маршруте. После демонтажа провайдерского слоя сервер возвращает ошибку на `provider.response.create`, пока v2-оркестратор не переедет на capability-ветку.【F:Valdis/Core/Infrastructure/Networking/Realtime/RealtimeRoutes.swift†L130-L210】
+> 🔁 Серверный realtime-маршрут теперь повторяет тот же путь: `RealtimeRoutes.handleProviderResponseCreate` импортирует сообщения, переводит беседу в `streaming` и поднимает локальную `LlmSession`, которая через `ServerBackedLlmCapability` шлёт `provider.response.create/cancel` по WebSocket и стримит события обратно клиентам.【F:Valdis/ServerRuntime/RealtimeRoutes.swift†L214-L426】【F:Valdis/Core/v2/Capabilities/ServerBackedLlmCapability.swift†L1-L335】
+> ✅ Легаси-раннер `InferenceWorkflowRunner` удалён: актуальные сценарии инференса опираются на `ChatCoordinator` и realtime-маршрут, который поднимает `LlmSession` на сервере и рассылает события клиентам.【F:docs/inference.md†L18-L20】
 
 ## Temp-first confirmation flow
 
@@ -37,6 +37,7 @@
 - **Гарантированная идемпотентность.** Клиентские ID остаются источником истины, поэтому реконнекты не создают дублей и не меняют ссылки в UI.
 - **Слабые места.** Snapshot — единственная «точка истины»: если он задерживается, возвращает частичный срез или не стартует, Temp-записи зависнут. Альтернативный подход с немедленной отправкой требует других гарантий (идемпотентность API, throttling), но хотя бы даёт серверу шанс принять запрос и подтвердить его в следующем синке. Здесь прогресс блокируется полностью до восстановления snapshot-циклов.
 - **Вывод.** Stage C требует watchdog-а и агрессивных ретраев: без них temp-first превращается в ловушку, где одиночный сбой оставляет пользователя с навсегда зависшим сообщением.
+- **Отказ от параллельной отправки.** Snapshot может вернуть новое сообщение до прихода подтверждающего ack из live-подписки. Барьер на `response.create` исключает этот сценарий, поэтому возвращаемся к договорённости «пока snapshot активен, сеть молчит».
 
 ### Повторная отправка и нагрузка на сервер
 
@@ -53,11 +54,11 @@
 
 ### Этапы внедрения
 
-1. **Stage A — Temp-слой без промоушена.** Создать устойчивые модели `TempMessage`/`Message`, настроить UI-проекцию, убедиться, что Temp переживают рестарт и содержат оба ID.
-2. **Stage B — Snapshot-подтверждение и барьеры.** Подвесить durable-мутации во время синка, реализовать батчевый промоушен `Temp → Message`, двигать курсор только вперёд, запускать очередь `response.create` после снятия барьера.
-3. **Stage C — Watchdog и ретраи.** Настроить короткий цикл повторных синков (5 секунд по умолчанию), триггеры из жизненного цикла, переотправку `TempMessage` с `isAcknowledged = false` с защитой от перегрузки и логированием.
-4. **Stage D — Выделенный процесс синка (опционально).** Вынести snapshot-сервис, настроить watchdog между live- и snapshot-процессами, сохранить атомарность промоушена.
-5. **Stage E — Двусторонний синк при смене провайдера.** Реализовать downstream → upstream reconcile, создавать отсутствующие разговоры, сохранять клиентские ID и обрабатывать конфликты через diff.
+Фазовый rollout temp-first синка и инференса зафиксирован в [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md). Документ объединяет требования стораджа и редьюсеров в последовательность из пяти фаз — от Temp-слоя до двустороннего reconcile. Каждая следующая фаза стартует только после закрытия чек-листа предыдущей и выполнения требований [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).
+
+### Совместный план внедрения temp-first синка и инференса
+
+Подробный чек-лист и распределение обязанностей между стораджем и инференсом ведутся в [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md). Этот документ выступает операционным источником истины, а текущий раздел фиксирует только принцип: snapshot остаётся барьером, Temp-записи промоутятся батчево, а live-поток лишь подтверждает `isAcknowledged`.
 
 ### Чек-лист
 
@@ -65,22 +66,21 @@
 - [ ] Промоушен выполняется транзакционно (`upsert` + `delete`) для каждого батча, курсор хранится монотонно.
 - [ ] UI корректно перекрывает `Temp` и `Message` по идентификатору без мерцаний.
 - [ ] Watchdog повторяет синк по расписанию и триггерам, переотправки `response.create` идемпотентны и дозированы.
-- [ ] (Опционально) Выделенный процесс синка не нарушает атомарность промоушена.
 - [ ] Двусторонний синк пересобирает разговоры при смене провайдера, сохраняя идентификаторы.
 
 ### Тесты
 
-- Интеграция: happy-path Stage B — промоушен после snapshot-а, отсутствие дублей и мерцаний.
-- Интеграция: Stage C — сбой синка запускает повтор через короткий цикл и после foreground, `response.create` идемпотентен.
-- Интеграция: Stage E — смена провайдера создаёт разговор на новом сервере и поднимает локальную дельту без потери ID.
+- Интеграция: Phase 2 — промоушен после snapshot-а, отсутствие дублей и мерцаний.
+- Интеграция: Phase 3 — сбой синка запускает повтор через короткий цикл и после foreground, `response.create` идемпотентен.
+- Интеграция: Phase 5 — смена провайдера создаёт разговор на новом сервере и поднимает локальную дельту без потери ID.
 1. `TransportFactory` для on-device дескрипторов отдаёт локальный исполнитель без сетевых подключений, минуя REST и WebSocket транспорты.【F:Valdis/Core/v2/Transports/TransportFactory.swift†L37-L63】
 2. Такие провайдеры (Apple TTS, Whisper и локальные Ollama) попадают под `conversationAuthority = .client`, поэтому очередь операций не создаётся и история ведётся полностью на стороне клиента.【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L74-L87】【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L36-L60】
-3. Проверка `requiresConnection` возвращает `false` для `.onDevice`, поэтому `flushEffect` не блокирует отправку даже при отсутствии сети — инференс выполняется сразу в локальном адаптере.【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L197-L199】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L569】
+3. Проверка `requiresConnection` возвращает `false` для `.onDevice`, поэтому `flushEffect` не блокирует отправку даже при отсутствии сети — инференс выполняется сразу в локальном адаптере.【F:Valdis/Core/Dependencies/ChatClient.swift†L197-L199】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L569】
 
 ## ConnectionType = `.http`
 1. На macOS bootstrap поднимает Ollama по умолчанию: создаётся экземпляр с `storageKind = .providerLocal`, `connectionType = .http` и базовым URL `http://localhost:11434`. Это значит, что веса лежат вне песочницы, а инференс требует локальный HTTP-сервер провайдера.【F:Valdis/Core/Composition/SelectionBootstrapper.swift†L40-L78】【F:Valdis/Core/Config/ProviderDefaults.swift†L9-L18】
 2. `TransportFactory` для такого дескриптора выбирает REST-транспорт, который выполнит линейные ретраи поверх HTTP-запросов и не поддерживает переиспользование соединений.【F:Valdis/Core/v2/Transports/TransportFactory.swift†L37-L57】
-3. `OllamaLlmCapability` формирует POST `/api/generate`, стримит JSON-чанки через `URLSession.bytes`, и каждая порция текста конвертируется в события `token`/`done`; недоступность сервера приводит к `URLError`, который завершает поток с ошибкой. Проверка `requiresConnection` пропускает `.http`, поэтому `flushEffect` запускает запрос сразу, без ожидания `.connected`.【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L170-L355】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L197-L199】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L569】
+3. `OllamaLlmCapability` формирует POST `/api/generate`, стримит JSON-чанки через `URLSession.bytes`, и каждая порция текста конвертируется в события `token`/`done`; недоступность сервера приводит к `URLError`, который завершает поток с ошибкой. Проверка `requiresConnection` пропускает `.http`, поэтому `flushEffect` запускает запрос сразу, без ожидания `.connected`.【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L170-L355】【F:Valdis/Core/Dependencies/ChatClient.swift†L197-L199】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L569】
 4. `OllamaLlmCapability` теперь напрямую обслуживает HTTP-дескрипторы: актор формирует запросы `/api/generate`, публикует `responseCreated`, накапливает текст и отдаёт `messageCreated` + `responseCompleted`, а при отмене или ошибке — `responseCancelled`/`responseFailed`. Поток `LlmSessionEvent` больше не проходит через переходный мост и управляется самой capability.【F:Valdis/Core/v2/Capabilities/OllamaLlmCapability.swift†L200-L355】
 
 ## ConnectionType = `.serverBacked`
@@ -88,8 +88,8 @@
 2. `ProviderDescriptor` помечает такие инстансы как `conversationAuthority = .server`, и `LlmSession` создаёт очередь `ConversationOperationQueue`, чтобы повторять команды до подтверждения сервером.【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L74-L87】【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L36-L109】
 3. При старте сессии редьюсер добавляет отложенные операции (create/edit/delete) в очередь и вызывает `performServerBackedLifecycle` — attach → hydrate → flush. Застревание очереди приводит к повторному фолу редьюсера, чтобы показать пользователю ошибку запуска беседы.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L369-L407】
 4. Сама очередь сериализует операции, повторяет их по политике ретраев и останавливается с флагом `stalled`, если лимит попыток исчерпан; тогда редьюсер поднимает `_conversationCreationFailed`.【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L1-L109】【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L394-L401】
-5. `SessionRegistry` поднимает WebSocket и REST транспорты через `TransportFactory` и передаёт их в `ServerBackedLlmCapability`. Capability шлёт REST-запросы (`GET /v1/llm/models`, `POST /v1/llm/responses`, `DELETE /v1/llm/responses/{id}`), параллельно подписываясь на `transport.events()` и немедленно эмитя `.connected` и `.responseCreated`. Она хранит активные `responseID`, вызывает `transport.cancel(.command)` при отмене, пробрасывает `transport.provisioningEvents()` и буферизует события до появления подписчика.【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L63-L108】【F:Valdis/Core/v2/Capabilities/ServerBackedLlmCapability.swift†L1-L335】
-6. Очередь операций использует `ServerBackedConversationsFacet`, который формирует `POST/PATCH/DELETE /v1/conversations` с теми же заголовками авторизации, что и основной инференс. Фасет разделяет `RestConnection` с capability, поэтому повторные попытки и операции очереди идут по одному транспорту.【F:Valdis/Core/v2/Conversations/Facets/ServerBackedConversationsFacet.swift†L1-L74】【F:Valdis/Core/v2/Capabilities/ServerBackedLlmCapability.swift†L69-L106】
+5. `SessionRegistry` поднимает WebSocket-транспорт через `TransportFactory` и передаёт его в `ServerBackedLlmCapability`. Capability кодирует `provider.model.list`, `provider.response.create/cancel` в WebSocket-кадры, подписывается на `transport.events()` и сразу эмитит `.connected` и `.responseCreated`, ведя карту активных `responseID` и буфер ожидающих подписчиков.【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L63-L108】【F:Valdis/Core/v2/Capabilities/ServerBackedLlmCapability.swift†L1-L335】
+6. Очередь операций использует `ServerBackedConversationsFacet`, который собирает `conversation.create/rename/delete` в те же WebSocket-команды. Фасет разделяет транспорт с capability, поэтому ретраи и операции очереди идут по одному соединению и соблюдают temp-first дисциплину.【F:Valdis/Core/v2/Conversations/Facets/ServerBackedConversationsFacet.swift†L1-L74】【F:Valdis/Core/v2/Capabilities/ServerBackedLlmCapability.swift†L69-L106】
 
 ## Работа с хранилищем бесед
 1. Создание или повторное использование беседы сопровождается вызовами `conversations.createWithId`, `messages.upsert`, `markActivity` и `updateConversationState(.sending)`, чтобы мгновенно показать сообщение в истории и синхронизировать таймстемпы.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L185-L266】
@@ -104,7 +104,7 @@
 1. **Выделить нативные v2-капакабилити для HTTP-провайдеров.** Логика `OllamaProvider.startStreamingCompletion` и связанные с ней DTO переезжают в новую реализацию `LlmCapability`, которая напрямую публикует `LlmSessionEvent` и больше не завязана на `LLMProvider`.
 2. **Переключить фабрику на новые реализации.** `LlmCapabilityFactory.liveValue` начинает возвращать нативные капабилити вместо переходного `legacyBridged`, а `SessionRegistry` создает `LlmSession` с ними по умолчанию.
 3. **Удалить переходный адаптер.** После того как все поставщики покрыты v2, удалить `LegacyLlmCapabilityAdapter` и все пути, которые его конструируют, включая вспомогательный контекст логов.
-4. **Упростить workflow-клиент.** Очистить `ChatWorkflowClient` от веток и телеметрии, которые существовали ради переходного моста, и обновить тесты, чтобы они ожидали только v2-события.
+4. **Упростить workflow-клиент.** Очистить `ChatClient` от веток и телеметрии, которые существовали ради переходного моста, и обновить тесты, чтобы они ожидали только v2-события.
 5. **Снести провайдерские интерфейсы v1.** После очистки клиентского слоя удалить протокол `LLMProvider`, его реализации, а также кодеки/DTO, которые использовались только мостом.
 
 ### Как будет выглядеть OllamaCapability

@@ -1,4 +1,4 @@
-# Workflow orchestration
+# Orchestration layer (former “workflow”)
 
 Valdis no longer funnels capability work through the monolithic `WorkflowRuntime`
 actor. Each reducer now collaborates with a focused dependency surface to perform
@@ -6,18 +6,37 @@ provider IO, persist selections, and coordinate embedded services. The result is
 pure-TCA architecture that keeps side effects explicit while preserving the
 single-writer guarantees described in the earlier runtime design.
 
+> **Terminology refresh.** The legacy word “workflow” stuck around while the
+> migration was in flight. To better match the current architecture, we are
+> evaluating three candidate replacements:
+>
+> - **Orchestration layer** – highlights that the clients and sessions now act as
+>   a conductor across transports and storage, without implying a single
+>   long-lived runtime.
+> - **Session pipeline** – emphasises the hot path where requests acquire an
+>   `LlmSession`, stream events, and promote history, mapping closely to how the
+>   capability stack behaves today.
+> - **Capability mesh** – focuses on the dependency clients (`llm`, `stt`, `tts`,
+>   storage) that interlock to serve reducers. This reflects the fact that each
+>   capability can be swapped independently while preserving the shared
+>   persistence guarantees.
+>
+> Until we settle on one label, documentation may reference both “workflow” and
+> the candidate term side-by-side. Code symbol renames will follow once a final
+> choice lands.
+
 For code-level conventions referenced throughout this guide, see
 [`docs/codestyle.md`](./codestyle.md).
 
 ## Responsibilities
 
-- **Single writer** – `WorkflowStorageClient` owns every mutation to SwiftData
+- **Single writer** – `StorageClient` owns every mutation to SwiftData
   repositories. Reducers gather the desired edits and call the client, ensuring that
   writes remain serialised even though the work originates from multiple features.
   The live implementation wraps the existing `Storage` container so repositories and
-  helper actors continue to enforce ordering. 【F:Valdis/Core/Dependencies/WorkflowStorageClients.swift†L1-L136】【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L206-L240】
+  helper actors continue to enforce ordering. 【F:Valdis/Core/Dependencies/StorageClients.swift†L1-L136】【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L206-L240】
 - **Capability orchestration** – LLM, STT, and TTS reducers resolve provider sessions
-  through `WorkflowSessionsClient`, perform network work, and emit
+  through `SessionsClient`, perform network work, and emit
   feature-specific response values (for example,
   `LLMSelectionFeature.Action.Response` and `TTSSelectionFeature.Action.Response`).
   Because the logic now lives alongside UI state, progress and error handling stay
@@ -25,13 +44,13 @@ For code-level conventions referenced throughout this guide, see
   Reducers no longer depend on a shared `RuntimeEvent` DTO; each domain maps
   provider output directly onto its scoped actions before updating state.
   【F:Valdis/Features/Setup/Capability/Providers/OllamaSetupFeature.swift†L96-L373】【F:Valdis/Features/Setup/Steps/TTS/TTSSelectionFeature.swift†L1-L520】【F:Valdis/Features/Setup/Steps/STT/Whisper/WhisperSelectionFeature.swift†L1-L460】
-- **Realtime server coordination** – `WorkflowRealtimeServerFeature` talks directly to
-  `RealtimeServerWorkflowRunner` via `RealtimeServerWorkflowClient`. The coordinator
+- **Realtime server coordination** – `RealtimeServerCoordinatorFeature` talks directly to
+  `RealtimeServerRunner` via `RealtimeServerClient`. The coordinator
   used by SwiftUI no longer needs the runtime bridge and can stream status updates
   from the runner while remaining cancellable. All server runtime components that
   power this workflow (`RealtimeRoutes`, `RealtimeServer`, `RealtimeServerManager`,
   and the workflow runner itself) now live under `Valdis/ServerRuntime` to keep the
-  Vapor-backed surface isolated from the client networking stack. 【F:Valdis/Features/WorkflowRoot/WorkflowRealtimeServerFeature.swift†L1-L160】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L260】【F:Valdis/ServerRuntime/RealtimeServerManager.swift†L1-L74】
+  Vapor-backed surface isolated from the client networking stack. 【F:Valdis/Features/WorkflowRoot/RealtimeServerCoordinatorFeature.swift†L1-L160】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L260】【F:Valdis/ServerRuntime/RealtimeServerManager.swift†L1-L74】
 - **Environment bootstrap** – `SelectionContextProvider` now invokes
   `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
   without routing through a global runtime. 【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L17-L119】【F:Valdis/Core/Composition/SelectionBootstrapper.swift†L11-L168】【F:Valdis/ValdisApp.swift†L300-L321】
@@ -49,11 +68,11 @@ For code-level conventions referenced throughout this guide, see
 
 1. Reducers receive strongly typed actions (e.g. “refresh TTS voices”) from SwiftUI.
 2. The reducer triggers the appropriate effect, resolves provider sessions via
-   `WorkflowSessionsClient`, and performs the transport call.
+   `SessionsClient`, and performs the transport call.
 3. Results stream back as reducer-defined response values so the rest of the feature
    can reuse its existing event-handling logic while still working purely through
    reducer actions.
-4. Any persistence happens through `WorkflowStorageClient`, which writes to SwiftData
+4. Any persistence happens through `StorageClient`, which writes to SwiftData
    and updates derived caches such as `InstallableResourceRepo`.
 
 This keeps the intent/response contract identical to the previous runtime while
@@ -62,14 +81,14 @@ inline instead of having to stub a global actor.
 
 ## Capability sessions and workflow clients
 
-`WorkflowSessionsClient.live` now instantiates capability sessions directly via the
+`SessionsClient.live` now instantiates capability sessions directly via the
 v2 factories (`LlmCapabilityFactory`, `SttCapabilityFactory`, `TtsCapabilityFactory`).
 Each closure that features invoke spins up the matching session actor, waits for the
 domain event (`providerModelListResponse`, `SttSessionEvent.modelSupportResponse`,
 `TtsSessionEvent.voiceListResponse`, or provisioning progress), and tears the actor
 down once the result is delivered. This eliminates the legacy `SessionFactory` /
 `LLMProvider` stack while keeping reducers free of transport state and preserving
-buffered event handling. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.swift†L1-L250】
+buffered event handling. 【F:Valdis/Core/Dependencies/SessionsClient.swift†L1-L250】
 
 ### LLM capability factory
 
@@ -81,7 +100,7 @@ buffered event handling. 【F:Valdis/Core/Dependencies/WorkflowSessionsClient.sw
 последовательность событий и не дергают легаси-провайдеры.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L88】【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 
 > **Migration note:** the incremental rollout of the next-generation session stack
-> is tracked in [`docs/session-migration-plan.md`](session-migration-plan.md). That
+> is archived in [`docs/done/session-migration-plan.md`](done/session-migration-plan.md). That
 > plan kept the v2 transports in a parallel pipeline until chat and setup flows
 > could consume capability factories directly. All experimental types still live
 > under the dedicated `v2` hierarchy so history remains intact, but the bridge to
@@ -196,7 +215,7 @@ idempotent work.
   supply a no-op facet so the
   reducer code path stays identical regardless of transport. The facet never
   writes to SwiftData directly—it issues commands, while `HistoryProvider` +
-  `WorkflowStorageClient` remain responsible for applying events. Factories hand
+  `StorageClient` remain responsible for applying events. Factories hand
   reducers the correct facet implementation; reducers never downcast with
   `as?`. Facet calls must be idempotent so retries or reconnects remain safe.
   The adapter-level `switch` now branches on `providerKind`: `.serverBacked`
@@ -234,12 +253,12 @@ idempotent work.
 > ℹ️  Before starting Phase 3 implementation work, run the mini pre-flight in the
 > migration plan to confirm `SessionKey` coverage, `ProviderError` logging, and
 > stream termination rules are all in place. See the
-> [`Phase 3` section](./session-migration-plan.md#phase-3--parallel-session-stack)
+> [`Phase 3` section](done/session-migration-plan.md#phase-3--parallel-session-stack)
 > for the checklist.
 
 These facets ship alongside the capability protocols defined for Phase 3 of the
 session migration plan (see
-[`docs/session-migration-plan.md`](./session-migration-plan.md)), keeping UI code
+[`docs/done/session-migration-plan.md`](done/session-migration-plan.md)), keeping UI code
 ignorant of provider-specific quirks.
 
 ### Lifecycle
@@ -326,7 +345,7 @@ provide the plumbing.
 ## LLM inference (high-level)
 
 The LLM stack keeps features in charge of orchestration while sessions execute
-the work and `WorkflowStorageClient` remains the single writer. The pipeline now
+the work and `StorageClient` remains the single writer. The pipeline now
 threads the **temp-first confirmation** flow into every send: reducers stage work
 locally, wait for a snapshot barrier, and only then authorise network
 `response.create` calls. Transport details never leak into reducers, preserving a
@@ -341,7 +360,7 @@ consistent API whether inference runs locally (`local`), over `rest`, or via the
 - **`LlmSession`** – executes commands according to `connectionType` and emits
   domain events (`connected`, `message.created`, `response.created`,
   `response.completed` / `failed` / `cancelled`).
-- **`WorkflowStorageClient`** – stays the single writer that persists history,
+- **`StorageClient`** – stays the single writer that persists history,
   reconciles optimistic records, and performs transactional promotion of
   temps to durable entities.
 
@@ -359,13 +378,13 @@ consistent API whether inference runs locally (`local`), over `rest`, or via the
    transitions the conversation to `streaming`, and hands the
    `ProviderResponseCreateEvent` to the deferred queue so it can be released
    once the barrier drops.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L562-L592】
-4. **Reserve the session** – `ChatWorkflowCoordinator` cancels any prior
+4. **Reserve the session** – `ChatCoordinator` cancels any prior
    response, reserves an `LlmSession` via `SessionRegistry`, and prepares an
    `LlmInferenceRequest` with the staged IDs. As documented in the
    temp-first confirmation flow, the coordinator only forwards the request when
    snapshot confirmation signals that temps are durable (see
    [`docs/inference.md`](./inference.md#temp-first-confirmation-flow)).
-   【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L115-L276】
+   【F:Valdis/Core/Dependencies/ChatClient.swift†L115-L276】
 5. **Confirm via snapshot** – the snapshot sync promotes every temp that the
    server already acknowledged (`isAcknowledged = true`) and advances the
    checkpoint. Once the snapshot completes, reducers drain the deferred queue,
@@ -390,7 +409,7 @@ flowchart TD
     B --> C[Ensure snapshot sync running]
     C --> D[Enqueue response.create request]
     D -->|Snapshot confirmed| E[Promote temps → Message]
-    E --> F[Drain queue via ChatWorkflowCoordinator]
+    E --> F[Drain queue via ChatCoordinator]
     F --> G[LlmSession streams events]
     G --> H[Reducers reconcile + update UI]
 ```
@@ -435,7 +454,7 @@ handle typed payloads:
 ### Algorithm placement
 
 The entire flow lives in TCA: reducers plus their effects orchestrate every
-step, sessions execute the work, and `WorkflowStorageClient` remains the single
+step, sessions execute the work, and `StorageClient` remains the single
 writer.
 
 1. Create `TempConversation` (when needed) and `TempMessage(.user)` with
@@ -448,7 +467,7 @@ writer.
    snapshot completion signals.
 4. React to `message.created`, `response.created`, and
    `response.completed` / `failed` / `cancelled` to persist via
-   `WorkflowStorageClient` and update UI-facing state in the reducer.
+   `StorageClient` and update UI-facing state in the reducer.
 5. Reconcile temps by promoting permanent records with the same IDs and deleting
    the temps in the same transactional effect, handle cancellations, and surface
    retry affordances. Soft-deletes (`isDeleted == true`) follow the same
@@ -485,7 +504,7 @@ follow their own flows and do not rely on this optimistic layer.
   - Merge in memory: build a `Set` of durable IDs, append temps whose IDs are not
     present, then sort the merged array by `(createdAt, id)` before rendering so
     the timeline stays stable even when promotions occur mid-render.
-  - Promote temps inside a single transaction (`WorkflowStorageClient`): create
+  - Promote temps inside a single transaction (`StorageClient`): create
     the durable record with the same ID and delete the temp so intermediate UI
     frames deduplicate correctly. Even if SwiftUI renders during the transition,
     ID-based deduplication prevents duplicates.
@@ -504,16 +523,18 @@ follow their own flows and do not rely on this optimistic layer.
 - Add `TempConversation` and `TempMessage` to the local SwiftData configuration.
 - Generate client-side IDs when creating temp records.
 - Implement a promotion effect that writes the durable model with the same ID
-  and deletes the temp in one call through `WorkflowStorageClient`.
+  and deletes the temp in one call through `StorageClient`.
 - Render conversations and messages by merging durable and temp query results in
   memory with ID deduplication and `(createdAt, id)` sorting.
 - Keep TCA stores focused on UI state, leaving data fetching to `@Query`.
 
 ## History synchronisation integration
 
-The trimmed chat history sync plan in [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md)
-works hand-in-hand with the JSON contract from [`docs/sync-state-json.md`](sync-state-json.md)
-and fits directly into the parallel session stack inside the `v2` namespace:
+The joint checklist in [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md)
+describes how reducers, providers, and queues ship temp-first sync alongside inference.
+[`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md) keeps the storage-specific rules,
+and both references align with the SwiftData contract from [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).
+Together they plug directly into the parallel session stack inside the `v2` namespace:
 
 - **Dedicated provider** – History IO flows through a `HistoryProvider`
   dependency injected into features. The default implementation,
@@ -521,11 +542,12 @@ and fits directly into the parallel session stack inside the `v2` namespace:
   `LocalHistoryProvider` mirrors the same interface for offline-only profiles.
   Both live in `v2` alongside the new sessions and expose `hydrate(since:)` plus
   a single `AsyncStream<HistorySyncEvent>`.
-- **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID)` via a
-  dedicated `HistorySyncStateClient` actor that owns
-  `Application Support/sync/state.json`. The actor follows the
-  [`sync/state.json` schema](sync-state-json.md) and never touches SwiftData, so
-  `WorkflowStorageClient` remains the single writer for the database.
+- **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID, snapshotBatchID)`
+  via a dedicated `HistorySyncStateClient` actor that writes through the
+  `historySyncState` configuration in the shared SwiftData container. The actor
+  follows the [`HistorySyncState` schema](tasks/sync-state-json.md) and keeps
+  the main storage single-writer contract intact by sharing the same
+  transaction as message promotion.
 - **Attach order** – `ChatShellFeature` first loads the cursor, calls
   `HistoryProvider.hydrate(since:)`, then subscribes with `CancelID.history`
   before any commands run. Only confirmed server updates advance the cursor;
@@ -553,7 +575,7 @@ and fits directly into the parallel session stack inside the `v2` namespace:
 
 Linking the architecture and sync plans keeps responsibilities crisp: sessions
 emit typed events, the history provider translates them into database edits, and
-`WorkflowStorageClient` preserves the single-writer guarantee while SwiftUI views
+`StorageClient` preserves the single-writer guarantee while SwiftUI views
 render from merged queries.
 
 ## Long-running effects & CancelID policy
@@ -630,7 +652,7 @@ parameter changes tear down the old `CancelID` before starting the new one.
 `RealtimeServerFeature` fully replaces the deleted
 `RealtimeServerConnectorCoordinator`. The reducer observes
 `AppSettingsFeature` snapshots, derives the desired connection mode, and drives the
-workflow directly through `RealtimeServerWorkflowClient` while mirroring status
+workflow directly through `RealtimeServerClient` while mirroring status
 updates to `RealtimeServerConnectionClient`. This keeps cancellation discipline,
 retry wiring, and progress reporting inside the feature instead of a helper
 object, and the dedicated tests assert transition outcomes for both success and
@@ -646,8 +668,8 @@ event DTO. The tests for these
 reducers can substitute deterministic clients in place of live sessions or storage
 writes, enabling fine-grained assertions on previously opaque behaviour.
 `CapabilitySetupFeature` now sources provider lists via
-`WorkflowProviderInstancesClient.list` and applies selection mutations with
-`WorkflowSelectionClient.apply`, eliminating the view layer's dependency on the
+`StorageProviderInstancesClient.list` and applies selection mutations with
+`StorageSelectionClient.apply`, eliminating the view layer's dependency on the
 global `Storage` container while keeping IO isolated inside reducer effects.
 
 `ProviderDescriptor.connectionType` is the single source of truth for the transport
@@ -665,19 +687,19 @@ Phase 1 of the chat migration introduces dedicated dependency clients that wrap
 v1 services' collaborators so reducers can adopt them without depending on
 concrete storage or realtime types. `ChatRealtimeClient`, `ChatClockClient`,
 `ConversationsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`,
-and `ChatWorkflowClient` expose the exact behaviours required by the existing
+and `ChatClient` expose the exact behaviours required by the existing
 services while conforming to TCA's dependency model. The live implementations
 bridge to `RealtimeAgentProtocol`, SwiftData repositories, the `AppSettingsFeature`
 store, `SelectionContext`, and `SessionRegistry` so future reducers can share
-the same transport and persistence logic via `DependencyValues`. `ChatWorkflowClient`
+the same transport and persistence logic via `DependencyValues`. `ChatClient`
 now orchestrates inference directly through `SessionPolicy`, ensuring cancellation
 discipline and stream hand-off without a workflow manager from the v1 stack in the middle.
-【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatWorkflowClient.swift†L1-L55】
+【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatClient.swift†L1-L55】
 
 ### Session-coordinated inference reuse
 
 `ChatRootFeature` resolves the active provider through `ChatSelectionClient` and
-initialises runtime sessions via `SessionRegistry`. `ChatWorkflowClient` uses the
+initialises runtime sessions via `SessionRegistry`. `ChatClient` uses the
 same registry to coordinate inference requests, guaranteeing that a new
 submission cancels any in-flight response and waits for the terminal
 `response.cancelled` event before launching the next stream. Both

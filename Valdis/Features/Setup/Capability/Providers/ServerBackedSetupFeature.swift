@@ -156,8 +156,8 @@ struct ServerBackedSetupFeature {
         var isPersisted: Bool
     }
 
-    @Dependency(\.workflowSessions) var workflowSessions
-    @Dependency(\.workflowStorage) var workflowStorage
+    @Dependency(\.sessions) var sessions
+    @Dependency(\.storageClient) var storageClient
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -250,15 +250,15 @@ struct ServerBackedSetupFeature {
             return .run { [instanceId, configurationBaseURL] send in
                 await send(.response(.progress(instanceId, .init(isActive: true))))
 
-                let previousSnapshot = await workflowStorage.providerInstances.snapshot(instanceId)
+                let previousSnapshot = await storageClient.providerInstances.snapshot(instanceId)
 
                 do {
                     guard let endpoint = ServerBackedEndpoint(rawValue: configurationBaseURL) else {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
-                    _ = await workflowStorage.providerInstances.edit(
-                        WorkflowProviderInstanceEdit(
+                    _ = await storageClient.providerInstances.edit(
+                        StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: endpoint.baseURL.absoluteString,
                             storageKind: .remote,
@@ -268,7 +268,7 @@ struct ServerBackedSetupFeature {
                         )
                     )
 
-                    guard let snapshot = await workflowStorage.providerInstances.snapshot(instanceId) else {
+                    guard let snapshot = await storageClient.providerInstances.snapshot(instanceId) else {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
@@ -280,16 +280,16 @@ struct ServerBackedSetupFeature {
                         connectionType: snapshot.connectionType
                     )
 
-                    let session = try await workflowSessions.resolveLLM(
-                        WorkflowLLMSessionRequest(
+                    let session = try await sessions.resolveLLM(
+                        LLMSessionRequest(
                             descriptor: descriptor,
                             secretOverride: nil
                         )
                     )
                     try await session.probeConnection()
 
-                    await workflowStorage.selections.apply(
-                        WorkflowSelectionWrite(
+                    await storageClient.selections.apply(
+                        StorageSelectionWrite(
                             capability: .llm,
                             providerKind: snapshot.providerKind,
                             instanceId: snapshot.id,
@@ -310,8 +310,8 @@ struct ServerBackedSetupFeature {
                     await send(.response(.progress(instanceId, .init(isActive: false))))
                 } catch {
                     if let previousSnapshot {
-                        _ = await workflowStorage.providerInstances.edit(
-                            WorkflowProviderInstanceEdit(
+                        _ = await storageClient.providerInstances.edit(
+                            StorageProviderInstanceEdit(
                                 id: previousSnapshot.id,
                                 baseURL: previousSnapshot.baseURL,
                                 storageKind: previousSnapshot.storageKind,

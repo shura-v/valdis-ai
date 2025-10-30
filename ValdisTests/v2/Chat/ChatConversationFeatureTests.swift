@@ -27,12 +27,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
         store.dependencies.conversations.markActivity = { _, _ in }
         store.dependencies.conversations.updateState = { _, _ in }
-        store.dependencies.messages.importMessages = { _ in }
-        store.dependencies.messages.upsert = { _ in }
-        store.dependencies.chatWorkflow.submit = { _, _ in }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chat.submit = { _, _ in }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.chatSelection.llmSelection = { nil }
 
         await store.send(.setActiveConversation(conversationID)) { state in
@@ -101,12 +99,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
         store.dependencies.conversations.updateState = { _, _ in }
         store.dependencies.conversations.markActivity = { _, _ in }
-        store.dependencies.messages.importMessages = { _ in }
-        store.dependencies.messages.upsert = { _ in }
-        store.dependencies.chatWorkflow.submit = { _, _ in }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chat.submit = { _, _ in }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
 
         await store.send(.setActiveConversation(nextConversationID)) { state in
             state.activeConversationId = nextConversationID
@@ -245,7 +241,8 @@ final class ChatConversationFeatureTests: XCTestCase {
         let messageID = UUID()
         let generatedUUIDs = LockedValue<[UUID]>([conversationID, messageID])
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
-        let savedSnapshots = LockedValue<[MessageSnapshot]>([])
+        let savedSnapshots = LockedValue<[TempMessageSnapshot]>([])
+        let createdTempConversations = LockedValue<[TempConversationSnapshot]>([])
         let createdConversations = LockedValue<[(UUID, Date, ConversationState)]>([])
         let submittedEvents = LockedValue<[ProviderResponseCreateEvent]>([])
         let storedConversationStates = LockedValue<[(UUID, ConversationState)]>([])
@@ -283,20 +280,38 @@ final class ChatConversationFeatureTests: XCTestCase {
                 storage.append((id, state))
             }
         }
-        store.dependencies.messages.upsert = { snapshot in
-            savedSnapshots.withValue { storage in
-                storage.append(snapshot)
-            }
-        }
-        store.dependencies.messages.importMessages = { _ in }
-        store.dependencies.chatWorkflow.submit = { event, _ in
+        var storageClient = StorageClient.unimplemented
+        storageClient.tempHistory = StorageTempHistoryClient(
+            createConversation: { snapshot in
+                createdTempConversations.withValue { storage in
+                    storage.append(snapshot)
+                }
+            },
+            createMessage: { snapshot in
+                savedSnapshots.withValue { storage in
+                    storage.append(snapshot)
+                }
+            },
+            promoteConversation: { _, _ in },
+            promoteMessage: { _, _ in
+                MessagePromotionResult(
+                    promotedMessageIDs: [],
+                    cursor: MessagePromotionCursor(),
+                    didAdvanceCursor: false
+                )
+            },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        )
+        store.dependencies.storageClient = storageClient
+        store.dependencies.chat.submit = { event, _ in
             submittedEvents.withValue { storage in
                 storage.append(event)
             }
         }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.uuid = IdGenerator {
             generatedUUIDs.withValue { storage in
                 if storage.isEmpty {
@@ -375,7 +390,9 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(activeConversationAssignments.get(), [conversationID])
         XCTAssertEqual(createdConversations.get().count, 1)
         XCTAssertEqual(createdConversations.get().first?.0, conversationID)
+        XCTAssertEqual(createdTempConversations.get().map(\.id), [conversationID])
         XCTAssertEqual(savedSnapshots.get().map(\.id), [messageID])
+        XCTAssertTrue(savedSnapshots.get().allSatisfy { $0.isAcknowledged == false })
         XCTAssertEqual(submittedEvents.get().count, 1)
         XCTAssertEqual(submittedEvents.get().first?.conversation_id, conversationID)
         let recordedConversationStates = storedConversationStates.get()
@@ -437,10 +454,10 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.submit = { event, _ in
+        store.dependencies.chat.requiresConnection = { _ in false }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.submit = { event, _ in
             submittedConversationIDs.withValue { storage in
                 storage.append(event.conversation_id)
             }
@@ -470,7 +487,6 @@ final class ChatConversationFeatureTests: XCTestCase {
     func testSessionMessageCreatedRemovesBufferedAndImports() async throws {
         let messageID = UUID()
         let conversationID = UUID()
-        let imported = LockedValue<[MessageDTO]>([])
         let markedActivity = LockedValue<[(UUID, Date)]>([])
         let fixedDate = Date(timeIntervalSince1970: 1_700_100_000)
 
@@ -492,22 +508,45 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.messages.importMessages = { dtos in
-            imported.withValue { storage in
-                storage.append(contentsOf: dtos)
-            }
-        }
-        store.dependencies.messages.upsert = { _ in }
+        let createdTemps = LockedValue<[TempMessageSnapshot]>([])
+        let promotions = LockedValue<[(TempMessageSnapshot, MessageSnapshot)]>([])
+
+        var storageClient = StorageClient.unimplemented
+        storageClient.tempHistory = StorageTempHistoryClient(
+            createConversation: { _ in },
+            createMessage: { snapshot in
+                createdTemps.withValue { storage in
+                    storage.append(snapshot)
+                }
+            },
+            promoteConversation: { _, _ in },
+            promoteMessage: { temp, durable in
+                promotions.withValue { storage in
+                    storage.append((temp, durable))
+                }
+                return MessagePromotionResult(
+                    promotedMessageIDs: [durable.id],
+                    cursor: MessagePromotionCursor(
+                        lastSyncTimestamp: durable.updatedAt,
+                        lastMessageID: durable.id
+                    ),
+                    didAdvanceCursor: true
+                )
+            },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        )
+        store.dependencies.storageClient = storageClient
         store.dependencies.conversations.markActivity = { id, date in
             markedActivity.withValue { storage in
                 storage.append((id, date))
             }
         }
         store.dependencies.conversations.updateState = { _, _ in }
-        store.dependencies.chatWorkflow.submit = { _, _ in }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.registerTerminalEvent = { _ in }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
+        store.dependencies.chat.submit = { _, _ in }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.registerTerminalEvent = { _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.chatSelection.llmProviderDescriptor = { nil }
         store.dependencies.chatSelection.llmSelection = { nil }
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
@@ -528,8 +567,10 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.mode = .idle
         }
 
-        XCTAssertEqual(imported.get().count, 1)
-        XCTAssertEqual(imported.get().first?.id, messageID)
+        XCTAssertEqual(createdTemps.get().count, 1)
+        XCTAssertEqual(createdTemps.get().first?.id, messageID)
+        XCTAssertEqual(promotions.get().count, 1)
+        XCTAssertEqual(promotions.get().first?.1.id, messageID)
         XCTAssertEqual(markedActivity.get().count, 1)
         XCTAssertEqual(markedActivity.get().first?.0, conversationID)
     }
@@ -549,14 +590,14 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
-        store.dependencies.chatWorkflow.registerTerminalEvent = { event in
+        store.dependencies.chat.registerTerminalEvent = { event in
             recordedEvents.withValue { storage in
                 storage.append(event)
             }
         }
-        store.dependencies.chatWorkflow.requiresConnection = { _ in false }
-        store.dependencies.chatWorkflow.cancelActive = { _, _ in }
-        store.dependencies.chatWorkflow.submit = { _, _ in }
+        store.dependencies.chat.requiresConnection = { _ in false }
+        store.dependencies.chat.cancelActive = { _, _ in }
+        store.dependencies.chat.submit = { _, _ in }
         store.dependencies.conversations.updateState = { _, _ in }
 
         let payload = ServerBackedLLMResponseCancelledEvent(
@@ -595,8 +636,9 @@ final class ChatConversationFeatureTests: XCTestCase {
         let submittedEvents = LockedValue<[ProviderResponseCreateEvent]>([])
         let createdConversations = LockedValue<[(UUID, Date, ConversationState)]>([])
         let updatedStates = LockedValue<[(UUID, ConversationState)]>([])
-        let importedMessages = LockedValue<[MessageDTO]>([])
         let markedActivity = LockedValue<[(UUID, Date)]>([])
+        let createdTemps = LockedValue<[TempMessageSnapshot]>([])
+        let promotedMessages = LockedValue<[(TempMessageSnapshot, MessageSnapshot)]>([])
         let recordedTerminalEvents = LockedValue<[LlmSessionEvent]>([])
         let recordedActiveAssignments = LockedValue<[UUID?]>([])
         let latestStates = LockedValue<[UUID: ConversationState]>([:])
@@ -613,18 +655,17 @@ final class ChatConversationFeatureTests: XCTestCase {
         )
 
         let liveFactory = LlmCapabilityFactory { _ in capability }
-        let liveWorkflow = ChatWorkflowClient.live(
+        let liveClient = ChatClient.live(
             registry: registry,
             capabilityFactory: liveFactory,
             policy: policy,
             uuid: idGenerator
         )
 
-        let submit = liveWorkflow.submit
-        let cancel = liveWorkflow.cancelActive
-        let register = liveWorkflow.registerTerminalEvent
-        let requiresConnection = liveWorkflow.requiresConnection
-        let reset = liveWorkflow.reset
+        let submit = liveClient.submit
+        let cancel = liveClient.cancelActive
+        let register = liveClient.registerTerminalEvent
+        let reset = liveClient.reset
 
         let selectionSnapshot = RoleSelectionSnapshot(
             instanceId: providerID,
@@ -641,7 +682,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         store.dependencies.uuid = idGenerator
         store.dependencies.date = DateGenerator { fixedDate }
-        store.dependencies.chatWorkflow = ChatWorkflowClient(
+        store.dependencies.chat = ChatClient(
             submit: { event, descriptor in
                 submittedEvents.withValue { $0.append(event) }
                 try await submit(event, descriptor)
@@ -702,12 +743,32 @@ final class ChatConversationFeatureTests: XCTestCase {
                 state: state
             )
         }
-        store.dependencies.messages.upsert = { _ in }
-        store.dependencies.messages.importMessages = { dtos in
-            importedMessages.withValue { storage in
-                storage.append(contentsOf: dtos)
-            }
-        }
+        var storageClient = StorageClient.unimplemented
+        storageClient.tempHistory = StorageTempHistoryClient(
+            createConversation: { _ in },
+            createMessage: { snapshot in
+                createdTemps.withValue { storage in
+                    storage.append(snapshot)
+                }
+            },
+            promoteConversation: { _, _ in },
+            promoteMessage: { temp, durable in
+                promotedMessages.withValue { storage in
+                    storage.append((temp, durable))
+                }
+                return MessagePromotionResult(
+                    promotedMessageIDs: [durable.id],
+                    cursor: MessagePromotionCursor(
+                        lastSyncTimestamp: durable.updatedAt,
+                        lastMessageID: durable.id
+                    ),
+                    didAdvanceCursor: true
+                )
+            },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        )
+        store.dependencies.storageClient = storageClient
 
         await store.send(.sendText("Hello")) { state in
             state.activeConversationId = conversationID
@@ -802,9 +863,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertTrue(activity.allSatisfy { $0.0 == conversationID })
         XCTAssertTrue(activity.contains { $0.0 == conversationID && $0.1 == fixedDate })
 
-        XCTAssertEqual(importedMessages.get().count, 1)
-        XCTAssertEqual(importedMessages.get().first?.conversation_id, conversationID)
-        XCTAssertEqual(importedMessages.get().first?.text, "Hi there")
+        XCTAssertEqual(createdTemps.get().first?.conversationId, conversationID)
+        XCTAssertEqual(promotedMessages.get().count, 1)
+        XCTAssertEqual(promotedMessages.get().first?.1.conversationId, conversationID)
+        XCTAssertEqual(promotedMessages.get().first?.1.text, "Hi there")
 
         let terminalEvents = recordedTerminalEvents.get()
         XCTAssertEqual(terminalEvents, [.responseCompleted(completedEvent)])
@@ -835,12 +897,13 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let submittedEvents = LockedValue<[ProviderResponseCreateEvent]>([])
         let updatedStates = LockedValue<[(UUID, ConversationState)]>([])
-        let importedMessages = LockedValue<[MessageDTO]>([])
         let createdConversations = LockedValue<[(UUID, Date, ConversationState)]>([])
         let recordedTerminalEvents = LockedValue<[LlmSessionEvent]>([])
         let recordedActiveAssignments = LockedValue<[UUID?]>([])
         let markedActivity = LockedValue<[(UUID, Date)]>([])
         let latestStates = LockedValue<[UUID: ConversationState]>([:])
+        let createdTemps = LockedValue<[TempMessageSnapshot]>([])
+        let promotedMessages = LockedValue<[(TempMessageSnapshot, MessageSnapshot)]>([])
 
         let registry = SessionRegistry()
         let policy = SessionPolicy(eventBufferLimit: 8)
@@ -856,18 +919,18 @@ final class ChatConversationFeatureTests: XCTestCase {
             capability
         }
 
-        let liveWorkflow = ChatWorkflowClient.live(
+        let liveClient = ChatClient.live(
             registry: registry,
             capabilityFactory: capabilityFactory,
             policy: policy,
             uuid: idGenerator
         )
 
-        let submit = liveWorkflow.submit
-        let cancel = liveWorkflow.cancelActive
-        let register = liveWorkflow.registerTerminalEvent
-        let requiresConnection = liveWorkflow.requiresConnection
-        let reset = liveWorkflow.reset
+        let submit = liveClient.submit
+        let cancel = liveClient.cancelActive
+        let register = liveClient.registerTerminalEvent
+        let requiresConnection = liveClient.requiresConnection
+        let reset = liveClient.reset
 
         let selectionSnapshot = RoleSelectionSnapshot(
             instanceId: providerID,
@@ -884,7 +947,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         store.dependencies.uuid = idGenerator
         store.dependencies.date = DateGenerator { fixedDate }
-        store.dependencies.chatWorkflow = ChatWorkflowClient(
+        store.dependencies.chat = ChatClient(
             submit: { event, descriptor in
                 submittedEvents.withValue { $0.append(event) }
                 try await submit(event, descriptor)
@@ -945,12 +1008,32 @@ final class ChatConversationFeatureTests: XCTestCase {
                 state: state
             )
         }
-        store.dependencies.messages.upsert = { _ in }
-        store.dependencies.messages.importMessages = { dtos in
-            importedMessages.withValue { storage in
-                storage.append(contentsOf: dtos)
-            }
-        }
+        var storageClient = StorageClient.unimplemented
+        storageClient.tempHistory = StorageTempHistoryClient(
+            createConversation: { _ in },
+            createMessage: { snapshot in
+                createdTemps.withValue { storage in
+                    storage.append(snapshot)
+                }
+            },
+            promoteConversation: { _, _ in },
+            promoteMessage: { temp, durable in
+                promotedMessages.withValue { storage in
+                    storage.append((temp, durable))
+                }
+                return MessagePromotionResult(
+                    promotedMessageIDs: [durable.id],
+                    cursor: MessagePromotionCursor(
+                        lastSyncTimestamp: durable.updatedAt,
+                        lastMessageID: durable.id
+                    ),
+                    didAdvanceCursor: true
+                )
+            },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        )
+        store.dependencies.storageClient = storageClient
 
         await store.send(.sendText("Hello")) { state in
             state.activeConversationId = conversationID
@@ -1057,9 +1140,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertTrue(activity.allSatisfy { $0.0 == conversationID })
         XCTAssertTrue(activity.contains { $0.0 == conversationID && $0.1 == fixedDate })
 
-        XCTAssertEqual(importedMessages.get().count, 1)
-        XCTAssertEqual(importedMessages.get().first?.conversation_id, conversationID)
-        XCTAssertEqual(importedMessages.get().first?.text, "Hi from provider")
+        XCTAssertEqual(createdTemps.get().first?.conversationId, conversationID)
+        XCTAssertEqual(promotedMessages.get().count, 1)
+        XCTAssertEqual(promotedMessages.get().first?.1.conversationId, conversationID)
+        XCTAssertEqual(promotedMessages.get().first?.1.text, "Hi from provider")
 
         XCTAssertEqual(recordedTerminalEvents.get(), [.responseCompleted(completedEvent)])
 

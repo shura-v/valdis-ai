@@ -1,16 +1,16 @@
 import Foundation
 
 actor LocalHistoryProvider: HistoryProvider {
-    private let workflowStorage: WorkflowStorageClient
+    private let storageClient: StorageClient
 
-    init(workflowStorage: WorkflowStorageClient) {
-        self.workflowStorage = workflowStorage
+    init(storageClient: StorageClient) {
+        self.storageClient = storageClient
     }
 
     func hydrate(since cursor: HistorySyncCursor) async throws -> [HistorySyncEvent] {
         _ = cursor
         try Task.checkCancellation()
-        _ = workflowStorage
+        _ = storageClient
         return []
     }
 

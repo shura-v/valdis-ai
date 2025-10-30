@@ -85,8 +85,8 @@ extension ConversationsClient {
 }
 
 extension ConversationsClient {
-    static func live(workflowStorage: WorkflowStorageClient) -> Self {
-        let client = workflowStorage.conversations
+    static func live(storageClient: StorageClient) -> Self {
+        let client = storageClient.conversations
         return Self(
             importConversation: { dto in try await client.importConversation(dto) },
             importConversations: { dtos in try await client.importConversations(dtos) },

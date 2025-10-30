@@ -3,7 +3,7 @@ import Dependencies
 import Foundation
 import XCTestDynamicOverlay
 
-struct ChatWorkflowClient: Sendable {
+struct ChatClient: Sendable {
     var submit: @Sendable (
         _ event: ProviderResponseCreateEvent,
         _ descriptor: ProviderDescriptor
@@ -21,28 +21,28 @@ struct ChatWorkflowClient: Sendable {
     var reset: @Sendable () async -> Void
 }
 
-extension ChatWorkflowClient {
+extension ChatClient {
     static let unimplemented = Self(
         submit: { _, _ in
-            XCTFail("ChatWorkflowClient.submit is unimplemented")
+            XCTFail("ChatClient.submit is unimplemented")
         },
         cancelActive: { _, _ in
-            XCTFail("ChatWorkflowClient.cancelActive is unimplemented")
+            XCTFail("ChatClient.cancelActive is unimplemented")
         },
         registerTerminalEvent: { event in
-            XCTFail("ChatWorkflowClient.registerTerminalEvent is unimplemented: \(event)")
+            XCTFail("ChatClient.registerTerminalEvent is unimplemented: \(event)")
         },
         requiresConnection: { _ in
-            XCTFail("ChatWorkflowClient.requiresConnection is unimplemented")
+            XCTFail("ChatClient.requiresConnection is unimplemented")
             return true
         },
         reset: {
-            XCTFail("ChatWorkflowClient.reset is unimplemented")
+            XCTFail("ChatClient.reset is unimplemented")
         }
     )
 }
 
-extension ChatWorkflowClient {
+extension ChatClient {
     static let testValue = Self(
         submit: { _, _ in },
         cancelActive: { _, _ in },
@@ -52,14 +52,14 @@ extension ChatWorkflowClient {
     )
 }
 
-extension ChatWorkflowClient {
+extension ChatClient {
     static func live(
         registry: SessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
         uuid: IdGenerator
     ) -> Self {
-        let coordinator = ChatWorkflowCoordinator(
+        let coordinator = ChatCoordinator(
             registry: registry,
             capabilityFactory: capabilityFactory,
             policy: policy,
@@ -86,7 +86,7 @@ extension ChatWorkflowClient {
     }
 }
 
-private actor ChatWorkflowCoordinator {
+private actor ChatCoordinator {
     private let registry: SessionRegistry
     private let capabilityFactory: LlmCapabilityFactory
     private let policy: SessionPolicy
@@ -223,7 +223,7 @@ private actor ChatWorkflowCoordinator {
     }
 }
 
-private extension ChatWorkflowCoordinator {
+private extension ChatCoordinator {
     func composePrompt(from messages: [ProviderResponseCreateEvent.Message]) -> String {
         messages
             .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -451,8 +451,8 @@ private extension ChatWorkflowCoordinator {
     }
 }
 
-private enum ChatWorkflowClientKey: DependencyKey {
-    static var liveValue: ChatWorkflowClient {
+private enum ChatClientKey: DependencyKey {
+    static var liveValue: ChatClient {
         let dependencies = LiveDependencies()
         return .live(
             registry: dependencies.sessionRegistry,
@@ -462,7 +462,7 @@ private enum ChatWorkflowClientKey: DependencyKey {
         )
     }
 
-    static var testValue: ChatWorkflowClient { .testValue }
+    static var testValue: ChatClient { .testValue }
 }
 
 private struct LiveDependencies {
@@ -473,8 +473,8 @@ private struct LiveDependencies {
 }
 
 extension DependencyValues {
-    var chatWorkflow: ChatWorkflowClient {
-        get { self[ChatWorkflowClientKey.self] }
-        set { self[ChatWorkflowClientKey.self] = newValue }
+    var chat: ChatClient {
+        get { self[ChatClientKey.self] }
+        set { self[ChatClientKey.self] = newValue }
     }
 }
