@@ -70,10 +70,10 @@ extension CapabilitySetupView {
                 }
             }
             .pickerStyle(.menu)
-            //
-            //            if let current = providerSnapshots.first(where: { $0.id == selectedProviderId }) {
-            //                providerSummary(snapshot: current)
-            //            }
+
+//            if let current = store.providerSnapshots.first(where: { $0.id == store.selectedProviderId }) {
+//                providerSummary(snapshot: current)
+//            }
         }
     }
 
