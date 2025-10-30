@@ -12,16 +12,23 @@ import Logging
 actor RealtimeServerRunner {
     private let serverManager: RealtimeServerManager
     private let settingsStore: StoreOf<AppSettingsFeature>
+    private let selection: SelectionContext
     private let log = Logger(label: "RealtimeServerRunner")
 
-    init(serverManager: RealtimeServerManager, settingsStore: StoreOf<AppSettingsFeature>) {
+    init(
+        serverManager: RealtimeServerManager,
+        settingsStore: StoreOf<AppSettingsFeature>,
+        selection: SelectionContext
+    ) {
         self.serverManager = serverManager
         self.settingsStore = settingsStore
+        self.selection = selection
     }
 
     func configure(configuration: RealtimeServerConfiguration) async throws -> RealtimeServerEvent {
         switch configuration {
         case let .local(port):
+            try await validateLocalModeConfiguration(port: port)
             log.info("Configuring realtime server for local mode", metadata: ["port": .stringConvertible(port)])
             await settingsStore.send(.setLocalRealtimeServerEnabled(true))
             await settingsStore.send(.setRealtimeLocalServerPort(port))
@@ -87,5 +94,24 @@ actor RealtimeServerRunner {
 
     private func makeError(from error: Error, attemptedPort: Int?) -> RealtimeServerError {
         RealtimeServerError(error: error, attemptedPort: attemptedPort)
+    }
+}
+
+private extension RealtimeServerRunner {
+    func validateLocalModeConfiguration(port: Int) async throws {
+        let activeProvider = await MainActor.run { selection.llmProvider }
+
+        guard activeProvider?.kind != .serverBacked else {
+            await settingsStore.send(.setLocalRealtimeServerEnabled(false))
+            let message = CapabilitySetupFeature.State.serverBackedConflictMessage
+            let detail = "Select a local or HTTP provider before enabling the local realtime server."
+            throw RealtimeServerError(
+                message: message,
+                detail: detail,
+                attemptedPort: port,
+                code: 1,
+                domain: "RealtimeServerConfiguration"
+            )
+        }
     }
 }
