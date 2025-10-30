@@ -75,15 +75,15 @@ extension ProviderDescriptor {
 
     /// Returns the authority model that owns canonical conversation history for this provider.
     ///
-    /// - Returns: `.server` for server-backed descriptors where the remote runtime controls
-    ///   history and must echo client identifiers; `.client` for every other provider kind
-    ///   where the local client is the source of truth.
+    /// - Returns: `.remote` for server-backed descriptors where the remote runtime controls
+    ///   history and must echo client identifiers; `.local` for every other provider kind
+    ///   where the local runtime is the source of truth.
     var conversationAuthority: ConversationAuthority {
         switch kind {
         case .serverBacked:
-            return .server
+            return .remote
         case .ollama, .apple, .whisper:
-            return .client
+            return .local
         }
     }
 }

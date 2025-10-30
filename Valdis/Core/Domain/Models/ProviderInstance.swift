@@ -117,9 +117,9 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var conversationAuthority: ConversationAuthority {
         switch kind {
         case .serverBacked:
-            return .server
+            return .remote
         case .ollama, .apple, .whisper:
-            return .client
+            return .local
         }
     }
 
