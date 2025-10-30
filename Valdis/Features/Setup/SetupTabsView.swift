@@ -94,14 +94,17 @@ extension SetupTabsView {
                 .setupTitle()
         case .llm:
             CapabilitySetupView(store: capabilitySetupStores.llm)
+                .environmentObject(appSettingsStore)
                 .tabItem { Label("LLM", systemImage: "brain") }
                 .setupTitle()
         case .stt:
             CapabilitySetupView(store: capabilitySetupStores.stt)
+                .environmentObject(appSettingsStore)
                 .tabItem { Label("STT", systemImage: "waveform") }
                 .setupTitle()
         case .tts:
             CapabilitySetupView(store: capabilitySetupStores.tts)
+                .environmentObject(appSettingsStore)
                 .tabItem { Label("TTS", systemImage: "mouth.fill") }
                 .setupTitle()
         }
