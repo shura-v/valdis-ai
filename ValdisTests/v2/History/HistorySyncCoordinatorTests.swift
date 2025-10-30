@@ -11,7 +11,7 @@ final class HistorySyncCoordinatorTests: XCTestCase {
         let coordinator = HistorySyncCoordinator()
         let snapshotContinuation = LockedValue<CheckedContinuation<[HistorySyncEvent], Error>?>(nil)
 
-        _ = await coordinator.start(
+        let stream = await coordinator.start(
             loadSnapshot: {
                 try await withCheckedThrowingContinuation { continuation in
                     snapshotContinuation.set(continuation)
@@ -23,6 +23,12 @@ final class HistorySyncCoordinatorTests: XCTestCase {
                 }
             }
         )
+
+        let drainTask = Task {
+            for await _ in stream {
+                // Keep the stream alive while the barrier is pending.
+            }
+        }
 
         let didResume = LockedValue<Bool>(false)
 
@@ -38,6 +44,10 @@ final class HistorySyncCoordinatorTests: XCTestCase {
 
         await waiter.value
         XCTAssertTrue(didResume.get())
+
+        await coordinator.stop()
+        drainTask.cancel()
+        await drainTask.value
     }
 
     func testDurableOperationsRunImmediatelyAfterBarrierRelease() async throws {
