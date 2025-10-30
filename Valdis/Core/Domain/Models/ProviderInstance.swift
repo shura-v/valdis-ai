@@ -17,8 +17,6 @@ import Foundation
 /// - baseURL — адрес для remote/cloud (пусто для local)
 /// - keychainRef — ключ в Keychain, сам секрет в БД не храним
 /// - isDeviceBound — true для чисто локальных инстансов (не синкаем)
-/// - connectionTypeRaw — тип транспорта (on-device/http/server-backed)
-/// - endpointScopeRaw — область действия эндпоинта (in-app/on-device/remote/unknown)
 /// Поведение:
 /// - touch() обновляет updatedAt; зови перед сохранением/после правок
 /// - make(...) — удобная фабрика для корректного создания объекта с таймстемпами
@@ -28,8 +26,6 @@ final class ProviderInstance {
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
     var storageKindRaw: String = StorageKind.remote.rawValue
-    var connectionTypeRaw: String = ConnectionType.http.rawValue
-    var endpointScopeRaw: String = EndpointScope.unknown.rawValue
     var authKindRaw: String = AuthKind.none.rawValue
     var label: String = ""
     var baseURL: String = ""          // "" = нет
@@ -45,15 +41,7 @@ final class ProviderInstance {
         set { storageKindRaw = newValue.rawValue }
     }
 
-    var connectionType: ConnectionType {
-        get { .init(rawValue: connectionTypeRaw) ?? .http }
-        set { connectionTypeRaw = newValue.rawValue }
-    }
-
-    var endpointScope: EndpointScope {
-        get { .init(rawValue: endpointScopeRaw) ?? .unknown }
-        set { endpointScopeRaw = newValue.rawValue }
-    }
+    var connectionType: ConnectionType { providerKind.defaultConnectionType }
 
     var authKind: AuthKind {
         get { AuthKind(rawValue: authKindRaw) ?? .none }
@@ -70,8 +58,6 @@ final class ProviderInstance {
         capability: Capability,
         providerKind: ProviderKind,
         storageKind: StorageKind,
-        connectionType: ConnectionType = .http,
-        endpointScope: EndpointScope = .unknown,
         authKind: AuthKind? = nil,
         label: String = "",
         baseURL: String = "",
@@ -83,8 +69,6 @@ final class ProviderInstance {
         x.capability = capability
         x.providerKind = providerKind
         x.storageKind = storageKind
-        x.connectionType = connectionType
-        x.endpointScope = endpointScope
         x.authKind = authKind ?? .none
         x.label = label
         x.baseURL = baseURL
@@ -113,9 +97,7 @@ final class ProviderInstance {
             capability: capability,
             kind: providerKind,
             label: label.nonEmpty ?? providerKind.label,
-            baseURL: baseURL,
-            connectionType: connectionType,
-            endpointScope: endpointScope
+            baseURL: baseURL
         )
     }
 }
@@ -127,10 +109,10 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var kind: ProviderKind
     var label: String
     var baseURL: String
-    var connectionType: ConnectionType
-    var endpointScope: EndpointScope
 
     var displayName: String { label }
+
+    var connectionType: ConnectionType { kind.defaultConnectionType }
 
     var subtitle: String {
         switch kind {

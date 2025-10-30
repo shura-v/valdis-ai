@@ -17,21 +17,18 @@ final class SetupHealthRunnerTests: XCTestCase {
             capability: .llm,
             providerKind: .serverBacked,
             storageKind: .remote,
-            connectionType: .http,
             label: "Remote"
         )
         let sttProvider = ProviderInstance.make(
             capability: .stt,
             providerKind: .whisper,
             storageKind: .appSupport,
-            connectionType: .onDevice,
             label: "Whisper"
         )
         let ttsProvider = ProviderInstance.make(
             capability: .tts,
             providerKind: .apple,
             storageKind: .system,
-            connectionType: .onDevice,
             label: "Apple"
         )
 

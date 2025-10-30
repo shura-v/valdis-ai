@@ -19,8 +19,7 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
         let identifier = await repo.create(
             capability: .llm,
             providerKind: .serverBacked,
-            storageKind: .remote,
-            connectionType: .serverBacked
+            storageKind: .remote
         )
 
         let snapshot = await repo.snapshot(id: identifier)
@@ -36,7 +35,6 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
             capability: .llm,
             providerKind: .ollama,
             storageKind: .providerLocal,
-            connectionType: .http,
             authKind: .bearer
         )
 
