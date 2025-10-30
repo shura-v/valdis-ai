@@ -225,6 +225,9 @@ struct ValdisApp: App {
                     uuid: .live
                 )
                 $0.storageClient = storageClient
+                $0.historyProviderFactory = HistoryProviderFactory { _, _ in
+                    LocalHistoryProvider(storageClient: storageClient)
+                }
             }
             _chatRootStore = StateObject(wrappedValue: chatRootStore)
 

@@ -103,6 +103,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .providerResponseCreate:
             guard let ev = event as? ProviderResponseCreateEvent else { return }
             await handleProviderResponseCreate(ev, connectionId: connectionId)
+        case .conversationHistoryRequest:
+            guard let ev = event as? ConversationHistoryRequestEvent else { return }
+            try await handleHistoryRequest(ev, ws: ws)
         case .conversationSubscribe:
             guard let ev = event as? ConversationSubscribeEvent else { return }
             try await handleConversationSubscribe(ev, connectionId: connectionId, ws: ws)
@@ -431,6 +434,41 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
 
+    private func handleHistoryRequest(_ event: ConversationHistoryRequestEvent, ws: WebSocket) async throws {
+        do {
+            let snapshots = try await storage.messages.messages(
+                since: event.since_seq,
+                conversationId: event.conversation_id
+            )
+            let dto = snapshots.map(MessageDTO.init)
+            let result = ConversationHistoryResponseEvent(
+                request_id: event.request_id,
+                conversation_id: event.conversation_id,
+                messages: dto
+            )
+            logger.debug(
+                "Sending conversation history response",
+                metadata: [
+                    "requestId": .string(event.request_id.uuidString),
+                    "conversationId": .string(event.conversation_id.uuidString)
+                ]
+            )
+            try await ws.send(RealtimeEventCodec.encodeString(result))
+        } catch {
+            await eventEmitter.sendError(
+                msg: "Failed to load history",
+                ws: ws,
+                connectionId: nil,
+                details: [
+                    "conversation_id": event.conversation_id.uuidString,
+                    "since_seq": event.since_seq.map(String.init) ?? "nil",
+                    "type": RealtimeEventType.conversationHistoryRequest.rawValue,
+                    "request_id": event.request_id.uuidString
+                ]
+            )
+        }
+    }
+
     private func handleConversationListRequest(_ event: ConversationListRequestEvent, ws: WebSocket) async throws {
         do {
             let snapshots = try await storage.conversations.listOrderedByActivity()
@@ -632,6 +670,17 @@ final class RealtimeRoutes: @unchecked Sendable {
             logger.debug(
                 "Sending provider probe response",
                 metadata: ["requestId": .string(req.request_id)]
+            )
+            try await ws.send(RealtimeEventCodec.encodeString(out))
+        case .history:
+            let out = ProviderProbeResponseEvent(
+                request_id: req.request_id,
+                capability: req.capability,
+                ok: true
+            )
+            logger.debug(
+                "Sending provider probe response",
+                metadata: ["requestId": .string(req.request_id), "capability": .string(req.capability)]
             )
             try await ws.send(RealtimeEventCodec.encodeString(out))
         }

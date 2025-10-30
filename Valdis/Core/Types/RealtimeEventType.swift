@@ -10,6 +10,7 @@ enum RealtimeEventType: String, Codable {
     // inbound (client → server)
     case conversationCreate = "conversation.create"
     case providerResponseCreate = "provider.response.create"
+    case conversationHistoryRequest = "conversation.history.request"
     case conversationSubscribe = "conversation.subscribe"
     case conversationListRequest = "conversation.list.request"
     case conversationRenameRequest = "conversation.rename.request"
@@ -24,6 +25,7 @@ enum RealtimeEventType: String, Codable {
     case conversationUpdated = "conversation.updated"
     case conversationDeleted = "conversation.deleted"
     case conversationListResponse = "conversation.list.response"
+    case conversationHistoryResponse = "conversation.history.response"
     case conversationMessageCreated = "conversation.message.created"
     case conversationMessageIgnored = "conversation.message.ignored"
     case conversationMessageUpdated = "conversation.message.updated"
@@ -154,6 +156,16 @@ struct ConversationDeleteRequestEvent: RealtimeEvent {
     let conversation_id: UUID
 }
 
+struct ConversationHistoryRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationHistoryRequest
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let since_seq: Int?
+}
+
+// MARK: - Outbound Events (server → client)
+
 struct ConversationCreatedEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationCreated
 
@@ -179,6 +191,14 @@ struct ConversationListResponseEvent: RealtimeEvent {
 
     let request_id: UUID
     let conversations: [ConversationDTO]
+}
+
+struct ConversationHistoryResponseEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationHistoryResponse
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let messages: [MessageDTO]
 }
 
 struct ConversationMessageCreatedEvent: RealtimeEvent {
