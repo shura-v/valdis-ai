@@ -248,7 +248,6 @@ struct OllamaSetupFeature {
                         StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: normalizedBaseURL,
-                            storageKind: nil,
                             authKind: .bearer,
                             secret: secretArgument,
                             secretSynchronizable: nil

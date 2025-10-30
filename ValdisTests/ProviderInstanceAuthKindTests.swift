@@ -5,8 +5,7 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
     func testMakeDefaultsToNone() {
         let instance = ProviderInstance.make(
             capability: .llm,
-            providerKind: .serverBacked,
-            storageKind: .remote
+            providerKind: .serverBacked
         )
 
         XCTAssertEqual(instance.authKind, .none)
@@ -18,8 +17,7 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
 
         let identifier = await repo.create(
             capability: .llm,
-            providerKind: .serverBacked,
-            storageKind: .remote
+            providerKind: .serverBacked
         )
 
         let snapshot = await repo.snapshot(id: identifier)
@@ -34,7 +32,6 @@ final class ProviderInstanceAuthKindTests: XCTestCase {
         let identifier = await repo.create(
             capability: .llm,
             providerKind: .ollama,
-            storageKind: .providerLocal,
             authKind: .bearer
         )
 

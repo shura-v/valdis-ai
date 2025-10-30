@@ -16,19 +16,16 @@ final class SetupHealthRunnerTests: XCTestCase {
         let llmProvider = ProviderInstance.make(
             capability: .llm,
             providerKind: .serverBacked,
-            storageKind: .remote,
             label: "Remote"
         )
         let sttProvider = ProviderInstance.make(
             capability: .stt,
             providerKind: .whisper,
-            storageKind: .appSupport,
             label: "Whisper"
         )
         let ttsProvider = ProviderInstance.make(
             capability: .tts,
             providerKind: .apple,
-            storageKind: .system,
             label: "Apple"
         )
 
@@ -185,21 +182,15 @@ final class SetupHealthRunnerTests: XCTestCase {
 
         let llmProvider = ProviderInstance.make(
             capability: .llm,
-            providerKind: .serverBacked,
-            storageKind: .remote,
-            connectionType: .http
+            providerKind: .serverBacked
         )
         let sttProvider = ProviderInstance.make(
             capability: .stt,
-            providerKind: .whisper,
-            storageKind: .appSupport,
-            connectionType: .onDevice
+            providerKind: .whisper
         )
         let ttsProvider = ProviderInstance.make(
             capability: .tts,
-            providerKind: .apple,
-            storageKind: .system,
-            connectionType: .onDevice
+            providerKind: .apple
         )
 
         let llmModelID = "gpt.test"
