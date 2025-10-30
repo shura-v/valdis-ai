@@ -100,7 +100,7 @@ buffered event handling. 【F:Valdis/Core/Dependencies/SessionsClient.swift†L1
 последовательность событий и не дергают легаси-провайдеры.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L10-L55】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L88】【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 
 > **Migration note:** the incremental rollout of the next-generation session stack
-> is archived in [`docs/done/session-migration-plan.md`](done/session-migration-plan.md). That
+> is archived in [`docs/done/session-migration-plan.md`](tasks/done/session-migration-plan.md). That
 > plan kept the v2 transports in a parallel pipeline until chat and setup flows
 > could consume capability factories directly. All experimental types still live
 > under the dedicated `v2` hierarchy so history remains intact, but the bridge to
@@ -253,12 +253,12 @@ idempotent work.
 > ℹ️  Before starting Phase 3 implementation work, run the mini pre-flight in the
 > migration plan to confirm `SessionKey` coverage, `ProviderError` logging, and
 > stream termination rules are all in place. See the
-> [`Phase 3` section](done/session-migration-plan.md#phase-3--parallel-session-stack)
+> [`Phase 3` section](tasks/done/session-migration-plan.md#phase-3--parallel-session-stack)
 > for the checklist.
 
 These facets ship alongside the capability protocols defined for Phase 3 of the
 session migration plan (see
-[`docs/done/session-migration-plan.md`](done/session-migration-plan.md)), keeping UI code
+[`docs/done/session-migration-plan.md`](tasks/done/session-migration-plan.md)), keeping UI code
 ignorant of provider-specific quirks.
 
 ### Lifecycle
