@@ -18,7 +18,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             updatedAt: .now
         )
 
-        monitor.update(llm: newSelection, authority: .server)
+        monitor.update(llm: newSelection, authority: .remote)
         await monitor.drain()
 
         let resetCallCountAfterFirstUpdate = await historyClient.resetCallCount
@@ -30,7 +30,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             .conversation(.requestHistory(shouldFlush: false))
         )
 
-        monitor.update(llm: newSelection, authority: .server)
+        monitor.update(llm: newSelection, authority: .remote)
         await monitor.drain()
 
         let resetCallCountAfterSecondUpdate = await historyClient.resetCallCount
@@ -51,9 +51,9 @@ final class SelectionChangeMonitorTests: XCTestCase {
             updatedAt: .now
         )
 
-        monitor.update(llm: llmSelection, authority: .client)
+        monitor.update(llm: llmSelection, authority: .local)
 
-        monitor.update(llm: llmSelection, authority: .server)
+        monitor.update(llm: llmSelection, authority: .remote)
         await monitor.drain()
 
         let resetCallCountAfterHistoryChange = await historyClient.resetCallCount
@@ -73,7 +73,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             params: nil,
             updatedAt: .now
         )
-        monitor.update(llm: llmSelection, authority: .server)
+        monitor.update(llm: llmSelection, authority: .remote)
         monitor.handleServerBackedConnectionOpened()
         await monitor.drain()
 
@@ -99,7 +99,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             params: nil,
             updatedAt: .now
         )
-        monitor.update(llm: llmSelection, authority: .client)
+        monitor.update(llm: llmSelection, authority: .local)
         monitor.handleServerBackedConnectionOpened()
         await monitor.drain()
 
@@ -120,7 +120,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             params: nil,
             updatedAt: .now
         )
-        monitor.update(llm: llmSelection, authority: .server)
+        monitor.update(llm: llmSelection, authority: .remote)
         monitor.handleAppActivation()
         await monitor.drain()
 

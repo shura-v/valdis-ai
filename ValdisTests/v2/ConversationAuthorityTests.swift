@@ -3,12 +3,12 @@ import XCTest
 
 final class ConversationAuthorityTests: XCTestCase {
     func testIsServerBackedReflectsCase() {
-        XCTAssertFalse(ConversationAuthority.client.isServerBacked)
-        XCTAssertTrue(ConversationAuthority.server.isServerBacked)
+        XCTAssertFalse(ConversationAuthority.local.isServerBacked)
+        XCTAssertTrue(ConversationAuthority.remote.isServerBacked)
     }
 
     func testRequiresQueueingMatchesServerAuthority() {
-        XCTAssertFalse(ConversationAuthority.client.requiresQueueing)
-        XCTAssertTrue(ConversationAuthority.server.requiresQueueing)
+        XCTAssertFalse(ConversationAuthority.local.requiresQueueing)
+        XCTAssertTrue(ConversationAuthority.remote.requiresQueueing)
     }
 }

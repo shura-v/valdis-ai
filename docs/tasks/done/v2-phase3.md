@@ -27,7 +27,7 @@
   【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L66-L127】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】
 - Серверная дисциплина разговоров выдержана: очередь гарантирует идемпотентность, порядок `attach → hydrate → flush`, и предупреждает, если ретраи исчерпаны.
   【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L30-L133】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】
-- Все альтернативные провайдеры (Ollama, Apple, Whisper) помечены как client-authority, поэтому команды идут напрямую без очереди, а `NoopConversationsFacet` тихо отбрасывает серверные вызовы.
+- Все альтернативные провайдеры (Ollama, Apple, Whisper) помечены как local-authority, поэтому команды идут напрямую без очереди, а `NoopConversationsFacet` тихо отбрасывает серверные вызовы.
   【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L74-L87】【F:Valdis/Core/v2/Conversations/Facets/LlmConversationsFacet.swift†L4-L68】【F:ValdisTests/v2/ProviderDescriptorConversationAuthorityTests.swift†L5-L19】
 
 ### Чек-лист готовности
