@@ -394,7 +394,7 @@ extension ChatRootFeature {
                 }
 
                 let descriptor = ProviderDescriptor(snapshot: provider)
-                let authority = selectionContext.conversationAuthority ?? provider.conversationAuthority
+                let authority = provider.conversationAuthority
 
                 await send(.attach(
                     conversationID: conversationID,
