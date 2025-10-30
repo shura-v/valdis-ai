@@ -7,9 +7,13 @@
 
 ## Основные шаги
 1. **Инвентаризация текущих флагов подключения**
-   - [ ] Проверить, где сегодня читается `connectionType` и какие значения реально используются.
+   - [x] Проверить, где сегодня читается `connectionType` и какие значения реально используются.
+     - Доменные слои (`ProviderInstance`, `ProviderDescriptor`) вычисляют транспорт из `ProviderKind` и ветвятся только на `.serverBacked` против `.http`/`.onDevice`, одновременно выводя `conversationAuthority`. 【F:Valdis/Core/Domain/Models/ProviderInstance.swift†L10-L110】【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L10-L83】
+     - Инфраструктура исполнения (`TransportFactory`, `SelectionChangeMonitor`) инициализирует очереди/сбросы лишь для трёх сценариев (`.serverBacked`, `.http`, `.onDevice`). 【F:Valdis/Core/v2/Transports/TransportFactory.swift†L4-L78】【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L35-L144】
    - [x] Зафиксировать единый источник истины: `RoleSelection.ProviderInstance.llm.connectionType`.
-   - [ ] Определить места, где используется capability `.history`, и подготовить замену на чтение `connectionType`.
+   - [x] Определить места, где используется capability `.history`, и подготовить замену на чтение `connectionType`.
+     - Исторический поток остаётся отдельным дочерним редьюсером (`ChatRootFeature` → `ChatShellPrototype`), который подключается и сбрасывается при серверном авторитете. 【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L262-L373】【F:Valdis/Core/v2/ChatShell/ChatShellPrototype.swift†L43-L333】
+     - Подготовка синка (`SelectionChangeMonitor`, `HistorySyncStateClient`, `HistoryProviderFactory`) уже гейтится по `connectionType`, поэтому следующий шаг — передавать `conversationAuthority` вниз и отказаться от capability-флага при конфигурации этих зависимостей. 【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L35-L144】【F:Valdis/Core/v2/Dependencies/HistorySyncStateClient.swift†L150-L260】【F:Valdis/Core/v2/Dependencies/HistoryProviderFactory.swift†L5-L32】
 
 2. **Расширение `chatSelection`**
    - Добавить явное поле режима в состояние/редьюсер выбора провайдера, вычисляемое напрямую из `connectionType` активного `ProviderInstance`.
