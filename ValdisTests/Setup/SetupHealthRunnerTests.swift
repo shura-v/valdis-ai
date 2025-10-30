@@ -353,7 +353,11 @@ final class SetupHealthRunnerTests: XCTestCase {
                 snapshot: { _ in nil },
                 kind: { _ in nil }
             ),
-            installables: .unimplemented,
+            installables: StorageInstallablesClient(
+                edit: { _ in },
+                delete: { _ in false },
+                localURL: { _, _, _ in nil }
+            ),
             conversations: .unimplemented,
             tempHistory: .unimplemented
         )
