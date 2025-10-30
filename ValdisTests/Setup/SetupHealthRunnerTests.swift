@@ -253,6 +253,134 @@ final class SetupHealthRunnerTests: XCTestCase {
         )
     }
 
+    func testRunSkipsModelCheckWhenProviderConflicts() async {
+        let appSettingsStore = Store(
+            initialState: AppSettingsFeature.State(isLocalRealtimeServerEnabled: true)
+        ) {
+            AppSettingsFeature()
+        }
+
+        let selection = SelectionContext()
+        let now = Date()
+
+        let llmProviderInstance = ProviderInstance.make(
+            capability: .llm,
+            providerKind: .serverBacked
+        )
+
+        let sttProviderInstance = ProviderInstance.make(
+            capability: .stt,
+            providerKind: .whisper
+        )
+
+        let ttsProviderInstance = ProviderInstance.make(
+            capability: .tts,
+            providerKind: .apple
+        )
+
+        let llmProvider = llmProviderInstance.toSnapshot()
+        let sttProvider = sttProviderInstance.toSnapshot()
+        let ttsProvider = ttsProviderInstance.toSnapshot()
+
+        await MainActor.run {
+            selection.llmProvider = llmProvider
+            selection.sttProvider = sttProvider
+            selection.ttsProvider = ttsProvider
+            selection.llm = RoleSelectionSnapshot(
+                instanceId: llmProvider.id,
+                resourceID: "",
+                params: nil,
+                updatedAt: now
+            )
+            selection.stt = RoleSelectionSnapshot(
+                instanceId: sttProvider.id,
+                resourceID: "whisper",
+                params: nil,
+                updatedAt: now
+            )
+            selection.tts = RoleSelectionSnapshot(
+                instanceId: ttsProvider.id,
+                resourceID: "en-US",
+                params: nil,
+                updatedAt: now
+            )
+        }
+
+        let downloadURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent(UUID().uuidString)
+
+        let sessionsClient = SessionsClient(
+            resolveLLM: { _ in
+                XCTFail("LLM session should not resolve when provider conflicts")
+                return LLMSession(
+                    listModels: { [] },
+                    probeConnection: {}
+                )
+            },
+            resolveTTS: { _ in
+                TTSSession(
+                    listVoices: { [] }
+                )
+            },
+            resolveSTT: { _ in
+                STTSession(
+                    loadModelSupport: {
+                        STTModelSupport(defaultModel: "", supportedModels: [])
+                    },
+                    download: { _, _, _ in downloadURL }
+                )
+            }
+        )
+
+        let storageClient = StorageClient(
+            selections: StorageSelectionClient(apply: { _ in }),
+            providerInstances: StorageProviderInstancesClient(
+                list: { _ in [] },
+                edit: { _ in nil },
+                snapshot: { _ in nil },
+                kind: { _ in nil }
+            ),
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            tempHistory: .unimplemented
+        )
+
+        let runner = SetupHealthRunner(
+            settingsStore: appSettingsStore,
+            selection: selection,
+            sessions: sessionsClient,
+            storage: storageClient
+        )
+
+        let stream = runner.run(request: SetupHealthRequest(minStepDuration: .zero))
+        var iterator = stream.makeAsyncIterator()
+        var events: [SetupHealthEvent] = []
+
+        while let event = await iterator.next() {
+            events.append(event)
+            if case .finished = event {
+                break
+            }
+        }
+
+        guard case let .bootstrap(items) = events.first else {
+            XCTFail("Expected bootstrap event")
+            return
+        }
+
+        XCTAssertFalse(items.contains(where: { $0.kind == .model }))
+
+        XCTAssertTrue(
+            events.contains(where: { event in
+                if case let .statusChanged(_, status) = event,
+                   case let .error(message) = status {
+                    return message == CapabilitySetupFeature.State.serverBackedConflictMessage
+                }
+                return false
+            })
+        )
+    }
+
     func testSTTProvisioningMissingFileFails() async throws {
         let appSettingsStore = Store(initialState: AppSettingsFeature.State()) {
             AppSettingsFeature()
