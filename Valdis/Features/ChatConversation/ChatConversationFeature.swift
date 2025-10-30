@@ -185,8 +185,7 @@ struct ChatConversationFeature {
                     role: .user,
                     text: normalized,
                     createdAt: now,
-                    updatedAt: now,
-                    isAcknowledged: false
+                    updatedAt: now
                 )
 
                 let resolvedConversationID = conversationId
@@ -496,8 +495,7 @@ struct ChatConversationFeature {
                 role: message.role,
                 text: message.text,
                 createdAt: message.createdAt,
-                updatedAt: message.updatedAt,
-                isAcknowledged: true
+                updatedAt: message.updatedAt
             )
             let durableSnapshot = MessageSnapshot(
                 id: message.messageID,

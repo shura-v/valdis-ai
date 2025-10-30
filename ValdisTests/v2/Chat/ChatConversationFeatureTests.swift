@@ -392,7 +392,6 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(createdConversations.get().first?.0, conversationID)
         XCTAssertEqual(createdTempConversations.get().map(\.id), [conversationID])
         XCTAssertEqual(savedSnapshots.get().map(\.id), [messageID])
-        XCTAssertTrue(savedSnapshots.get().allSatisfy { $0.isAcknowledged == false })
         XCTAssertEqual(submittedEvents.get().count, 1)
         XCTAssertEqual(submittedEvents.get().first?.conversation_id, conversationID)
         let recordedConversationStates = storedConversationStates.get()

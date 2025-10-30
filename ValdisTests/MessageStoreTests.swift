@@ -21,8 +21,7 @@ final class MessageStoreTests: XCTestCase {
             role: .assistant,
             text: "temp",
             createdAt: now,
-            updatedAt: now,
-            isAcknowledged: false
+            updatedAt: now
         )
         try await storage.tempMessages.create(tempSnapshot)
 
@@ -80,8 +79,7 @@ final class MessageStoreTests: XCTestCase {
             role: .assistant,
             text: "acknowledged",
             createdAt: timestamp,
-            updatedAt: timestamp,
-            isAcknowledged: true
+            updatedAt: timestamp
         )
         try await storage.tempMessages.create(tempSnapshot)
 
@@ -125,8 +123,7 @@ final class MessageStoreTests: XCTestCase {
             role: .assistant,
             text: "older",
             createdAt: olderTimestamp,
-            updatedAt: olderTimestamp,
-            isAcknowledged: true
+            updatedAt: olderTimestamp
         )
         try await storage.tempMessages.create(tempSnapshot)
 
