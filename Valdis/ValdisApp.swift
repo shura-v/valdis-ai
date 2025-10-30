@@ -196,7 +196,8 @@ struct ValdisApp: App {
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(
                 serverManager: realtimeServerManager,
-                settingsStore: appSettingsStore
+                settingsStore: appSettingsStore,
+                selection: selection
             )
             let sessionRegistry = SessionRegistry()
 
@@ -383,6 +384,7 @@ struct ValdisApp: App {
             environmentCoordinator.handleDisappear()
         }
         .modelContainer(modelContainer)
+        .environmentObject(appSettingsStore)
         .environmentObject(storage)
         .environmentObject(rootStore)
         .environmentObject(setupHealthCheckStore)

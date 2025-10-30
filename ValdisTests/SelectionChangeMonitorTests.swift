@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import XCTest
 @testable import Valdis
 
@@ -7,7 +8,12 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let historyClient = SpyHistorySyncStateClient()
         let dispatcher = SpyChatRootDispatcher()
         let monitor = SelectionChangeMonitor()
-        monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
+        let settingsStore = makeSettingsStore()
+        monitor.configure(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            appSettingsStore: settingsStore
+        )
 
         monitor.update(llm: nil, authority: nil)
 
@@ -42,7 +48,12 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let historyClient = SpyHistorySyncStateClient()
         let dispatcher = SpyChatRootDispatcher()
         let monitor = SelectionChangeMonitor()
-        monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
+        let settingsStore = makeSettingsStore()
+        monitor.configure(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            appSettingsStore: settingsStore
+        )
 
         let llmSelection = RoleSelectionSnapshot<LLMParams>(
             instanceId: UUID(),
@@ -65,7 +76,12 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let historyClient = SpyHistorySyncStateClient()
         let dispatcher = SpyChatRootDispatcher()
         let monitor = SelectionChangeMonitor()
-        monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
+        let settingsStore = makeSettingsStore()
+        monitor.configure(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            appSettingsStore: settingsStore
+        )
 
         let llmSelection = RoleSelectionSnapshot<LLMParams>(
             instanceId: UUID(),
@@ -91,7 +107,12 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let historyClient = SpyHistorySyncStateClient()
         let dispatcher = SpyChatRootDispatcher()
         let monitor = SelectionChangeMonitor()
-        monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
+        let settingsStore = makeSettingsStore()
+        monitor.configure(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            appSettingsStore: settingsStore
+        )
 
         let llmSelection = RoleSelectionSnapshot<LLMParams>(
             instanceId: UUID(),
@@ -112,7 +133,12 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let historyClient = SpyHistorySyncStateClient()
         let dispatcher = SpyChatRootDispatcher()
         let monitor = SelectionChangeMonitor()
-        monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
+        let settingsStore = makeSettingsStore()
+        monitor.configure(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            appSettingsStore: settingsStore
+        )
 
         let llmSelection = RoleSelectionSnapshot<LLMParams>(
             instanceId: UUID(),
@@ -132,6 +158,40 @@ final class SelectionChangeMonitorTests: XCTestCase {
             dispatcher.recordedActions[1],
             .conversation(.requestHistory(shouldFlush: false))
         )
+    }
+
+    func testLocalServerEnabledSkipsServerBackedSync() async {
+        let historyClient = SpyHistorySyncStateClient()
+        let dispatcher = SpyChatRootDispatcher()
+        let monitor = SelectionChangeMonitor()
+        let settingsStore = makeSettingsStore(isLocalServerEnabled: true)
+        monitor.configure(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            appSettingsStore: settingsStore
+        )
+
+        let llmSelection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model",
+            params: nil,
+            updatedAt: .now
+        )
+        monitor.update(llm: llmSelection, authority: .remote)
+        monitor.handleServerBackedConnectionOpened()
+        await monitor.drain()
+
+        let resetCallCount = await historyClient.resetCallCount
+        XCTAssertEqual(resetCallCount, 0)
+        XCTAssertEqual(dispatcher.recordedActions.count, 0)
+    }
+}
+
+private func makeSettingsStore(
+    isLocalServerEnabled: Bool = false
+) -> StoreOf<AppSettingsFeature> {
+    Store(initialState: AppSettingsFeature.State(isLocalRealtimeServerEnabled: isLocalServerEnabled)) {
+        AppSettingsFeature()
     }
 }
 

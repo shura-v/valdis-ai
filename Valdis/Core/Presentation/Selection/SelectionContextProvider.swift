@@ -23,6 +23,7 @@ fileprivate let __ttsRaw = Capability.tts.rawValue
 struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
+    @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @Environment(\.modelContext) private var modelContext
     @State private var isReady = false
     @State private var didRunInitialization = false
@@ -82,6 +83,9 @@ struct SelectionContextProvider<Content: View>: View {
         .onChange(of: llmSel.first?.updatedAt) { sync() }
         .onChange(of: sttSel.first?.updatedAt) { sync() }
         .onChange(of: ttsSel.first?.updatedAt) { sync() }
+        .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
+            selectionMonitor.handleLocalServerEnabledChanged(newValue)
+        }
         .onDisappear {
             cancelObservers()
         }
@@ -99,7 +103,8 @@ struct SelectionContextProvider<Content: View>: View {
     private func sync() {
         selectionMonitor.configure(
             historyClient: historySyncStateClient,
-            dispatcher: ChatRootStoreDispatcher(store: chatRootStore)
+            dispatcher: ChatRootStoreDispatcher(store: chatRootStore),
+            appSettingsStore: appSettingsStore
         )
 
         store.llm = llmSel.first.flatMap { rs in
