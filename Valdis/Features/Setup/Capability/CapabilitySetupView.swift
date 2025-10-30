@@ -13,6 +13,7 @@ struct CapabilitySetupView: View {
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var selection: SelectionContext
+    @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @State private var resourceIsValid: Bool = false
 
@@ -74,6 +75,11 @@ extension CapabilitySetupView {
 //            if let current = store.providerSnapshots.first(where: { $0.id == store.selectedProviderId }) {
 //                providerSummary(snapshot: current)
 //            }
+
+            if let conflictMessage = providerConflictMessage {
+                Label(conflictMessage, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
         }
     }
 
@@ -185,6 +191,18 @@ extension CapabilitySetupView {
 // MARK: - Helpers
 
 extension CapabilitySetupView {
+    private var providerConflictMessage: String? {
+        guard store.capability == .llm else { return nil }
+        guard appSettingsStore.isLocalRealtimeServerEnabled else { return nil }
+        guard let selectedId = store.selectedProviderId,
+              let snapshot = store.providerSnapshots.first(where: { $0.id == selectedId }),
+              snapshot.kind == .serverBacked
+        else {
+            return nil
+        }
+        return CapabilitySetupFeature.State.serverBackedConflictMessage
+    }
+
     fileprivate func selectionIdentity(for capability: Capability) -> CapabilitySelectionIdentity {
         CapabilitySelectionIdentity(selection: selection, capability: capability)
     }
