@@ -20,8 +20,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.chatSelection = makeChatSelectionClient(
                 provider: provider,
-                selection: nil,
-                authority: .server
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -160,8 +159,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.chatSelection = makeChatSelectionClient(
                 provider: provider,
-                selection: nil,
-                authority: .server
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { fallbackConversationID },
@@ -302,8 +300,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.chatSelection = makeChatSelectionClient(
                 provider: provider,
-                selection: nil,
-                authority: .client
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -394,8 +391,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.chatSelection = makeChatSelectionClient(
                 provider: nil,
-                selection: nil,
-                authority: .server
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -444,8 +440,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
 private func makeChatSelectionClient(
     provider: ProviderSnapshot?,
-    selection: RoleSelectionSnapshot<LLMParams>?,
-    authority: ConversationAuthority? = nil
+    selection: RoleSelectionSnapshot<LLMParams>?
 ) -> ChatSelectionClient {
     ChatSelectionClient(
         llmSelection: { selection },
@@ -453,8 +448,7 @@ private func makeChatSelectionClient(
         llmContext: {
             LlmSelectionContext(
                 selection: selection,
-                provider: provider,
-                conversationAuthority: authority ?? provider?.conversationAuthority
+                provider: provider
             )
         }
     )

@@ -12,7 +12,10 @@ import XCTestDynamicOverlay
 struct LlmSelectionContext: Equatable, Sendable {
     var selection: RoleSelectionSnapshot<LLMParams>?
     var provider: ProviderSnapshot?
-    var conversationAuthority: ConversationAuthority?
+
+    var conversationAuthority: ConversationAuthority? {
+        provider?.conversationAuthority
+    }
 }
 
 struct ChatSelectionClient: Sendable {
@@ -33,7 +36,7 @@ extension ChatSelectionClient {
         },
         llmContext: {
             XCTFail("ChatSelectionClient.llmContext is unimplemented")
-            return LlmSelectionContext(selection: nil, provider: nil, conversationAuthority: nil)
+            return LlmSelectionContext(selection: nil, provider: nil)
         }
     )
 }
@@ -43,7 +46,7 @@ extension ChatSelectionClient {
         llmSelection: { nil },
         llmProvider: { nil },
         llmContext: {
-            LlmSelectionContext(selection: nil, provider: nil, conversationAuthority: nil)
+            LlmSelectionContext(selection: nil, provider: nil)
         }
     )
 }
@@ -54,11 +57,9 @@ extension ChatSelectionClient {
             await MainActor.run {
                 let snapshot = selection.llm
                 let provider = selection.llmProvider
-                let authority = selection.llmConversationAuthority ?? provider?.conversationAuthority
                 return LlmSelectionContext(
                     selection: snapshot,
-                    provider: provider,
-                    conversationAuthority: authority
+                    provider: provider
                 )
             }
         }
