@@ -383,16 +383,15 @@
    - Keep transports hidden behind the provider; it consumes session events and
      translates them into storage edits via `StorageClient`.
 
-2. **Persist sync cursors outside the main SwiftData store**
+2. **Persist sync cursors alongside the main SwiftData store**
    - Implement `HistorySyncStateClient` (an actor under `v2` dependencies) that
-     хранит данные по схеме из [`HistorySyncState`](../sync-state-json.md) в
-     отдельном контейнере `Application Support/HistorySyncState`, который остаётся
-     локальным и не синхронизируется через iCloud.
+     хранит данные по схеме из [`HistorySyncState`](../sync-state-json.md) внутри
+     выделенной конфигурации `historySyncState` общего контейнера.
    - Expose load/save APIs so reducers can read the cursor before attach and
      advance it only after confirmed server updates, соблюдая правила валидности
-     из JSON-гайда.
+     из SwiftData-контракта.
 
-   - When the active LLM or history provider changes, wipe the container via
+   - When the active LLM or history provider changes, wipe the configuration via
      [`HistorySyncStateClient.reset()`](../sync-state-json.md) and trigger a fresh
      conversation list + active history sync so reconnects start from a neutral
      cursor before hydrating again; server-backed history also resynchronises on

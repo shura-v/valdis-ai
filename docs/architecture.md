@@ -543,10 +543,11 @@ Together they plug directly into the parallel session stack inside the `v2` name
   Both live in `v2` alongside the new sessions and expose `hydrate(since:)` plus
   a single `AsyncStream<HistorySyncEvent>`.
 - **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID, snapshotBatchID)`
-  via a dedicated `HistorySyncStateClient` actor that owns a separate SwiftData
-  container in `Application Support/HistorySyncState`. The actor follows the
-  [`HistorySyncState` schema](tasks/sync-state-json.md) and keeps the main
-  storage single-writer contract intact.
+  via a dedicated `HistorySyncStateClient` actor that writes through the
+  `historySyncState` configuration in the shared SwiftData container. The actor
+  follows the [`HistorySyncState` schema](tasks/sync-state-json.md) and keeps
+  the main storage single-writer contract intact by sharing the same
+  transaction as message promotion.
 - **Attach order** – `ChatShellFeature` first loads the cursor, calls
   `HistoryProvider.hydrate(since:)`, then subscribes with `CancelID.history`
   before any commands run. Only confirmed server updates advance the cursor;

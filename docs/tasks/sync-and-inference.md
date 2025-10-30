@@ -23,7 +23,7 @@
 ### Цели
 - Запустить snapshot-синк как единственный источник подтверждений и зафиксировать барьер, блокирующий durable-мутации до завершения snapshot-а.
 - Реализовать батчевый промоушен Temp → Message и монотонное продвижение курсора.
-- Внедрить `HistorySyncStateClient`, хранящий курсоры в SwiftData таблице [`HistorySyncState`](sync-state-json.md) с атомарными обновлениями и сбросом при смене провайдера или версии.
+- Внедрить `HistorySyncStateClient`, хранящий курсоры в SwiftData сущностях [`HistorySyncState`](sync-state-json.md) внутри общего контейнера стораджа с атомарными обновлениями и сбросом при смене провайдера или версии.
 
 ### План работ
 1. **Барьер синка.** При входе в `ChatConversationFeature` стартовать два параллельных эффекта: snapshot-запрос истории и подписку на live-события. Snapshot возвращает полный батч сообщений и служебный штамп `conversation.sync.completed`. Пока snapshot не завершён, `ConversationOperationQueue` и `response.create` удерживаются в состоянии `suspended`.
@@ -35,17 +35,17 @@
 3. **Live-события до завершения snapshot-а.** Пока барьер активен, все `message.created`/`message.updated` из live-потока находят соответствующий Temp и проставляют `isAcknowledged = true`. Durable-слой остаётся неизменным, чтобы snapshot имел право голоса первым.
    - Если live-событие относится к Temp, отсутствующему в локальном сторадже, оно кладётся в «неразрешённые ack-и» и повторно применяется после завершения snapshot-а.
    - После снятия барьера live-события продолжают подтверждать Temp, но промоушен запускается сразу в конце каждого батча.
-4. **`HistorySyncStateClient`.** Реализовать актор, обслуживающий SwiftData контейнер [`HistorySyncState`](sync-state-json.md).
+4. **`HistorySyncStateClient`.** Реализовать актор, обслуживающий SwiftData сущности [`HistorySyncState`](sync-state-json.md) в конфигурации `historySyncState` общего контейнера.
    - `update(for:cursor:)` выполняет `ModelContext.perform`, чтобы сравнить курсор и продвинуть запись при строгом росте `(timestamp, messageID)`.
    - `reset()` удаляет записи `HistorySyncState` и `HistorySyncMetadata`, пересоздаёт sentinel и возвращает дефолтный курсор (`1970-01-01T00:00:00.000Z`, `uuid_null`).
-   - Контейнер лежит в `Application Support/HistorySyncState`, инициализируется лениво и валидирует `schemaVersion`/`providerFingerprint` при каждой загрузке.
+   - Конфигурация `historySyncState` инициализируется лениво внутри существующего `ModelContainer` и валидирует `schemaVersion`/`providerFingerprint` при каждой загрузке.
 
 ### Реализация по задачам
 
 1. **Оркестровка барьера.** Расширить `HistorySyncCoordinator`, чтобы он поднимал барьер snapshot-а, запускал гидратацию и live-подписку параллельно и блокировал `ConversationOperationQueue`/`response.create` до завершения промоушена батча.
 2. **Транзакционный промоушен.** В `MessagesRepository.promote(tempBatch:)` (или эквивалентном слое хранения) собрать единый `perform {}` с `upsert Message` → `delete Temp` → продвижение курсора при строгом сравнении `(timestamp, messageID)`.
 3. **Live-события во время snapshot-а.** `HistorySyncCoordinator` через `ServerBackedHistoryProvider` маршрутизирует `HistorySyncEvent.message*` в `TempMessagesRepository`: пока `barrierState == .raised`, обрабатываем только `TempMessage.isAcknowledged` или добавляем запись в очередь «unresolved acks» без обращения к durable-слою. После снятия барьера координатор переигрывает очередь и запускает `MessagesRepository.promote(tempBatch:)` для подтверждённых батчей. Покрыть интеграционным тестом в `ValdisTests/HistorySyncCoordinatorLiveEventsTests.swift`.
-4. **`HistorySyncStateClient`.** Реализовать актор `HistorySyncStateClient` (`Valdis/Core/HistorySync/HistorySyncStateClient.swift`) с методами `load()`, `update(conversationID:cursor:)`, `markSnapshot(batchID:for:)` и `reset()`, который работает поверх отдельного SwiftData контейнера. Обновления выполняются через `ModelContext.perform`, а `reset()` очищает контейнер и пересоздаёт sentinel `HistorySyncMetadata`. Тесты в `ValdisTests/HistorySyncStateClientTests.swift` используют in-memory контейнер.
+4. **`HistorySyncStateClient`.** Реализовать актор `HistorySyncStateClient` (`Valdis/Core/HistorySync/HistorySyncStateClient.swift`) с методами `load()`, `update(conversationID:cursor:)`, `markSnapshot(batchID:for:)` и `reset()`, который работает поверх конфигурации `historySyncState` общего SwiftData контейнера. Обновления выполняются через `ModelContext.perform`, а `reset()` очищает конфигурацию и пересоздаёт sentinel `HistorySyncMetadata`. Тесты в `ValdisTests/HistorySyncStateClientTests.swift` используют in-memory контейнер.
 5. **Идемпотентность повторного snapshot-а.** Дополнить `HistorySyncCoordinator`, чтобы он сравнивал входящий `SyncCursor` со значением из `HistorySyncStateClient` и пропускал запись, если курсор не продвигается вперёд. Повторные батчи не меняют checkpoint и логируются как no-op. Проверить в `ValdisTests/HistorySyncCoordinatorTests.swift`, что идентичные snapshot-циклы не откатывают состояние.
 
 ### Архитектура и контракты
@@ -59,12 +59,12 @@
 ### Сценарии повторного старта
 
 1. **Повторный snapshot без прогресса.** Если сервер прислал тот же батч, локальный промоушен проверит `snapshotBatch` и обнаружит, что все сообщения уже подтверждены. Курсор не отматывается: сравнение с текущим checkpoint-ом блокирует запись.
-2. **Смена провайдера или bump версии.** До старта нового snapshot-а вызываем `HistorySyncStateClient.reset()`, чтобы очистить контейнер и поднять барьер «с чистого листа». Курсор возвращается к `uuid_null`, Temp-буфер очищается, и snapshot поднимает новые сообщения как первый запуск.
+2. **Смена провайдера или bump версии.** До старта нового snapshot-а вызываем `HistorySyncStateClient.reset()`, чтобы очистить конфигурацию `historySyncState` и поднять барьер «с чистого листа». Курсор возвращается к `uuid_null`, Temp-буфер очищается, и snapshot поднимает новые сообщения как первый запуск.
 3. **Offline/ошибка записи.** Если `ModelContext.save()` завершился ошибкой, барьер не снимаем. Следующий цикл повторяет транзакцию до успешного сохранения и обновления `HistorySyncState`.
 
 ### Acceptance checklist
 - [ ] Snapshot блокирует запуск `response.create` до завершения цикла, промоушен выполняется атомарно.
-- [ ] `HistorySyncState` обновляется только после успешного промоушена и хранится локально вне основной базы диалогов.
+- [ ] `HistorySyncState` обновляется только после успешного промоушена и хранится в конфигурации `historySyncState` внутри основного контейнера стораджа.
 - [ ] Повторный запуск snapshot-а не отматывает курсор назад, даже при идентичных батчах.
 
 ## Phase 3 — Watchdog, ретраи и очереди
@@ -89,7 +89,7 @@
 
 ### Цели
 - Передавать курсоры (`lastSyncTimestamp`, `lastMessageID`) во все REST и WebSocket маршруты, ожидая отсортированные батчи.
-- Гарантировать, что `HistorySyncStateClient` остаётся единственным владельцем SwiftData контейнера и обрабатывает `reset()` без пользовательского прогресса.
+- Гарантировать, что `HistorySyncStateClient` остаётся единственным владельцем конфигурации `historySyncState` и обрабатывает `reset()` без пользовательского прогресса.
 - Поддержать Temp-first поток во всех редьюсерах инференса (барьер, подтверждения, очередь) и документировать финальный сценарий.
 
 ### План работ
@@ -99,7 +99,7 @@
 
 ### Acceptance checklist
 - [ ] Провайдеры и очереди используют курсоры и работают идемпотентно с повторными батчами.
-- [ ] Сброс `HistorySyncStateClient.reset()` очищает контейнер и инициирует полный ресинк без прогресс-бара.
+- [ ] Сброс `HistorySyncStateClient.reset()` очищает конфигурацию `historySyncState` и инициирует полный ресинк без прогресс-бара.
 - [ ] Документация отражает актуальную последовательность temp-first потока.
 
 ## Phase 5 — Двусторонний синк (upstream reconcile)
