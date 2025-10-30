@@ -274,8 +274,7 @@ struct ServerBackedSetupFeature {
                         id: snapshot.id,
                         kind: snapshot.providerKind,
                         baseURL: snapshot.baseURL,
-                        keychainRef: snapshot.keychainRef,
-                        connectionType: snapshot.connectionType
+                        keychainRef: snapshot.keychainRef
                     )
 
                     let session = try await sessions.resolveLLM(

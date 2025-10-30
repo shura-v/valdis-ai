@@ -119,7 +119,6 @@ struct OllamaSetupFeature {
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
                         keychainRef: keychainRef,
-                        connectionType: .http,
                         authKind: authKind
                     )
                     descriptor.credentials = nil
@@ -224,7 +223,6 @@ struct OllamaSetupFeature {
                         kind: providerKind,
                         baseURL: normalizedBaseURL,
                         keychainRef: keychainRef,
-                        connectionType: .http,
                         authKind: .bearer
                     )
                     descriptor.credentials = nil

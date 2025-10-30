@@ -13,8 +13,7 @@ struct ProviderDescriptor: Equatable, Sendable {
     var baseURL: String
     var keychainRef: String
     var credentials: String?
-    var connectionType: ConnectionType
-    var endpointScope: EndpointScope?
+    var connectionType: ConnectionType { kind.defaultConnectionType }
     var authKind: AuthKind
     var storageKind: StorageKind { kind.defaultStorageKind }
     var authCredentials: AuthCredentials {
@@ -33,8 +32,6 @@ struct ProviderDescriptor: Equatable, Sendable {
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String? = nil,
-        connectionType: ConnectionType? = nil,
-        endpointScope: EndpointScope? = nil,
         authKind: AuthKind = .none
     ) {
         self.id = id
@@ -42,8 +39,6 @@ struct ProviderDescriptor: Equatable, Sendable {
         self.baseURL = baseURL
         self.keychainRef = keychainRef
         self.credentials = credentials
-        self.connectionType = connectionType ?? kind.defaultConnectionType
-        self.endpointScope = endpointScope
         self.authKind = authKind
     }
 }
@@ -56,7 +51,6 @@ extension ProviderDescriptor {
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef,
             credentials: nil,
-            connectionType: provider.connectionType,
             authKind: provider.authKind
         )
     }
@@ -74,10 +68,10 @@ extension ProviderDescriptor {
     ///   history and must echo client identifiers; `.client` for every other provider kind
     ///   where the local client is the source of truth.
     var conversationAuthority: ConversationAuthority {
-        switch connectionType {
+        switch kind {
         case .serverBacked:
             return .server
-        case .onDevice, .http:
+        case .ollama, .apple, .whisper:
             return .client
         }
     }
