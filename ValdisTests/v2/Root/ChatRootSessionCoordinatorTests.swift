@@ -9,8 +9,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(
             id: UUID(),
-            kind: .serverBacked,
-            connectionType: .serverBacked
+            kind: .serverBacked
         )
 
         let historyProvider = RecordingHistoryProvider()
@@ -149,8 +148,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         let descriptor = ProviderDescriptor(
             id: UUID(),
-            kind: .serverBacked,
-            connectionType: .serverBacked
+            kind: .serverBacked
         )
 
         let historyProvider = RecordingHistoryProvider()
