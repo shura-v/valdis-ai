@@ -7,7 +7,7 @@
 ## Chat TCA migration – Phase 3 prep
 
 - **Phase 3a – Chat list effects + state parity**
-  - [ ] Port conversation list load/reload/timeout flows into `ChatListFeature`, reusing `CancelID.listRequest` semantics from
+  - [x] Port conversation list load/reload/timeout flows into `ChatListFeature`, reusing `CancelID.listRequest` semantics from
         `docs/architecture.md` to cancel duplicate loads and disconnect-driven refreshes.
   - [ ] Move rename/delete intents behind reducer actions and verify fire-and-forget behaviour via `ChatClient` façade
         calls.
