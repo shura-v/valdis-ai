@@ -295,37 +295,8 @@ private extension HistorySyncCoordinator {
 
         let promotion = PendingPromotion(temp: temp, durable: durable)
 
-        if isBarrierRaised {
-            let didAcknowledge = await acknowledge(promotion)
-
-            if isBarrierRaised {
-                if didAcknowledge {
-                    enqueuePromotion(promotion)
-                } else {
-                    enqueueAcknowledgement(promotion)
-                }
-                return
-            }
-
-            if didAcknowledge {
-                enqueuePromotion(promotion)
-                await processPendingPromotionsAfterBarrier()
-            } else {
-                enqueueAcknowledgement(promotion)
-                await processPendingPromotionsAfterBarrier()
-                schedulePendingPromotionRetry()
-            }
-            return
-        }
-
-        if await acknowledge(promotion) {
-            enqueuePromotion(promotion)
-            await processPendingPromotionsAfterBarrier()
-        } else {
-            enqueueAcknowledgement(promotion)
-            await processPendingPromotionsAfterBarrier()
-            schedulePendingPromotionRetry()
-        }
+        await recordLivePromotion(promotion)
+        await processPendingPromotionsAfterBarrier()
     }
 
     private var isBarrierRaised: Bool {
@@ -334,6 +305,25 @@ private extension HistorySyncCoordinator {
             return false
         case .snapshot, .promoting:
             return true
+        }
+    }
+
+    private func recordLivePromotion(_ promotion: PendingPromotion) async {
+        let didAcknowledge = await acknowledge(promotion)
+
+        if isBarrierRaised {
+            if didAcknowledge {
+                enqueuePromotion(promotion)
+            } else {
+                enqueueAcknowledgement(promotion)
+            }
+            return
+        }
+
+        if didAcknowledge {
+            enqueuePromotion(promotion)
+        } else {
+            enqueueAcknowledgement(promotion)
         }
     }
 
