@@ -10,15 +10,29 @@ import Dependencies
 import Foundation
 import SwiftData
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 fileprivate let __llmRaw = Capability.llm.rawValue
 fileprivate let __sttRaw = Capability.stt.rawValue
 fileprivate let __ttsRaw = Capability.tts.rawValue
+fileprivate let __historyRaw = Capability.history.rawValue
+
 struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
+    @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
     @Environment(\.modelContext) private var modelContext
     @State private var isReady = false
     @State private var didRunInitialization = false
+    @StateObject private var selectionMonitor = SelectionChangeMonitor()
+    @State private var didStartObservers = false
+    @State private var realtimeObserver: Task<Void, Never>?
+    @State private var activationObserver: Task<Void, Never>?
+    @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
+    @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
@@ -32,7 +46,11 @@ struct SelectionContextProvider<Content: View>: View {
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var ttsSel: [RoleSelection]
 
-let content: Content
+    @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __historyRaw },
+           sort: [SortDescriptor(\.updatedAt, order: .reverse)])
+    private var historySel: [RoleSelection]
+
+    let content: Content
     private let runInitEnvironment: @Sendable () async -> Void
     @State private var lastPublishedLLMInstanceId: UUID?
 
@@ -58,14 +76,22 @@ let content: Content
             }
             // 2) Then perform bootstrap; changes will retrigger sync via onChange
             await runInitEnvironmentIfNeeded()
+            await MainActor.run {
+                startObserversIfNeeded()
+            }
         }
         // React both to insertion (count change) and updates (updatedAt change)
         .onChange(of: llmSel.count) { sync() }
         .onChange(of: sttSel.count) { sync() }
         .onChange(of: ttsSel.count) { sync() }
+        .onChange(of: historySel.count) { sync() }
         .onChange(of: llmSel.first?.updatedAt) { sync() }
         .onChange(of: sttSel.first?.updatedAt) { sync() }
         .onChange(of: ttsSel.first?.updatedAt) { sync() }
+        .onChange(of: historySel.first?.updatedAt) { sync() }
+        .onDisappear {
+            cancelObservers()
+        }
     }
 
     @MainActor
@@ -78,6 +104,11 @@ let content: Content
 
     @MainActor
     private func sync() {
+        selectionMonitor.configure(
+            historyClient: historySyncStateClient,
+            dispatcher: ChatRootStoreDispatcher(store: chatRootStore)
+        )
+
         store.llm = llmSel.first.flatMap { rs in
             RoleSelectionSnapshot(
                 instanceId: rs.instanceId,
@@ -103,10 +134,25 @@ let content: Content
             )
         }
 
+        store.history = historySel.first.flatMap { rs in
+            RoleSelectionSnapshot(
+                instanceId: rs.instanceId,
+                resourceID: rs.resourceID,
+                params: HistorySelectionParams.from(data: rs.paramsJSON),
+                updatedAt: rs.updatedAt
+            )
+        }
+
         let currentLLMInstanceId = store.llm?.instanceId
         if currentLLMInstanceId != lastPublishedLLMInstanceId {
             lastPublishedLLMInstanceId = currentLLMInstanceId
+            chatRootStore.send(.session(.providerSelectionChanged))
         }
+
+        selectionMonitor.update(
+            llm: store.llm,
+            history: store.history
+        )
 
         store.llmProvider = llmSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
@@ -127,4 +173,49 @@ let content: Content
         return try? modelContext.fetch(fd).first
     }
 
+    @MainActor
+    private func startObserversIfNeeded() {
+        guard didStartObservers == false else { return }
+        didStartObservers = true
+
+        let isConnected = chatRealtime.connectionState() == .connected
+        if isConnected {
+            selectionMonitor.handleServerBackedConnectionOpened()
+        }
+
+        realtimeObserver = Task { [chatRealtime, selectionMonitor] in
+            let opened = await MainActor.run { chatRealtime.opened() }
+            for await _ in opened {
+                await MainActor.run {
+                    selectionMonitor.handleServerBackedConnectionOpened()
+                }
+            }
+        }
+
+        activationObserver = Task { [selectionMonitor] in
+#if os(iOS)
+            let notifications = NotificationCenter.default.notifications(
+                named: UIApplication.didBecomeActiveNotification
+            )
+#elseif os(macOS)
+            let notifications = NotificationCenter.default.notifications(
+                named: NSApplication.didBecomeActiveNotification
+            )
+#endif
+            for await _ in notifications {
+                await MainActor.run {
+                    selectionMonitor.handleAppActivation()
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func cancelObservers() {
+        realtimeObserver?.cancel()
+        realtimeObserver = nil
+        activationObserver?.cancel()
+        activationObserver = nil
+        didStartObservers = false
+    }
 }
