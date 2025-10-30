@@ -68,7 +68,6 @@ actor HistorySyncCoordinator {
     private var pendingPromotion: [PendingPromotion] = []
     private var pendingAcknowledgement: [PendingPromotion] = []
     private var pendingAcknowledgementIdentifiers: Set<UUID> = []
-    private var pendingPromotionIdentifiers: Set<UUID> = []
     private var pendingPromotionRetryTask: Task<Void, Never>?
     private var lastSnapshotCompletionDate: Date
 
@@ -377,24 +376,29 @@ private extension HistorySyncCoordinator {
     }
 
     private func flushPendingPromotions() async {
+        // 1. nothing to do
         guard pendingPromotion.isEmpty == false else { return }
 
-        var drainingBuffer: [PendingPromotion] = []
-        // Drain the entire pending buffer so we can persist it in a single transaction.
-        drainingBuffer.swap(&pendingPromotion)
+        // 1. move everything out of pending into a local buffer
+        var buffer: [PendingPromotion] = []
+        swap(&buffer, &pendingPromotion)
 
-        pendingPromotionIdentifiers = Set<UUID>()
-
+        // 2. build one DB batch from the buffer
         let batch = TempPromotionBatch(
             id: UUID(),
             snapshotCompletedAt: lastSnapshotCompletionDate,
-            records: drainingBuffer.map { TempPromotionRecord(temp: $0.temp, durable: $0.durable) }
+            records: buffer.map { TempPromotionRecord(temp: $0.temp, durable: $0.durable) }
         )
 
         do {
+            // 2. single transaction in the repository
             try await messagesRepository.promote(tempBatch: batch)
+            // 4. after successful flush, run again in case new promotions arrived during await
+            await flushPendingPromotions()
         } catch {
-            restoreDrainedPromotions(drainingBuffer)
+            // 3. if DB write failed, put everything back, but merge with whatever arrived while we awaited
+            let merged = mergePromotions(drained: buffer, existing: pendingPromotion)
+            pendingPromotion = merged
 
             logger.error(
                 "Failed to promote pending temp messages",
@@ -414,7 +418,6 @@ private extension HistorySyncCoordinator {
         )
 
         pendingPromotion = mergedPromotions
-        pendingPromotionIdentifiers = Set(mergedPromotions.map(\.temp.id))
     }
 
     private func mergePromotions(
@@ -448,12 +451,10 @@ private extension HistorySyncCoordinator {
         pendingAcknowledgementIdentifiers.remove(promotion.temp.id)
         if let index = pendingPromotion.firstIndex(where: { $0.temp.id == promotion.temp.id }) {
             pendingPromotion[index] = promotion
-            pendingPromotionIdentifiers.insert(promotion.temp.id)
             return
         }
 
         pendingPromotion.append(promotion)
-        pendingPromotionIdentifiers.insert(promotion.temp.id)
     }
 
     private func enqueueAcknowledgement(_ promotion: PendingPromotion) {
@@ -552,7 +553,6 @@ private extension HistorySyncCoordinator {
         pendingPromotion.removeAll(keepingCapacity: true)
         pendingAcknowledgement.removeAll(keepingCapacity: true)
         pendingAcknowledgementIdentifiers.removeAll(keepingCapacity: true)
-        pendingPromotionIdentifiers.removeAll(keepingCapacity: true)
     }
 
     private func schedulePendingPromotionRetry() {
