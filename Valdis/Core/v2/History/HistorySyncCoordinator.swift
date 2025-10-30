@@ -67,7 +67,6 @@ actor HistorySyncCoordinator {
     private var activeContinuation: AsyncStream<HistorySyncEvent>.Continuation?
     private var pendingPromotion: [PendingPromotion] = []
     private var pendingAcknowledgement: [PendingPromotion] = []
-    private var pendingAcknowledgementIdentifiers: Set<UUID> = []
     private var pendingPromotionRetryTask: Task<Void, Never>?
     private var lastSnapshotCompletionDate: Date
 
@@ -351,20 +350,7 @@ private extension HistorySyncCoordinator {
     private func processPendingPromotionsAfterBarrier() async {
         guard isBarrierRaised == false else { return }
 
-        if pendingAcknowledgement.isEmpty == false {
-            var unresolved: [PendingPromotion] = []
-            for candidate in pendingAcknowledgement {
-                if await acknowledge(candidate) {
-                    enqueuePromotion(candidate)
-                    pendingAcknowledgementIdentifiers.remove(candidate.temp.id)
-                } else {
-                    unresolved.append(candidate)
-                }
-            }
-            pendingAcknowledgement = unresolved
-            pendingAcknowledgementIdentifiers = Set(unresolved.map(\.temp.id))
-        }
-
+        await flushPendingAcknowledgements()
         await flushPendingPromotions()
 
         if pendingAcknowledgement.isEmpty && pendingPromotion.isEmpty {
@@ -372,6 +358,31 @@ private extension HistorySyncCoordinator {
             pendingPromotionRetryTask = nil
         } else {
             schedulePendingPromotionRetry()
+        }
+    }
+
+    private func flushPendingAcknowledgements() async {
+        guard isBarrierRaised == false else { return }
+        guard pendingAcknowledgement.isEmpty == false else { return }
+
+        // Drain current acknowledgements into a local buffer
+        var buffer: [PendingPromotion] = []
+        swap(&buffer, &pendingAcknowledgement)
+        var unresolved: [PendingPromotion] = []
+
+        for candidate in buffer {
+            if await acknowledge(candidate) {
+                // successfully ACKed → move to promotion queue
+                enqueuePromotion(candidate)
+            } else {
+                unresolved.append(candidate)
+            }
+        }
+
+        if unresolved.isEmpty == false {
+            // merge back with anything that may have arrived while we were awaiting
+            let merged = mergePromotions(drained: unresolved, existing: pendingAcknowledgement)
+            pendingAcknowledgement = merged
         }
     }
 
@@ -448,7 +459,6 @@ private extension HistorySyncCoordinator {
     }
 
     private func enqueuePromotion(_ promotion: PendingPromotion) {
-        pendingAcknowledgementIdentifiers.remove(promotion.temp.id)
         if let index = pendingPromotion.firstIndex(where: { $0.temp.id == promotion.temp.id }) {
             pendingPromotion[index] = promotion
             return
@@ -460,12 +470,10 @@ private extension HistorySyncCoordinator {
     private func enqueueAcknowledgement(_ promotion: PendingPromotion) {
         if let index = pendingAcknowledgement.firstIndex(where: { $0.temp.id == promotion.temp.id }) {
             pendingAcknowledgement[index] = promotion
-            pendingAcknowledgementIdentifiers.insert(promotion.temp.id)
             return
         }
 
         pendingAcknowledgement.append(promotion)
-        pendingAcknowledgementIdentifiers.insert(promotion.temp.id)
     }
 
     private func handleSnapshotFailureAfterSnapshotError(errorDescription: String) async {
@@ -552,7 +560,6 @@ private extension HistorySyncCoordinator {
         pendingPromotionRetryTask = nil
         pendingPromotion.removeAll(keepingCapacity: true)
         pendingAcknowledgement.removeAll(keepingCapacity: true)
-        pendingAcknowledgementIdentifiers.removeAll(keepingCapacity: true)
     }
 
     private func schedulePendingPromotionRetry() {
