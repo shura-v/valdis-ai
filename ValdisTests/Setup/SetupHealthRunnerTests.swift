@@ -197,6 +197,12 @@ final class SetupHealthRunnerTests: XCTestCase {
 
         let downloadURL = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent(UUID().uuidString)
+        do {
+            try Data(repeating: 0x01, count: 4).write(to: downloadURL)
+        } catch {
+            XCTFail("Failed to prime download fixture: \(error)")
+        }
+        defer { try? FileManager.default.removeItem(at: downloadURL) }
 
         let sessionsClient = SessionsClient(
             resolveLLM: { _ in
@@ -229,7 +235,14 @@ final class SetupHealthRunnerTests: XCTestCase {
                 snapshot: { _ in nil },
                 kind: { _ in nil }
             ),
-            installables: .unimplemented,
+            installables: StorageInstallablesClient(
+                edit: { _ in },
+                delete: { _ in false },
+                localURL: { capability, _, resourceID in
+                    guard capability == .stt, resourceID == "whisper" else { return nil }
+                    return downloadURL
+                }
+            ),
             conversations: .unimplemented,
             tempHistory: .unimplemented
         )
@@ -340,7 +353,11 @@ final class SetupHealthRunnerTests: XCTestCase {
                 snapshot: { _ in nil },
                 kind: { _ in nil }
             ),
-            installables: .unimplemented,
+            installables: StorageInstallablesClient(
+                edit: { _ in },
+                delete: { _ in false },
+                localURL: { _, _, _ in nil }
+            ),
             conversations: .unimplemented,
             tempHistory: .unimplemented
         )
