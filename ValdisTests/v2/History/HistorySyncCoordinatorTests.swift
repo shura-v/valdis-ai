@@ -121,4 +121,62 @@ final class HistorySyncCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(executed.get(), ["post-barrier"])
     }
+
+    func testSnapshotEventsAreBatchedIntoSingleStreamEmission() async {
+        let coordinator = HistorySyncCoordinator()
+        let snapshotContinuation = LockedValue<CheckedContinuation<[HistorySyncEvent], Error>?>(nil)
+
+        let stream = await coordinator.start(
+            loadSnapshot: {
+                try await withCheckedThrowingContinuation { continuation in
+                    snapshotContinuation.set(continuation)
+                }
+            },
+            subscribe: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            }
+        )
+
+        var iterator = stream.makeAsyncIterator()
+
+        let tempSnapshot = TempMessageSnapshot(
+            id: UUID(),
+            conversationId: UUID(),
+            role: .assistant,
+            text: "batched",
+            createdAt: Date(timeIntervalSince1970: 100),
+            updatedAt: Date(timeIntervalSince1970: 200),
+            isAcknowledged: true
+        )
+
+        let durableSnapshot = MessageSnapshot(
+            id: tempSnapshot.id,
+            conversationId: tempSnapshot.conversationId,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "batched",
+            createdAt: tempSnapshot.createdAt,
+            updatedAt: tempSnapshot.updatedAt
+        )
+
+        let cursor = HistorySyncCursor(
+            lastUpdatedAt: tempSnapshot.updatedAt,
+            lastMessageID: tempSnapshot.id
+        )
+
+        let snapshotEvents: [HistorySyncEvent] = [
+            .mutation(.promoteMessage(temp: tempSnapshot, durable: durableSnapshot)),
+            .cursorAdvanced(cursor)
+        ]
+
+        snapshotContinuation.get()?.resume(returning: snapshotEvents)
+
+        let firstEvent = await iterator.next()
+        XCTAssertEqual(firstEvent, .snapshotBatch(snapshotEvents))
+        let completion = await iterator.next()
+        XCTAssertNil(completion)
+    }
 }

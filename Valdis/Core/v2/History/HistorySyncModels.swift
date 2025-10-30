@@ -34,17 +34,33 @@ enum HistorySyncEvent: Equatable, Sendable {
     case cursorAdvanced(HistorySyncCursor)
     case completed
     case failure(HistorySyncError)
+    case snapshotBatch([HistorySyncEvent])
 }
 
 extension Array where Element == HistorySyncEvent {
+    func flatteningSnapshotBatches() -> [HistorySyncEvent] {
+        var flattened: [HistorySyncEvent] = []
+        for event in self {
+            switch event {
+            case .snapshotBatch(let nested):
+                flattened.append(contentsOf: nested.flatteningSnapshotBatches())
+            default:
+                flattened.append(event)
+            }
+        }
+        return flattened
+    }
+
     func sortedForHydration() -> [HistorySyncEvent] {
+        let events = flatteningSnapshotBatches()
+
         var conversationEntries: [HistoryHydrationConversationEntry] = []
         var conversationIndices: [Int] = []
 
         var messageEntries: [HistoryHydrationMessageEntry] = []
         var messageIndices: [Int] = []
 
-        for (index, event) in self.enumerated() {
+        for (index, event) in events.enumerated() {
             guard case .mutation(let mutation) = event else { continue }
 
             if let conversationEntry = HistoryHydrationConversationEntry(mutation: mutation) {
@@ -62,7 +78,7 @@ extension Array where Element == HistorySyncEvent {
         conversationEntries.sort()
         messageEntries.sort()
 
-        var orderedEvents: [HistorySyncEvent] = self
+        var orderedEvents: [HistorySyncEvent] = events
 
         for (position, entry) in conversationEntries.enumerated() {
             let targetIndex = conversationIndices[position]
@@ -75,6 +91,17 @@ extension Array where Element == HistorySyncEvent {
         }
 
         return orderedEvents
+    }
+}
+
+extension HistorySyncEvent {
+    func flatteningSnapshotBatches() -> [HistorySyncEvent] {
+        switch self {
+        case .snapshotBatch(let nested):
+            return nested.flatteningSnapshotBatches()
+        default:
+            return [self]
+        }
     }
 }
 

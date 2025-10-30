@@ -107,9 +107,10 @@ actor HistorySyncCoordinator {
 
             do {
                 let events = try await loadSnapshot()
-                for event in events {
-                    await self.handleSnapshotEvent(event)
-                    weakContinuation.yield(event)
+                await self.handleSnapshotEvent(.snapshotBatch(events))
+
+                if events.isEmpty == false {
+                    weakContinuation.yield(.snapshotBatch(events))
                 }
             } catch {
                 let errorDescription = String(describing: error)
@@ -210,22 +211,42 @@ private extension HistorySyncCoordinator {
 
 
     private func handleSnapshotEvent(_ event: HistorySyncEvent) async {
-        guard case let .mutation(mutation) = event else { return }
-        guard case let .promoteMessage(temp, durable) = mutation else { return }
+        switch event {
+        case .snapshotBatch(let events):
+            for nested in events {
+                await handleSnapshotEvent(nested)
+            }
 
-        let promotion = PendingMessage(temp: temp, durable: durable)
-        enqueueAcknowledgement(promotion)
+        case .mutation(let mutation):
+            guard case let .promoteMessage(temp, durable) = mutation else { return }
+
+            let promotion = PendingMessage(temp: temp, durable: durable)
+            enqueueAcknowledgement(promotion)
+
+        case .cursorAdvanced, .completed, .failure:
+            return
+        }
     }
 
     private func handleLiveStreamEvent(_ event: HistorySyncEvent) async {
-        guard case let .mutation(mutation) = event else { return }
-        guard case let .promoteMessage(temp, durable) = mutation else { return }
+        switch event {
+        case .snapshotBatch(let events):
+            for nested in events {
+                await handleLiveStreamEvent(nested)
+            }
 
-        let acknowledgent = PendingMessage(temp: temp, durable: durable)
-        enqueueAcknowledgement(acknowledgent)
+        case .mutation(let mutation):
+            guard case let .promoteMessage(temp, durable) = mutation else { return }
 
-        await flushPendingAcknowledgements()
-        await processPendingPromotionsAfterBarrier()
+            let acknowledgent = PendingMessage(temp: temp, durable: durable)
+            enqueueAcknowledgement(acknowledgent)
+
+            await flushPendingAcknowledgements()
+            await processPendingPromotionsAfterBarrier()
+
+        case .cursorAdvanced, .completed, .failure:
+            return
+        }
     }
 
     private var isBarrierRaised: Bool {

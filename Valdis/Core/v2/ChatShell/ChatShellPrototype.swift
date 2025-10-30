@@ -189,7 +189,8 @@ private extension ChatShellPrototype {
         _ events: [HistorySyncEvent],
         state: inout State
     ) -> Effect<Action> {
-        guard events.isEmpty == false else { return .none }
+        let flattenedEvents = events.flatteningSnapshotBatches()
+        guard flattenedEvents.isEmpty == false else { return .none }
 
         var filteredEvents: [HistorySyncEvent] = []
         var greatestCursor = state.historyCursor
@@ -201,7 +202,7 @@ private extension ChatShellPrototype {
         var shouldClearPendingCursor = false
         var didConfirmPendingCursor = false
 
-        for event in events {
+        for event in flattenedEvents {
             switch event {
             case let .cursorAdvanced(cursor):
                 guard greatestCursor.isLexicographicallyBefore(cursor) else { continue }
@@ -283,6 +284,33 @@ private extension ChatShellPrototype {
         _ event: HistorySyncEvent,
         state: inout State
     ) -> Effect<Action> {
+        let flattenedEvents = event.flatteningSnapshotBatches()
+
+        guard flattenedEvents.count > 1 else {
+            guard let single = flattenedEvents.first else { return .none }
+            return processSingleLiveEvent(single, state: &state)
+        }
+
+        var effects: [Effect<Action>] = []
+        for nested in flattenedEvents {
+            let effect = processSingleLiveEvent(nested, state: &state)
+            if case .none = effect {
+                continue
+            }
+            effects.append(effect)
+        }
+
+        if effects.isEmpty {
+            return .none
+        }
+
+        return .merge(effects)
+    }
+
+    private func processSingleLiveEvent(
+        _ event: HistorySyncEvent,
+        state: inout State
+    ) -> Effect<Action> {
         switch event {
         case let .cursorAdvanced(cursor):
             if cursor == state.historyCursor || cursor.isLexicographicallyBefore(state.historyCursor) {
@@ -331,6 +359,9 @@ private extension ChatShellPrototype {
 
         case .mutation:
             state.historyEvents.append(event)
+            return .none
+
+        case .snapshotBatch:
             return .none
         }
     }
@@ -394,6 +425,11 @@ struct ChatHistoryProjection: Equatable, Sendable {
 
         case .cursorAdvanced, .completed, .failure:
             break
+
+        case .snapshotBatch(let nested):
+            for nestedEvent in nested.flatteningSnapshotBatches() {
+                apply(nestedEvent)
+            }
         }
     }
 
