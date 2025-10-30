@@ -389,9 +389,14 @@ private extension HistorySyncCoordinator {
 
     private func enqueuePromotion(_ promotion: PendingPromotion) {
         pendingAcknowledgementIdentifiers.remove(promotion.temp.id)
-        if pendingPromotionIdentifiers.insert(promotion.temp.id).inserted {
-            pendingPromotion.append(promotion)
+        if let index = pendingPromotion.firstIndex(where: { $0.temp.id == promotion.temp.id }) {
+            pendingPromotion[index] = promotion
+            pendingPromotionIdentifiers.insert(promotion.temp.id)
+            return
         }
+
+        pendingPromotion.append(promotion)
+        pendingPromotionIdentifiers.insert(promotion.temp.id)
     }
 
     private func enqueueAcknowledgement(_ promotion: PendingPromotion) {
