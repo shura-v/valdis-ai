@@ -160,6 +160,11 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.sessionRegistry = registry
         store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
         store.dependencies.sessionPolicy = SessionPolicy(eventBufferLimit: 8)
+        store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            provider: provider
+        )
 
         await store.send(.setActiveConversation(conversationID)) { state in
             state.activeConversationId = conversationID
