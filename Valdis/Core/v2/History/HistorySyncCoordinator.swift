@@ -358,18 +358,23 @@ private extension HistorySyncCoordinator {
     }
 
     private func flushPendingPromotions() async {
-        guard pendingPromotion.isEmpty == false else { return }
+        let promotions = pendingPromotion
+        guard promotions.isEmpty == false else { return }
+
+        let identifiers = Set(promotions.map(\.temp.id))
 
         let batch = TempPromotionBatch(
             id: UUID(),
             snapshotCompletedAt: lastSnapshotCompletionDate,
-            records: pendingPromotion.map { TempPromotionRecord(temp: $0.temp, durable: $0.durable) }
+            records: promotions.map { TempPromotionRecord(temp: $0.temp, durable: $0.durable) }
         )
 
         do {
             try await messagesRepository.promote(tempBatch: batch)
-            pendingPromotion.removeAll(keepingCapacity: true)
-            pendingPromotionIdentifiers.removeAll(keepingCapacity: true)
+            pendingPromotion.removeAll { promotion in
+                identifiers.contains(promotion.temp.id)
+            }
+            pendingPromotionIdentifiers.subtract(identifiers)
         } catch {
             logger.error(
                 "Failed to promote pending temp messages",
