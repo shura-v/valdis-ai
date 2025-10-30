@@ -131,8 +131,9 @@ actor HistorySyncCoordinator {
             await finishSnapshotBarrier()
         }
 
-        liveTask = Task { [weak self, weakContinuation = continuation] in
-            let liveStream = await subscribe()
+        let liveStream = await subscribe()
+
+        liveTask = Task { [weak self, weakContinuation = continuation, liveStream] in
             var iterator = liveStream.makeAsyncIterator()
             while let event = await iterator.next() {
                 await self?.handleLiveStreamEvent(event)
