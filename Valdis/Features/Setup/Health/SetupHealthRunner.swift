@@ -49,8 +49,8 @@ final class SetupHealthRunner {
     }
 }
 
-private extension SetupHealthRunner {
-    func execute(
+extension SetupHealthRunner {
+    private func execute(
         request: SetupHealthRequest,
         continuation: AsyncStream<SetupHealthEvent>.Continuation
     ) async {
@@ -121,7 +121,7 @@ private extension SetupHealthRunner {
         continuation.finish()
     }
 
-    func makeItems() -> [SetupHealthItemDescriptor] {
+    private func makeItems() -> [SetupHealthItemDescriptor] {
         var items: [SetupHealthItemDescriptor] = []
 
         if settingsStore.isLocalRealtimeServerEnabled {
@@ -160,7 +160,7 @@ private extension SetupHealthRunner {
         return items
     }
 
-    func runCheck(for kind: SetupHealthCheckKind) async -> Result<Void, Error> {
+    private func runCheck(for kind: SetupHealthCheckKind) async -> Result<Void, Error> {
         switch kind {
         case .server:
             return await checkServer()
@@ -175,7 +175,7 @@ private extension SetupHealthRunner {
         }
     }
 
-    func checkServer() async -> Result<Void, Error> {
+    private func checkServer() async -> Result<Void, Error> {
         if settingsStore.isLocalRealtimeServerEnabled {
             let port = settingsStore.realtimeLocalServerPort
             guard (1...65_535).contains(port) else {
@@ -210,7 +210,7 @@ private extension SetupHealthRunner {
         }
     }
 
-    func checkModel() async -> Result<Void, Error> {
+    private func checkModel() async -> Result<Void, Error> {
         guard let llmSelection = selection.llm else {
             return .failure(RunnerError(message: "No LLM model selected"))
         }
@@ -239,7 +239,7 @@ private extension SetupHealthRunner {
         }
     }
 
-    func checkSTT() async -> Result<Void, Error> {
+    private func checkSTT() async -> Result<Void, Error> {
         guard let sttSelection = selection.stt, let provider = selection.sttProvider else {
             return .failure(RunnerError(message: "No STT configuration selected"))
         }
@@ -305,7 +305,7 @@ private extension SetupHealthRunner {
         }
     }
 
-    func checkTTS() async -> Result<Void, Error> {
+    private func checkTTS() async -> Result<Void, Error> {
         guard let ttsSelection = selection.tts, let provider = selection.ttsProvider else {
             return .failure(RunnerError(message: "No TTS configured"))
         }
@@ -354,7 +354,7 @@ private extension SetupHealthRunner {
         }
     }
 
-    func runProvisioningCheck(
+    private func runProvisioningCheck(
         provisioning: HealthCheckProvisioning,
         request: ModelProvisioningRequest,
         storageKind: StorageKind,
@@ -389,7 +389,7 @@ private extension SetupHealthRunner {
         throw RunnerError(message: "Provisioning stream finished without completion")
     }
 
-    struct HealthCheckProvisioning: ModelProvisioning, Sendable {
+    private struct HealthCheckProvisioning: ModelProvisioning, Sendable {
         private let downloadHandler: ProvisioningHandler?
         private let ensureHandler: ProvisioningHandler?
         private let pullHandler: ProvisioningHandler?
