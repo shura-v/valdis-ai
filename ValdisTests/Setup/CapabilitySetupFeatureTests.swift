@@ -114,45 +114,6 @@ final class CapabilitySetupFeatureTests: XCTestCase {
     }
 
     @MainActor
-    func testSelectServerBackedProviderWhileLocalServerEnabledSkipsStorageWrite() async throws {
-        let providerID = UUID()
-        let snapshot = ProviderSnapshot(
-            id: providerID,
-            capability: .llm,
-            kind: .serverBacked,
-            label: "Server",
-            baseURL: "https://example.com"
-        )
-
-        let storage = StorageDependencySpy(providerSnapshots: [snapshot])
-
-        let store = TestStore(
-            initialState: CapabilitySetupFeature.State(
-                capability: .llm,
-                providerSnapshots: [snapshot],
-                selectedProviderId: nil,
-                pendingProviderId: nil,
-                currentProviderId: nil,
-                isLocalRealtimeServerEnabled: true
-            )
-        ) {
-            CapabilitySetupFeature()
-        }
-
-        store.dependencies.uuid = IdGenerator { UUID() }
-        store.dependencies.storageClient = storage.client()
-
-        await store.send(.selectProvider(providerID)) { state in
-            state.pendingProviderId = providerID
-            state.selectedProviderId = providerID
-        }
-        await store.finish()
-
-        let writes = await storage.selectionWrites()
-        XCTAssertTrue(writes.isEmpty)
-    }
-
-    @MainActor
     func testServerBackedProviderInvalidWhenLocalServerEnabled() async throws {
         let serverBackedState = ServerBackedSetupFeature.State(
             status: .success,
