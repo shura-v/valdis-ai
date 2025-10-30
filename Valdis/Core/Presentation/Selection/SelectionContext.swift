@@ -22,6 +22,7 @@ final class SelectionContext: ObservableObject {
     @Published var llmProvider: ProviderInstance?
     @Published var sttProvider: ProviderInstance?
     @Published var ttsProvider: ProviderInstance?
+    @Published var llmConversationAuthority: ConversationAuthority?
 }
 
 extension SelectionContext: @unchecked Sendable {}

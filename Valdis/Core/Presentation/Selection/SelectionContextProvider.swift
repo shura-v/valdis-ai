@@ -127,9 +127,14 @@ struct SelectionContextProvider<Content: View>: View {
             )
         }
 
-        store.llmProvider = llmSel.first.flatMap { rs in
+        let llmProvider = llmSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
+        store.llmProvider = llmProvider
+        let llmConversationAuthority = llmProvider.map { provider in
+            ProviderDescriptor(provider: provider).conversationAuthority
+        }
+        store.llmConversationAuthority = llmConversationAuthority
         store.sttProvider = sttSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
@@ -145,7 +150,7 @@ struct SelectionContextProvider<Content: View>: View {
 
         selectionMonitor.update(
             llm: store.llm,
-            provider: store.llmProvider
+            authority: llmConversationAuthority
         )
     }
 

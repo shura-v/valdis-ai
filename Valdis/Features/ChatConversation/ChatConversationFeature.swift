@@ -234,7 +234,8 @@ struct ChatConversationFeature {
                                 return
                             }
 
-                            guard let descriptor = await chatSelection.llmProviderDescriptor() else {
+                            let selectionContext = await chatSelection.llmContext()
+                            guard let descriptor = selectionContext.descriptor else {
                                 let payload = ServerBackedErrorEvent(
                                     message: "Missing provider descriptor"
                                 )
@@ -243,7 +244,8 @@ struct ChatConversationFeature {
                             }
 
                             // Prepare startup operations only if the provider requires queued conversation operations
-                            let needsQueue = descriptor.conversationAuthority.requiresQueueing
+                            let authority = selectionContext.conversationAuthority ?? descriptor.conversationAuthority
+                            let needsQueue = authority.requiresQueueing
                             let startup = SessionStartup(
                                 queueOperations: needsQueue ? [.create(id: createdConversationID, title: nil)] : [],
                                 recovery: .init(conversationId: createdConversationID)
@@ -356,7 +358,8 @@ struct ChatConversationFeature {
     private func bootstrapSessionEffect(conversationId: UUID) -> Effect<Action> {
         .run { [chatSelection] send in
             guard Task.isCancelled == false else { return }
-            if let descriptor = await chatSelection.llmProviderDescriptor() {
+            let selectionContext = await chatSelection.llmContext()
+            if let descriptor = selectionContext.descriptor {
                 guard Task.isCancelled == false else { return }
                 await send(
                     ._startSession(
@@ -629,12 +632,13 @@ struct ChatConversationFeature {
             chatSelection,
             conversations
         ] send in
-            guard let descriptor = await chatSelection.llmProviderDescriptor() else { return }
+            let selectionContext = await chatSelection.llmContext()
+            guard let descriptor = selectionContext.descriptor else { return }
             let requiresConnection = chatClient.requiresConnection(descriptor)
             if requiresConnection && isConnected == false {
                 return
             }
-            let selection = await chatSelection.llmSelection()
+            let selection = selectionContext.selection
             await updateConversationState(
                 conversations: conversations,
                 conversationId: conversationId,
