@@ -65,6 +65,7 @@ struct ChatConversationFeature {
         case flushBufferedMessages
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
+        case liveEvent(ChatLiveMessageEvent)
         case _startSession(
             conversationId: UUID,
             descriptor: ProviderDescriptor,
@@ -318,6 +319,9 @@ struct ChatConversationFeature {
 
             case let .sessionEvent(event):
                 return handleSessionEvent(event, state: &state)
+
+            case .liveEvent:
+                return .none
 
             case let ._startSession(conversationId, descriptor, startup):
                 guard state.activeConversationId == conversationId else { return .none }
