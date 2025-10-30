@@ -78,10 +78,10 @@ extension ProviderDescriptor {
     ///   history and must echo client identifiers; `.client` for every other provider kind
     ///   where the local client is the source of truth.
     var conversationAuthority: ConversationAuthority {
-        switch kind {
+        switch connectionType {
         case .serverBacked:
             return .server
-        case .ollama, .apple, .whisper:
+        case .onDevice, .http:
             return .client
         }
     }
