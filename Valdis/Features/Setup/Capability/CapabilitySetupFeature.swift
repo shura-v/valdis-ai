@@ -21,7 +21,7 @@ struct CapabilitySetupFeature {
         var currentProviderId: UUID?
         var lastHydration: ProviderHydration?
 
-        static let serverBackedConflictMessage = "Disable the local server to use current LLM provider."
+        static let serverBackedConflictMessage = "Disable the local realtime server to use this provider."
 
         var isProviderValid: Bool {
             switch mode {
