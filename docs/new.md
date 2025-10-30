@@ -4,11 +4,11 @@
 
 Система поддерживает ровно два режима работы:
 
-1. **НЕ serverBacked** (connectionType = .http | .onDevice):
+1. **НЕ serverBacked** (kind != .serverBacked):
    - История локально
    - Инференс НЕ на основном сервере (может быть onDevice, HTTP к локальному серверу, HTTP к внешнему API)
 
-2. **Server-backed** (connectionType = .serverBacked):
+2. **Server-backed** (kind == .serverBacked):
    - История на сервере (с зеркалом локально)
    - Инференс на сервере
    - Всегда через WebSocket

@@ -201,15 +201,15 @@ idempotent work.
   computed `conversationAuthority`:
 
   ```swift
-  enum ConversationAuthority { case client, server }
+  enum ConversationAuthority { case local, remote }
   extension ProviderDescriptor {
       var conversationAuthority: ConversationAuthority {
-          kind == .serverBacked ? .server : .client
+          kind == .serverBacked ? .remote : .local
       }
   }
   ```
 
-- **LLM conversation facet** – Providers whose authority is `.server` implement
+- **LLM conversation facet** – Providers whose authority is `.remote` implement
   an optional `LlmConversationsFacet` (`createConversation(id:title:)` /
   `editConversation(id:title:)` / `deleteConversation(id:)`). Client-led providers
   supply a no-op facet so the
