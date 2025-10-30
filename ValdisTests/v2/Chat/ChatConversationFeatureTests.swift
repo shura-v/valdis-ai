@@ -419,7 +419,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             kind: .serverBacked,
             baseURL: "https://example.com"
         )
-        let descriptor = ProviderDescriptor(snapshot: provider)
+        let _ = ProviderDescriptor(snapshot: provider)
 
         let activeBuffered = ChatConversationFeature.State.BufferedMessage(
             id: activeMessageID,
