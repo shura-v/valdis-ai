@@ -18,6 +18,7 @@ protocol ChatRootActionDispatching: AnyObject {
 final class SelectionChangeMonitor: ObservableObject {
     private var historyClient: (any HistorySyncStateClientType)?
     private var dispatcher: (any ChatRootActionDispatching)?
+    private var appSettingsStore: StoreOf<AppSettingsFeature>?
     private var lastLLMInstanceId: UUID?
     private var lastAuthority: ConversationAuthority?
     private var hasCapturedInitialSelection = false
@@ -26,10 +27,12 @@ final class SelectionChangeMonitor: ObservableObject {
 
     func configure(
         historyClient: any HistorySyncStateClientType,
-        dispatcher: any ChatRootActionDispatching
+        dispatcher: any ChatRootActionDispatching,
+        appSettingsStore: StoreOf<AppSettingsFeature>
     ) {
         self.historyClient = historyClient
         self.dispatcher = dispatcher
+        self.appSettingsStore = appSettingsStore
     }
 
     func update(
@@ -59,6 +62,7 @@ final class SelectionChangeMonitor: ObservableObject {
         lastAuthority = currentAuthority
 
         guard llmChanged || authorityChanged else { return }
+        guard isServerBackedAllowed else { return }
         guard currentAuthority?.isServerBacked == true else { return }
 
         scheduleSync(
@@ -77,6 +81,7 @@ final class SelectionChangeMonitor: ObservableObject {
         guard let historyClient, let dispatcher else { return }
         guard hasCapturedInitialSelection else { return }
         guard lastAuthority?.isServerBacked == true else { return }
+        guard isServerBackedAllowed else { return }
 
         scheduleSync(
             historyClient: historyClient,
@@ -90,6 +95,7 @@ final class SelectionChangeMonitor: ObservableObject {
         guard hasCapturedInitialSelection else { return }
         guard (lastLLMInstanceId != nil || lastAuthority != nil),
               lastAuthority?.isServerBacked == true else { return }
+        guard isServerBackedAllowed else { return }
 
         scheduleSync(
             historyClient: historyClient,
@@ -98,18 +104,35 @@ final class SelectionChangeMonitor: ObservableObject {
         )
     }
 
+    func handleLocalServerEnabledChanged(_ isEnabled: Bool) {
+        if isEnabled {
+            pendingTask?.cancel()
+            pendingTask = nil
+        }
+    }
+
     deinit {
         pendingTask?.cancel()
     }
 }
 
 private extension SelectionChangeMonitor {
+    var isServerBackedAllowed: Bool {
+        guard let appSettingsStore else { return true }
+        return appSettingsStore.isLocalRealtimeServerEnabled == false
+    }
+
     func scheduleSync(
         historyClient: any HistorySyncStateClientType,
         dispatcher: any ChatRootActionDispatching,
         resetState: Bool
     ) {
         pendingTask?.cancel()
+
+        guard isServerBackedAllowed else {
+            pendingTask = nil
+            return
+        }
 
         pendingTask = Task { [logger] in
             if resetState {
