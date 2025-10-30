@@ -303,6 +303,7 @@ private extension HistorySyncCoordinator {
             await processPendingPromotionsAfterBarrier()
         } else {
             enqueueAcknowledgement(promotion)
+            await processPendingPromotionsAfterBarrier()
         }
     }
 
