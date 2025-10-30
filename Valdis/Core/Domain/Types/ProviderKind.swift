@@ -32,4 +32,17 @@ public enum ProviderKind: String, Codable, Hashable, Sendable, CaseIterable {
             return .onDevice
         }
     }
+
+    var defaultStorageKind: StorageKind {
+        switch self {
+        case .serverBacked:
+            return .remote
+        case .ollama:
+            return .providerLocal
+        case .apple:
+            return .system
+        case .whisper:
+            return .appSupport
+        }
+    }
 }

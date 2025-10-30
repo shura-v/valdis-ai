@@ -13,7 +13,7 @@ import Foundation
 /// - хранит метаданные для UI (label) и ссылку на секрет (`keychainRef`)
 /// - служит якорем для LastResource/RoleSelection
 /// Поля:
-/// - capabilityRaw / providerKindRaw / storageKindRaw — доменные типы в raw-строках
+/// - capabilityRaw / providerKindRaw — доменные типы в raw-строках
 /// - baseURL — адрес для remote/cloud (пусто для local)
 /// - keychainRef — ключ в Keychain, сам секрет в БД не храним
 /// - isDeviceBound — true для чисто локальных инстансов (не синкаем)
@@ -25,7 +25,6 @@ final class ProviderInstance {
     var id: UUID = IdGenerator.null
     var capabilityRaw: String = Capability.llm.rawValue
     var providerKindRaw: String = ProviderKind.ollama.rawValue
-    var storageKindRaw: String = StorageKind.remote.rawValue
     var authKindRaw: String = AuthKind.none.rawValue
     var label: String = ""
     var baseURL: String = ""          // "" = нет
@@ -36,10 +35,7 @@ final class ProviderInstance {
     // helpers
     var capability: Capability { get { .init(rawValue: capabilityRaw) ?? .llm } set { capabilityRaw = newValue.rawValue } }
     var providerKind: ProviderKind { get { .init(rawValue: providerKindRaw) ?? .ollama } set { providerKindRaw = newValue.rawValue } }
-    var storageKind: StorageKind {
-        get { .init(rawValue: storageKindRaw) ?? .remote }
-        set { storageKindRaw = newValue.rawValue }
-    }
+    var storageKind: StorageKind { providerKind.defaultStorageKind }
 
     var connectionType: ConnectionType { providerKind.defaultConnectionType }
 
@@ -57,7 +53,6 @@ final class ProviderInstance {
     static func make(
         capability: Capability,
         providerKind: ProviderKind,
-        storageKind: StorageKind,
         authKind: AuthKind? = nil,
         label: String = "",
         baseURL: String = "",
@@ -68,7 +63,6 @@ final class ProviderInstance {
         x.id = UUID()
         x.capability = capability
         x.providerKind = providerKind
-        x.storageKind = storageKind
         x.authKind = authKind ?? .none
         x.label = label
         x.baseURL = baseURL
@@ -113,6 +107,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var displayName: String { label }
 
     var connectionType: ConnectionType { kind.defaultConnectionType }
+    var storageKind: StorageKind { kind.defaultStorageKind }
 
     var subtitle: String {
         switch kind {

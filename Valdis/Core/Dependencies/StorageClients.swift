@@ -45,7 +45,6 @@ struct StorageProviderInstancesClient: Sendable {
 struct StorageProviderInstanceEdit: Equatable, Sendable {
     var id: UUID
     var baseURL: String?
-    var storageKind: StorageKind?
     var authKind: AuthKind? = nil
     var secret: String?
     var secretSynchronizable: Bool?
@@ -142,7 +141,6 @@ private extension StorageProviderInstancesClient {
                 await storage.providerInstances.edit(
                     id: edit.id,
                     baseURL: edit.baseURL,
-                    storageKind: edit.storageKind,
                     authKind: edit.authKind,
                     secret: edit.secret,
                     secretSynchronizable: edit.secretSynchronizable

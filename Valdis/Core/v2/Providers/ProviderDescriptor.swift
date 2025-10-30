@@ -13,10 +13,10 @@ struct ProviderDescriptor: Equatable, Sendable {
     var baseURL: String
     var keychainRef: String
     var credentials: String?
-    var storageKind: StorageKind
     var connectionType: ConnectionType
     var endpointScope: EndpointScope?
     var authKind: AuthKind
+    var storageKind: StorageKind { kind.defaultStorageKind }
     var authCredentials: AuthCredentials {
         if let credentials, credentials.isEmpty == false {
             return .bearerInline(token: credentials)
@@ -33,7 +33,6 @@ struct ProviderDescriptor: Equatable, Sendable {
         baseURL: String = "",
         keychainRef: String = "",
         credentials: String? = nil,
-        storageKind: StorageKind = .remote,
         connectionType: ConnectionType? = nil,
         endpointScope: EndpointScope? = nil,
         authKind: AuthKind = .none
@@ -43,7 +42,6 @@ struct ProviderDescriptor: Equatable, Sendable {
         self.baseURL = baseURL
         self.keychainRef = keychainRef
         self.credentials = credentials
-        self.storageKind = storageKind
         self.connectionType = connectionType ?? kind.defaultConnectionType
         self.endpointScope = endpointScope
         self.authKind = authKind
@@ -58,7 +56,6 @@ extension ProviderDescriptor {
             baseURL: provider.baseURL,
             keychainRef: provider.keychainRef,
             credentials: nil,
-            storageKind: provider.storageKind,
             connectionType: provider.connectionType,
             authKind: provider.authKind
         )

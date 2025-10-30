@@ -261,7 +261,6 @@ struct ServerBackedSetupFeature {
                         StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: endpoint.baseURL.absoluteString,
-                            storageKind: .remote,
                             secret: nil,
                             secretSynchronizable: nil
                         )
@@ -313,7 +312,6 @@ struct ServerBackedSetupFeature {
                             StorageProviderInstanceEdit(
                                 id: previousSnapshot.id,
                                 baseURL: previousSnapshot.baseURL,
-                                storageKind: previousSnapshot.storageKind,
                                 secret: nil,
                                 secretSynchronizable: nil
                             )

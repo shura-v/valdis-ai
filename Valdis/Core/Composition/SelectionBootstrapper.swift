@@ -34,15 +34,12 @@ actor SelectionBootstrapper {
 
         guard hasProvider == false else { return }
 
-        let storageKind: StorageKind
         var baseURL: String = ""
         let providerKind: ProviderKind
         #if os(macOS)
-            storageKind = .providerLocal
             baseURL = ProviderDefaults.LLM.Ollama.localBaseURL
             providerKind = .ollama
         #else
-            storageKind = .remote
             providerKind = .serverBacked
         #endif
 
@@ -57,7 +54,6 @@ actor SelectionBootstrapper {
         let llmId = await storage.providerInstances.create(
             capability: .llm,
             providerKind: providerKind,
-            storageKind: storageKind,
             baseURL: baseURL,
             authKind: authKind
         )
@@ -81,8 +77,7 @@ actor SelectionBootstrapper {
 
         let sttId = await storage.providerInstances.create(
             capability: .stt,
-            providerKind: .whisper,
-            storageKind: .appSupport
+            providerKind: .whisper
         )
         await storage.applySelection(
             capability: .stt,
@@ -104,8 +99,7 @@ actor SelectionBootstrapper {
 
         let ttsId = await storage.providerInstances.create(
             capability: .tts,
-            providerKind: .apple,
-            storageKind: .system
+            providerKind: .apple
         )
         await storage.applySelection(
             capability: .tts,
