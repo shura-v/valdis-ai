@@ -50,7 +50,7 @@ final class SetupHealthRunner {
 }
 
 extension SetupHealthRunner {
-    func checkProvider() async -> Result<Void, Error> {
+    internal func checkProvider() async -> Result<Void, Error> {
         guard let provider = selection.llmProvider else {
             return .failure(RunnerError(message: "No LLM provider selected"))
         }
