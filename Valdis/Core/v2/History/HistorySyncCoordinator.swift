@@ -275,11 +275,13 @@ private extension HistorySyncCoordinator {
     private func handleSnapshotEvent(_ event: HistorySyncEvent) async {
         guard case let .mutation(mutation) = event else { return }
         guard case let .promoteMessage(temp, durable) = mutation else { return }
-        guard isBarrierRaised == false else {
+
+        let promotion = PendingPromotion(temp: temp, durable: durable)
+        if isBarrierRaised {
+            enqueuePromotion(promotion)
             return
         }
 
-        let promotion = PendingPromotion(temp: temp, durable: durable)
         if await acknowledge(promotion) {
             enqueuePromotion(promotion)
         } else {
