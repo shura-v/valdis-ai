@@ -149,8 +149,14 @@ private extension SelectionChangeMonitorTests {
     func makeProvider(connectionType: ConnectionType) -> ProviderInstance {
         let provider = ProviderInstance()
         provider.id = UUID()
-        provider.connectionType = connectionType
-        provider.providerKind = .serverBacked
+        switch connectionType {
+        case .serverBacked:
+            provider.providerKind = .serverBacked
+        case .http:
+            provider.providerKind = .ollama
+        case .onDevice:
+            provider.providerKind = .apple
+        }
         return provider
     }
 }
