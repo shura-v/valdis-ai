@@ -248,7 +248,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             return
         }
 
-        let descriptor = ProviderDescriptor(provider: provider)
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let context = realtimeContext
         let conversationRepo = context.conversationRepo
         let messageRepo = context.messageRepo
@@ -617,7 +617,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         switch capability {
         case .llm:
-            guard let providerInstance = selection.llmProvider else {
+            guard let providerSnapshot = selection.llmProvider else {
                 await eventEmitter.sendError(
                     msg: "LLM provider not selected",
                     ws: ws,
@@ -629,9 +629,9 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 return
             }
-            
+
             do {
-                let descriptor = ProviderDescriptor(provider: providerInstance)
+                let descriptor = ProviderDescriptor(snapshot: providerSnapshot)
                 let session = try await sessions.resolveLLM(
                     LLMSessionRequest(
                         descriptor: descriptor,
@@ -680,7 +680,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let models: [String]
             if let provider = selection.llmProvider {
-                let descriptor = ProviderDescriptor(provider: provider)
+                let descriptor = ProviderDescriptor(snapshot: provider)
                 let session = try await sessions.resolveLLM(
                     LLMSessionRequest(
                         descriptor: descriptor,

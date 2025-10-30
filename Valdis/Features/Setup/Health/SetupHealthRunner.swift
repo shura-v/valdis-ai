@@ -190,7 +190,7 @@ private extension SetupHealthRunner {
             return .failure(RunnerError(message: "No LLM provider selected"))
         }
 
-        let descriptor = ProviderDescriptor(provider: provider)
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         do {
             let session = try await sessions.resolveLLM(
@@ -216,7 +216,7 @@ private extension SetupHealthRunner {
             return .failure(RunnerError(message: "No LLM model selected"))
         }
 
-        let descriptor = ProviderDescriptor(provider: provider)
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         do {
             let session = try await sessions.resolveLLM(
@@ -242,10 +242,10 @@ private extension SetupHealthRunner {
             return .failure(RunnerError(message: "No STT model selected"))
         }
 
-        let descriptor = ProviderDescriptor(provider: provider)
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let storageKind = provider.storageKind
         let connectionType = provider.connectionType
-        let providerKind = provider.providerKind
+        let providerKind = provider.kind
         let sessions = sessions
         let storageClient = storage
 
@@ -309,7 +309,7 @@ private extension SetupHealthRunner {
         }
 
         let voiceID = ttsSelection.params?.voiceID
-        let descriptor = ProviderDescriptor(provider: provider)
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let storageKind = provider.storageKind
         let connectionType = provider.connectionType
         let sessions = sessions

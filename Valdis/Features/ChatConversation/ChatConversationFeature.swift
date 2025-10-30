@@ -235,7 +235,7 @@ struct ChatConversationFeature {
                             }
 
                             let selectionContext = await chatSelection.llmContext()
-                            guard let descriptor = selectionContext.descriptor else {
+                            guard let provider = selectionContext.provider else {
                                 let payload = ServerBackedErrorEvent(
                                     message: "Missing provider descriptor"
                                 )
@@ -244,7 +244,8 @@ struct ChatConversationFeature {
                             }
 
                             // Prepare startup operations only if the provider requires queued conversation operations
-                            let authority = selectionContext.conversationAuthority ?? descriptor.conversationAuthority
+                            let descriptor = ProviderDescriptor(snapshot: provider)
+                            let authority = selectionContext.conversationAuthority ?? provider.conversationAuthority
                             let needsQueue = authority.requiresQueueing
                             let startup = SessionStartup(
                                 queueOperations: needsQueue ? [.create(id: createdConversationID, title: nil)] : [],
@@ -359,12 +360,12 @@ struct ChatConversationFeature {
         .run { [chatSelection] send in
             guard Task.isCancelled == false else { return }
             let selectionContext = await chatSelection.llmContext()
-            if let descriptor = selectionContext.descriptor {
+            if let provider = selectionContext.provider {
                 guard Task.isCancelled == false else { return }
                 await send(
                     ._startSession(
                         conversationId: conversationId,
-                        descriptor: descriptor,
+                        descriptor: ProviderDescriptor(snapshot: provider),
                         startup: nil
                     )
                 )
@@ -633,7 +634,8 @@ struct ChatConversationFeature {
             conversations
         ] send in
             let selectionContext = await chatSelection.llmContext()
-            guard let descriptor = selectionContext.descriptor else { return }
+            guard let provider = selectionContext.provider else { return }
+            let descriptor = ProviderDescriptor(snapshot: provider)
             let requiresConnection = chatClient.requiresConnection(descriptor)
             if requiresConnection && isConnected == false {
                 return

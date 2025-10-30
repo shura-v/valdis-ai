@@ -11,13 +11,13 @@ import XCTestDynamicOverlay
 
 struct LlmSelectionContext: Equatable, Sendable {
     var selection: RoleSelectionSnapshot<LLMParams>?
-    var descriptor: ProviderDescriptor?
+    var provider: ProviderSnapshot?
     var conversationAuthority: ConversationAuthority?
 }
 
 struct ChatSelectionClient: Sendable {
     var llmSelection: @Sendable () async -> RoleSelectionSnapshot<LLMParams>?
-    var llmProviderDescriptor: @Sendable () async -> ProviderDescriptor?
+    var llmProvider: @Sendable () async -> ProviderSnapshot?
     var llmContext: @Sendable () async -> LlmSelectionContext
 }
 
@@ -27,13 +27,13 @@ extension ChatSelectionClient {
             XCTFail("ChatSelectionClient.llmSelection is unimplemented")
             return nil
         },
-        llmProviderDescriptor: {
-            XCTFail("ChatSelectionClient.llmProviderDescriptor is unimplemented")
+        llmProvider: {
+            XCTFail("ChatSelectionClient.llmProvider is unimplemented")
             return nil
         },
         llmContext: {
             XCTFail("ChatSelectionClient.llmContext is unimplemented")
-            return LlmSelectionContext(selection: nil, descriptor: nil, conversationAuthority: nil)
+            return LlmSelectionContext(selection: nil, provider: nil, conversationAuthority: nil)
         }
     )
 }
@@ -41,9 +41,9 @@ extension ChatSelectionClient {
 extension ChatSelectionClient {
     static let testValue = Self(
         llmSelection: { nil },
-        llmProviderDescriptor: { nil },
+        llmProvider: { nil },
         llmContext: {
-            LlmSelectionContext(selection: nil, descriptor: nil, conversationAuthority: nil)
+            LlmSelectionContext(selection: nil, provider: nil, conversationAuthority: nil)
         }
     )
 }
@@ -53,11 +53,11 @@ extension ChatSelectionClient {
         let contextClosure: @Sendable () async -> LlmSelectionContext = {
             await MainActor.run {
                 let snapshot = selection.llm
-                let descriptor = selection.llmProvider.map { ProviderDescriptor(provider: $0) }
-                let authority = selection.llmConversationAuthority ?? descriptor?.conversationAuthority
+                let provider = selection.llmProvider
+                let authority = selection.llmConversationAuthority ?? provider?.conversationAuthority
                 return LlmSelectionContext(
                     selection: snapshot,
-                    descriptor: descriptor,
+                    provider: provider,
                     conversationAuthority: authority
                 )
             }
@@ -68,9 +68,9 @@ extension ChatSelectionClient {
                 let context = await contextClosure()
                 return context.selection
             },
-            llmProviderDescriptor: {
+            llmProvider: {
                 let context = await contextClosure()
-                return context.descriptor
+                return context.provider
             },
             llmContext: contextClosure
         )
