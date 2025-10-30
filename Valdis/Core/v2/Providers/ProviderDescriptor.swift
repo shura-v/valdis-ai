@@ -50,19 +50,6 @@ struct ProviderDescriptor: Equatable, Sendable {
     }
 }
 
-private extension ProviderKind {
-    var defaultConnectionType: ConnectionType {
-        switch self {
-        case .serverBacked:
-            return .serverBacked
-        case .ollama:
-            return .http
-        case .apple, .whisper:
-            return .onDevice
-        }
-    }
-}
-
 extension ProviderDescriptor {
     init(provider: ProviderInstance) {
         self.init(
@@ -73,7 +60,6 @@ extension ProviderDescriptor {
             credentials: nil,
             storageKind: provider.storageKind,
             connectionType: provider.connectionType,
-            endpointScope: provider.endpointScope,
             authKind: provider.authKind
         )
     }

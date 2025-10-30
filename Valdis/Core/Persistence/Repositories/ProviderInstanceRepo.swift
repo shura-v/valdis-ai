@@ -45,8 +45,6 @@ actor ProviderInstanceRepo {
         capability: Capability,
         providerKind: ProviderKind,
         storageKind: StorageKind = .remote,
-        connectionType: ConnectionType = .http,
-        endpointScope: EndpointScope = .unknown,
         label: String = "",
         baseURL: String = "",
         keychainRef: String = "",
@@ -59,8 +57,6 @@ actor ProviderInstanceRepo {
             capability: capability,
             providerKind: providerKind,
             storageKind: storageKind,
-            connectionType: connectionType,
-            endpointScope: endpointScope,
             authKind: authKind,
             label: label,
             baseURL: baseURL,
@@ -91,8 +87,6 @@ actor ProviderInstanceRepo {
             capability: instance.capability,
             providerKind: instance.providerKind,
             storageKind: instance.storageKind,
-            connectionType: instance.connectionType,
-            endpointScope: instance.endpointScope,
             baseURL: instance.baseURL,
             keychainRef: instance.keychainRef,
             authKind: instance.authKind
@@ -114,8 +108,6 @@ actor ProviderInstanceRepo {
         newLabel: String? = nil,
         baseURL: String? = nil,
         storageKind: StorageKind? = nil,
-        connectionType: ConnectionType? = nil,
-        endpointScope: EndpointScope? = nil,
         authKind: AuthKind? = nil,
         secret: String? = nil,
         secretSynchronizable: Bool? = nil
@@ -125,8 +117,6 @@ actor ProviderInstanceRepo {
         if let v = newLabel { inst.label = v }
         if let v = baseURL { inst.baseURL = v }
         if let v = storageKind { inst.storageKind = v }
-        if let v = connectionType { inst.connectionType = v }
-        if let v = endpointScope { inst.endpointScope = v }
 
         if let s = secret {
             if s.isEmpty {
@@ -157,9 +147,10 @@ struct ProviderInstanceSnapshot: Equatable, Sendable {
     var capability: Capability
     var providerKind: ProviderKind
     var storageKind: StorageKind
-    var connectionType: ConnectionType
-    var endpointScope: EndpointScope
     var baseURL: String
     var keychainRef: String
     var authKind: AuthKind
+
+    var connectionType: ConnectionType { providerKind.defaultConnectionType }
+    var endpointScope: EndpointScope? { nil }
 }

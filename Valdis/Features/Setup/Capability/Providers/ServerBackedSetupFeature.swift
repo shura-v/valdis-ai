@@ -262,7 +262,6 @@ struct ServerBackedSetupFeature {
                             id: instanceId,
                             baseURL: endpoint.baseURL.absoluteString,
                             storageKind: .remote,
-                            connectionType: .serverBacked,
                             secret: nil,
                             secretSynchronizable: nil
                         )
@@ -315,7 +314,6 @@ struct ServerBackedSetupFeature {
                                 id: previousSnapshot.id,
                                 baseURL: previousSnapshot.baseURL,
                                 storageKind: previousSnapshot.storageKind,
-                                connectionType: previousSnapshot.connectionType,
                                 secret: nil,
                                 secretSynchronizable: nil
                             )
