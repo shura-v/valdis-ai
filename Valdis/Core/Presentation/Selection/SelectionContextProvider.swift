@@ -19,7 +19,6 @@ import AppKit
 fileprivate let __llmRaw = Capability.llm.rawValue
 fileprivate let __sttRaw = Capability.stt.rawValue
 fileprivate let __ttsRaw = Capability.tts.rawValue
-fileprivate let __historyRaw = Capability.history.rawValue
 
 struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
@@ -45,10 +44,6 @@ struct SelectionContextProvider<Content: View>: View {
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __ttsRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var ttsSel: [RoleSelection]
-
-    @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __historyRaw },
-           sort: [SortDescriptor(\.updatedAt, order: .reverse)])
-    private var historySel: [RoleSelection]
 
     let content: Content
     private let runInitEnvironment: @Sendable () async -> Void
@@ -84,11 +79,9 @@ struct SelectionContextProvider<Content: View>: View {
         .onChange(of: llmSel.count) { sync() }
         .onChange(of: sttSel.count) { sync() }
         .onChange(of: ttsSel.count) { sync() }
-        .onChange(of: historySel.count) { sync() }
         .onChange(of: llmSel.first?.updatedAt) { sync() }
         .onChange(of: sttSel.first?.updatedAt) { sync() }
         .onChange(of: ttsSel.first?.updatedAt) { sync() }
-        .onChange(of: historySel.first?.updatedAt) { sync() }
         .onDisappear {
             cancelObservers()
         }
@@ -134,13 +127,14 @@ struct SelectionContextProvider<Content: View>: View {
             )
         }
 
-        store.history = historySel.first.flatMap { rs in
-            RoleSelectionSnapshot(
-                instanceId: rs.instanceId,
-                resourceID: rs.resourceID,
-                params: HistorySelectionParams.from(data: rs.paramsJSON),
-                updatedAt: rs.updatedAt
-            )
+        store.llmProvider = llmSel.first.flatMap { rs in
+            fetchProvider(rs.instanceId)
+        }
+        store.sttProvider = sttSel.first.flatMap { rs in
+            fetchProvider(rs.instanceId)
+        }
+        store.ttsProvider = ttsSel.first.flatMap { rs in
+            fetchProvider(rs.instanceId)
         }
 
         let currentLLMInstanceId = store.llm?.instanceId
@@ -151,18 +145,8 @@ struct SelectionContextProvider<Content: View>: View {
 
         selectionMonitor.update(
             llm: store.llm,
-            history: store.history
+            provider: store.llmProvider
         )
-
-        store.llmProvider = llmSel.first.flatMap { rs in
-            fetchProvider(rs.instanceId)
-        }
-        store.sttProvider = sttSel.first.flatMap { rs in
-            fetchProvider(rs.instanceId)
-        }
-        store.ttsProvider = ttsSel.first.flatMap { rs in
-            fetchProvider(rs.instanceId)
-        }
     }
 
     @MainActor

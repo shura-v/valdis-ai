@@ -9,7 +9,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let monitor = SelectionChangeMonitor()
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
-        monitor.update(llm: nil, history: nil)
+        monitor.update(llm: nil, provider: nil)
 
         let newSelection = RoleSelectionSnapshot<LLMParams>(
             instanceId: UUID(),
@@ -18,7 +18,9 @@ final class SelectionChangeMonitorTests: XCTestCase {
             updatedAt: .now
         )
 
-        monitor.update(llm: newSelection, history: nil)
+        let serverProvider = makeProvider(connectionType: .serverBacked)
+
+        monitor.update(llm: newSelection, provider: serverProvider)
         await monitor.drain()
 
         let resetCallCountAfterFirstUpdate = await historyClient.resetCallCount
@@ -30,7 +32,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
             .conversation(.requestHistory(shouldFlush: false))
         )
 
-        monitor.update(llm: newSelection, history: nil)
+        monitor.update(llm: newSelection, provider: serverProvider)
         await monitor.drain()
 
         let resetCallCountAfterSecondUpdate = await historyClient.resetCallCount
@@ -38,29 +40,24 @@ final class SelectionChangeMonitorTests: XCTestCase {
         XCTAssertEqual(dispatcher.recordedActions.count, 2)
     }
 
-    func testHistoryModeChangeTriggersReset() async {
+    func testAuthorityEscalationTriggersReset() async {
         let historyClient = SpyHistorySyncStateClient()
         let dispatcher = SpyChatRootDispatcher()
         let monitor = SelectionChangeMonitor()
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
-        let initialHistory = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: IdGenerator.null,
-            resourceID: HistorySelectionMode.local.rawValue,
-            params: HistorySelectionParams(mode: .local),
+        let llmSelection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model",
+            params: nil,
             updatedAt: .now
         )
 
-        monitor.update(llm: nil, history: initialHistory)
+        let localProvider = makeProvider(connectionType: .http)
+        monitor.update(llm: llmSelection, provider: localProvider)
 
-        let updatedHistory = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: IdGenerator.null,
-            resourceID: HistorySelectionMode.serverBacked.rawValue,
-            params: HistorySelectionParams(mode: .serverBacked),
-            updatedAt: .now
-        )
-
-        monitor.update(llm: nil, history: updatedHistory)
+        let serverProvider = makeProvider(connectionType: .serverBacked)
+        monitor.update(llm: llmSelection, provider: serverProvider)
         await monitor.drain()
 
         let resetCallCountAfterHistoryChange = await historyClient.resetCallCount
@@ -74,14 +71,15 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let monitor = SelectionChangeMonitor()
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
-        let history = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: IdGenerator.null,
-            resourceID: HistorySelectionMode.serverBacked.rawValue,
-            params: HistorySelectionParams(mode: .serverBacked),
+        let llmSelection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model",
+            params: nil,
             updatedAt: .now
         )
+        let serverProvider = makeProvider(connectionType: .serverBacked)
 
-        monitor.update(llm: nil, history: history)
+        monitor.update(llm: llmSelection, provider: serverProvider)
         monitor.handleServerBackedConnectionOpened()
         await monitor.drain()
 
@@ -101,14 +99,15 @@ final class SelectionChangeMonitorTests: XCTestCase {
         let monitor = SelectionChangeMonitor()
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
-        let history = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: IdGenerator.null,
-            resourceID: HistorySelectionMode.local.rawValue,
-            params: HistorySelectionParams(mode: .local),
+        let llmSelection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model",
+            params: nil,
             updatedAt: .now
         )
+        let localProvider = makeProvider(connectionType: .http)
 
-        monitor.update(llm: nil, history: history)
+        monitor.update(llm: llmSelection, provider: localProvider)
         monitor.handleServerBackedConnectionOpened()
         await monitor.drain()
 
@@ -117,20 +116,21 @@ final class SelectionChangeMonitorTests: XCTestCase {
         XCTAssertEqual(dispatcher.recordedActions.count, 0)
     }
 
-    func testAppActivationTriggersSyncAfterInitialSelection() async {
+    func testAppActivationTriggersSyncAfterInitialServerSelection() async {
         let historyClient = SpyHistorySyncStateClient()
         let dispatcher = SpyChatRootDispatcher()
         let monitor = SelectionChangeMonitor()
         monitor.configure(historyClient: historyClient, dispatcher: dispatcher)
 
-        let history = RoleSelectionSnapshot<HistorySelectionParams>(
-            instanceId: IdGenerator.null,
-            resourceID: HistorySelectionMode.local.rawValue,
-            params: HistorySelectionParams(mode: .local),
+        let llmSelection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model",
+            params: nil,
             updatedAt: .now
         )
+        let serverProvider = makeProvider(connectionType: .serverBacked)
 
-        monitor.update(llm: nil, history: history)
+        monitor.update(llm: llmSelection, provider: serverProvider)
         monitor.handleAppActivation()
         await monitor.drain()
 
@@ -142,6 +142,16 @@ final class SelectionChangeMonitorTests: XCTestCase {
             dispatcher.recordedActions[1],
             .conversation(.requestHistory(shouldFlush: false))
         )
+    }
+}
+
+private extension SelectionChangeMonitorTests {
+    func makeProvider(connectionType: ConnectionType) -> ProviderInstance {
+        let provider = ProviderInstance()
+        provider.id = UUID()
+        provider.connectionType = connectionType
+        provider.providerKind = .serverBacked
+        return provider
     }
 }
 
