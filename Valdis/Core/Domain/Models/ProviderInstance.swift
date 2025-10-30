@@ -91,7 +91,10 @@ final class ProviderInstance {
             capability: capability,
             kind: providerKind,
             label: label.nonEmpty ?? providerKind.label,
-            baseURL: baseURL
+            baseURL: baseURL,
+            authKind: authKind,
+            keychainRef: keychainRef,
+            updatedAt: updatedAt
         )
     }
 }
@@ -103,11 +106,22 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var kind: ProviderKind
     var label: String
     var baseURL: String
+    var authKind: AuthKind
+    var keychainRef: String
+    var updatedAt: Date
 
     var displayName: String { label }
 
     var connectionType: ConnectionType { kind.defaultConnectionType }
     var storageKind: StorageKind { kind.defaultStorageKind }
+    var conversationAuthority: ConversationAuthority {
+        switch kind {
+        case .serverBacked:
+            return .server
+        case .ollama, .apple, .whisper:
+            return .client
+        }
+    }
 
     var subtitle: String {
         switch kind {
@@ -116,5 +130,25 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         default:
             return kind.rawValue.capitalized
         }
+    }
+
+    init(
+        id: UUID,
+        capability: Capability,
+        kind: ProviderKind,
+        label: String,
+        baseURL: String,
+        authKind: AuthKind = .none,
+        keychainRef: String = "",
+        updatedAt: Date = .init()
+    ) {
+        self.id = id
+        self.capability = capability
+        self.kind = kind
+        self.label = label
+        self.baseURL = baseURL
+        self.authKind = authKind
+        self.keychainRef = keychainRef
+        self.updatedAt = updatedAt
     }
 }

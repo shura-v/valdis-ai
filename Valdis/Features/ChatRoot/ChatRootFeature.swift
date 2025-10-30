@@ -386,17 +386,20 @@ extension ChatRootFeature {
                 }
 
                 let selectionContext = await contextTask
-                guard let descriptor = selectionContext.descriptor,
+                guard let provider = selectionContext.provider,
                       let conversationID = resolvedConversationID
                 else {
                     await send(.detach)
                     return
                 }
 
+                let descriptor = ProviderDescriptor(snapshot: provider)
+                let authority = selectionContext.conversationAuthority ?? provider.conversationAuthority
+
                 await send(.attach(
                     conversationID: conversationID,
                     descriptor: descriptor,
-                    authority: selectionContext.conversationAuthority ?? descriptor.conversationAuthority
+                    authority: authority
                 ))
             }
         }

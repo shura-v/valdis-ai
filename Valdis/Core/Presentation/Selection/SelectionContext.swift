@@ -19,9 +19,9 @@ final class SelectionContext: ObservableObject {
     @Published var llm: RoleSelectionSnapshot<LLMParams>?
     @Published var stt: RoleSelectionSnapshot<STTParams>?
     @Published var tts: RoleSelectionSnapshot<TTSParams>?
-    @Published var llmProvider: ProviderInstance?
-    @Published var sttProvider: ProviderInstance?
-    @Published var ttsProvider: ProviderInstance?
+    @Published var llmProvider: ProviderSnapshot?
+    @Published var sttProvider: ProviderSnapshot?
+    @Published var ttsProvider: ProviderSnapshot?
     @Published var llmConversationAuthority: ConversationAuthority?
 }
 
