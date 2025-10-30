@@ -120,4 +120,5 @@ final class SessionOrchestrator {
 
 ## Notes
 - Document additional migration findings here to prevent regressions.
+- Current work targets the in-flight MVP only; assume a closed system with no legacy clients or phased deployments. Plan migrations accordingly (no mixed-client rollout phase).
 - For full detail and rationale, see `docs/codestyle.md`.
