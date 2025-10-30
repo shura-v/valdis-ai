@@ -245,7 +245,7 @@ struct ChatConversationFeature {
 
                             // Prepare startup operations only if the provider requires queued conversation operations
                             let descriptor = ProviderDescriptor(snapshot: provider)
-                            let authority = selectionContext.conversationAuthority ?? provider.conversationAuthority
+                            let authority = provider.conversationAuthority
                             let needsQueue = authority.requiresQueueing
                             let startup = SessionStartup(
                                 queueOperations: needsQueue ? [.create(id: createdConversationID, title: nil)] : [],

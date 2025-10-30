@@ -12,10 +12,6 @@ import XCTestDynamicOverlay
 struct LlmSelectionContext: Equatable, Sendable {
     var selection: RoleSelectionSnapshot<LLMParams>?
     var provider: ProviderSnapshot?
-
-    var conversationAuthority: ConversationAuthority? {
-        provider?.conversationAuthority
-    }
 }
 
 struct ChatSelectionClient: Sendable {
