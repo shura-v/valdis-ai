@@ -69,6 +69,7 @@ actor HistorySyncCoordinator {
     private var pendingAcknowledgement: [PendingPromotion] = []
     private var pendingAcknowledgementIdentifiers: Set<UUID> = []
     private var pendingPromotionIdentifiers: Set<UUID> = []
+    private var pendingPromotionRetryTask: Task<Void, Never>?
     private var lastSnapshotCompletionDate: Date
 
     init(
@@ -359,6 +360,13 @@ private extension HistorySyncCoordinator {
         }
 
         await flushPendingPromotions()
+
+        if pendingAcknowledgement.isEmpty && pendingPromotion.isEmpty {
+            pendingPromotionRetryTask?.cancel()
+            pendingPromotionRetryTask = nil
+        } else {
+            schedulePendingPromotionRetry()
+        }
     }
 
     private func flushPendingPromotions() async {
@@ -485,10 +493,31 @@ private extension HistorySyncCoordinator {
     }
 
     private func resetPendingState() {
+        pendingPromotionRetryTask?.cancel()
+        pendingPromotionRetryTask = nil
         pendingPromotion.removeAll(keepingCapacity: true)
         pendingAcknowledgement.removeAll(keepingCapacity: true)
         pendingAcknowledgementIdentifiers.removeAll(keepingCapacity: true)
         pendingPromotionIdentifiers.removeAll(keepingCapacity: true)
+    }
+
+    private func schedulePendingPromotionRetry() {
+        guard pendingPromotionRetryTask == nil else { return }
+
+        pendingPromotionRetryTask = Task<Void, Never> { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 500_000_000)
+            } catch {
+                return
+            }
+
+            await self?.performPendingPromotionRetry()
+        }
+    }
+
+    private func performPendingPromotionRetry() async {
+        pendingPromotionRetryTask = nil
+        await processPendingPromotionsAfterBarrier()
     }
 
     func makeCompletedStream() -> AsyncStream<HistorySyncEvent> {
