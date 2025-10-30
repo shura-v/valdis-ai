@@ -34,7 +34,7 @@ struct ProviderDescriptor: Equatable, Sendable {
         keychainRef: String = "",
         credentials: String? = nil,
         storageKind: StorageKind = .remote,
-        connectionType: ConnectionType = .http,
+        connectionType: ConnectionType? = nil,
         endpointScope: EndpointScope? = nil,
         authKind: AuthKind = .none
     ) {
@@ -44,9 +44,22 @@ struct ProviderDescriptor: Equatable, Sendable {
         self.keychainRef = keychainRef
         self.credentials = credentials
         self.storageKind = storageKind
-        self.connectionType = connectionType
+        self.connectionType = connectionType ?? kind.defaultConnectionType
         self.endpointScope = endpointScope
         self.authKind = authKind
+    }
+}
+
+private extension ProviderKind {
+    var defaultConnectionType: ConnectionType {
+        switch self {
+        case .serverBacked:
+            return .serverBacked
+        case .ollama:
+            return .http
+        case .apple, .whisper:
+            return .onDevice
+        }
     }
 }
 
