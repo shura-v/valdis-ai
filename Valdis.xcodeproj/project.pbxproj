@@ -34,7 +34,6 @@
 /* Begin PBXFileReference section */
 		BF2078EC2E2BC46200801105 /* Valdis.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Valdis.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BF2079062E2BC46300801105 /* ValdisUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		BF5B906A2EAAFB630085F7F6 /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
 		BFCDDB912EAE9C030027105A /* Package.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Package.swift; sourceTree = "<group>"; };
 		BFD43F792EAABB2A009EDA89 /* ValdisTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ValdisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -73,6 +72,11 @@
 			path = ValdisTests;
 			sourceTree = "<group>";
 		};
+		BFE46A772EB42CD30082D664 /* .codex */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = .codex;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -102,8 +106,8 @@
 		BF2078E32E2BC46200801105 = {
 			isa = PBXGroup;
 			children = (
+				BFE46A772EB42CD30082D664 /* .codex */,
 				BFCDDB912EAE9C030027105A /* Package.swift */,
-				BF5B906A2EAAFB630085F7F6 /* AGENTS.md */,
 				BF276D032E92112A004DEA37 /* docs */,
 				BF2078EE2E2BC46200801105 /* Valdis */,
 				BF2079092E2BC46300801105 /* ValdisUITests */,
