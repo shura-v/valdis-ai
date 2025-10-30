@@ -376,7 +376,7 @@ extension ChatRootFeature {
 
         private func bootstrapEffect(conversationID overrideConversationID: UUID?) -> Effect<Action> {
             .run { [selection, settings] send in
-                async let descriptorTask = selection.llmProviderDescriptor()
+                async let contextTask = selection.llmContext()
 
                 let resolvedConversationID: UUID?
                 if let overrideConversationID {
@@ -385,7 +385,8 @@ extension ChatRootFeature {
                     resolvedConversationID = await settings.activeConversationId()
                 }
 
-                guard let descriptor = await descriptorTask,
+                let selectionContext = await contextTask
+                guard let descriptor = selectionContext.descriptor,
                       let conversationID = resolvedConversationID
                 else {
                     await send(.detach)
@@ -395,7 +396,7 @@ extension ChatRootFeature {
                 await send(.attach(
                     conversationID: conversationID,
                     descriptor: descriptor,
-                    authority: descriptor.conversationAuthority
+                    authority: selectionContext.conversationAuthority ?? descriptor.conversationAuthority
                 ))
             }
         }

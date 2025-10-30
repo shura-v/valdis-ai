@@ -31,6 +31,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chat.registerTerminalEvent = { _ in }
         store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            descriptor: descriptor
+        )
 
         await store.send(.setActiveConversation(conversationID)) { state in
             state.activeConversationId = conversationID
@@ -91,6 +95,10 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
         store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            descriptor: descriptor
+        )
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
         store.dependencies.sessionRegistry = registry
         store.dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in capability }
@@ -247,15 +255,18 @@ final class ChatConversationFeatureTests: XCTestCase {
             ChatConversationFeature()
         }
 
+        let selectionSnapshot = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "test-model",
+            params: nil,
+            updatedAt: fixedDate
+        )
         store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
-        store.dependencies.chatSelection.llmSelection = {
-            RoleSelectionSnapshot<LLMParams>(
-                instanceId: UUID(),
-                resourceID: "test-model",
-                params: nil,
-                updatedAt: fixedDate
-            )
-        }
+        store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: selectionSnapshot,
+            descriptor: descriptor
+        )
         store.dependencies.chatSettings.setActiveConversationId = { value in
             activeConversationAssignments.withValue { storage in
                 storage.append(value)
@@ -458,6 +469,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
         store.dependencies.chatSelection.llmSelection = { nil }
         store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            descriptor: descriptor
+        )
         store.dependencies.conversations.updateState = { _, _ in }
 
         await store.send(.flushBufferedMessages) { state in
@@ -543,6 +558,10 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chat.requiresConnection = { _ in false }
         store.dependencies.chatSelection.llmProviderDescriptor = { nil }
         store.dependencies.chatSelection.llmSelection = { nil }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: nil,
+            descriptor: nil
+        )
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
 
         let event = ServerBackedLLMMessageCreatedEvent(
@@ -699,6 +718,11 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.sessionPolicy = policy
         store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
         store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: selectionSnapshot,
+            descriptor: descriptor,
+            authority: .client
+        )
         store.dependencies.chatSettings.activeConversationId = { nil }
         store.dependencies.chatSettings.setActiveConversationId = { id in
             recordedActiveAssignments.withValue { $0.append(id) }
@@ -963,6 +987,11 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.sessionPolicy = policy
         store.dependencies.chatSelection.llmProviderDescriptor = { descriptor }
         store.dependencies.chatSelection.llmSelection = { selectionSnapshot }
+        store.dependencies.chatSelection.llmContext = constantLlmContext(
+            selection: selectionSnapshot,
+            descriptor: descriptor,
+            authority: .client
+        )
         store.dependencies.chatSettings.activeConversationId = { nil }
         store.dependencies.chatSettings.setActiveConversationId = { id in
             recordedActiveAssignments.withValue { $0.append(id) }
@@ -1142,6 +1171,21 @@ final class ChatConversationFeatureTests: XCTestCase {
         XCTAssertEqual(store.state.activeConversationId, conversationID)
         XCTAssertEqual(store.state.mode, .idle)
         XCTAssertTrue(store.state.bufferedMessages.isEmpty)
+    }
+}
+
+private func constantLlmContext(
+    selection: RoleSelectionSnapshot<LLMParams>? = nil,
+    descriptor: ProviderDescriptor? = nil,
+    authority: ConversationAuthority? = nil
+) -> @Sendable () async -> LlmSelectionContext {
+    let resolvedAuthority = authority ?? descriptor?.conversationAuthority
+    return {
+        LlmSelectionContext(
+            selection: selection,
+            descriptor: descriptor,
+            conversationAuthority: resolvedAuthority
+        )
     }
 }
 

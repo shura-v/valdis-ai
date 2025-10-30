@@ -18,9 +18,9 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let store = TestStore(initialState: ChatRootFeature.State()) {
             ChatRootFeature()
         } withDependencies: { dependencies in
-            dependencies.chatSelection = ChatSelectionClient(
-                llmSelection: { nil },
-                llmProviderDescriptor: { descriptor }
+            dependencies.chatSelection = makeChatSelectionClient(
+                descriptor: descriptor,
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -157,9 +157,9 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let store = TestStore(initialState: ChatRootFeature.State()) {
             ChatRootFeature()
         } withDependencies: { dependencies in
-            dependencies.chatSelection = ChatSelectionClient(
-                llmSelection: { nil },
-                llmProviderDescriptor: { descriptor }
+            dependencies.chatSelection = makeChatSelectionClient(
+                descriptor: descriptor,
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { fallbackConversationID },
@@ -297,9 +297,9 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let store = TestStore(initialState: ChatRootFeature.State()) {
             ChatRootFeature()
         } withDependencies: { dependencies in
-            dependencies.chatSelection = ChatSelectionClient(
-                llmSelection: { nil },
-                llmProviderDescriptor: { descriptor }
+            dependencies.chatSelection = makeChatSelectionClient(
+                descriptor: descriptor,
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -388,9 +388,9 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         ) {
             ChatRootFeature()
         } withDependencies: { dependencies in
-            dependencies.chatSelection = ChatSelectionClient(
-                llmSelection: { nil },
-                llmProviderDescriptor: { nil }
+            dependencies.chatSelection = makeChatSelectionClient(
+                descriptor: nil,
+                selection: nil
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -435,6 +435,23 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         await store.finish()
     }
+}
+
+private func makeChatSelectionClient(
+    descriptor: ProviderDescriptor?,
+    selection: RoleSelectionSnapshot<LLMParams>?
+) -> ChatSelectionClient {
+    ChatSelectionClient(
+        llmSelection: { selection },
+        llmProviderDescriptor: { descriptor },
+        llmContext: {
+            LlmSelectionContext(
+                selection: selection,
+                descriptor: descriptor,
+                conversationAuthority: descriptor?.conversationAuthority
+            )
+        }
+    )
 }
 
 private struct TestLlmCapability: LlmCapability {
