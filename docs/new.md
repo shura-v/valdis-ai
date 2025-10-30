@@ -25,22 +25,22 @@
 ## Inference
 
 ### НЕ serverBacked режим
-- `LocalMessageInputAdapter` получает текст → **сразу** пишет в `MessageRepo` (durable)
+- `LocalMessageFacet` получает текст → **сразу** пишет в `MessageRepo` (durable)
 - **Раздаёт** через локальный сервер (если запущен)
 - Запускает `InferenceRunner` → прогоняет через LLM (onDevice / HTTP) → возвращает ответ
-- Адаптер пишет ответ ассистента в `MessageRepo` (durable)
+- Фасет пишет ответ ассистента в `MessageRepo` (durable)
 - **Раздаёт** ответ через локальный сервер (если запущен)
 
 ### Server-backed режим
 
 **Клиент:**
-- `ServerBackedMessageInputAdapter` получает текст → создаёт `TempMessage` для UI (НЕ durable, НЕ раздаётся)
+- `ServerBackedMessageFacet` получает текст → создаёт `TempMessage` для UI (НЕ durable, НЕ раздаётся)
 - Отправляет команду `message.create` по WebSocket на основной сервер
 - Получает live event → пишет в `MessageRepo` (durable) → удаляет `TempMessage`
 - **Раздаёт** через локальный сервер (если запущен)
 
 **Сервер:**
-- Получает команду → запускает свой `MessageInputAdapter`
+- Получает команду → запускает свой `MessageFacet`
 
 ### State management
 - Перед инференсом: `Conversation.state = .streaming`
