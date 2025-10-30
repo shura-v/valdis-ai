@@ -411,9 +411,14 @@ private extension HistorySyncCoordinator {
     }
 
     private func enqueueAcknowledgement(_ promotion: PendingPromotion) {
-        if pendingAcknowledgementIdentifiers.insert(promotion.temp.id).inserted {
-            pendingAcknowledgement.append(promotion)
+        if let index = pendingAcknowledgement.firstIndex(where: { $0.temp.id == promotion.temp.id }) {
+            pendingAcknowledgement[index] = promotion
+            pendingAcknowledgementIdentifiers.insert(promotion.temp.id)
+            return
         }
+
+        pendingAcknowledgement.append(promotion)
+        pendingAcknowledgementIdentifiers.insert(promotion.temp.id)
     }
 
     private func handleSnapshotFailureAfterSnapshotError(errorDescription: String) async {
