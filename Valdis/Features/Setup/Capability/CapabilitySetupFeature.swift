@@ -142,6 +142,13 @@ struct CapabilitySetupFeature {
                 state.pendingProviderId = instanceId
                 state.selectedProviderId = instanceId
 
+                guard !(state.capability == .llm &&
+                    snapshot.kind == .serverBacked &&
+                    state.isLocalRealtimeServerEnabled)
+                else {
+                    return .none
+                }
+
                 let capability = state.capability
                 let storage = storageClient
                 return .run { [capability, storage] _ in
