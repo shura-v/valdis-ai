@@ -15,8 +15,9 @@
    - В `chatSelection` и `LlmCapabilityFactory` отразить наличие/отсутствие серверного авторитета, чтобы ниже лежащие фасеты могли выбирать нужные реализации.
    - Требуемые изменения: переработка выбора провайдера и стартовой инициализации `ChatConversationFeature`, миграция клиентов/тестов, которые читали `.history`.
    - Объём: средний (затрагивает несколько зависимостей и слоёв инициализации).
+   - Статус: ✅ реализовано, см. docs/tasks/done/mode-infrastructure.md.
 
-Refer to: docs/tasks/new-architecture-migration, docs/new.md
+Refer to: docs/tasks/new-architecture-migration, docs/new.md, docs/tasks/done/mode-infrastructure.md
 
 2. **Локальный режим и локальный сервер (LocalMessageFacet + LocalServerEvents)**
    - Реализовать поток обработки `LocalMessageFacet` по шагам из спецификации: принимать `conversationId`, `messageId`, модель и параметры, валидировать выбор провайдера и сразу писать пользовательское сообщение в `MessageRepo`.
@@ -28,7 +29,7 @@ Refer to: docs/tasks/new-architecture-migration, docs/new.md
    - В настройках оставить возможность выбирать серверных провайдеров, но блокировать фактическое использование в локальном режиме и подсвечивать ошибку конфигурации; health-check для таких провайдеров не стартует, пока режим не сменится.
    - Объём: крупный (фасет, локальный сервер, InferenceRunner, состояние беседы, валидация selection).
 
-Refer to: docs/tasks/new-architecture-migration, docs/new.md
+Refer to: docs/tasks/local-mode-server.md, docs/tasks/new-architecture-migration, docs/new.md
 
 3. **Server-backed режим (ServerBackedMessageFacet + единое message.create)**
    - Перевести создание беседы на событие `message.create`: UI и входящие WebSocket-команды отправляют одинаковые payload'ы, `ServerBackedMessageFacet` создаёт `TempConversation`/`TempMessage` до прихода live-событий.
@@ -53,6 +54,7 @@ Refer to: docs/tasks/new-architecture-migration, docs/new.md
    - Собрать `HistorySyncRequest/Response`: передавать локальные изменения (`messages`), поддерживать upsert по `updatedAt` и сценарий, когда сервер восстанавливает беседу при отсутствии записи.
    - Во время синка принимать live `message.*`/`conversation.*` события, сразу писать их в durable стор, но не обновлять `lastSyncAt`, и после ответа отправлять все накопленные `TempMessage` на сервер.
    - Управлять `historySyncInProgress[conversationId]`, предотвращать гонки с повторными запросами и ручными отправками из UI.
+   - При активном локальном сервере блокировать синк для провайдеров с `kind == .serverBacked`, чтобы не смешивать режимы, и возвращать конфигурационную ошибку до старта обмена.
    - Объём: крупный (новая модель синка, требует координации клиента/сервера).
 
 Refer to: docs/tasks/new-architecture-migration, docs/new.md
