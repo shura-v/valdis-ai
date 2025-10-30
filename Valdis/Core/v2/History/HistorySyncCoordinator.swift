@@ -310,6 +310,7 @@ private extension HistorySyncCoordinator {
         } else {
             enqueueAcknowledgement(promotion)
             await processPendingPromotionsAfterBarrier()
+            schedulePendingPromotionRetry()
         }
     }
 
@@ -505,6 +506,7 @@ private extension HistorySyncCoordinator {
 
     private func schedulePendingPromotionRetry() {
         guard pendingPromotionRetryTask == nil else { return }
+        guard pendingAcknowledgement.isEmpty == false || pendingPromotion.isEmpty == false else { return }
 
         pendingPromotionRetryTask = Task<Void, Never> { [weak self] in
             do {
