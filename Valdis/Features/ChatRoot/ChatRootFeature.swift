@@ -198,7 +198,7 @@ extension ChatRootFeature {
             var shell = ChatShellPrototype.State()
             var activeConversationID: UUID?
             var activeDescriptor: ProviderDescriptor?
-            var historyMode: HistorySelectionMode?
+            var conversationAuthority: ConversationAuthority?
             var isBootstrapping = false
             var lifecycleSteps: [SessionLifecycleStep] = []
 
@@ -206,14 +206,14 @@ extension ChatRootFeature {
                 shell: ChatShellPrototype.State = .init(),
                 activeConversationID: UUID? = nil,
                 activeDescriptor: ProviderDescriptor? = nil,
-                historyMode: HistorySelectionMode? = nil,
+                conversationAuthority: ConversationAuthority? = nil,
                 isBootstrapping: Bool = false,
                 lifecycleSteps: [SessionLifecycleStep] = []
             ) {
                 self.shell = shell
                 self.activeConversationID = activeConversationID
                 self.activeDescriptor = activeDescriptor
-                self.historyMode = historyMode
+                self.conversationAuthority = conversationAuthority
                 self.isBootstrapping = isBootstrapping
                 self.lifecycleSteps = lifecycleSteps
             }
@@ -222,7 +222,7 @@ extension ChatRootFeature {
         enum Action: Equatable {
             case bootstrap(conversationID: UUID?)
             case conversationChanged(UUID?)
-            case attach(conversationID: UUID, descriptor: ProviderDescriptor, historyMode: HistorySelectionMode)
+            case attach(conversationID: UUID, descriptor: ProviderDescriptor, authority: ConversationAuthority)
             case lifecycleStep(SessionLifecycleStep)
             case lifecycleResponse(TaskResult<LifecycleCompletion>)
             case detach
@@ -271,14 +271,14 @@ extension ChatRootFeature {
                 case let .bootstrap(conversationID):
                     return bootstrapEffect(conversationID: conversationID)
 
-                case let .attach(conversationID, descriptor, historyMode):
+                case let .attach(conversationID, descriptor, authority):
                     let isSameTarget = state.activeConversationID == conversationID &&
                         state.activeDescriptor == descriptor &&
-                        state.historyMode == historyMode
+                        state.conversationAuthority == authority
 
                     state.activeConversationID = conversationID
                     state.activeDescriptor = descriptor
-                    state.historyMode = historyMode
+                    state.conversationAuthority = authority
                     state.isBootstrapping = true
                     state.lifecycleSteps.removeAll()
 
@@ -286,10 +286,17 @@ extension ChatRootFeature {
                         // Reattach to enforce lifecycle discipline even if target matches.
                     }
 
-                    return .merge([
-                        Effect<Action>.send(.history(.detach)),
-                        lifecycleEffect(conversationID: conversationID, descriptor: descriptor)
-                    ])
+                    var effects: [Effect<Action>] = [
+                        .send(.history(.detach))
+                    ]
+                    effects.append(
+                        lifecycleEffect(
+                            conversationID: conversationID,
+                            descriptor: descriptor,
+                            authority: authority
+                        )
+                    )
+                    return .merge(effects)
 
                 case let .lifecycleStep(step):
                     state.lifecycleSteps.append(step)
@@ -308,6 +315,10 @@ extension ChatRootFeature {
                             "Conversation queue flush stalled",
                             metadata: ["conversationID": .string(completion.conversationID.uuidString)]
                         )
+                        return .none
+                    }
+
+                    guard state.conversationAuthority?.isServerBacked == true else {
                         return .none
                     }
 
@@ -344,7 +355,7 @@ extension ChatRootFeature {
                 case .detach:
                     state.activeConversationID = nil
                     state.activeDescriptor = nil
-                    state.historyMode = nil
+                    state.conversationAuthority = nil
                     state.isBootstrapping = false
                     state.lifecycleSteps.removeAll()
                     return Effect<Action>.send(.history(.detach))
@@ -366,10 +377,6 @@ extension ChatRootFeature {
         private func bootstrapEffect(conversationID overrideConversationID: UUID?) -> Effect<Action> {
             .run { [selection, settings] send in
                 async let descriptorTask = selection.llmProviderDescriptor()
-                async let historyTask = selection.historySelection()
-
-                let resolvedDescriptor = await descriptorTask
-                let resolvedHistory = await historyTask
 
                 let resolvedConversationID: UUID?
                 if let overrideConversationID {
@@ -378,15 +385,9 @@ extension ChatRootFeature {
                     resolvedConversationID = await settings.activeConversationId()
                 }
 
-                guard let descriptor = resolvedDescriptor,
+                guard let descriptor = await descriptorTask,
                       let conversationID = resolvedConversationID
                 else {
-                    await send(.detach)
-                    return
-                }
-
-                let mode = resolvedHistory?.params?.mode ?? .local
-                guard mode == .serverBacked else {
                     await send(.detach)
                     return
                 }
@@ -394,14 +395,15 @@ extension ChatRootFeature {
                 await send(.attach(
                     conversationID: conversationID,
                     descriptor: descriptor,
-                    historyMode: mode
+                    authority: descriptor.conversationAuthority
                 ))
             }
         }
 
         private func lifecycleEffect(
             conversationID: UUID,
-            descriptor: ProviderDescriptor
+            descriptor: ProviderDescriptor,
+            authority: ConversationAuthority
         ) -> Effect<Action> {
             .run { [
                 sessionRegistry,
@@ -438,29 +440,50 @@ extension ChatRootFeature {
                                 await send(.lifecycleStep(.hydrate(conversationID)))
                             }
 
-                            let flushResult = try await session.performServerBackedLifecycle(
-                                attach: attach,
-                                hydrate: hydrate
-                            )
+                            if authority.requiresQueueing {
+                                let flushResult = try await session.performServerBackedLifecycle(
+                                    attach: attach,
+                                    hydrate: hydrate
+                                )
 
-                            await send(
-                                .lifecycleStep(.flush(conversationID, flushResult))
-                            )
+                                await send(
+                                    .lifecycleStep(.flush(conversationID, flushResult))
+                                )
 
-                            await send(
-                                .lifecycleResponse(
-                                    .success(
-                                        LifecycleCompletion(
-                                            conversationID: conversationID,
-                                            descriptor: descriptor,
-                                            flushResult: flushResult
+                                await send(
+                                    .lifecycleResponse(
+                                        .success(
+                                            LifecycleCompletion(
+                                                conversationID: conversationID,
+                                                descriptor: descriptor,
+                                                flushResult: flushResult
+                                            )
                                         )
                                     )
                                 )
-                            )
+                            } else {
+                                try await attach()
+                                try await hydrate()
+
+                                await send(
+                                    .lifecycleStep(.flush(conversationID, nil))
+                                )
+
+                                await send(
+                                    .lifecycleResponse(
+                                        .success(
+                                            LifecycleCompletion(
+                                                conversationID: conversationID,
+                                                descriptor: descriptor,
+                                                flushResult: nil
+                                            )
+                                        )
+                                    )
+                                )
+                            }
                         } catch {
                             logger.error(
-                                "performServerBackedLifecycle failed",
+                                "Failed to perform lifecycle",
                                 metadata: [
                                     "conversationID": .string(conversationID.uuidString),
                                     "error": .string(String(describing: error))

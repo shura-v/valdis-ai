@@ -5,7 +5,7 @@ import XCTest
 final class SttSessionTests: XCTestCase {
     func testEventsForwardedAndErrorTerminatesStream() async throws {
         let capability = TestSttCapability()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .whisper, connectionType: .onDevice)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .whisper)
         let session = SttSession(
             descriptor: descriptor,
             capability: capability,
@@ -30,7 +30,7 @@ final class SttSessionTests: XCTestCase {
 
     func testCommandsDelegateToCapability() async throws {
         let capability = TestSttCapability()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .whisper, connectionType: .onDevice)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .whisper)
         let session = SttSession(
             descriptor: descriptor,
             capability: capability,

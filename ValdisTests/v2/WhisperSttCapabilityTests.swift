@@ -15,7 +15,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         let capability = WhisperSttCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .whisper, connectionType: .onDevice),
+            descriptor: ProviderDescriptor(id: UUID(), kind: .whisper),
             eventBufferLimit: 4,
             service: service
         )
@@ -74,7 +74,7 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         let capability = WhisperSttCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .whisper, connectionType: .onDevice),
+            descriptor: ProviderDescriptor(id: UUID(), kind: .whisper),
             eventBufferLimit: 4,
             service: service
         )

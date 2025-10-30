@@ -261,8 +261,6 @@ struct ServerBackedSetupFeature {
                         StorageProviderInstanceEdit(
                             id: instanceId,
                             baseURL: endpoint.baseURL.absoluteString,
-                            storageKind: .remote,
-                            connectionType: .serverBacked,
                             secret: nil,
                             secretSynchronizable: nil
                         )
@@ -276,8 +274,7 @@ struct ServerBackedSetupFeature {
                         id: snapshot.id,
                         kind: snapshot.providerKind,
                         baseURL: snapshot.baseURL,
-                        keychainRef: snapshot.keychainRef,
-                        connectionType: snapshot.connectionType
+                        keychainRef: snapshot.keychainRef
                     )
 
                     let session = try await sessions.resolveLLM(
@@ -314,8 +311,6 @@ struct ServerBackedSetupFeature {
                             StorageProviderInstanceEdit(
                                 id: previousSnapshot.id,
                                 baseURL: previousSnapshot.baseURL,
-                                storageKind: previousSnapshot.storageKind,
-                                connectionType: previousSnapshot.connectionType,
                                 secret: nil,
                                 secretSynchronizable: nil
                             )
