@@ -12,7 +12,9 @@
    - История локально
    - Инференс локально
    - Возможен локальный сервер (опционально)
-   - Пока локальный сервер включён, LLM-провайдеры с `kind == .serverBacked` недоступны — это исключает loopback и прокси-сценарии.
+   - Пока локальный сервер включён, UI продолжает обновлять selection даже при выборе LLM-провайдера с `kind == .serverBacked`,
+     но Capability-слой обязан прервать фактическое использование такого провайдера: запрос не уходит в серверный рантайм,
+     пользователю показывается ошибка конфигурации. Это исключает loopback и прокси-сценарии, не ломая управление selection.
    - Валидация заставляет любой локальный источник (UI, входящие WebSocket-события) обращаться к одному экземпляру `LocalMessageFacet`, чтобы избежать двойной обработки.
 
 2. remote:
@@ -34,15 +36,17 @@ Id новой conversation тоже на клиенте при сабмите и
 1. LocalMessageFacet получает промпт, conversationId, messageId, модель и параметры LLM.
 
 try (optimistic):
-2. Если conversationId удален, восстанавливаем (обновляем isDeleted -> false)
-3. Если conversationId неизвестен
+2. Валидируем, что при активном локальном сервере выбранная модель **не** относится к `.serverBacked`; иначе возвращаем ошибку и
+   просим пользователя сменить провайдера без попытки инференса.
+3. Если conversationId удален, восстанавливаем (обновляем isDeleted -> false)
+4. Если conversationId неизвестен
    - Создаем conversation
    - Оповещаем событием conversation.created подписчиков сервера
-4. Меняем стейт у conversation на .streaming, рассылаем conversation.updated
-5. Пишем в MessageRepo с указанным messageId (upsert)
-6. Оповещаем подписчиков message.created через локальный сервер (если запущен)
-7. Запускаем `InferenceRunner` → прогоняет через LLM (onDevice / HTTP)
-8. Если ок
+5. Меняем стейт у conversation на .streaming, рассылаем conversation.updated
+6. Пишем в MessageRepo с указанным messageId (upsert)
+7. Оповещаем подписчиков message.created через локальный сервер (если запущен)
+8. Запускаем `InferenceRunner` → прогоняет через LLM (onDevice / HTTP)
+9. Если ок
    - пишем ответ ассистента в MessageRepo
    - раздаём подписчикам message.created (если запущен сервер)
    - меняем стейт у conversation на .idle
