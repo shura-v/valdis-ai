@@ -538,10 +538,11 @@ Together they plug directly into the parallel session stack inside the `v2` name
 
 - **Dedicated provider** – History IO flows through a `HistoryProvider`
   dependency injected into features. The default implementation,
-  `ServerBackedHistoryProvider`, streams remote updates while
-  `LocalHistoryProvider` mirrors the same interface for offline-only profiles.
-  Both live in `v2` alongside the new sessions and expose `hydrate(since:)` plus
-  a single `AsyncStream<HistorySyncEvent>`.
+  `ServerBackedHistoryProvider`, returns `HistorySyncResponse` values for every
+  explicit client request, while `LocalHistoryProvider` mirrors the same
+  interface for offline-only profiles. Both live in `v2` alongside the new
+  sessions and expose `hydrate(request:)` for request-scoped batches plus
+  `subscribe()` for the server-initiated live stream.
 - **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID, snapshotBatchID)`
   via a dedicated `HistorySyncStateClient` actor that writes through the
   `historySyncState` configuration in the shared SwiftData container. The actor
@@ -558,10 +559,24 @@ Together they plug directly into the parallel session stack inside the `v2` name
   `message.created → response.created → response.completed | response.failed |
   response.cancelled`, and promotions remove temp rows inside the same
   transaction.
-- **Server payload contract** – Every history mutation from the backend carries a
-  refreshed `updatedAt` plus an `isDeleted` flag (`true` only for soft deletes),
-  letting clients treat all deliveries as idempotent upserts that preserve
-  `createdAt` and keep `seq` tied to message role (`0` user, `1` assistant).
+- **Sync vs. live channels** – `hydrate(request:)` is the catch-up path: the
+  client declares the last durable timestamp for the conversation, and the server
+  responds once with `HistorySyncResponse { requestID, messages, error? }` where
+  `messages` are full snapshots newer than the supplied cursor (no mutation
+  deltas). No request means no payload. `subscribe()` is a client-initiated
+  live stream that stays open while the server decides when to push individual
+  `messageCreated`/`messageUpdated`/`messageDeleted` and
+  `conversationCreated`/`conversationUpdated`/`conversationDeleted` events
+  without `requestID` because they are not tied to a client request.
+- **Conversations** – History batches never include conversation metadata.
+  Features fetch the authoritative list through a dedicated
+  `HistoryProvider.conversations()` call and upsert locally based on timestamps.
+- **Server payload contract** – Every batch delivered through the sync channel
+  arrives inside a `HistorySyncResponse` that mirrors the client `requestID`,
+  carries a refreshed `updatedAt`, and includes an `isDeleted` flag (`true`
+  only for soft deletes). Clients treat all deliveries as idempotent upserts
+  that preserve `createdAt` and keep `seq` tied to message role (`0` user,
+  `1` assistant).
 - **Temp bridge** – `TempConversation` / `TempMessage` remain the optimistic
   layer. IDs are generated on the client and reused when
   promoting so `@Query` merges deduplicate by ID without UI flicker.
