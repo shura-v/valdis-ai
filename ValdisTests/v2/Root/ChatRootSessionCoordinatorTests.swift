@@ -43,13 +43,13 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 .attach(
                     conversationID: conversationID,
                     descriptor: descriptor,
-                    authority: .server
+                    authority: .remote
                 )
             )
         ) { state in
             state.session.activeConversationID = conversationID
             state.session.activeDescriptor = descriptor
-            state.session.conversationAuthority = .server
+            state.session.conversationAuthority = .remote
             state.session.isBootstrapping = true
             state.session.lifecycleSteps = []
         }
@@ -184,13 +184,13 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 .attach(
                     conversationID: overrideConversationID,
                     descriptor: descriptor,
-                    authority: .server
+                    authority: .remote
                 )
             )
         ) { state in
             state.session.activeConversationID = overrideConversationID
             state.session.activeDescriptor = descriptor
-            state.session.conversationAuthority = .server
+            state.session.conversationAuthority = .remote
             state.session.isBootstrapping = true
             state.session.lifecycleSteps = []
         }
@@ -319,13 +319,13 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 .attach(
                     conversationID: conversationID,
                     descriptor: descriptor,
-                    authority: .client
+                    authority: .local
                 )
             )
         ) { state in
             state.session.activeConversationID = conversationID
             state.session.activeDescriptor = descriptor
-            state.session.conversationAuthority = .client
+            state.session.conversationAuthority = .local
             state.session.isBootstrapping = true
             state.session.lifecycleSteps = []
         }
@@ -381,7 +381,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                     ),
                     activeConversationID: conversationID,
                     activeDescriptor: descriptor,
-                    conversationAuthority: .server,
+                    conversationAuthority: .remote,
                     isBootstrapping: true,
                     lifecycleSteps: [.attach(conversationID)]
                 )
@@ -401,7 +401,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(store.state.session.activeConversationID, conversationID)
         XCTAssertEqual(store.state.session.activeDescriptor, descriptor)
-        XCTAssertEqual(store.state.session.conversationAuthority, .server)
+        XCTAssertEqual(store.state.session.conversationAuthority, .remote)
         XCTAssertTrue(store.state.session.isBootstrapping)
         XCTAssertEqual(store.state.session.lifecycleSteps, [.attach(conversationID)])
         XCTAssertEqual(

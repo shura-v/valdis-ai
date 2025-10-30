@@ -199,8 +199,8 @@
    - **Descriptor surface**
      - Extend `ProviderDescriptor` (in `Valdis/Core/v2/Providers/ProviderDescriptor.swift`)
        with a computed `conversationAuthority` that surfaces the routing
-       decision (`.server` when `providerKind == .serverBacked`, `.client`
-       otherwise). Document this via `///` comments and back the behaviour with
+      decision (`.remote` when `providerKind == .serverBacked`, `.local`
+      otherwise). Document this via `///` comments and back the behaviour with
        focused unit tests (`ProviderDescriptorConversationAuthorityTests`).
    - **Authority model**
      - Define `ConversationAuthority: Equatable & Sendable` under
