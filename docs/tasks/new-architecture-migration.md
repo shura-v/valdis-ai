@@ -59,8 +59,6 @@ Refer to: docs/tasks/new-architecture-migration, docs/new.md
 
 Refer to: docs/tasks/new-architecture-migration, docs/new.md
 
-Refer to: docs/tasks/new-architecture-migration, docs/new.md
-
 6. **Тесты и операционный контроль**
    - Расширить юнит и интеграционные тесты для двух режимов, покрывая создание/удаление/восстановление бесед, upsert сообщений и гонки синка.
    - Обновить telemetry/логирование для новых ошибок и состояний.
