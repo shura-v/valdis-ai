@@ -4,50 +4,69 @@
 
 Система поддерживает ровно два режима работы:
 
-1. **НЕ serverBacked** (kind != .serverBacked):
-   - История локально
-   - Инференс НЕ на основном сервере (может быть onDevice, HTTP к локальному серверу, HTTP к внешнему API)
+## Conversation Authority:
+- .remote - если текущий provider kind = .serverBacked
+- .local - во всех остальных случаях 
 
-2. **Server-backed** (kind == .serverBacked):
+1. local:
+   - История локально
+   - Инференс локально
+   - Возможен локальный сервер (опционально)
+   - Пока локальный сервер включён, UI продолжает обновлять selection даже при выборе LLM-провайдера с `kind == .serverBacked`,
+     но Capability-слой обязан прервать фактическое использование такого провайдера: запрос не уходит в серверный рантайм,
+     пользователю показывается ошибка конфигурации. Это исключает loopback и прокси-сценарии, не ломая управление selection.
+   - Валидация заставляет любой локальный источник (UI, входящие WebSocket-события) обращаться к одному экземпляру `LocalMessageFacet`, чтобы избежать двойной обработки.
+
+2. remote:
    - История на сервере (с зеркалом локально)
    - Инференс на сервере
-   - Всегда через WebSocket
-
-**Важно**: смешанные режимы (любой инференс + удалённая история на основном сервере) не поддерживаются — сервер должен видеть все сообщения для синхронизации истории.
-
-**Локальный сервер**: 
-- Опционален в обоих режимах
-- Если запущен → **раздаёт** все durable события своим клиентам **независимо от режима**
-- Temp действия НЕ раздаются
-
----
+   - Локальный сервер невозможен
 
 ## Inference
 
-### НЕ serverBacked режим
-- `LocalMessageFacet` получает текст → **сразу** пишет в `MessageRepo` (durable)
-- **Раздаёт** через локальный сервер (если запущен)
-- Запускает `InferenceRunner` → прогоняет через LLM (onDevice / HTTP) → возвращает ответ
-- Фасет пишет ответ ассистента в `MessageRepo` (durable)
-- **Раздаёт** ответ через локальный сервер (если запущен)
+### Conversation Authority = .local
 
-### Server-backed режим
+Сообщение может приходить:
+- Из запущенного WS сервера (входящее событие message.create - содержит conversationId, messageId, модель и LLMParams
+- Из UI (сабмите формы) - указывается conversationId, messageId, текущая выбранная модель и параметры.
+
+Id message генерится при сабмите формы (и является авторитетом для сервера).
+Id новой conversation тоже на клиенте при сабмите и является авторитетом для сервера.
+
+1. LocalMessageFacet получает промпт, conversationId, messageId, модель и параметры LLM.
+
+try (optimistic):
+2. Валидируем, что при активном локальном сервере выбранная модель **не** относится к `.serverBacked`; иначе возвращаем ошибку и
+   просим пользователя сменить провайдера без попытки инференса.
+3. Если conversationId удален, восстанавливаем (обновляем isDeleted -> false)
+4. Если conversationId неизвестен
+   - Создаем conversation
+   - Оповещаем событием conversation.created подписчиков сервера
+5. Меняем стейт у conversation на .streaming, рассылаем conversation.updated
+6. Пишем в MessageRepo с указанным messageId (upsert)
+7. Оповещаем подписчиков message.created через локальный сервер (если запущен)
+8. Запускаем `InferenceRunner` → прогоняет через LLM (onDevice / HTTP)
+9. Если ок
+   - пишем ответ ассистента в MessageRepo
+   - раздаём подписчикам message.created (если запущен сервер)
+   - меняем стейт у conversation на .idle
+   - раздаем подписчикам conversation.updated (если запущен сервер)
+catch:
+   - меняем стейт у conversation на .error
+   - раздаем conversation.updated state = .error (если запущен сервер)
+   - на UI отображаем ошибку и возможность retry
+
+### Conversation Authority = .remote
 
 **Клиент:**
-- `ServerBackedMessageFacet` получает текст → создаёт `TempMessage` для UI (НЕ durable, НЕ раздаётся)
-- Отправляет команду `message.create` по WebSocket на основной сервер
-- Получает live event → пишет в `MessageRepo` (durable) → удаляет `TempMessage`
-- **Раздаёт** через локальный сервер (если запущен)
-
-**Сервер:**
-- Получает команду → запускает свой `MessageFacet`
-
-### State management
-- Перед инференсом: `Conversation.state = .streaming`
-- После инференса: `Conversation.state = .idle` или `.error`
-- State изменения тоже durable → раздаются через локальный сервер (если запущен)
-
----
+1. ServerBackedMessageFacet получает промпт, conversationId, messageId и текущую выбранную модель и параметры.
+2. Если conversationId отсутствует в БД, создаем TempConversation
+3. Ставим state = .sending у Conversation/TempConversation
+4. Создаём TempMessage
+5. Отправляем message.create (conversationId, messageId, текущую выбранную модель и параметры)
+6. На conversation.created/updated промоутим TempConversation в Conversation (если он был создан), удаляем temp (не флагом, хард delete)
+7. На message.created/updated промоутим TempMessage в Message, удаляем temp (не флагом, хард delete)
+8. Если получаем error с сервера, на UI отображаем ошибку, Temp НЕ удаляются, остаются для будущей реализации retry
 
 ## History Sync
 
@@ -66,7 +85,7 @@
 
 **Создание/возрождение беседы**
 - Отдельной команды `conversation.create` больше нет.
-- Клиент шлёт `ResponseCreate` сразу после пользовательского сообщения.
+- Клиент шлёт `message.create` сразу после пользовательского сообщения (UI и WebSocket-источники используют один канал команд).
 - Если сервер не находит запись, он делает upsert: восстанавливает беседу из payload и продолжает обработку.
 - Если беседа помечена как удалённая → сервер отвечает ошибкой, клиент отменяет локальные temp-сообщения и показывает фейл.
 
@@ -96,9 +115,9 @@ HistorySyncRequest {
 3. Ставим флаг: `historySyncInProgress[conversationId] = true`
 
 **Во время синка:**
-- Юзер пишет → создаём `TempMessage` (финальный id, UI показывает, **НЕ** отправляем на основной сервер, **НЕ** durable, **НЕ** раздаём через локальный сервер)
+- Юзер пишет → создаём `TempMessage` (финальный id, UI показывает, **НЕ** отправляем на основной сервер, **НЕ** durable)
   > См. [Inference](##inference) — в server-backed режиме TempMessage используется до получения live event
-- Сервер шлёт live → **сразу** upsert в durable (сравниваем `updatedAt`, не перезаписываем свежие) → раздаём через локальный сервер
+- Сервер шлёт live → **сразу** upsert в durable (сравниваем `updatedAt`, не перезаписываем свежие) → раздаём через локальный сервер, не меняем lastSyncAt
 
 **Когда пришёл ответ:**
 ```

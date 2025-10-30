@@ -69,10 +69,13 @@ struct InitialSetupView: View {
             ServerSetupView(settingsStore: appSettingsStore, isValid: validityBinding(for: step))
         case .llm:
             CapabilitySetupView(store: capabilitySetupStores.llm, isValid: validityBinding(for: step))
+                .environmentObject(appSettingsStore)
         case .stt:
             CapabilitySetupView(store: capabilitySetupStores.stt, isValid: validityBinding(for: step))
+                .environmentObject(appSettingsStore)
         case .tts:
             CapabilitySetupView(store: capabilitySetupStores.tts, isValid: validityBinding(for: step))
+                .environmentObject(appSettingsStore)
         }
     }
 

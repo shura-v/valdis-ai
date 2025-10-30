@@ -49,6 +49,33 @@ final class SetupHealthRunner {
     }
 }
 
+extension SetupHealthRunner {
+    internal func checkProvider() async -> Result<Void, Error> {
+        guard let provider = selection.llmProvider else {
+            return .failure(RunnerError(message: "No LLM provider selected"))
+        }
+
+        let isLocalServerEnabled = settingsStore.withState(\.isLocalRealtimeServerEnabled)
+        if isLocalServerEnabled, provider.kind == .serverBacked {
+            return .failure(
+                RunnerError(message: CapabilitySetupFeature.State.serverBackedConflictMessage)
+            )
+        }
+
+        let descriptor = ProviderDescriptor(snapshot: provider)
+
+        do {
+            let session = try await sessions.resolveLLM(
+                LLMSessionRequest(descriptor: descriptor, secretOverride: nil)
+            )
+            try await session.probeConnection()
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+}
+
 private extension SetupHealthRunner {
     func execute(
         request: SetupHealthRequest,
@@ -124,7 +151,11 @@ private extension SetupHealthRunner {
     func makeItems() -> [SetupHealthItemDescriptor] {
         var items: [SetupHealthItemDescriptor] = []
 
-        if settingsStore.isLocalRealtimeServerEnabled {
+        let isLocalServerEnabled = settingsStore.isLocalRealtimeServerEnabled
+        let hasServerBackedConflict = isLocalServerEnabled
+            && selection.llmProvider?.kind == .serverBacked
+
+        if isLocalServerEnabled {
             items.append(
                 SetupHealthItemDescriptor(
                     kind: .server,
@@ -134,17 +165,25 @@ private extension SetupHealthRunner {
             )
         }
 
-        items.append(contentsOf: [
+        items.append(
             SetupHealthItemDescriptor(
                 kind: .provider,
                 title: "Provider",
                 symbolSystemName: "compass.drawing"
-            ),
-            SetupHealthItemDescriptor(
-                kind: .model,
-                title: "Model",
-                symbolSystemName: "brain.fill"
-            ),
+            )
+        )
+
+        if hasServerBackedConflict == false {
+            items.append(
+                SetupHealthItemDescriptor(
+                    kind: .model,
+                    title: "Model",
+                    symbolSystemName: "brain.fill"
+                )
+            )
+        }
+
+        items.append(contentsOf: [
             SetupHealthItemDescriptor(
                 kind: .stt,
                 title: "Speech recognition",
@@ -183,24 +222,6 @@ private extension SetupHealthRunner {
             }
         }
         return .success(())
-    }
-
-    func checkProvider() async -> Result<Void, Error> {
-        guard let provider = selection.llmProvider else {
-            return .failure(RunnerError(message: "No LLM provider selected"))
-        }
-
-        let descriptor = ProviderDescriptor(snapshot: provider)
-
-        do {
-            let session = try await sessions.resolveLLM(
-                LLMSessionRequest(descriptor: descriptor, secretOverride: nil)
-            )
-            try await session.probeConnection()
-            return .success(())
-        } catch {
-            return .failure(error)
-        }
     }
 
     func checkModel() async -> Result<Void, Error> {

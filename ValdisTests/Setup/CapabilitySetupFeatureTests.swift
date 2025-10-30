@@ -112,6 +112,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         XCTAssertEqual(applyCalls.first?.instanceId, providerID)
         XCTAssertEqual(applyCalls.first?.capability, .llm)
     }
+
 }
 
 private final class StorageDependencySpy: @unchecked Sendable {
