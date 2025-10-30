@@ -9,8 +9,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(
             id: UUID(),
-            kind: .serverBacked,
-            connectionType: .serverBacked
+            kind: .serverBacked
         )
 
         let historyProvider = RecordingHistoryProvider()
@@ -21,15 +20,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.chatSelection = ChatSelectionClient(
                 llmSelection: { nil },
-                llmProviderDescriptor: { descriptor },
-                historySelection: {
-                    RoleSelectionSnapshot(
-                        instanceId: UUID(),
-                        resourceID: "server",
-                        params: HistorySelectionParams(mode: .serverBacked),
-                        updatedAt: Date()
-                    )
-                }
+                llmProviderDescriptor: { descriptor }
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -52,13 +43,13 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 .attach(
                     conversationID: conversationID,
                     descriptor: descriptor,
-                    historyMode: .serverBacked
+                    authority: .server
                 )
             )
         ) { state in
             state.session.activeConversationID = conversationID
             state.session.activeDescriptor = descriptor
-            state.session.historyMode = .serverBacked
+            state.session.conversationAuthority = .server
             state.session.isBootstrapping = true
             state.session.lifecycleSteps = []
         }
@@ -157,8 +148,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         let descriptor = ProviderDescriptor(
             id: UUID(),
-            kind: .serverBacked,
-            connectionType: .serverBacked
+            kind: .serverBacked
         )
 
         let historyProvider = RecordingHistoryProvider()
@@ -169,15 +159,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.chatSelection = ChatSelectionClient(
                 llmSelection: { nil },
-                llmProviderDescriptor: { descriptor },
-                historySelection: {
-                    RoleSelectionSnapshot(
-                        instanceId: UUID(),
-                        resourceID: "server",
-                        params: HistorySelectionParams(mode: .serverBacked),
-                        updatedAt: Date()
-                    )
-                }
+                llmProviderDescriptor: { descriptor }
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { fallbackConversationID },
@@ -202,13 +184,13 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 .attach(
                     conversationID: overrideConversationID,
                     descriptor: descriptor,
-                    historyMode: .serverBacked
+                    authority: .server
                 )
             )
         ) { state in
             state.session.activeConversationID = overrideConversationID
             state.session.activeDescriptor = descriptor
-            state.session.historyMode = .serverBacked
+            state.session.conversationAuthority = .server
             state.session.isBootstrapping = true
             state.session.lifecycleSteps = []
         }
@@ -305,12 +287,86 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         await store.finish()
     }
 
+    func testBootstrapWithLocalProviderSkipsHistoryAttach() async throws {
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .ollama,
+        )
+
+        let store = TestStore(initialState: ChatRootFeature.State()) {
+            ChatRootFeature()
+        } withDependencies: { dependencies in
+            dependencies.chatSelection = ChatSelectionClient(
+                llmSelection: { nil },
+                llmProviderDescriptor: { descriptor }
+            )
+            dependencies.chatSettings = ChatSettingsClient(
+                activeConversationId: { conversationID },
+                setActiveConversationId: { _ in }
+            )
+            dependencies.sessionRegistry = SessionRegistry()
+            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in
+                TestLlmCapability()
+            }
+        }
+
+        await store.send(.session(.bootstrap(conversationID: nil)))
+
+        await store.receive(
+            .session(
+                .attach(
+                    conversationID: conversationID,
+                    descriptor: descriptor,
+                    authority: .client
+                )
+            )
+        ) { state in
+            state.session.activeConversationID = conversationID
+            state.session.activeDescriptor = descriptor
+            state.session.conversationAuthority = .client
+            state.session.isBootstrapping = true
+            state.session.lifecycleSteps = []
+        }
+
+        await store.receive(.session(.history(.detach)))
+
+        await store.receive(.session(.lifecycleStep(.attach(conversationID)))) { state in
+            state.session.lifecycleSteps = [.attach(conversationID)]
+        }
+
+        await store.receive(.session(.lifecycleStep(.hydrate(conversationID)))) { state in
+            state.session.lifecycleSteps.append(.hydrate(conversationID))
+        }
+
+        await store.receive(.session(.lifecycleStep(.flush(conversationID, nil)))) { state in
+            state.session.lifecycleSteps.append(.flush(conversationID, nil))
+        }
+
+        await store.receive(
+            .session(
+                .lifecycleResponse(
+                    .success(
+                        ChatRootFeature.SessionCoordinator.LifecycleCompletion(
+                            conversationID: conversationID,
+                            descriptor: descriptor,
+                            flushResult: nil
+                        )
+                    )
+                )
+            )
+        ) { state in
+            state.session.isBootstrapping = false
+        }
+
+        await store.finish()
+    }
+
     func testConversationRequestHistoryBootstrapsSession() async {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
 
         let store = TestStore(
@@ -324,7 +380,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                     ),
                     activeConversationID: conversationID,
                     activeDescriptor: descriptor,
-                    historyMode: .serverBacked,
+                    conversationAuthority: .server,
                     isBootstrapping: true,
                     lifecycleSteps: [.attach(conversationID)]
                 )
@@ -334,8 +390,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.chatSelection = ChatSelectionClient(
                 llmSelection: { nil },
-                llmProviderDescriptor: { nil },
-                historySelection: { nil }
+                llmProviderDescriptor: { nil }
             )
             dependencies.chatSettings = ChatSettingsClient(
                 activeConversationId: { conversationID },
@@ -345,7 +400,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(store.state.session.activeConversationID, conversationID)
         XCTAssertEqual(store.state.session.activeDescriptor, descriptor)
-        XCTAssertEqual(store.state.session.historyMode, .serverBacked)
+        XCTAssertEqual(store.state.session.conversationAuthority, .server)
         XCTAssertTrue(store.state.session.isBootstrapping)
         XCTAssertEqual(store.state.session.lifecycleSteps, [.attach(conversationID)])
         XCTAssertEqual(
@@ -364,7 +419,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         await store.receive(.session(.detach)) { state in
             state.session.activeConversationID = nil
             state.session.activeDescriptor = nil
-            state.session.historyMode = nil
+            state.session.conversationAuthority = nil
             state.session.isBootstrapping = false
             state.session.lifecycleSteps = []
         }

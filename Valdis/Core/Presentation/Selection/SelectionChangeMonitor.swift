@@ -19,7 +19,7 @@ final class SelectionChangeMonitor: ObservableObject {
     private var historyClient: (any HistorySyncStateClientType)?
     private var dispatcher: (any ChatRootActionDispatching)?
     private var lastLLMInstanceId: UUID?
-    private var lastHistoryMode: HistorySelectionMode?
+    private var lastAuthority: ConversationAuthority?
     private var hasCapturedInitialSelection = false
     private var pendingTask: Task<Void, Never>?
     private let logger = Logger(label: "SelectionChangeMonitor")
@@ -34,31 +34,32 @@ final class SelectionChangeMonitor: ObservableObject {
 
     func update(
         llm: RoleSelectionSnapshot<LLMParams>?,
-        history: RoleSelectionSnapshot<HistorySelectionParams>?
+        provider: ProviderInstance?
     ) {
         guard let historyClient, let dispatcher else {
             return
         }
 
         let currentLLMInstanceId = llm?.instanceId
-        let currentHistoryMode = Self.historyMode(from: history)
+        let currentAuthority = Self.authority(from: provider)
 
         let llmChanged: Bool
-        let historyChanged: Bool
+        let authorityChanged: Bool
 
         if hasCapturedInitialSelection {
             llmChanged = currentLLMInstanceId != lastLLMInstanceId
-            historyChanged = currentHistoryMode != lastHistoryMode
+            authorityChanged = currentAuthority != lastAuthority
         } else {
             llmChanged = false
-            historyChanged = false
+            authorityChanged = false
             hasCapturedInitialSelection = true
         }
 
         lastLLMInstanceId = currentLLMInstanceId
-        lastHistoryMode = currentHistoryMode
+        lastAuthority = currentAuthority
 
-        guard llmChanged || historyChanged else { return }
+        guard llmChanged || authorityChanged else { return }
+        guard currentAuthority?.isServerBacked == true else { return }
 
         scheduleSync(
             historyClient: historyClient,
@@ -75,7 +76,7 @@ final class SelectionChangeMonitor: ObservableObject {
     func handleServerBackedConnectionOpened() {
         guard let historyClient, let dispatcher else { return }
         guard hasCapturedInitialSelection else { return }
-        guard lastHistoryMode == .serverBacked else { return }
+        guard lastAuthority?.isServerBacked == true else { return }
 
         scheduleSync(
             historyClient: historyClient,
@@ -87,7 +88,8 @@ final class SelectionChangeMonitor: ObservableObject {
     func handleAppActivation() {
         guard let historyClient, let dispatcher else { return }
         guard hasCapturedInitialSelection else { return }
-        guard lastLLMInstanceId != nil || lastHistoryMode != nil else { return }
+        guard (lastLLMInstanceId != nil || lastAuthority != nil),
+              lastAuthority?.isServerBacked == true else { return }
 
         scheduleSync(
             historyClient: historyClient,
@@ -102,16 +104,14 @@ final class SelectionChangeMonitor: ObservableObject {
 }
 
 private extension SelectionChangeMonitor {
-    static func historyMode(
-        from selection: RoleSelectionSnapshot<HistorySelectionParams>?
-    ) -> HistorySelectionMode? {
-        if let params = selection?.params {
-            return params.mode
+    static func authority(from provider: ProviderInstance?) -> ConversationAuthority? {
+        guard let provider else { return nil }
+        switch provider.connectionType {
+        case .serverBacked:
+            return .server
+        case .onDevice, .http:
+            return .client
         }
-        if let raw = selection?.resourceID, raw.isEmpty == false {
-            return HistorySelectionMode(rawValue: raw)
-        }
-        return nil
     }
 
     func scheduleSync(

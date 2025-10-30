@@ -629,10 +629,10 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 return
             }
-
+            
             do {
                 let descriptor = ProviderDescriptor(provider: providerInstance)
-        let session = try await sessions.resolveLLM(
+                let session = try await sessions.resolveLLM(
                     LLMSessionRequest(
                         descriptor: descriptor,
                         secretOverride: nil
@@ -670,17 +670,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             logger.debug(
                 "Sending provider probe response",
                 metadata: ["requestId": .string(req.request_id)]
-            )
-            try await ws.send(RealtimeEventCodec.encodeString(out))
-        case .history:
-            let out = ProviderProbeResponseEvent(
-                request_id: req.request_id,
-                capability: req.capability,
-                ok: true
-            )
-            logger.debug(
-                "Sending provider probe response",
-                metadata: ["requestId": .string(req.request_id), "capability": .string(req.capability)]
             )
             try await ws.send(RealtimeEventCodec.encodeString(out))
         }
