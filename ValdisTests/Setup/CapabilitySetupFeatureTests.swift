@@ -11,9 +11,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
                 capability: .llm,
                 kind: .ollama,
                 label: "Ollama",
-                baseURL: "http://localhost",
-                connectionType: .http,
-                endpointScope: .inApp
+                baseURL: "http://localhost"
             )
         ]
 
@@ -83,9 +81,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             capability: .llm,
             kind: .ollama,
             label: "Ollama",
-            baseURL: "http://localhost",
-            connectionType: .http,
-            endpointScope: .inApp
+            baseURL: "http://localhost"
         )
 
         let storage = StorageDependencySpy(providerSnapshots: [snapshot])
