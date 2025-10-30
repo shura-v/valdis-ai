@@ -533,7 +533,7 @@ follow their own flows and do not rely on this optimistic layer.
 The joint checklist in [`docs/tasks/sync-and-inference.md`](tasks/sync-and-inference.md)
 describes how reducers, providers, and queues ship temp-first sync alongside inference.
 [`docs/chat-history-sync-plan.md`](chat-history-sync-plan.md) keeps the storage-specific rules,
-and both references align with the JSON contract from [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).
+and both references align with the SwiftData contract from [`docs/tasks/sync-state-json.md`](tasks/sync-state-json.md).
 Together they plug directly into the parallel session stack inside the `v2` namespace:
 
 - **Dedicated provider** – History IO flows through a `HistoryProvider`
@@ -542,11 +542,11 @@ Together they plug directly into the parallel session stack inside the `v2` name
   `LocalHistoryProvider` mirrors the same interface for offline-only profiles.
   Both live in `v2` alongside the new sessions and expose `hydrate(since:)` plus
   a single `AsyncStream<HistorySyncEvent>`.
-- **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID)` via a
-  dedicated `HistorySyncStateClient` actor that owns
-  `Application Support/sync/state.json`. The actor follows the
-  [`sync/state.json` schema](tasks/sync-state-json.md) and never touches SwiftData, so
-  `StorageClient` remains the single writer for the database.
+- **Cursor state client** – Persist `(lastSyncTimestamp, lastMessageID, snapshotBatchID)`
+  via a dedicated `HistorySyncStateClient` actor that owns a separate SwiftData
+  container in `Application Support/HistorySyncState`. The actor follows the
+  [`HistorySyncState` schema](tasks/sync-state-json.md) and keeps the main
+  storage single-writer contract intact.
 - **Attach order** – `ChatShellFeature` first loads the cursor, calls
   `HistoryProvider.hydrate(since:)`, then subscribes with `CancelID.history`
   before any commands run. Only confirmed server updates advance the cursor;

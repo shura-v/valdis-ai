@@ -373,7 +373,7 @@
 > Совместный чек-лист temp-first синка и инференса лежит в
 > [`docs/inference.md`](../../inference.md#совместный-план-внедрения-temp-first-синка-и-инференса).
 > Хранение курсоров и сбросы дополняются в [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md),
-> а структура файла зафиксирована в [`docs/tasks/sync-state-json.md`](../sync-state-json.md).
+> а структура хранилища зафиксирована в [`docs/tasks/sync-state-json.md`](../sync-state-json.md).
 > Этот этап переносит их в новый сессионный стек без регрессий v1 UI.
 
 1. **Introduce a dedicated provider**
@@ -383,16 +383,16 @@
    - Keep transports hidden behind the provider; it consumes session events and
      translates them into storage edits via `StorageClient`.
 
-2. **Persist sync cursors outside SwiftData**
+2. **Persist sync cursors outside the main SwiftData store**
    - Implement `HistorySyncStateClient` (an actor under `v2` dependencies) that
-     хранит данные по схеме из [`sync/state.json`](../sync-state-json.md) в каталоге
-     `Application Support/sync/state.json`, который остаётся локальным и не
-     синхронизируется через iCloud.
+     хранит данные по схеме из [`HistorySyncState`](../sync-state-json.md) в
+     отдельном контейнере `Application Support/HistorySyncState`, который остаётся
+     локальным и не синхронизируется через iCloud.
    - Expose load/save APIs so reducers can read the cursor before attach and
      advance it only after confirmed server updates, соблюдая правила валидности
      из JSON-гайда.
 
-   - When the active LLM or history provider changes, wipe `sync/state.json` per
+   - When the active LLM or history provider changes, wipe the container via
      [`HistorySyncStateClient.reset()`](../sync-state-json.md) and trigger a fresh
      conversation list + active history sync so reconnects start from a neutral
      cursor before hydrating again; server-backed history also resynchronises on
