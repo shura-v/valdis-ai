@@ -16,8 +16,9 @@
      - Подготовка синка (`SelectionChangeMonitor`, `HistorySyncStateClient`, `HistoryProviderFactory`) уже гейтится по `connectionType`, поэтому следующий шаг — передавать `conversationAuthority` вниз и отказаться от capability-флага при конфигурации этих зависимостей. 【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L35-L144】【F:Valdis/Core/v2/Dependencies/HistorySyncStateClient.swift†L150-L260】【F:Valdis/Core/v2/Dependencies/HistoryProviderFactory.swift†L5-L32】
 
 2. **Расширение `chatSelection`**
-   - Добавить явное поле режима в состояние/редьюсер выбора провайдера, вычисляемое напрямую из `connectionType` активного `ProviderInstance`.
-   - Обновить эффекты выбора так, чтобы downstream клиенты получали как тип транспорта, так и режим авторитета без обращения к capability `.history`.
+   - Расширить `SelectionContext`, чтобы он публиковал вычисленный `conversationAuthority` рядом с текущими снапшотами и провайдерами, а `SelectionContextProvider.sync()` заполнял это поле при каждой синхронизации выбора.【F:Valdis/Core/Presentation/Selection/SelectionContext.swift†L18-L25】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L98-L149】
+   - Дополнить `ChatSelectionClient` передачей лёгкого DTO, где одновременно доступны `RoleSelectionSnapshot` и `ProviderDescriptor.conversationAuthority`, чтобы редьюсеры могли считывать режим через клиент вместо capability `.history`.【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L12-L49】【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L10-L83】
+   - Перевести `SelectionChangeMonitor` на потребление опубликованного `conversationAuthority`, устранив дублирование вычислений и подготовив инфраструктуру к дальнейшей передаче режима вниз по стеку.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L18-L145】
 
 3. **Актуализация `LlmCapabilityFactory`**
    - Прокинуть флаг авторитета до capability фасетов (`conversationsFacet`, `messageFacet`).
