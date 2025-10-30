@@ -377,29 +377,71 @@ private extension HistorySyncCoordinator {
     }
 
     private func flushPendingPromotions() async {
-        let promotions = pendingPromotion
-        guard promotions.isEmpty == false else { return }
+        guard pendingPromotion.isEmpty == false else { return }
 
-        let identifiers = Set(promotions.map(\.temp.id))
+        var drainingBuffer: [PendingPromotion] = []
+        // Drain the entire pending buffer so we can persist it in a single transaction.
+        drainingBuffer.swap(&pendingPromotion)
+
+        pendingPromotionIdentifiers = Set<UUID>()
 
         let batch = TempPromotionBatch(
             id: UUID(),
             snapshotCompletedAt: lastSnapshotCompletionDate,
-            records: promotions.map { TempPromotionRecord(temp: $0.temp, durable: $0.durable) }
+            records: drainingBuffer.map { TempPromotionRecord(temp: $0.temp, durable: $0.durable) }
         )
 
         do {
             try await messagesRepository.promote(tempBatch: batch)
-            pendingPromotion.removeAll { promotion in
-                identifiers.contains(promotion.temp.id)
-            }
-            pendingPromotionIdentifiers.subtract(identifiers)
         } catch {
+            restoreDrainedPromotions(drainingBuffer)
+
             logger.error(
                 "Failed to promote pending temp messages",
                 metadata: ["error": "\(String(describing: error))"]
             )
         }
+    }
+
+    private func restoreDrainedPromotions(
+        _ drainedPromotions: [PendingPromotion]
+    ) {
+        guard drainedPromotions.isEmpty == false else { return }
+
+        let mergedPromotions = mergePromotions(
+            drained: drainedPromotions,
+            existing: pendingPromotion
+        )
+
+        pendingPromotion = mergedPromotions
+        pendingPromotionIdentifiers = Set(mergedPromotions.map(\.temp.id))
+    }
+
+    private func mergePromotions(
+        drained: [PendingPromotion],
+        existing: [PendingPromotion]
+    ) -> [PendingPromotion] {
+        guard existing.isEmpty == false else { return drained }
+
+        var merged: [PendingPromotion] = []
+
+        func upsert(_ promotion: PendingPromotion) {
+            if let index = merged.firstIndex(where: { $0.temp.id == promotion.temp.id }) {
+                merged[index] = promotion
+            } else {
+                merged.append(promotion)
+            }
+        }
+
+        for promotion in drained {
+            upsert(promotion)
+        }
+
+        for promotion in existing {
+            upsert(promotion)
+        }
+
+        return merged
     }
 
     private func enqueuePromotion(_ promotion: PendingPromotion) {
