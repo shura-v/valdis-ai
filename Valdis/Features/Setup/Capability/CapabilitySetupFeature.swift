@@ -20,16 +20,10 @@ struct CapabilitySetupFeature {
         var pendingProviderId: UUID?
         var currentProviderId: UUID?
         var lastHydration: ProviderHydration?
-        var isLocalRealtimeServerEnabled: Bool = false
 
         static let serverBackedConflictMessage = "Disable the local server to use this provider."
 
-        var hasServerBackedConflict: Bool {
-            capability == .llm && providerKind == .serverBacked && isLocalRealtimeServerEnabled
-        }
-
         var isProviderValid: Bool {
-            guard hasServerBackedConflict == false else { return false }
             switch mode {
             case .idle:
                 return false
@@ -42,11 +36,6 @@ struct CapabilitySetupFeature {
             case let .whisper(state):
                 return state.isValid
             }
-        }
-
-        var providerValidationError: String? {
-            guard hasServerBackedConflict else { return nil }
-            return Self.serverBackedConflictMessage
         }
     }
 
@@ -70,7 +59,6 @@ struct CapabilitySetupFeature {
         case providerSnapshotsResponse([ProviderSnapshot])
         case selectProvider(UUID?)
         case hydrate(ProviderHydration)
-        case syncLocalServer(Bool)
         case mode(ModeReducer.Action)
     }
 
@@ -184,11 +172,6 @@ struct CapabilitySetupFeature {
                     state.mode = .whisper(WhisperProviderSetupFeature.State())
                     return .send(.mode(.whisper(.loadInitial(instanceId))))
                 }
-
-            case let .syncLocalServer(isEnabled):
-                guard state.isLocalRealtimeServerEnabled != isEnabled else { return .none }
-                state.isLocalRealtimeServerEnabled = isEnabled
-                return .none
 
             case .mode:
                 return .none

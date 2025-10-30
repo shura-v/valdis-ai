@@ -5,7 +5,6 @@
 //  Created by OpenAI Assistant on 2025-10-30.
 //
 
-import Combine
 import ComposableArchitecture
 import SwiftUI
 
@@ -15,8 +14,6 @@ struct CapabilitySetupView: View {
 
     @EnvironmentObject private var selection: SelectionContext
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
-    @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
-
     @State private var resourceIsValid: Bool = false
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
@@ -50,17 +47,9 @@ struct CapabilitySetupView: View {
         }
         .onAppear {
             syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
-            syncLocalServerValidation()
         }
         .onChange(of: store.isProviderValid) { _, newValue in
             syncValidity(providerValid: newValue, resourceValid: resourceIsValid)
-        }
-        .onReceive(
-            appSettingsStore.publisher
-                .map(\.isLocalRealtimeServerEnabled)
-                .removeDuplicates()
-        ) { isEnabled in
-            store.send(.syncLocalServer(isEnabled))
         }
     }
 }
@@ -81,11 +70,6 @@ extension CapabilitySetupView {
                 }
             }
             .pickerStyle(.menu)
-            if let message = store.providerValidationError {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            }
             //
             //            if let current = providerSnapshots.first(where: { $0.id == selectedProviderId }) {
             //                providerSummary(snapshot: current)
@@ -226,11 +210,6 @@ extension CapabilitySetupView {
         if isValid != overall {
             isValid = overall
         }
-    }
-
-    private func syncLocalServerValidation() {
-        let isEnabled = appSettingsStore.withState(\.isLocalRealtimeServerEnabled)
-        store.send(.syncLocalServer(isEnabled))
     }
 
     @ViewBuilder
