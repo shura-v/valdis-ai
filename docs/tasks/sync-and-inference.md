@@ -107,6 +107,7 @@
 ### Цели
 - Вставить `reconcile(up)` между `hydrate` и `flush`, чтобы локальные create/edit/delete поднимались до возобновления подписки.
 - Сохранить последовательность `attach → hydrate → reconcile(up) → flush → subscribe` во всех root-сценариях.
+  - Параллельный запуск `hydrate` и `subscribe` под snapshot-барьером из Phase 2 остаётся обязательным: live-канал стартует вместе с гидратацией, но выходит из барьера только после `reconcile(up)` и `flush`.
 - Обеспечить идемпотентный diff Temp + Durable проекций и наблюдаемость reconcile.
 
 ### План работ
