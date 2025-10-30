@@ -16,21 +16,21 @@
      - Подготовка синка (`SelectionChangeMonitor`, `HistorySyncStateClient`, `HistoryProviderFactory`) уже гейтится по `connectionType`, поэтому следующий шаг — передавать `conversationAuthority` вниз и отказаться от capability-флага при конфигурации этих зависимостей. 【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L35-L144】【F:Valdis/Core/v2/Dependencies/HistorySyncStateClient.swift†L150-L260】【F:Valdis/Core/v2/Dependencies/HistoryProviderFactory.swift†L5-L32】
 
 2. **Расширение `chatSelection`**
-   - Расширить `SelectionContext`, чтобы он публиковал вычисленный `conversationAuthority` рядом с текущими снапшотами и провайдерами, а `SelectionContextProvider.sync()` заполнял это поле при каждой синхронизации выбора.【F:Valdis/Core/Presentation/Selection/SelectionContext.swift†L18-L25】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L98-L149】
-   - Дополнить `ChatSelectionClient` передачей лёгкого DTO, где одновременно доступны `RoleSelectionSnapshot` и `ProviderDescriptor.conversationAuthority`, чтобы редьюсеры могли считывать режим через клиент вместо capability `.history`.【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L12-L49】【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L10-L83】
-   - Перевести `SelectionChangeMonitor` на потребление опубликованного `conversationAuthority`, устранив дублирование вычислений и подготовив инфраструктуру к дальнейшей передаче режима вниз по стеку.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L18-L145】
+   - [x] Расширить `SelectionContext`, чтобы он публиковал вычисленный `conversationAuthority` рядом с текущими снапшотами и провайдерами, а `SelectionContextProvider.sync()` заполнял это поле при каждой синхронизации выбора.【F:Valdis/Core/Presentation/Selection/SelectionContext.swift†L18-L26】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L98-L158】
+   - [x] Дополнить `ChatSelectionClient` передачей лёгкого DTO, где одновременно доступны `RoleSelectionSnapshot` и `ProviderDescriptor.conversationAuthority`, чтобы редьюсеры могли считывать режим через клиент вместо capability `.history`.【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L10-L87】【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L10-L83】
+   - [x] Перевести `SelectionChangeMonitor` на потребление опубликованного `conversationAuthority`, устранив дублирование вычислений и подготовив инфраструктуру к дальнейшей передаче режима вниз по стеку.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L18-L132】
 
 3. **Актуализация `LlmCapabilityFactory`**
-   - Прокинуть флаг авторитета до capability фасетов (`conversationsFacet`, `messageFacet`).
-   - Выбрать реализацию фасетов по режиму, сохранив обратную совместимость со старым поведением и устранив проверки на `.history`.
+   - [x] Прокинуть флаг авторитета до capability фасетов (`conversationsFacet`, `messageFacet`).【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L7-L119】【F:Valdis/Core/v2/Capabilities/ServerBackedLlmCapability.swift†L96-L155】
+   - [x] Выбрать реализацию фасетов по режиму, сохранив обратную совместимость со старым поведением и устранив проверки на `.history`.【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L88】
 
 4. **Инициализация `ChatConversationFeature`**
-   - При старте сессии учитывать режим: в локальном варианте — не создавать очередей команд; в server-backed — сохранять текущие гарантии по temp-объектам.
-   - Проверить, что состояние экрана (индикаторы синка, ошибки) зависит от режима, а смешанные сценарии блокируются.
+   - [x] При старте сессии учитывать режим: в локальном варианте — не создавать очередей команд; в server-backed — сохранять текущие гарантии по temp-объектам.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L200-L366】
+   - [x] Проверить, что состояние экрана (индикаторы синка, ошибки) зависит от режима, а смешанные сценарии блокируются.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L200-L440】
 
 5. **Валидация вью-моделей и зависимых модулей**
-   - Убедиться, что UI не предоставляет действий, несовместимых с активным режимом.
-   - Скорректировать тестовые заглушки, чтобы они умели возвращать режим авторитета из `connectionType` и больше не ожидали capability `.history`.
+   - [x] Убедиться, что UI не предоставляет действий, несовместимых с активным режимом.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L200-L720】
+   - [x] Скорректировать тестовые заглушки, чтобы они умели возвращать режим авторитета из `connectionType` и больше не ожидали capability `.history`.【F:ValdisTests/SelectionChangeMonitorTests.swift†L1-L118】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L1-L1002】【F:ValdisTests/v2/Root/ChatRootSessionCoordinatorTests.swift†L1-L456】
 
 ## Проверки готовности
 - Выбор провайдера и запуск беседы в обоих режимах проходит без ветвлений по «истории/инференсу» вне централизованного флага.

@@ -34,14 +34,14 @@ final class SelectionChangeMonitor: ObservableObject {
 
     func update(
         llm: RoleSelectionSnapshot<LLMParams>?,
-        provider: ProviderInstance?
+        authority: ConversationAuthority?
     ) {
         guard let historyClient, let dispatcher else {
             return
         }
 
         let currentLLMInstanceId = llm?.instanceId
-        let currentAuthority = Self.authority(from: provider)
+        let currentAuthority = authority
 
         let llmChanged: Bool
         let authorityChanged: Bool
@@ -104,16 +104,6 @@ final class SelectionChangeMonitor: ObservableObject {
 }
 
 private extension SelectionChangeMonitor {
-    static func authority(from provider: ProviderInstance?) -> ConversationAuthority? {
-        guard let provider else { return nil }
-        switch provider.connectionType {
-        case .serverBacked:
-            return .server
-        case .onDevice, .http:
-            return .client
-        }
-    }
-
     func scheduleSync(
         historyClient: any HistorySyncStateClientType,
         dispatcher: any ChatRootActionDispatching,

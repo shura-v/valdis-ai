@@ -13,21 +13,25 @@ final class SetupHealthRunnerTests: XCTestCase {
         let selection = SelectionContext()
         let now = Date()
 
-        let llmProvider = ProviderInstance.make(
+        let llmProviderInstance = ProviderInstance.make(
             capability: .llm,
             providerKind: .serverBacked,
             label: "Remote"
         )
-        let sttProvider = ProviderInstance.make(
+        let sttProviderInstance = ProviderInstance.make(
             capability: .stt,
             providerKind: .whisper,
             label: "Whisper"
         )
-        let ttsProvider = ProviderInstance.make(
+        let ttsProviderInstance = ProviderInstance.make(
             capability: .tts,
             providerKind: .apple,
             label: "Apple"
         )
+
+        let llmProvider = llmProviderInstance.toSnapshot()
+        let sttProvider = sttProviderInstance.toSnapshot()
+        let ttsProvider = ttsProviderInstance.toSnapshot()
 
         let llmModelID = "gpt.test"
         let sttModelID = "whisper"
@@ -180,18 +184,22 @@ final class SetupHealthRunnerTests: XCTestCase {
         let selection = SelectionContext()
         let now = Date()
 
-        let llmProvider = ProviderInstance.make(
+        let llmProviderInstance = ProviderInstance.make(
             capability: .llm,
             providerKind: .serverBacked
         )
-        let sttProvider = ProviderInstance.make(
+        let sttProviderInstance = ProviderInstance.make(
             capability: .stt,
             providerKind: .whisper
         )
-        let ttsProvider = ProviderInstance.make(
+        let ttsProviderInstance = ProviderInstance.make(
             capability: .tts,
             providerKind: .apple
         )
+
+        let llmProvider = llmProviderInstance.toSnapshot()
+        let sttProvider = sttProviderInstance.toSnapshot()
+        let ttsProvider = ttsProviderInstance.toSnapshot()
 
         let llmModelID = "gpt.test"
         let sttModelID = "whisper"

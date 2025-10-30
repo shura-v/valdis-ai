@@ -23,7 +23,7 @@ struct AppleTTSSetupView: View {
                 let payload = await MainActor.run {
                     TTSSelectionFeature.InitialPayload(
                         instanceId: selection.tts?.instanceId,
-                        provider: ProviderDescriptor(provider: selection.ttsProvider),
+                        provider: selection.ttsProvider.map(ProviderDescriptor.init(snapshot:)),
                         snapshot: selection.tts
                     )
                 }

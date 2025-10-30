@@ -9,9 +9,15 @@ import ComposableArchitecture
 import Foundation
 import XCTestDynamicOverlay
 
+struct LlmSelectionContext: Equatable, Sendable {
+    var selection: RoleSelectionSnapshot<LLMParams>?
+    var provider: ProviderSnapshot?
+}
+
 struct ChatSelectionClient: Sendable {
     var llmSelection: @Sendable () async -> RoleSelectionSnapshot<LLMParams>?
-    var llmProviderDescriptor: @Sendable () async -> ProviderDescriptor?
+    var llmProvider: @Sendable () async -> ProviderSnapshot?
+    var llmContext: @Sendable () async -> LlmSelectionContext
 }
 
 extension ChatSelectionClient {
@@ -20,9 +26,13 @@ extension ChatSelectionClient {
             XCTFail("ChatSelectionClient.llmSelection is unimplemented")
             return nil
         },
-        llmProviderDescriptor: {
-            XCTFail("ChatSelectionClient.llmProviderDescriptor is unimplemented")
+        llmProvider: {
+            XCTFail("ChatSelectionClient.llmProvider is unimplemented")
             return nil
+        },
+        llmContext: {
+            XCTFail("ChatSelectionClient.llmContext is unimplemented")
+            return LlmSelectionContext(selection: nil, provider: nil)
         }
     )
 }
@@ -30,21 +40,36 @@ extension ChatSelectionClient {
 extension ChatSelectionClient {
     static let testValue = Self(
         llmSelection: { nil },
-        llmProviderDescriptor: { nil }
+        llmProvider: { nil },
+        llmContext: {
+            LlmSelectionContext(selection: nil, provider: nil)
+        }
     )
 }
 
 extension ChatSelectionClient {
     static func live(selection: SelectionContext) -> Self {
-        Self(
-            llmSelection: {
-                await MainActor.run { selection.llm }
-            },
-            llmProviderDescriptor: {
-                await MainActor.run {
-                    ProviderDescriptor(provider: selection.llmProvider)
-                }
+        let contextClosure: @Sendable () async -> LlmSelectionContext = {
+            await MainActor.run {
+                let snapshot = selection.llm
+                let provider = selection.llmProvider
+                return LlmSelectionContext(
+                    selection: snapshot,
+                    provider: provider
+                )
             }
+        }
+
+        return Self(
+            llmSelection: {
+                let context = await contextClosure()
+                return context.selection
+            },
+            llmProvider: {
+                let context = await contextClosure()
+                return context.provider
+            },
+            llmContext: contextClosure
         )
     }
 }
