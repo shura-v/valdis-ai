@@ -112,6 +112,44 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         XCTAssertEqual(applyCalls.first?.instanceId, providerID)
         XCTAssertEqual(applyCalls.first?.capability, .llm)
     }
+
+    @MainActor
+    func testServerBackedProviderInvalidWhenLocalServerEnabled() async throws {
+        let serverBackedState = ServerBackedSetupFeature.State(
+            status: .success,
+            isValid: true
+        )
+
+        let store = TestStore(
+            initialState: CapabilitySetupFeature.State(
+                capability: .llm,
+                providerKind: .serverBacked,
+                mode: .serverBacked(serverBackedState)
+            )
+        ) {
+            CapabilitySetupFeature()
+        }
+
+        XCTAssertTrue(store.state.isProviderValid)
+        XCTAssertNil(store.state.providerValidationError)
+
+        await store.send(.syncLocalServer(true)) { state in
+            state.isLocalRealtimeServerEnabled = true
+        }
+
+        XCTAssertFalse(store.state.isProviderValid)
+        XCTAssertEqual(
+            store.state.providerValidationError,
+            CapabilitySetupFeature.State.serverBackedConflictMessage
+        )
+
+        await store.send(.syncLocalServer(false)) { state in
+            state.isLocalRealtimeServerEnabled = false
+        }
+
+        XCTAssertTrue(store.state.isProviderValid)
+        XCTAssertNil(store.state.providerValidationError)
+    }
 }
 
 private final class StorageDependencySpy: @unchecked Sendable {

@@ -176,6 +176,83 @@ final class SetupHealthRunnerTests: XCTestCase {
         XCTAssertEqual(finished, true)
     }
 
+    func testProviderCheckFailsWhenLocalServerEnabled() async throws {
+        let appSettingsStore = Store(
+            initialState: AppSettingsFeature.State(isLocalRealtimeServerEnabled: true)
+        ) {
+            AppSettingsFeature()
+        }
+
+        let selection = SelectionContext()
+        let providerInstance = ProviderInstance.make(
+            capability: .llm,
+            providerKind: .serverBacked,
+            label: "Server"
+        )
+        let providerSnapshot = providerInstance.toSnapshot()
+
+        await MainActor.run {
+            selection.llmProvider = providerSnapshot
+        }
+
+        let downloadURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent(UUID().uuidString)
+
+        let sessionsClient = SessionsClient(
+            resolveLLM: { _ in
+                XCTFail("LLM session should not resolve when local server is enabled")
+                return LLMSession(
+                    listModels: { [] },
+                    probeConnection: {}
+                )
+            },
+            resolveTTS: { _ in
+                TTSSession(
+                    listVoices: { [] }
+                )
+            },
+            resolveSTT: { _ in
+                STTSession(
+                    loadModelSupport: {
+                        STTModelSupport(defaultModel: "", supportedModels: [])
+                    },
+                    download: { _, _, _ in downloadURL }
+                )
+            }
+        )
+
+        let storageClient = StorageClient(
+            selections: StorageSelectionClient(apply: { _ in }),
+            providerInstances: StorageProviderInstancesClient(
+                list: { _ in [] },
+                edit: { _ in nil },
+                snapshot: { _ in nil },
+                kind: { _ in nil }
+            ),
+            installables: .unimplemented,
+            conversations: .unimplemented,
+            tempHistory: .unimplemented
+        )
+
+        let runner = SetupHealthRunner(
+            settingsStore: appSettingsStore,
+            selection: selection,
+            sessions: sessionsClient,
+            storage: storageClient
+        )
+
+        let result = await runner.checkProvider()
+        guard case let .failure(error) = result else {
+            XCTFail("Expected failure when local server is enabled")
+            return
+        }
+
+        XCTAssertEqual(
+            error.localizedDescription,
+            CapabilitySetupFeature.State.serverBackedConflictMessage
+        )
+    }
+
     func testSTTProvisioningMissingFileFails() async throws {
         let appSettingsStore = Store(initialState: AppSettingsFeature.State()) {
             AppSettingsFeature()

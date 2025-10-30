@@ -190,6 +190,13 @@ private extension SetupHealthRunner {
             return .failure(RunnerError(message: "No LLM provider selected"))
         }
 
+        let isLocalServerEnabled = settingsStore.withState(\.isLocalRealtimeServerEnabled)
+        if isLocalServerEnabled, provider.kind == .serverBacked {
+            return .failure(
+                RunnerError(message: CapabilitySetupFeature.State.serverBackedConflictMessage)
+            )
+        }
+
         let descriptor = ProviderDescriptor(snapshot: provider)
 
         do {
