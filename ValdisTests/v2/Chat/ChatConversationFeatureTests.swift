@@ -221,11 +221,11 @@ final class ChatConversationFeatureTests: XCTestCase {
     }
 
     func testSendTextCreatesConversationQueuesOperationAndFlushes() async throws {
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let provider = makeProviderSnapshot(
             kind: .serverBacked,
-            baseURL: "https://example.com",
+            baseURL: "https://example.com"
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
         let conversationID = UUID()
@@ -410,11 +410,11 @@ final class ChatConversationFeatureTests: XCTestCase {
         let activeMessageID = UUID()
         let otherMessageID = UUID()
         let submittedConversationIDs = LockedValue<[UUID]>([])
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let provider = makeProviderSnapshot(
             kind: .serverBacked,
-            baseURL: "https://example.com",
+            baseURL: "https://example.com"
         )
+        let descriptor = ProviderDescriptor(snapshot: provider)
 
         let activeBuffered = ChatConversationFeature.State.BufferedMessage(
             id: activeMessageID,
@@ -459,7 +459,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chatSelection.llmProvider = { provider }
         store.dependencies.chatSelection.llmContext = constantLlmContext(
             selection: nil,
-            descriptor: descriptor
+            provider: provider
         )
         store.dependencies.conversations.updateState = { _, _ in }
 
@@ -548,7 +548,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         store.dependencies.chatSelection.llmSelection = { nil }
         store.dependencies.chatSelection.llmContext = constantLlmContext(
             selection: nil,
-            descriptor: nil
+            provider: nil
         )
         store.dependencies.chatSettings.setActiveConversationId = { _ in }
 
