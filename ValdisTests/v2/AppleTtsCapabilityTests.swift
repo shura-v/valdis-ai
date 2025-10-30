@@ -19,7 +19,7 @@ final class AppleTtsCapabilityTests: XCTestCase {
         )
 
         let capability = AppleTtsCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .apple, connectionType: .onDevice),
+            descriptor: ProviderDescriptor(id: UUID(), kind: .apple),
             eventBufferLimit: 4,
             service: service
         )
@@ -82,7 +82,7 @@ final class AppleTtsCapabilityTests: XCTestCase {
         )
 
         let capability = AppleTtsCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .apple, connectionType: .onDevice),
+            descriptor: ProviderDescriptor(id: UUID(), kind: .apple),
             eventBufferLimit: 4,
             service: service
         )

@@ -262,7 +262,6 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             id: UUID(),
             kind: .ollama,
             baseURL: "http://localhost",
-            connectionType: .http
         )
 
         let fallbackURL = URL(string: "http://localhost")!
@@ -305,7 +304,6 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "wss://example.com",
-            connectionType: .serverBacked
         )
 
         let factory = LlmCapabilityFactory.live(

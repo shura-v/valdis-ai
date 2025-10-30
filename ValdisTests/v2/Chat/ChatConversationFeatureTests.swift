@@ -11,7 +11,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
@@ -72,7 +71,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
@@ -140,7 +138,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
@@ -193,7 +190,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
@@ -233,7 +229,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
         let capability = TestLlmCapability()
         let registry = SessionRegistry()
@@ -420,7 +415,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
 
         let activeBuffered = ChatConversationFeature.State.BufferedMessage(
@@ -651,7 +645,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             id: providerID,
             kind: .ollama,
             baseURL: "http://localhost:11434",
-            connectionType: .http
         )
 
         let liveFactory = LlmCapabilityFactory { _ in capability }
@@ -911,7 +904,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             id: providerID,
             kind: .ollama,
             baseURL: "http://localhost:11434",
-            connectionType: .http
         )
 
         let capability = TestLlmCapability()

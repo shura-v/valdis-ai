@@ -9,7 +9,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com",
-            connectionType: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
@@ -110,7 +109,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
@@ -147,7 +145,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
@@ -199,7 +196,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
@@ -235,7 +231,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
@@ -282,7 +277,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,

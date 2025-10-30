@@ -14,7 +14,6 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let session = LlmSession(
             descriptor: descriptor,
@@ -136,7 +135,6 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let session = LlmSession(
             descriptor: descriptor,
@@ -307,7 +305,6 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let session = LlmSession(
             descriptor: descriptor,
@@ -425,7 +422,6 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let retry = SessionPolicy.RetryPolicy(step: .zero, maximumDelay: .zero, maximumAttempts: 1)
         let policy = SessionPolicy(eventBufferLimit: 4, retryPolicy: retry)
@@ -489,7 +485,6 @@ final class RootFlushSubscribeIntegrationTests: XCTestCase {
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            connectionType: .serverBacked
         )
         let retry = SessionPolicy.RetryPolicy(step: .zero, maximumDelay: .zero, maximumAttempts: 1)
         let policy = SessionPolicy(eventBufferLimit: 4, retryPolicy: retry)
