@@ -114,6 +114,7 @@ struct ValdisApp: App {
             _selection = StateObject(wrappedValue: selection)
 
             let sessionPolicy = SessionPolicy()
+            let sessionRegistry = SessionRegistry()
             let serverBackedCodec = ServerBackedCodec()
             let transportFactory = TransportFactory(
                 serverBackedRemote: { descriptor in
@@ -185,13 +186,35 @@ struct ValdisApp: App {
                 context: realtimeContext
             )
 
+            let inferenceRunner = InferenceRunner(
+                sessionRegistry: sessionRegistry,
+                capabilityFactory: llmCapabilityFactory,
+                sessionPolicy: sessionPolicy,
+                conversationRepo: storage.conversations,
+                messageRepo: storage.messages,
+                inferenceStore: inferenceStore,
+                eventEmitter: eventEmitter,
+                dateProvider: .live,
+                idGenerator: .live
+            )
+
+            let promptBuilder = LocalPromptBuilder(historyLimit: 40)
+
+            let localMessageFacetActor = LocalMessageFacet(
+                conversationRepo: storage.conversations,
+                messageRepo: storage.messages,
+                inferenceRunner: inferenceRunner,
+                eventEmitter: eventEmitter,
+                dateProvider: .live,
+                promptBuilder: promptBuilder
+            )
+
             let realtimeRoutes = RealtimeRoutes(
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
                 selection: selection,
                 sessions: sessionsClient,
-                llmCapabilityFactory: llmCapabilityFactory,
-                sessionPolicy: sessionPolicy
+                localMessageFacet: .live(facet: localMessageFacetActor)
             )
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(
@@ -199,7 +222,6 @@ struct ValdisApp: App {
                 settingsStore: appSettingsStore,
                 selection: selection
             )
-            let sessionRegistry = SessionRegistry()
 
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(
@@ -219,6 +241,11 @@ struct ValdisApp: App {
                 $0.sessionRegistry = sessionRegistry
                 $0.llmCapabilityFactory = llmCapabilityFactory
                 $0.sessionPolicy = sessionPolicy
+                $0.sessionKeepAlive = .live(
+                    registry: sessionRegistry,
+                    capabilityFactory: llmCapabilityFactory,
+                    policy: sessionPolicy
+                )
                 $0.chat = .live(
                     registry: sessionRegistry,
                     capabilityFactory: llmCapabilityFactory,
@@ -229,6 +256,7 @@ struct ValdisApp: App {
                 $0.historyProviderFactory = HistoryProviderFactory { _, _ in
                     LocalHistoryProvider(storageClient: storageClient)
                 }
+                $0.localMessageFacet = .live(facet: localMessageFacetActor)
             }
             _chatRootStore = StateObject(wrappedValue: chatRootStore)
 

@@ -1,0 +1,288 @@
+import Foundation
+import Logging
+
+actor LocalMessageFacet {
+    private struct NormalizedMessage: Sendable {
+        var id: UUID
+        var text: String
+    }
+
+    private let conversationRepo: ConversationRepo
+    private let messageRepo: MessageRepo
+    private let inferenceRunner: InferenceRunning
+    private let eventEmitter: any RealtimeEventEmitting
+    private let dateProvider: DateProvider
+    private let logger: Logger
+    private let promptBuilder: LocalPromptBuilder
+
+    init(
+        conversationRepo: ConversationRepo,
+        messageRepo: MessageRepo,
+        inferenceRunner: InferenceRunning,
+        eventEmitter: any RealtimeEventEmitting,
+        dateProvider: DateProvider,
+        promptBuilder: LocalPromptBuilder = LocalPromptBuilder(),
+        logger: Logger = Logger(label: "Conversations.LocalMessageFacet")
+    ) {
+        self.conversationRepo = conversationRepo
+        self.messageRepo = messageRepo
+        self.inferenceRunner = inferenceRunner
+        self.eventEmitter = eventEmitter
+        self.dateProvider = dateProvider
+        self.logger = logger
+        self.promptBuilder = promptBuilder
+    }
+
+    func submit(_ request: LocalMessageRequest) async throws {
+        guard request.descriptor.conversationAuthority.isServerBacked == false else {
+            throw LocalMessageFacetError.serverBackedProvider(kind: request.descriptor.kind)
+        }
+
+        let normalizedMessages = normalize(messages: request.messages)
+        guard normalizedMessages.isEmpty == false else {
+            logger.debug(
+                "Skipping local inference: no normalized messages",
+                metadata: ["conversationId": .string(request.conversationID.uuidString)]
+            )
+            return
+        }
+
+        let now = dateProvider.now()
+        let conversationResult = try await ensureConversation(request.conversationID, createdAt: now)
+
+        do {
+            try await conversationRepo.markActivity(conversationId: request.conversationID, at: now)
+        } catch {
+            logger.error(
+                "Failed to mark conversation activity",
+                metadata: [
+                    "conversationId": .string(request.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+
+        let (createdMessages, ignoredMessageIds) = try await persistUserMessages(
+            normalizedMessages,
+            conversationId: request.conversationID,
+            baseline: now
+        )
+
+        for ignored in ignoredMessageIds {
+            if let connectionId = request.source.connectionId {
+                await eventEmitter.sendConversationMessageIgnored(id: ignored, connectionId: connectionId)
+            }
+        }
+
+        guard createdMessages.isEmpty == false else {
+            logger.debug(
+                "Skipping inference: all messages were duplicates",
+                metadata: ["conversationId": .string(request.conversationID.uuidString)]
+            )
+            return
+        }
+
+        if conversationResult == .created {
+            if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
+                let dto = ConversationDTO(snapshot: snapshot)
+                let event = ConversationCreatedEvent(conversation_id: snapshot.id, conversation: dto)
+                await eventEmitter.broadcastToAllConnections(event, excluding: request.source.connectionId)
+            }
+        } else if conversationResult == .restored {
+            if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
+                await eventEmitter.sendConversationStateChanged(
+                    ConversationDTO(snapshot: snapshot),
+                    excluding: nil
+                )
+            }
+        }
+
+        for dto in createdMessages {
+            do {
+                try await eventEmitter.sendConversationMessageCreated(
+                    dto,
+                    conversationId: request.conversationID,
+                    initiating: request.source.connectionId
+                )
+            } catch {
+                logger.error(
+                    "Failed to emit message.created",
+                    metadata: [
+                        "conversationId": .string(request.conversationID.uuidString),
+                        "messageId": .string(dto.id.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
+
+        let prompt = try await promptBuilder.makePrompt(
+            messageRepo: messageRepo,
+            conversationId: request.conversationID,
+            params: request.params
+        )
+        guard prompt.isEmpty == false else {
+            logger.debug(
+                "Skipping inference: empty prompt after normalization",
+                metadata: ["conversationId": .string(request.conversationID.uuidString)]
+            )
+            return
+        }
+
+        do {
+            try await conversationRepo.updateState(
+                conversationId: request.conversationID,
+                state: .streaming
+            )
+            if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
+                await eventEmitter.sendConversationStateChanged(
+                    ConversationDTO(snapshot: snapshot),
+                    excluding: nil
+                )
+            }
+        } catch {
+            logger.error(
+                "Failed to update conversation state to streaming",
+                metadata: [
+                    "conversationId": .string(request.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+
+        do {
+            try await inferenceRunner.run(
+                InferenceRequest(
+                    descriptor: request.descriptor,
+                    conversationId: request.conversationID,
+                    prompt: prompt,
+                    model: request.model,
+                    params: request.params,
+                    initiatingConnectionId: request.source.connectionId
+                )
+            )
+        } catch {
+            logger.error(
+                "Inference runner failed",
+                metadata: [
+                    "conversationId": .string(request.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await applyErrorState(
+                conversationId: request.conversationID,
+                connectionId: request.source.connectionId,
+                message: error.localizedDescription
+            )
+        }
+    }
+}
+
+private extension LocalMessageFacet {
+    enum ConversationResult {
+        case existing
+        case created
+        case restored
+    }
+
+    private func normalize(messages: [ProviderResponseCreateEvent.Message]) -> [NormalizedMessage] {
+        messages.compactMap { payload in
+            let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.isEmpty == false else { return nil }
+            return NormalizedMessage(id: payload.id, text: trimmed)
+        }
+    }
+
+    private func ensureConversation(_ id: UUID, createdAt: Date) async throws -> ConversationResult {
+        if let deletionState = try await conversationRepo.deletionState(for: id) {
+            if deletionState {
+                try await conversationRepo.setDeletionState(false, for: [id])
+                try await conversationRepo.updateState(conversationId: id, state: .idle)
+                return .restored
+            }
+            return .existing
+        }
+
+        try await conversationRepo.create(id: id, createdAt: createdAt, state: .idle)
+        return .created
+    }
+
+    private func persistUserMessages(
+        _ messages: [NormalizedMessage],
+        conversationId: UUID,
+        baseline: Date
+    ) async throws -> ([MessageDTO], [UUID]) {
+        var created: [MessageDTO] = []
+        var ignored: [UUID] = []
+        var offset: TimeInterval = 0
+
+        for message in messages {
+            if try await messageRepo.getSnapshot(message.id) != nil {
+                ignored.append(message.id)
+                continue
+            }
+
+            let timestamp = baseline.addingTimeInterval(offset)
+            let snapshot = MessageSnapshot(
+                id: message.id,
+                conversationId: conversationId,
+                seq: 0,
+                isDeleted: false,
+                role: .user,
+                text: message.text,
+                createdAt: timestamp,
+                updatedAt: timestamp
+            )
+            try await messageRepo.upsert(snapshot)
+            let storedSnapshot = try await messageRepo.getSnapshot(message.id) ?? snapshot
+            created.append(MessageDTO(snapshot: storedSnapshot))
+            offset += 0.001
+        }
+
+        return (created, ignored)
+    }
+
+    private func applyErrorState(
+        conversationId: UUID,
+        connectionId: UUID?,
+        message: String
+    ) async {
+        do {
+            try await conversationRepo.updateState(
+                conversationId: conversationId,
+                state: .error(message)
+            )
+            if let snapshot = try await conversationRepo.snapshot(conversationId) {
+                await eventEmitter.sendConversationStateChanged(
+                    ConversationDTO(snapshot: snapshot),
+                    excluding: nil
+                )
+            }
+            await eventEmitter.sendError(
+                msg: message,
+                ws: nil,
+                connectionId: connectionId,
+                details: ["conversation_id": conversationId.uuidString]
+            )
+        } catch {
+            logger.error(
+                "Failed to apply error state",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+}
+
+enum LocalMessageFacetError: LocalizedError, Equatable, Sendable {
+    case serverBackedProvider(kind: ProviderKind)
+
+    var errorDescription: String? {
+        switch self {
+        case let .serverBackedProvider(kind):
+            return "Provider \(kind.rawValue) is server-backed and cannot be used in local mode."
+        }
+    }
+}
