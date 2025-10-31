@@ -221,7 +221,8 @@ struct ValdisApp: App {
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
                 tempHistory: storageClient.tempHistory,
-                chatClient: chatClient
+                chatClient: chatClient,
+                dateProvider: .live
             )
 
             let realtimeRoutes = RealtimeRoutes(

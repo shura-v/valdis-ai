@@ -67,9 +67,12 @@ final class LlmSessionTests: XCTestCase {
         let listRequest = LlmModelListRequest(requestID: UUID())
         try await session.listModels(listRequest)
 
+        let conversationID = UUID()
+        let responseID = UUID()
         let inference = LlmInferenceRequest(
-            conversationID: UUID(),
-            responseID: UUID(),
+            conversationID: conversationID,
+            responseID: responseID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
             prompt: "Hello",
             modelID: "gpt-test"
         )

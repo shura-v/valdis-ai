@@ -231,11 +231,23 @@ extension ServerBackedHistoryProvider {
             )
             return [.failure(error)]
 
+        case .conversationCreated(let created):
+            return await handleConversationCreated(created)
+
+        case .conversationUpdated(let updated):
+            return await handleConversationUpdated(updated)
+
+        case .conversationDeleted(let deleted):
+            return await handleConversationDeleted(deleted)
+
         case .providerTagsResponse:
             return []
 
         case .llm(let llmEvent):
             return await map(llmEvent: llmEvent)
+
+        case .command:
+            return []
 
         case .unknown:
             return []
@@ -253,6 +265,98 @@ extension ServerBackedHistoryProvider {
                 .responseCancelled:
             return []
         }
+    }
+
+    fileprivate func handleConversationCreated(
+        _ event: ServerBackedConversationCreatedEvent
+    ) async -> [HistorySyncEvent] {
+        guard let dto = event.conversation else { return [] }
+        let snapshots = snapshots(from: dto)
+
+        do {
+            try await storageClient.tempHistory.promoteConversation(snapshots.temp, snapshots.durable)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to promote conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        return [
+            .mutation(
+                .promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
+            )
+        ]
+    }
+
+    fileprivate func handleConversationUpdated(
+        _ event: ServerBackedConversationUpdatedEvent
+    ) async -> [HistorySyncEvent] {
+        let snapshots = snapshots(from: event.conversation)
+
+        do {
+            try await storageClient.tempHistory.promoteConversation(snapshots.temp, snapshots.durable)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to promote conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        do {
+            try await storageClient.conversations.importConversation(event.conversation)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to import conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        return [.mutation(.upsertConversation(snapshots.durable))]
+    }
+
+    fileprivate func handleConversationDeleted(
+        _ event: ServerBackedConversationDeletedEvent
+    ) async -> [HistorySyncEvent] {
+        do {
+            try await storageClient.tempHistory.deleteConversation(event.conversationID)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to delete temp conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        do {
+            _ = try await storageClient.conversations.delete(event.conversationID)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to delete conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        return [.mutation(.deleteConversation(event.conversationID))]
     }
 
     fileprivate func handleMessageCreated(
@@ -322,6 +426,27 @@ extension ServerBackedHistoryProvider {
             events.append(.cursorAdvanced(candidateCursor))
         }
         return events
+    }
+
+    private func snapshots(from dto: ConversationDTO) -> (temp: TempConversationSnapshot, durable: ConversationSnapshot) {
+        let durable = ConversationSnapshot(
+            id: dto.id,
+            title: dto.title,
+            createdAt: dto.created_at,
+            lastActivityAt: dto.last_activity_at,
+            state: dto.state,
+            isDeleted: dto.is_deleted
+        )
+
+        let temp = TempConversationSnapshot(
+            id: durable.id,
+            title: durable.title,
+            createdAt: durable.createdAt,
+            lastActivityAt: durable.lastActivityAt,
+            state: durable.state
+        )
+
+        return (temp, durable)
     }
 }
 

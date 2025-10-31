@@ -20,9 +20,12 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         var iterator = capability.events().makeAsyncIterator()
 
+        let conversationID = UUID(uuidString: "00000000-0000-0000-0000-000000000010")!
+        let responseID = UUID(uuidString: "00000000-0000-0000-0000-000000000011")!
         let request = LlmInferenceRequest(
-            conversationID: UUID(uuidString: "00000000-0000-0000-0000-000000000010")!,
-            responseID: UUID(uuidString: "00000000-0000-0000-0000-000000000011")!,
+            conversationID: conversationID,
+            responseID: responseID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
             prompt: "Hello",
             modelID: "gpt-test"
         )
@@ -92,15 +95,15 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             XCTFail("Expected envelope payload")
             return
         }
-        guard case let .unknown(unknown) = event else {
-            XCTFail("Expected unknown event payload")
+        guard case let .command(envelope) = event else {
+            XCTFail("Expected command event payload")
             return
         }
-        XCTAssertEqual(unknown.kind, "provider.response.create")
-        let decoder = ServerBackedJSON.makeDecoder()
-        let payload = try decoder.decode(ResponseCreateCommandPayload.self, from: unknown.payload)
-        XCTAssertEqual(payload.responseID, request.responseID)
-        XCTAssertEqual(payload.commandID, createCommand.id)
+        XCTAssertEqual(envelope.type, .conversationItemsCreate)
+        let payload = try XCTUnwrap(envelope.decode(ConversationItemsCreateEvent.self))
+        XCTAssertEqual(payload.conversation_id, request.conversationID)
+        XCTAssertEqual(payload.items, request.items)
+        XCTAssertEqual(payload.model, request.modelID)
     }
 
     func testTransportErrorFinishesStream() async throws {
@@ -154,9 +157,12 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         _ = capability.events()
 
+        let conversationID = UUID()
+        let responseID = UUID()
         let request = LlmInferenceRequest(
-            conversationID: UUID(),
-            responseID: UUID(),
+            conversationID: conversationID,
+            responseID: responseID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
             prompt: "Hello",
             modelID: "gpt"
         )
@@ -169,17 +175,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         try await capability.cancelResponse(cancellation)
 
         let recorded = await transport.recordedCommands()
-        XCTAssertEqual(recorded.count, 2)
-        guard case let .envelope(cancelPayload) = recorded[1].payload,
-              case let .unknown(unknown) = cancelPayload else {
-            XCTFail("Expected cancel command envelope")
-            return
-        }
-        XCTAssertEqual(unknown.kind, "provider.response.cancel")
-        let decoder = ServerBackedJSON.makeDecoder()
-        let payload = try decoder.decode(ResponseCancelCommandPayload.self, from: unknown.payload)
-        XCTAssertEqual(payload.responseID, request.responseID)
-        XCTAssertEqual(payload.commandID, recorded[1].id)
+        XCTAssertEqual(recorded.count, 1)
 
         let cancellations = await transport.cancelled()
         XCTAssertEqual(cancellations.count, 1)
@@ -247,28 +243,34 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         let commands = await transport.recordedCommands()
         XCTAssertEqual(commands.count, 3)
-        let decoder = ServerBackedJSON.makeDecoder()
-        let kinds = commands.compactMap { command -> String? in
-            guard case let .envelope(event) = command.payload,
-                  case let .unknown(unknown) = event else {
-                XCTFail("Expected envelope payload")
-                return nil
-            }
-            do {
-                let payload = try decoder.decode(ConversationCommandPayload.self, from: unknown.payload)
-                XCTAssertEqual(payload.commandID, command.id)
-                XCTAssertEqual(payload.conversationID, conversationID)
-            } catch {
-                XCTFail("Failed to decode conversation payload: \(error)")
-                return nil
-            }
-            return unknown.kind
+
+        guard case let .envelope(createEvent) = commands[0].payload,
+              case let .command(createEnvelope) = createEvent else {
+            XCTFail("Expected create command envelope")
+            return
         }
-        XCTAssertEqual(kinds, [
-            "conversation.create",
-            "conversation.rename.request",
-            "conversation.delete.request"
-        ])
+        XCTAssertEqual(createEnvelope.type, .conversationCreate)
+        let createPayload = try XCTUnwrap(createEnvelope.decode(ConversationCreateEvent.self))
+        XCTAssertEqual(createPayload.conversation_id, conversationID)
+
+        guard case let .envelope(renameEvent) = commands[1].payload,
+              case let .command(renameEnvelope) = renameEvent else {
+            XCTFail("Expected rename command envelope")
+            return
+        }
+        XCTAssertEqual(renameEnvelope.type, .conversationRenameRequest)
+        let renamePayload = try XCTUnwrap(renameEnvelope.decode(ConversationRenameRequestEvent.self))
+        XCTAssertEqual(renamePayload.conversation_id, conversationID)
+        XCTAssertEqual(renamePayload.title, "B")
+
+        guard case let .envelope(deleteEvent) = commands[2].payload,
+              case let .command(deleteEnvelope) = deleteEvent else {
+            XCTFail("Expected delete command envelope")
+            return
+        }
+        XCTAssertEqual(deleteEnvelope.type, .conversationDeleteRequest)
+        let deletePayload = try XCTUnwrap(deleteEnvelope.decode(ConversationDeleteRequestEvent.self))
+        XCTAssertEqual(deletePayload.conversation_id, conversationID)
     }
 
     func testListModelsEmitsResponseEvent() async throws {
@@ -304,11 +306,13 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let commands = await transport.recordedCommands()
         XCTAssertEqual(commands.count, 1)
         guard case let .envelope(event) = commands[0].payload,
-              case let .unknown(unknown) = event else {
+              case let .command(envelope) = event else {
             XCTFail("Expected model list command envelope")
             return
         }
-        XCTAssertEqual(unknown.kind, "provider.model.list.request")
+        XCTAssertEqual(envelope.type, .providerTagsRequest)
+        let payload = try XCTUnwrap(envelope.decode(ProviderTagsRequestEvent.self))
+        XCTAssertEqual(payload.request_id, identifier.uuidString)
 
         _ = await iterator.next()
         let next = await iterator.next()
@@ -389,49 +393,5 @@ private final class TestWebSocketTransport: WebSocketConnection {
 
     func recordedCommands() async -> [TransportCommand] {
         await state.recordedCommands()
-    }
-}
-
-private struct ResponseCreateCommandPayload: Decodable, Equatable {
-    var commandID: UUID
-    var conversationID: UUID
-    var responseID: UUID
-    var model: String
-    var prompt: String
-    var params: LLMParams?
-    var createdAt: Date
-
-    private enum CodingKeys: String, CodingKey {
-        case commandID = "command_id"
-        case conversationID = "conversation_id"
-        case responseID = "response_id"
-        case model
-        case prompt
-        case params
-        case createdAt = "created_at"
-    }
-}
-
-private struct ResponseCancelCommandPayload: Decodable, Equatable {
-    var commandID: UUID
-    var conversationID: UUID
-    var responseID: UUID
-
-    private enum CodingKeys: String, CodingKey {
-        case commandID = "command_id"
-        case conversationID = "conversation_id"
-        case responseID = "response_id"
-    }
-}
-
-private struct ConversationCommandPayload: Decodable, Equatable {
-    var commandID: UUID
-    var conversationID: UUID
-    var title: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case commandID = "command_id"
-        case conversationID = "conversation_id"
-        case title
     }
 }

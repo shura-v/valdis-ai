@@ -75,6 +75,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
             let encoded = codec.encodeEvent(event)
             switch encoded {
             case .success(let data):
+                logOutboundPayload(data)
                 if let string = String(data: data, encoding: .utf8) {
                     try await task?.send(.string(string))
                 } else {
@@ -215,6 +216,20 @@ private extension ServerBackedWebSocketConnection {
         }
     }
 
+    func logOutboundPayload(_ payload: Data) {
+        if let string = String(data: payload, encoding: .utf8) {
+            logger.info("WebSocket outbound payload: \(string)")
+        } else {
+            logger.info(
+                "WebSocket outbound payload (non-UTF8)",
+                metadata: [
+                    "payload": .string(payload.base64EncodedString()),
+                    "length": .string(String(payload.count))
+                ]
+            )
+        }
+    }
+
     func logInbound(_ event: ServerBackedEvent) {
         logger.info("Received websocket event", metadata: self.metadata(for: event))
     }
@@ -226,10 +241,29 @@ private extension ServerBackedWebSocketConnection {
                 "eventKind": .string("error"),
                 "message": .string(error.message)
             ]
+        case let .conversationCreated(created):
+            return [
+                "eventKind": .string("conversation.created"),
+                "conversationId": .string(created.conversationID.uuidString)
+            ]
+        case let .conversationUpdated(updated):
+            return [
+                "eventKind": .string("conversation.updated"),
+                "conversationId": .string(updated.conversationID.uuidString)
+            ]
+        case let .conversationDeleted(deleted):
+            return [
+                "eventKind": .string("conversation.deleted"),
+                "conversationId": .string(deleted.conversationID.uuidString)
+            ]
         case let .providerTagsResponse(response):
             return [
                 "eventKind": .string("provider.tags.response"),
                 "requestId": .string(response.requestID)
+            ]
+        case let .command(envelope):
+            return [
+                "eventKind": .string(envelope.type.rawValue)
             ]
         case let .llm(llmEvent):
             return metadata(for: llmEvent)

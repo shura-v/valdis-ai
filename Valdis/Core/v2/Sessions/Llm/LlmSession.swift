@@ -179,6 +179,9 @@ private extension LlmSession {
             isConnected = false
 
         case .providerTagsResponse,
+             .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted,
              .conversationItemAdded,
              .responseCreated,
              .responseCompleted,
