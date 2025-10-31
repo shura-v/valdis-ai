@@ -12,7 +12,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
 
     private let storageClient: StorageClient
     private let loadHydrateEvents: @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent]
-    private let makeSessionEvents: @Sendable () -> AsyncStream<ServerBackedSessionEvent>
+    private let makeSessionEvents: @Sendable () -> AsyncStream<RealtimeSessionEvent>
 
     private var subscribers: [UUID: Subscriber] = [:]
     private var outcome: TerminationOutcome?
@@ -23,7 +23,7 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     init(
         storageClient: StorageClient,
         hydrate: @escaping @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent] = { _ in [] },
-        sessionEvents: @escaping @Sendable () -> AsyncStream<ServerBackedSessionEvent>
+        sessionEvents: @escaping @Sendable () -> AsyncStream<RealtimeSessionEvent>
     ) {
         self.storageClient = storageClient
         loadHydrateEvents = hydrate
@@ -114,7 +114,7 @@ extension ServerBackedHistoryProvider {
         }
     }
 
-    fileprivate func handle(_ sessionEvent: ServerBackedSessionEvent) async {
+    fileprivate func handle(_ sessionEvent: RealtimeSessionEvent) async {
         let mapped = await map(sessionEvent: sessionEvent)
         await broadcast(mapped)
     }
@@ -197,7 +197,7 @@ extension ServerBackedHistoryProvider {
         }
     }
 
-    fileprivate func map(sessionEvent: ServerBackedSessionEvent) async -> [HistorySyncEvent] {
+    fileprivate func map(sessionEvent: RealtimeSessionEvent) async -> [HistorySyncEvent] {
         switch sessionEvent {
         case .connected:
             return []
@@ -217,8 +217,9 @@ extension ServerBackedHistoryProvider {
             )
             return [.failure(error)]
 
-        case .message(let message):
-            return await map(serverEvent: message)
+        case .message(let envelope):
+            let serverEvent = ServerBackedEvent(envelope: envelope)
+            return await map(serverEvent: serverEvent)
         }
     }
 

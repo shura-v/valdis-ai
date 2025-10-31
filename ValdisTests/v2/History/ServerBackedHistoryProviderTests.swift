@@ -28,7 +28,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             storageClient: .testNoop,
             sessionEvents: {
                 AsyncStream { continuation in
-                    continuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
+                    continuation.yield(.failure(RealtimeSessionFailure(error: errorEvent)))
                     continuation.finish()
                 }
             }
@@ -64,7 +64,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
 
     func testSessionEventsDrainAfterReleasingStrongReference() async {
         let (sessionStream, _) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
@@ -111,7 +111,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             sessionEvents: {
                 counter.inc()
                 return AsyncStream { continuation in
-                    continuation.yield(.failure(ServerBackedSessionFailure(error: errorEvent)))
+                    continuation.yield(.failure(RealtimeSessionFailure(error: errorEvent)))
                     continuation.finish()
                 }
             }
@@ -148,7 +148,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         let recorder = PromotionRecorder()
         let hydrateRecorder = HydrateCursorRecorder()
         let (sessionStream, _) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
@@ -285,7 +285,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     func testMessageCreatedPromotesTempAndAdvancesCursor() async throws {
         let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
@@ -328,7 +328,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: false
         )
 
-        continuation.yield(.message(.llm(.messageCreated(message))))
+        continuation.yield(sessionMessage(message))
         continuation.finish()
 
         var received: [HistorySyncEvent] = []
@@ -376,7 +376,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     func testDuplicateMessageCreatedIsDropped() async throws {
         let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
@@ -417,12 +417,12 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: false
         )
 
-        continuation.yield(.message(.llm(.messageCreated(message))))
+        continuation.yield(sessionMessage(message))
 
         _ = await iterator.next()
         _ = await iterator.next()
 
-        continuation.yield(.message(.llm(.messageCreated(message))))
+        continuation.yield(sessionMessage(message))
         await Task.yield()
         continuation.finish()
 
@@ -439,7 +439,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     func testLexicographicOrderingAdvancesCursor() async throws {
         let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
@@ -482,7 +482,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: false
         )
 
-        continuation.yield(.message(.llm(.messageCreated(eventA))))
+        continuation.yield(sessionMessage(eventA))
         let firstMutation = await iterator.next()
         let firstCursor = await iterator.next()
 
@@ -497,7 +497,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: false
         )
 
-        continuation.yield(.message(.llm(.messageCreated(eventB))))
+        continuation.yield(sessionMessage(eventB))
         let secondMutation = await iterator.next()
         let secondCursor = await iterator.next()
 
@@ -512,7 +512,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: false
         )
 
-        continuation.yield(.message(.llm(.messageCreated(older))))
+        continuation.yield(sessionMessage(older))
         await Task.yield()
         continuation.finish()
 
@@ -584,7 +584,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     func testMessageCreatedWithLowerIdentifierThanCursorIsDropped() async throws {
         let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
@@ -626,7 +626,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: false
         )
 
-        continuation.yield(.message(.llm(.messageCreated(higherEvent))))
+        continuation.yield(sessionMessage(higherEvent))
 
         let firstMutation = await iterator.next()
         let firstCursor = await iterator.next()
@@ -642,7 +642,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: false
         )
 
-        continuation.yield(.message(.llm(.messageCreated(lowerEvent))))
+        continuation.yield(sessionMessage(lowerEvent))
         await Task.yield()
         continuation.finish()
 
@@ -692,7 +692,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
     func testDeleteMessageSoftDeletesAndAdvancesCursor() async throws {
         let recorder = PromotionRecorder()
         let (sessionStream, continuation) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
@@ -733,7 +733,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: true
         )
 
-        continuation.yield(.message(.llm(.messageCreated(deletion))))
+        continuation.yield(sessionMessage(deletion))
         continuation.finish()
 
         var received: [HistorySyncEvent] = []
@@ -771,7 +771,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
         enum StubError: Error { case failed }
 
         let (sessionStream, continuation) = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .unbounded
         )
 
@@ -804,7 +804,7 @@ final class ServerBackedHistoryProviderTests: XCTestCase {
             isDeleted: false
         )
 
-        continuation.yield(.message(.llm(.messageCreated(message))))
+        continuation.yield(sessionMessage(message))
         continuation.finish()
 
         let first = await iterator.next()
@@ -874,4 +874,9 @@ private func makeStorageDependency(
             deleteMessage: { _ in }
         )
     )
+}
+
+private func sessionMessage<Event: RealtimeEvent>(_ event: Event) -> RealtimeSessionEvent {
+    let envelope = try! RealtimeEventEnvelope(event)
+    return .message(envelope)
 }

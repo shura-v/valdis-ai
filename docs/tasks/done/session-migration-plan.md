@@ -50,11 +50,11 @@
      so we can log and drop unsupported payloads without crashing sessions.
 
 3. **Session-facing event sums**
-   - Introduce `ServerBackedSessionEvent: Equatable & Sendable` to aggregate
+   - Introduce `RealtimeSessionEvent: Equatable & Sendable` to aggregate
      decoded server events plus session lifecycle signals (`connected`,
      `disconnected`, `error`).
    - Update WebSocket session prototypes to surface
-     `AsyncStream<ServerBackedSessionEvent>` from their `events()` API.
+     `AsyncStream<RealtimeSessionEvent>` from their `events()` API.
 
 > Tracking task: [`docs/done/v2-phase1.md`](done/v2-phase1.md) captures the
 > concrete checklist for this phase and фиксирует реализованные deliverables.
@@ -69,7 +69,7 @@
      connection status, errors, provider model responses, and each LLM payload
      (`message.created`, `response.created`, `response.completed`,
      `response.failed`, `response.cancelled`, plus `.unknown`).
-   - Provide an adapter from `AsyncStream<ServerBackedSessionEvent>` to
+   - Provide an adapter from `AsyncStream<RealtimeSessionEvent>` to
      `AsyncStream<LlmSessionEvent>` so reducers never downcast envelopes.
    - Guarantee the canonical event order: `message.created → response.created →
      response.completed | response.failed | response.cancelled` and keep
@@ -241,7 +241,7 @@
     - **Common protocol shape**
       - Define `TransportConnection` under `Valdis/Core/v2/Transports` with the
         unified surface area consumed by all sessions:
-        `send(_:) async throws`, `events() -> AsyncStream<ServerBackedSessionEvent>`,
+        `send(_:) async throws`, `events() -> AsyncStream<RealtimeSessionEvent>`,
         `cancel(id:)`, `provisioningEvents() -> AsyncStream<ProvisionEvent>`.
         `events()` exposes a hot shared stream bound to the live connection so
         new subscribers gain a view over the same source rather than spinning up
@@ -300,7 +300,7 @@
      - Handshakes accept `{ url, headers, queryItems }`, perform the upgrade, and
        pipe frames through the shared `ServerBackedCodec`. Binary/text parsing
        never escapes the adapter—sessions only see
-       `AsyncStream<ServerBackedSessionEvent>`.
+       `AsyncStream<RealtimeSessionEvent>`.
       - Configure `AsyncStream` with `.bufferingOldest(SessionPolicy.eventBuffer)`
         and forward `CancelID.session` cancellation into `WebSocketTask.cancel()`.
         Only emit one terminal `.error` before finishing. Heartbeats (`ping` →
@@ -313,7 +313,7 @@
        session.
     - **RestConnection**
      - Model stateless requests (`execute(_ request: RestCommand) async throws ->
-       ServerBackedSessionEvent?`). Commands translate into HTTP requests using
+       RealtimeSessionEvent?`). Commands translate into HTTP requests using
        shared encoder/decoder instances pinned to the `SessionPolicy`
        `jsonDateStrategy`.
       - Deduplicate idempotent commands with a request cache keyed by
@@ -321,13 +321,13 @@
         stop once `SessionPolicy.maxRetryCount` is exceeded, surfacing
         `.failed(error: TransportError)` via the provisioning stream.
      - REST transports emit events by returning synthetic
-       `ServerBackedSessionEvent` values. When no event is expected (e.g. GET
+       `RealtimeSessionEvent` values. When no event is expected (e.g. GET
        lookups), return `nil` so sessions skip stream emission while still
        observing provisioning progress.
    - **LocalExecutor**
      - The local executor runs synchronous closures immediately but still
        conforms to `TransportConnection`. It wraps execution in a
-       `Task<ServerBackedSessionEvent?, Never>` so tests can simulate async
+       `Task<RealtimeSessionEvent?, Never>` so tests can simulate async
        hops. Errors translate into `.localFailure` without retry.
      - Provisioning emits `.starting` followed by `.succeeded` as soon as the
        closure returns. When closures throw, emit `.failed(error:)` and finish.

@@ -325,7 +325,7 @@ status changes (`connected`/`disconnected`) and continues with domain payloads
 events and issue commands through their clients.
 
 > **Phase 1 status:** The new `v2` stack now ships `ServerBackedKind`,
-> `ServerBackedEnvelope`, `ServerBackedEvent`, and `ServerBackedSessionEvent`
+> `ServerBackedEnvelope`, `ServerBackedEvent`, and `RealtimeSessionEvent`
 > alongside a resilient `ServerBackedCodec`. These types live under
 > `Valdis/Core/v2` and surface a typed `AsyncStream` via `LlmSession.events()` so
 > reducers can start experimenting without touching the previous runtime. Unknown

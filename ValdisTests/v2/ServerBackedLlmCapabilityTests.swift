@@ -42,35 +42,27 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             XCTFail("Expected responseCreated event")
         }
 
-        let messageEvent = ServerBackedSessionEvent.message(
-            .llm(
-                .messageCreated(
-                    ServerBackedLLMMessageCreatedEvent(
-                        conversationID: request.conversationID,
-                        messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000012")!,
-                        seq: 0,
-                        role: .assistant,
-                        text: "world",
-                        createdAt: Date(timeIntervalSince1970: 1),
-                        updatedAt: Date(timeIntervalSince1970: 1)
-                    )
-                )
+        let messageEnvelope = try! RealtimeEventEnvelope(
+            ServerBackedLLMMessageCreatedEvent(
+                conversationID: request.conversationID,
+                messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000012")!,
+                seq: 0,
+                role: .assistant,
+                text: "world",
+                createdAt: Date(timeIntervalSince1970: 1),
+                updatedAt: Date(timeIntervalSince1970: 1)
             )
         )
-        await transport.yield(messageEvent)
+        await transport.yield(.message(messageEnvelope))
 
-        let completionEvent = ServerBackedSessionEvent.message(
-            .llm(
-                .responseCompleted(
-                    ServerBackedLLMResponseCompletedEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        updatedAt: Date(timeIntervalSince1970: 2)
-                    )
-                )
+        let completionEnvelope = try! RealtimeEventEnvelope(
+            ServerBackedLLMResponseCompletedEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date(timeIntervalSince1970: 2)
             )
         )
-        await transport.yield(completionEvent)
+        await transport.yield(.message(completionEnvelope))
 
         let third = await iterator.next()
         let fourth = await iterator.next()
@@ -119,7 +111,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         await transport.yield(
             .failure(
-                ServerBackedSessionFailure(
+                RealtimeSessionFailure(
                     error: ServerBackedErrorEvent(message: "boom")
                 )
             )
@@ -199,7 +191,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         await transport.yield(
             .disconnected(
-                ServerBackedSessionDisconnection(reason: "timeout", willRetry: true)
+                RealtimeSessionDisconnection(reason: "timeout", willRetry: true)
             )
         )
         await transport.yield(.connected)
@@ -281,12 +273,10 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         let models = ["model-a", "model-b"]
         let identifier = UUID()
-        let response = ServerBackedSessionEvent.message(
-            .providerTagsResponse(
-                ServerBackedProviderTagsResponseEvent(
-                    requestID: identifier.uuidString,
-                    models: models.map { .init(id: $0) }
-                )
+        let responseEnvelope = try! RealtimeEventEnvelope(
+            ServerBackedProviderTagsResponseEvent(
+                requestID: identifier.uuidString,
+                models: models.map { .init(id: $0) }
             )
         )
 
@@ -294,7 +284,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         try await capability.listModels(LlmModelListRequest(requestID: identifier))
 
-        await transport.yield(response)
+        await transport.yield(.message(responseEnvelope))
 
         let commands = await transport.recordedCommands()
         XCTAssertEqual(commands.count, 1)
@@ -322,8 +312,8 @@ private final class TestWebSocketTransport: WebSocketConnection {
     let policy: SessionPolicy
 
     // Иммутабельные: безопасно отдавать из sync-методов
-    private let eventStream: AsyncStream<ServerBackedSessionEvent>
-    private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
+    private let eventStream: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
     private let provisioningStream: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
 
@@ -343,7 +333,7 @@ private final class TestWebSocketTransport: WebSocketConnection {
         self.policy = policy
 
         let eventPair = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
         )
         self.eventStream = eventPair.stream
@@ -360,7 +350,7 @@ private final class TestWebSocketTransport: WebSocketConnection {
         await state.appendCommand(command)
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
+    func events() -> AsyncStream<RealtimeSessionEvent> {
         eventStream
     }
 
@@ -375,7 +365,7 @@ private final class TestWebSocketTransport: WebSocketConnection {
 
     // MARK: - Test helpers
 
-    func yield(_ event: ServerBackedSessionEvent) async {
+    func yield(_ event: RealtimeSessionEvent) async {
         eventContinuation.yield(event)
     }
 

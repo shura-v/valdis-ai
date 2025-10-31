@@ -332,8 +332,8 @@ private struct StubRestConnection: RestConnection {
         _ = command
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
-        AsyncStream<ServerBackedSessionEvent> { continuation in
+    func events() -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream<RealtimeSessionEvent> { continuation in
             continuation.finish()
         }
     }
@@ -348,7 +348,7 @@ private struct StubRestConnection: RestConnection {
         _ = id
     }
 
-    func execute(_ command: RestCommand) async throws -> ServerBackedSessionEvent? {
+    func execute(_ command: RestCommand) async throws -> RealtimeSessionEvent? {
         _ = command
         return nil
     }
@@ -365,8 +365,8 @@ private struct StubWebSocketConnection: WebSocketConnection {
         _ = command
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
-        AsyncStream<ServerBackedSessionEvent> { continuation in
+    func events() -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream<RealtimeSessionEvent> { continuation in
             continuation.finish()
         }
     }

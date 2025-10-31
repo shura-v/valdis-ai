@@ -12,7 +12,7 @@ struct SttModelSupportResponseEvent: Equatable, Sendable {
 
 enum SttSessionEvent: Equatable, Sendable {
     case connected
-    case disconnected(ServerBackedSessionDisconnection)
-    case error(ServerBackedErrorEvent)
+    case disconnected(RealtimeSessionDisconnection)
+    case error(RealtimeErrorPayload)
     case modelSupportResponse(SttModelSupportResponseEvent)
 }

@@ -10,7 +10,7 @@ protocol TransportConnection: Sendable {
     var policy: SessionPolicy { get }
 
     func send(_ command: TransportCommand) async throws
-    func events() -> AsyncStream<ServerBackedSessionEvent>
+    func events() -> AsyncStream<RealtimeSessionEvent>
     func provisioningEvents() -> AsyncStream<ProvisionEvent>
     func cancel(id: TransportCancellation)
 }
@@ -18,7 +18,7 @@ protocol TransportConnection: Sendable {
 protocol WebSocketConnection: TransportConnection {}
 
 protocol RestConnection: TransportConnection {
-    func execute(_ command: RestCommand) async throws -> ServerBackedSessionEvent?
+    func execute(_ command: RestCommand) async throws -> RealtimeSessionEvent?
 }
 
 protocol LocalExecutor: TransportConnection {}
