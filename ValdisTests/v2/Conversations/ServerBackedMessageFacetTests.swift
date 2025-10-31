@@ -113,7 +113,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             state: .sending
         )
 
-        let event = ServerBackedLLMMessageCreatedEvent(
+        let event = ConversationItemAddedEvent(
             conversationID: conversationID,
             messageID: UUID(),
             seq: 1,

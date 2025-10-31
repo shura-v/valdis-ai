@@ -19,7 +19,7 @@ final class LlmSessionTests: XCTestCase {
         let first = await iterator.next()
         XCTAssertEqual(first, .connected)
 
-        let failure = ServerBackedErrorEvent(message: "boom")
+        let failure = RealtimeErrorPayload(message: "boom")
         await capability.send(.error(failure))
 
         let second = await iterator.next()

@@ -19,7 +19,7 @@ final class TtsSessionTests: XCTestCase {
         let first = await iterator.next()
         XCTAssertEqual(first, .connected)
 
-        let failure = ServerBackedErrorEvent(message: "synthesis failed")
+        let failure = RealtimeErrorPayload(message: "synthesis failed")
         capability.send(.error(failure))
 
         let second = await iterator.next()

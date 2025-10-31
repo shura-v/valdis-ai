@@ -66,7 +66,7 @@ final class ChatClientTests: XCTestCase {
         let cancelledResponseID = cancellation.responseID
         await capability.send(
             .responseCancelled(
-                ServerBackedLLMResponseCancelledEvent(
+                ConversationResponseCancelledEvent(
                     conversationID: conversationID,
                     responseID: cancelledResponseID,
                     updatedAt: Date()
@@ -131,7 +131,7 @@ final class ChatClientTests: XCTestCase {
 
         await capability.send(
             .responseCompleted(
-                ServerBackedLLMResponseCompletedEvent(
+                ConversationResponseCompletedEvent(
                     conversationID: conversationID,
                     responseID: firstResponseID,
                     updatedAt: Date()
@@ -155,7 +155,7 @@ final class ChatClientTests: XCTestCase {
 
         await client.registerTerminalEvent(
             .responseCompleted(
-                ServerBackedLLMResponseCompletedEvent(
+                ConversationResponseCompletedEvent(
                     conversationID: conversationID,
                     responseID: firstResponseID,
                     updatedAt: Date()
@@ -289,4 +289,3 @@ private actor State {
         continuation.resume(throwing: CancellationError())
     }
 }
-

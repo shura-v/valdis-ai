@@ -5,33 +5,24 @@ import XCTest
 @MainActor
 final class ServerBackedPhase1Tests: XCTestCase {
     func testCodecRoundTrip() throws {
-        let codec = ServerBackedCodec()
-        let payload = ServerBackedProviderTagsResponseEvent(
+        let payload = ProviderTagsResponseEvent(
             requestID: "req-1",
             models: [.init(id: "gpt-4"), .init(id: "sonnet")]
         )
-        let event = ServerBackedEvent.providerTagsResponse(payload)
+        let data = try RealtimeEventCodec.encode(payload)
+        let decoded = try XCTUnwrap(RealtimeEventCodec.decode(data) as? ProviderTagsResponseEvent)
 
-        let data = try codec.encodeEvent(event).get()
-        let decoded = try codec.decodeEvent(from: data).get()
-
-        XCTAssertEqual(decoded, event)
+        XCTAssertEqual(decoded, payload)
     }
 
-    func testUnknownKindFallsBackToUnknownEvent() throws {
-        let codec = ServerBackedCodec()
+    func testUnknownKindThrows() throws {
         let json: [String: Any] = [
-            "kind": "some.future.event",
+            "type": "some.future.event",
             "payload": ["foo": "bar"]
         ]
         let raw = try JSONSerialization.data(withJSONObject: json)
 
-        switch codec.decodeEvent(from: raw) {
-        case let .success(.unknown(unknown)):
-            XCTAssertEqual(unknown.kind, "some.future.event")
-        default:
-            XCTFail("Expected unknown event")
-        }
+        XCTAssertThrowsError(try RealtimeEventCodec.decode(raw))
     }
 
     func testSubscriptionCancelsWithCancelID() async {
@@ -95,12 +86,12 @@ final class ServerBackedPhase1Tests: XCTestCase {
 
     func testLlmSessionEventCoversServerBackedEvents() {
         let disconnection = RealtimeSessionDisconnection(reason: "bye", willRetry: false)
-        let failure = RealtimeSessionFailure(error: ServerBackedErrorEvent(message: "boom"))
-        let providerModels = ServerBackedProviderTagsResponseEvent(
+        let failure = RealtimeSessionFailure(error: RealtimeErrorPayload(message: "boom"))
+        let providerModels = ProviderTagsResponseEvent(
             requestID: "req",
             models: [.init(id: "gpt")]
         )
-        let message = ServerBackedLLMMessageCreatedEvent(
+        let message = ConversationItemAddedEvent(
             conversationID: UUID(),
             messageID: UUID(),
             seq: 0,
@@ -110,24 +101,24 @@ final class ServerBackedPhase1Tests: XCTestCase {
             updatedAt: Date(),
             isDeleted: false
         )
-        let responseCreated = ServerBackedLLMResponseCreatedEvent(
+        let responseCreated = ConversationResponseCreatedEvent(
             conversationID: message.conversationID,
             responseID: UUID(),
             createdAt: Date(),
             model: "gpt"
         )
-        let responseCompleted = ServerBackedLLMResponseCompletedEvent(
+        let responseCompleted = ConversationResponseCompletedEvent(
             conversationID: message.conversationID,
             responseID: responseCreated.responseID,
             updatedAt: Date()
         )
-        let responseFailed = ServerBackedLLMResponseFailedEvent(
+        let responseFailed = ConversationResponseFailedEvent(
             conversationID: message.conversationID,
             responseID: responseCreated.responseID,
-            error: ServerBackedErrorEvent(message: "nope"),
+            error: RealtimeErrorPayload(message: "nope"),
             updatedAt: Date()
         )
-        let responseCancelled = ServerBackedLLMResponseCancelledEvent(
+        let responseCancelled = ConversationResponseCancelledEvent(
             conversationID: message.conversationID,
             responseID: responseCreated.responseID,
             updatedAt: Date()
