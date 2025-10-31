@@ -7,7 +7,11 @@
 import Foundation
 
 struct LLMParams: Codable, Equatable, Sendable {
-    // Empty for now
+    var maxContextMessages: Int?
+
+    init(maxContextMessages: Int? = nil) {
+        self.maxContextMessages = maxContextMessages
+    }
 }
 
 extension LLMParams {
