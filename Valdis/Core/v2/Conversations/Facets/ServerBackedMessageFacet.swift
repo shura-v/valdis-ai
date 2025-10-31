@@ -156,12 +156,27 @@ actor ServerBackedMessageFacet {
             throw error
         }
 
+        do {
+            try await conversations.updateState(
+                request.conversationID,
+                .streaming
+            )
+        } catch {
+            logger.error(
+                "Failed to update conversation state to streaming",
+                metadata: [
+                    "conversationId": .string(request.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+
         return ServerBackedMessageSubmitResult(
             messageIDs: request.items.map(\.id)
         )
     }
 
-    func handleMessageCreated(_ event: ServerBackedLLMMessageCreatedEvent) async {
+    func handleMessageCreated(_ event: ConversationItemAddedEvent) async {
         let tempMessage = TempMessageSnapshot(
             id: event.messageID,
             conversationId: event.conversationID,
@@ -221,7 +236,7 @@ actor ServerBackedMessageFacet {
         }
     }
 
-    func handleConversationCreated(_ event: ServerBackedConversationCreatedEvent) async {
+    func handleConversationCreated(_ event: ConversationCreatedEvent) async {
         if let dto = event.conversation {
             let snapshots = snapshots(from: dto)
             await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
@@ -240,13 +255,13 @@ actor ServerBackedMessageFacet {
         }
     }
 
-    func handleConversationUpdated(_ event: ServerBackedConversationUpdatedEvent) async {
+    func handleConversationUpdated(_ event: ConversationUpdatedEvent) async {
         let snapshots = snapshots(from: event.conversation)
         await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
         await importConversation(event.conversation)
     }
 
-    func handleConversationDeleted(_ event: ServerBackedConversationDeletedEvent) async {
+    func handleConversationDeleted(_ event: ConversationDeletedEvent) async {
         do {
             try await tempHistory.deleteConversation(event.conversationID)
         } catch {

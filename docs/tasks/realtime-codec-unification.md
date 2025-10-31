@@ -9,8 +9,8 @@
 - Транспорт `ServerBackedWebSocketConnection` использует `RealtimeEventCodec` для сериализации/десериализации.
 - Команды/ивенты в `ServerBackedLlmCapability`, `ServerBackedConversationsFacet` и сопр. клиентах строятся напрямую из `RealtimeEvent`-типов.
 - Потоки сессий (`AsyncStream`) публикуют события в унифицированном виде `RealtimeSessionEvent`, а потребители (`LlmSession`, история, локальные executors) не зависят от транспорта.
-- `ServerBackedCodec` больше не участвует в runtime-пути транспорта; остаточные вызовы (заглушки/тесты) переводятся на `RealtimeEventEnvelope` и удаляются.
-- `ServerBackedEvent` и `ServerBackedKind` остаются лишь во временном адаптере истории; план — свернуть слой после того, как хранилище научится есть `RealtimeEvent` напрямую.
+- `ServerBackedCodec` больше не участвует в runtime-пути транспорта; остаточные вызовы (заглушки/тесты) переведены на `RealtimeEventEnvelope` и удалены.
+- Слой `ServerBackedEvent`/`ServerBackedKind` снят; история и фасеты работают напрямую с `RealtimeEventEnvelope` и доменными структурами.
 - Тестовые транспорты и заглушки используют те же энкоды/декоды, что и production-сервер.
 
 ### Зачем появился `RealtimeSessionEvent`
@@ -43,7 +43,7 @@
    - Удалить/адаптировать вспомогательные структуры, которые сериализовали payload вручную.
 
 7. **Очистка**  
-   - После перехода удалить оставшиеся адаптеры `ServerBackedEvent`/`ServerBackedKind`, obsolete-типажи и вспомогательные конвертеры.  
+   - Удалить оставшиеся адаптеры `ServerBackedEvent`/`ServerBackedKind`, obsolete-типажи и вспомогательные конвертеры.  *(Выполнено: история и фасеты теперь читают `RealtimeEventEnvelope` напрямую.)*
    - Обновить документацию по data-flow (Architecture / Server-backed).
 
 ## Risks & Mitigations

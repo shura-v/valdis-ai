@@ -204,7 +204,7 @@ struct ChatConversationFeature {
 
                         let selectionContext = await chatSelection.llmContext()
                         guard let provider = selectionContext.provider else {
-                            let payload = ServerBackedErrorEvent(
+                            let payload = RealtimeErrorPayload(
                                 message: "Missing provider descriptor"
                             )
                             await send(.sessionEvent(.error(payload)))
@@ -405,7 +405,7 @@ struct ChatConversationFeature {
                 )
             } else {
                 guard Task.isCancelled == false else { return }
-                let payload = ServerBackedErrorEvent(message: "Missing provider descriptor")
+                let payload = RealtimeErrorPayload(message: "Missing provider descriptor")
                 await send(.sessionEvent(.error(payload)))
             }
         }
@@ -466,7 +466,7 @@ struct ChatConversationFeature {
                         )
                     )
                 } else {
-                    let payload = ServerBackedErrorEvent(message: String(describing: error))
+                    let payload = RealtimeErrorPayload(message: String(describing: error))
                     await send(.sessionEvent(.error(payload)))
                 }
             }
@@ -710,7 +710,7 @@ struct ChatConversationFeature {
                         )
                     )
                 } catch {
-                    let payload = ServerBackedErrorEvent(message: error.localizedDescription)
+                    let payload = RealtimeErrorPayload(message: error.localizedDescription)
                     await send(.sessionEvent(.error(payload)))
                     await send(._localSubmissionFailed(conversationId))
                 }
@@ -737,7 +737,7 @@ struct ChatConversationFeature {
                     )
                 )
             } catch {
-                let payload = ServerBackedErrorEvent(message: String(describing: error))
+                let payload = RealtimeErrorPayload(message: String(describing: error))
                 await send(.sessionEvent(.error(payload)))
             }
         }
@@ -754,7 +754,7 @@ private func registerTerminalEffect(
     }
 }
 
-private func errorMessage(_ payload: ServerBackedErrorEvent) -> String {
+private func errorMessage(_ payload: RealtimeErrorPayload) -> String {
     let trimmed = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
     let head = trimmed.isEmpty ? "Unexpected error" : trimmed
     if head.hasSuffix(".") {

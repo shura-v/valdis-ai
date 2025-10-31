@@ -187,7 +187,10 @@ final class LocalMessageFacetTests: XCTestCase {
             source: .ui
         )
 
-        await XCTAssertThrowsErrorAsync(try await facet.submit(request)) { error in
+        do {
+            try await facet.submit(request)
+            XCTFail("Expected serverBackedProvider error")
+        } catch {
             guard case let LocalMessageFacetError.serverBackedProvider(kind) = error else {
                 XCTFail("Unexpected error: \(error)")
                 return
@@ -258,18 +261,4 @@ private actor TestEventEmitter: RealtimeEventEmitting {
         connectionId _: UUID?,
         details _: [String: String]
     ) async {}
-}
-
-private extension XCTestCase {
-    func XCTAssertThrowsErrorAsync(
-        _ expression: @autoclosure () async throws -> Void,
-        _ errorHandler: (Error) -> Void
-    ) async {
-        do {
-            try await expression()
-            XCTFail("Expected error")
-        } catch {
-            errorHandler(error)
-        }
-    }
 }

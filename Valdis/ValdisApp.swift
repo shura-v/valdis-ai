@@ -12,7 +12,6 @@ import SwiftData
 import SwiftUI
 import Logging
 
-@main
 struct ValdisApp: App {
     private let modelContainer: ModelContainer
     private let appName: String
@@ -437,3 +436,12 @@ struct ValdisApp: App {
         .environmentObject(featureFlags)
     }
 }
+
+#if !SWIFTPM
+@main
+struct ValdisAppMain {
+    static func main() {
+        ValdisApp.main()
+    }
+}
+#endif
