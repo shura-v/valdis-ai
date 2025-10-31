@@ -4,8 +4,8 @@ enum LlmSessionEvent: Equatable, Sendable {
     case connected
     case disconnected(ServerBackedSessionDisconnection)
     case error(ServerBackedErrorEvent)
-    case providerModelListResponse(ServerBackedProviderModelListResponseEvent)
-    case messageCreated(ServerBackedLLMMessageCreatedEvent)
+    case providerTagsResponse(ServerBackedProviderTagsResponseEvent)
+    case conversationItemAdded(ServerBackedLLMMessageCreatedEvent)
     case responseCreated(ServerBackedLLMResponseCreatedEvent)
     case responseCompleted(ServerBackedLLMResponseCompletedEvent)
     case responseFailed(ServerBackedLLMResponseFailedEvent)
@@ -30,13 +30,13 @@ extension LlmSessionEvent {
             case let .error(error):
                 self = .error(error)
 
-            case let .providerModelListResponse(response):
-                self = .providerModelListResponse(response)
+            case let .providerTagsResponse(response):
+                self = .providerTagsResponse(response)
 
             case let .llm(llm):
                 switch llm {
                 case let .messageCreated(payload):
-                    self = .messageCreated(payload)
+                    self = .conversationItemAdded(payload)
 
                 case let .responseCreated(payload):
                     self = .responseCreated(payload)

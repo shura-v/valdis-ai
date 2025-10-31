@@ -4,13 +4,13 @@ import Logging
 import Vapor
 
 protocol RealtimeEventEmitting: Sendable {
-    func sendConversationMessageIgnored(id: UUID, connectionId: UUID) async
-    func sendConversationMessageCreated(
+    func sendMessageIgnored(id: UUID, connectionId: UUID) async
+    func sendMessageCreated(
         _ dto: MessageDTO,
         conversationId: UUID,
         initiating: UUID?
     ) async throws
-    func sendConversationMessageUpdated(
+    func sendMessageUpdated(
         _ dto: MessageDTO,
         conversationId: UUID,
         initiating: UUID?
@@ -41,16 +41,16 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
         self.settingsStore = settingsStore
     }
 
-    func sendConversationMessageIgnored(id: UUID, connectionId: UUID) async {
+    func sendMessageIgnored(id: UUID, connectionId: UUID) async {
         guard await shouldEmit() else { return }
         guard let payload = try? RealtimeEventCodec.encodeString(
-            ConversationMessageIgnoredEvent(message_id: id)
+            ConversationItemIgnoredEvent(message_id: id)
         ) else { return }
         if let ws = await socketStore.socket(for: connectionId) {
             logger.debug(
                 "Sending realtime event",
                 metadata: [
-                    "event": .string(RealtimeEventType.conversationMessageIgnored.rawValue),
+                    "event": .string(RealtimeEventType.conversationItemIgnored.rawValue),
                     "connectionId": .string(connectionId.uuidString)
                 ]
             )
@@ -60,7 +60,7 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
                 logger.error(
                     "Failed to send realtime event",
                     metadata: [
-                        "event": .string(RealtimeEventType.conversationMessageIgnored.rawValue),
+                        "event": .string(RealtimeEventType.conversationItemIgnored.rawValue),
                         "connectionId": .string(connectionId.uuidString),
                         "error": .string(String(describing: error))
                     ]
@@ -70,30 +70,30 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
             logger.debug(
                 "No active socket for realtime event",
                 metadata: [
-                    "event": .string(RealtimeEventType.conversationMessageIgnored.rawValue),
+                    "event": .string(RealtimeEventType.conversationItemIgnored.rawValue),
                     "connectionId": .string(connectionId.uuidString)
                 ]
             )
         }
     }
 
-    func sendConversationMessageCreated(
+    func sendMessageCreated(
         _ dto: MessageDTO,
         conversationId: UUID,
         initiating: UUID?
     ) async throws {
         guard await shouldEmit() else { return }
-        let event = ConversationMessageCreatedEvent(conversation_id: conversationId, message: dto)
+        let event = ConversationItemAddedEvent(conversation_id: conversationId, message: dto)
         try await send(event: event, to: initiating)
     }
 
-    func sendConversationMessageUpdated(
+    func sendMessageUpdated(
         _ dto: MessageDTO,
         conversationId: UUID,
         initiating: UUID?
     ) async throws {
         guard await shouldEmit() else { return }
-        let event = ConversationMessageUpdatedEvent(conversation_id: conversationId, message: dto)
+        let event = ConversationItemUpdatedEvent(conversation_id: conversationId, message: dto)
         try await send(event: event, to: initiating)
     }
 

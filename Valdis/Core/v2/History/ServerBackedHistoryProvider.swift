@@ -231,7 +231,7 @@ extension ServerBackedHistoryProvider {
             )
             return [.failure(error)]
 
-        case .providerModelListResponse:
+        case .providerTagsResponse:
             return []
 
         case .llm(let llmEvent):

@@ -210,10 +210,10 @@ private extension InferenceRunner {
         inferenceId: UUID
     ) async {
         switch event {
-        case .connected, .providerModelListResponse, .unknown:
+        case .connected, .providerTagsResponse, .unknown:
             break
 
-        case let .messageCreated(payload):
+        case let .conversationItemAdded(payload):
             await handleMessageCreated(payload, request: request)
 
         case let .responseCreated(payload):
@@ -303,7 +303,7 @@ private extension InferenceRunner {
         }
 
         do {
-            try await eventEmitter.sendConversationMessageCreated(
+            try await eventEmitter.sendMessageCreated(
                 MessageDTO(snapshot: snapshot),
                 conversationId: message.conversationID,
                 initiating: request.initiatingConnectionId

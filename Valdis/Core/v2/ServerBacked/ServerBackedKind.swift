@@ -2,7 +2,8 @@ import Foundation
 
 enum ServerBackedKind: Equatable, Sendable {
     case error
-    case providerModelListResponse
+    case providerTagsRequest
+    case providerTagsResponse
     case llmMessageCreated
     case llmResponseCreated
     case llmResponseCompleted
@@ -14,8 +15,10 @@ enum ServerBackedKind: Equatable, Sendable {
         switch rawValue {
         case "error":
             self = .error
-        case "provider.model.list.response":
-            self = .providerModelListResponse
+        case "provider.tags.request":
+            self = .providerTagsRequest
+        case "provider.tags.response":
+            self = .providerTagsResponse
         case "llm.message.created":
             self = .llmMessageCreated
         case "llm.response.created":
@@ -35,8 +38,10 @@ enum ServerBackedKind: Equatable, Sendable {
         switch self {
         case .error:
             return "error"
-        case .providerModelListResponse:
-            return "provider.model.list.response"
+        case .providerTagsRequest:
+            return "provider.tags.request"
+        case .providerTagsResponse:
+            return "provider.tags.response"
         case .llmMessageCreated:
             return "llm.message.created"
         case .llmResponseCreated:

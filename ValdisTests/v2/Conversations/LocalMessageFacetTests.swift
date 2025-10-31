@@ -29,7 +29,7 @@ final class LocalMessageFacetTests: XCTestCase {
         let request = LocalMessageRequest(
             descriptor: descriptor,
             conversationID: conversationID,
-            messages: [.init(text: "Hello", id: messageID)],
+            items: [.init(text: "Hello", id: messageID)],
             model: "gemma",
             params: nil,
             source: .ui
@@ -87,7 +87,7 @@ final class LocalMessageFacetTests: XCTestCase {
         let request = LocalMessageRequest(
             descriptor: descriptor,
             conversationID: conversationID,
-            messages: [.init(text: "Hi again", id: messageID)],
+            items: [.init(text: "Hi again", id: messageID)],
             model: "gemma",
             params: nil,
             source: .ui
@@ -149,7 +149,7 @@ final class LocalMessageFacetTests: XCTestCase {
         let request = LocalMessageRequest(
             descriptor: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost"),
             conversationID: conversationID,
-            messages: [.init(text: "What is my name?", id: messageID)],
+            items: [.init(text: "What is my name?", id: messageID)],
             model: "gemma",
             params: nil,
             source: .ui
@@ -181,7 +181,7 @@ final class LocalMessageFacetTests: XCTestCase {
         let request = LocalMessageRequest(
             descriptor: descriptor,
             conversationID: UUID(),
-            messages: [.init(text: "Hello", id: UUID())],
+            items: [.init(text: "Hello", id: UUID())],
             model: "remote",
             params: nil,
             source: .ui
@@ -215,9 +215,9 @@ private actor TestEventEmitter: RealtimeEventEmitting {
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
 
-    func sendConversationMessageIgnored(id _: UUID, connectionId _: UUID) async {}
+    func sendMessageIgnored(id _: UUID, connectionId _: UUID) async {}
 
-    func sendConversationMessageCreated(
+    func sendMessageCreated(
         _ dto: MessageDTO,
         conversationId _: UUID,
         initiating _: UUID?
@@ -225,7 +225,7 @@ private actor TestEventEmitter: RealtimeEventEmitting {
         createdMessages.append(dto)
     }
 
-    func sendConversationMessageUpdated(
+    func sendMessageUpdated(
         _ dto: MessageDTO,
         conversationId _: UUID,
         initiating _: UUID?

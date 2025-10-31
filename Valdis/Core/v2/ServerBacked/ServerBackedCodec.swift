@@ -32,14 +32,21 @@ struct ServerBackedCodec: Sendable {
                 return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
             }
 
-        case .providerModelListResponse:
+        case .providerTagsRequest:
+            logger.warning(
+                "Received provider.tags.request from server; treating as unknown",
+                metadata: ["payload": "\(String(data: payload, encoding: .utf8) ?? "<non-utf8>")"]
+            )
+            return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+
+        case .providerTagsResponse:
             do {
-                return .providerModelListResponse(
-                    try decoder.decode(ServerBackedProviderModelListResponseEvent.self, from: payload)
+                return .providerTagsResponse(
+                    try decoder.decode(ServerBackedProviderTagsResponseEvent.self, from: payload)
                 )
             } catch {
                 logger.warning(
-                    "Failed to decode provider model list response",
+                    "Failed to decode provider tags response",
                     metadata: ["error": "\(error)"]
                 )
                 return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
@@ -121,8 +128,8 @@ struct ServerBackedCodec: Sendable {
         case let .error(payload):
             return .init(kind: .error, payload: try encoder.encode(payload))
 
-        case let .providerModelListResponse(payload):
-            return .init(kind: .providerModelListResponse, payload: try encoder.encode(payload))
+        case let .providerTagsResponse(payload):
+            return .init(kind: .providerTagsResponse, payload: try encoder.encode(payload))
 
         case let .llm(payload):
             return .init(kind: payload.kind, payload: try payload.encode(with: encoder))

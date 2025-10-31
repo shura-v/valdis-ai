@@ -2,7 +2,7 @@ import Foundation
 
 enum ServerBackedEvent: Equatable, Sendable {
     case error(ServerBackedErrorEvent)
-    case providerModelListResponse(ServerBackedProviderModelListResponseEvent)
+    case providerTagsResponse(ServerBackedProviderTagsResponseEvent)
     case llm(ServerBackedLLMEvent)
     case unknown(ServerBackedUnknownEvent)
 }
@@ -21,7 +21,7 @@ struct ServerBackedErrorEvent: Codable, Equatable, Sendable {
 
 // MARK: - Provider model list response
 
-struct ServerBackedProviderModelListResponseEvent: Codable, Equatable, Sendable {
+struct ServerBackedProviderTagsResponseEvent: Codable, Equatable, Sendable {
     struct Model: Codable, Equatable, Sendable {
         var id: String
 

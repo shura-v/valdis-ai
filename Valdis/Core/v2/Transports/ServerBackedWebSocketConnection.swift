@@ -38,7 +38,11 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         provisioningStream = provisioningPair.stream
         provisioningContinuation = provisioningPair.continuation
 
-        let request = try Self.makeRealtimeRequest(descriptor: descriptor, keychain: keychain)
+        let request = try Self.makeRealtimeRequest(
+            descriptor: descriptor,
+            keychain: keychain,
+            timeout: policy.requestTimeout
+        )
         let task = urlSession.webSocketTask(with: request)
         self.task = task
         task.resume()
@@ -64,12 +68,18 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     }
 
     func send(_ command: TransportCommand) async throws {
+        logCommand(command)
+
         switch command.payload {
         case .envelope(let event):
             let encoded = codec.encodeEvent(event)
             switch encoded {
             case .success(let data):
-                try await task?.send(.data(data))
+                if let string = String(data: data, encoding: .utf8) {
+                    try await task?.send(.string(string))
+                } else {
+                    try await task?.send(.data(data))
+                }
             case .failure(let error):
                 throw TransportError.codecFailure(error)
             }
@@ -124,6 +134,7 @@ private extension ServerBackedWebSocketConnection {
 
         switch codec.decodeEvent(from: payload) {
         case .success(let event):
+            logInbound(event)
             eventContinuation?.yield(.message(event))
         case .failure(let error):
             logger.error(
@@ -151,7 +162,8 @@ private extension ServerBackedWebSocketConnection {
 
     static func makeRealtimeRequest(
         descriptor: ProviderDescriptor,
-        keychain: KeychainClient
+        keychain: KeychainClient,
+        timeout: Duration
     ) throws -> URLRequest {
         guard let endpoint = ServerBackedEndpoint(rawValue: descriptor.baseURL) else {
             throw ProviderError.capabilityUnavailable("Invalid base URL for WebSocket transport")
@@ -162,11 +174,106 @@ private extension ServerBackedWebSocketConnection {
         }
 
         var request = URLRequest(url: url)
+        if timeout != .zero {
+            request.timeoutInterval = timeout.timeInterval
+        }
         let resolved = try descriptor.authCredentials.resolved(using: keychain)
         if let header = resolved.authorizationHeader {
             request.setValue(header.value, forHTTPHeaderField: header.name)
         }
 
         return request
+    }
+}
+
+private extension Duration {
+    var timeInterval: TimeInterval {
+        let components = self.components
+        let seconds = Double(components.seconds)
+        let attoseconds = Double(components.attoseconds)
+        return seconds + attoseconds / 1_000_000_000_000_000_000
+    }
+}
+
+private extension ServerBackedWebSocketConnection {
+    func logCommand(_ command: TransportCommand) {
+        var metadata: Logger.Metadata = [
+            "commandId": .string(command.id.uuidString)
+        ]
+
+        switch command.payload {
+        case let .envelope(event):
+            var merged = metadata
+            self.metadata(for: event).forEach { merged[$0.key] = $0.value }
+            metadata = merged
+            logger.info("Sending websocket command", metadata: metadata)
+        case let .rest(rest):
+            metadata["restPath"] = .string(rest.path)
+            metadata["restMethod"] = .string(rest.method.rawValue.uppercased())
+            metadata["restCommandId"] = .string(rest.identifier.uuidString)
+            logger.info("Sending REST command", metadata: metadata)
+        }
+    }
+
+    func logInbound(_ event: ServerBackedEvent) {
+        logger.info("Received websocket event", metadata: self.metadata(for: event))
+    }
+
+    func metadata(for event: ServerBackedEvent) -> Logger.Metadata {
+        switch event {
+        case let .error(error):
+            return [
+                "eventKind": .string("error"),
+                "message": .string(error.message)
+            ]
+        case let .providerTagsResponse(response):
+            return [
+                "eventKind": .string("provider.tags.response"),
+                "requestId": .string(response.requestID)
+            ]
+        case let .llm(llmEvent):
+            return metadata(for: llmEvent)
+        case let .unknown(unknown):
+            return [
+                "eventKind": .string(unknown.kind)
+            ]
+        }
+    }
+
+    func metadata(for event: ServerBackedLLMEvent) -> Logger.Metadata {
+        switch event {
+        case let .messageCreated(message):
+            return [
+                "eventKind": .string("llm.message.created"),
+                "conversationId": .string(message.conversationID.uuidString),
+                "messageId": .string(message.messageID.uuidString)
+            ]
+        case let .responseCreated(response):
+            return [
+                "eventKind": .string("llm.response.created"),
+                "conversationId": .string(response.conversationID.uuidString),
+                "responseId": .string(response.responseID.uuidString),
+                "model": .string(response.model)
+            ]
+        case let .responseCompleted(response):
+            return [
+                "eventKind": .string("llm.response.completed"),
+                "conversationId": .string(response.conversationID.uuidString),
+                "responseId": .string(response.responseID.uuidString)
+            ]
+        case let .responseFailed(response):
+            return [
+                "eventKind": .string("llm.response.failed"),
+                "conversationId": .string(response.conversationID.uuidString),
+                "responseId": .string(response.responseID.uuidString),
+                "error": .string(response.error.message)
+            ]
+        case let .responseCancelled(response):
+            return [
+                "eventKind": .string("llm.response.cancelled"),
+                "conversationId": .string(response.conversationID.uuidString),
+                "responseId": .string(response.responseID.uuidString)
+            ]
+        }
     }
 }

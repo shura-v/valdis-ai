@@ -157,11 +157,11 @@ private extension OllamaLlmCapability {
             ])
         )
 
-        let responseEvent = ServerBackedProviderModelListResponseEvent(
+        let responseEvent = ServerBackedProviderTagsResponseEvent(
             requestID: request.requestID.uuidString,
-            models: models.map { model in ServerBackedProviderModelListResponseEvent.Model(id: model) }
+            models: models.map { model in ServerBackedProviderTagsResponseEvent.Model(id: model) }
         )
-        emit(.providerModelListResponse(responseEvent))
+        emit(.providerTagsResponse(responseEvent))
     }
 
     func performCreateResponse(_ request: LlmInferenceRequest) async throws {
@@ -294,7 +294,7 @@ private extension OllamaLlmCapability {
                         updatedAt: now,
                         isDeleted: false
                     )
-                    await self.emit(.messageCreated(message))
+                    await self.emit(.conversationItemAdded(message))
                     self.logger.info(
                         "Message emitted",
                         metadata: requestContext.metadata([

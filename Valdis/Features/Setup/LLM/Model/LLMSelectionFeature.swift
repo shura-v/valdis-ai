@@ -22,6 +22,7 @@ struct LLMSelectionFeature {
         var isSelectionValid: Bool = false
         var lastPersistedModel: String?
         var pendingSelection: String?
+        var autoReloadSuspended: Bool = false
 
         var currentSelection: String { selectedModel ?? "" }
     }
@@ -59,6 +60,9 @@ struct LLMSelectionFeature {
             state.missingPreviouslySelectedModel = nil
             state.pendingSelection = nil
             state.models = previousInstance == payload.instanceId ? state.models : []
+            if previousInstance != payload.instanceId {
+                state.autoReloadSuspended = false
+            }
 
             let snapshotSelection = payload.snapshot?.resourceID.nonEmpty
             state.selectedModel = snapshotSelection
@@ -77,10 +81,12 @@ struct LLMSelectionFeature {
                 return cancelPrevious
             }
 
+            let wasSameInstance = previousInstance == payload.instanceId
             let shouldReload = previousInstance != payload.instanceId || state.models.isEmpty
+            let isSuspended = wasSameInstance && state.autoReloadSuspended
             var effect: Effect<Action> = .send(.validateSelection)
 
-            if shouldReload {
+            if shouldReload && isSuspended == false {
                 state.isLoading = true
                 effect = .merge(
                     runListModels(
@@ -98,6 +104,7 @@ struct LLMSelectionFeature {
             guard let instanceId = state.instanceId, let provider = state.provider else {
                 return .none
             }
+            state.autoReloadSuspended = false
             state.isLoading = true
             state.errorMessage = nil
             return runListModels(
@@ -155,6 +162,7 @@ struct LLMSelectionFeature {
             case let .failed(_, error):
                 state.errorMessage = error.message
                 state.isLoading = false
+                state.autoReloadSuspended = true
                 if state.pendingSelection != nil {
                     state.selectedModel = state.lastPersistedModel
                     state.pendingSelection = nil
@@ -166,6 +174,7 @@ struct LLMSelectionFeature {
                 state.models = modelsLoaded.models
                 state.isLoading = false
                 state.errorMessage = nil
+                state.autoReloadSuspended = false
 
                 if let pending = state.pendingSelection {
                     state.missingPreviouslySelectedModel =

@@ -40,11 +40,12 @@ struct ValdisApp: App {
     private let selectionBootstrapper: SelectionBootstrapper
     private let setupHealthRunner: SetupHealthRunner
     @MainActor init() {
-        let logLevel: Logger.Level = CommandLine.arguments.contains("--debug") ? .debug : .info
-        LoggingSystem.bootstrap { label in
-            var handler = StreamLogHandler.standardError(label: label)
-            handler.logLevel = logLevel
-            return handler
+        if CommandLine.arguments.contains("--trace-log") {
+            Self.initializeLogging(level: .trace)
+        } else if CommandLine.arguments.contains("--debug") {
+            Self.initializeLogging(level: .debug)
+        } else {
+            Self.initializeLogging(level: .info)
         }
 
         let appName = AppEnvironment.shared.appName
@@ -209,6 +210,20 @@ struct ValdisApp: App {
                 promptBuilder: promptBuilder
             )
 
+            let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+            let chatClient = ChatClient.live(
+                registry: sessionRegistry,
+                capabilityFactory: llmCapabilityFactory,
+                policy: sessionPolicy,
+                uuid: .live
+            )
+
+            let serverBackedMessageFacetActor = ServerBackedMessageFacet(
+                conversations: conversationsClient,
+                tempHistory: storageClient.tempHistory,
+                chatClient: chatClient
+            )
+
             let realtimeRoutes = RealtimeRoutes(
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
@@ -234,7 +249,7 @@ struct ValdisApp: App {
             } withDependencies: {
                 $0.chatRealtime = .live(agent: realtimeAgent)
                 $0.chatClock = .live()
-                $0.conversations = .live(storageClient: storageClient)
+                $0.conversations = conversationsClient
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(selection: selection)
@@ -246,17 +261,13 @@ struct ValdisApp: App {
                     capabilityFactory: llmCapabilityFactory,
                     policy: sessionPolicy
                 )
-                $0.chat = .live(
-                    registry: sessionRegistry,
-                    capabilityFactory: llmCapabilityFactory,
-                    policy: sessionPolicy,
-                    uuid: .live
-                )
+                $0.chat = chatClient
                 $0.storageClient = storageClient
                 $0.historyProviderFactory = HistoryProviderFactory { _, _ in
                     LocalHistoryProvider(storageClient: storageClient)
                 }
                 $0.localMessageFacet = .live(facet: localMessageFacetActor)
+                $0.serverBackedMessageFacet = .live(facet: serverBackedMessageFacetActor)
             }
             _chatRootStore = StateObject(wrappedValue: chatRootStore)
 
