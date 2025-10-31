@@ -70,6 +70,8 @@ struct ChatConversationFeature {
             descriptor: ProviderDescriptor,
             startup: SessionStartup?
         )
+        case _localSubmissionFinished(UUID, [UUID])
+        case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
     }
 
@@ -92,6 +94,7 @@ struct ChatConversationFeature {
     @Dependency(\.llmCapabilityFactory) var llmCapabilityFactory
     @Dependency(\.sessionPolicy) var sessionPolicy
     @Dependency(\.storageClient) var storageClient
+    @Dependency(\.localMessageFacet) var localMessageFacet
 
     private enum CancelID: Hashable {
         case sessionStream
@@ -333,6 +336,23 @@ struct ChatConversationFeature {
                     descriptor: descriptor,
                     startup: startup
                 )
+
+            case let ._localSubmissionFinished(conversationId, messageIds):
+                state.isFlushInFlight = false
+                for messageId in messageIds {
+                    state.bufferedMessages.removeValue(forKey: messageId)
+                }
+                guard state.activeConversationId == conversationId else { return .none }
+                if state.bufferedMessages
+                    .values
+                    .contains(where: { $0.conversationId == conversationId }) {
+                    return .send(.flushBufferedMessages)
+                }
+                return .none
+
+            case let ._localSubmissionFailed(conversationId):
+                state.isFlushInFlight = false
+                return .none
 
             case let ._conversationCreationFailed(conversationId, message):
                 state.bufferedMessages = state.bufferedMessages.filter {
@@ -631,16 +651,45 @@ struct ChatConversationFeature {
         return .run { [
             chatClient,
             chatSelection,
-            conversations
+            conversations,
+            localMessageFacet
         ] send in
             let selectionContext = await chatSelection.llmContext()
             guard let provider = selectionContext.provider else { return }
             let descriptor = ProviderDescriptor(snapshot: provider)
+            let selection = selectionContext.selection
+
+            if descriptor.conversationAuthority.isServerBacked == false {
+                let request = LocalMessageRequest(
+                    descriptor: descriptor,
+                    conversationID: conversationId,
+                    messages: messages,
+                    model: selection?.resourceID ?? "",
+                    params: selection?.params,
+                    source: .ui
+                )
+
+                do {
+                    try await localMessageFacet.submit(request)
+                    let messageIds = messages.map(\.id)
+                    await send(
+                        ._localSubmissionFinished(
+                            conversationId,
+                            messageIds
+                        )
+                    )
+                } catch {
+                    let payload = ServerBackedErrorEvent(message: error.localizedDescription)
+                    await send(.sessionEvent(.error(payload)))
+                    await send(._localSubmissionFailed(conversationId))
+                }
+                return
+            }
+
             let requiresConnection = chatClient.requiresConnection(descriptor)
             if requiresConnection && isConnected == false {
                 return
             }
-            let selection = selectionContext.selection
             await updateConversationState(
                 conversations: conversations,
                 conversationId: conversationId,
