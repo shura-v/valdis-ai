@@ -4,6 +4,9 @@ enum LlmSessionEvent: Equatable, Sendable {
     case connected
     case disconnected(ServerBackedSessionDisconnection)
     case error(ServerBackedErrorEvent)
+    case conversationCreated(ServerBackedConversationCreatedEvent)
+    case conversationUpdated(ServerBackedConversationUpdatedEvent)
+    case conversationDeleted(ServerBackedConversationDeletedEvent)
     case providerTagsResponse(ServerBackedProviderTagsResponseEvent)
     case conversationItemAdded(ServerBackedLLMMessageCreatedEvent)
     case responseCreated(ServerBackedLLMResponseCreatedEvent)
@@ -30,6 +33,15 @@ extension LlmSessionEvent {
             case let .error(error):
                 self = .error(error)
 
+            case let .conversationCreated(created):
+                self = .conversationCreated(created)
+
+            case let .conversationUpdated(updated):
+                self = .conversationUpdated(updated)
+
+            case let .conversationDeleted(deleted):
+                self = .conversationDeleted(deleted)
+
             case let .providerTagsResponse(response):
                 self = .providerTagsResponse(response)
 
@@ -50,6 +62,11 @@ extension LlmSessionEvent {
                 case let .responseCancelled(payload):
                     self = .responseCancelled(payload)
                 }
+
+            case let .command(envelope):
+                self = .unknown(
+                    ServerBackedUnknownEvent(kind: envelope.type.rawValue, payload: envelope.payload)
+                )
 
             case let .unknown(unknown):
                 self = .unknown(unknown)

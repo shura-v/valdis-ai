@@ -67,28 +67,32 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let data = Data(text.utf8)
             let event = try RealtimeEventCodec.decode(data)
-            logger.info(
-                "Received realtime event",
-                metadata: [
-                    "event": .string(type(of: event).eventType.rawValue),
-                    "connectionId": .string(connectionId.uuidString)
-                ]
-            )
             try await handleInbound(event: event, ws: ws, connectionId: connectionId)
         } catch {
+            let previewLimit = 2048
+            let envelopePreview = String(text.prefix(previewLimit))
             logger.error(
                 "Failed to decode inbound event",
                 metadata: [
                     "connectionId": .string(connectionId.uuidString),
-                    "error": .string(String(describing: error))
+                    "error": .string(String(describing: error)),
+                    "envelope": .string(envelopePreview)
                 ]
             )
 
-            await eventEmitter.sendError(
-                msg: "Failed to decode event",
-                ws: ws,
-                connectionId: connectionId,
-                details: ["error": String(describing: error)]
+            let errorEvent = ErrorEvent(
+                error: RealtimeErrorPayload(
+                    message: "Failed to decode event",
+                    details: [
+                        "error": String(describing: error),
+                        "envelope": envelopePreview
+                    ]
+                )
+            )
+            try? await ws.emit(
+                errorEvent,
+                logger: logger,
+                metadata: ["connectionId": .string(connectionId.uuidString)]
             )
         }
     }
@@ -192,7 +196,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                 "Broadcasting conversation.created",
                 metadata: ["conversationId": .string(conversationId.uuidString)]
             )
-            try await ws.send(RealtimeEventCodec.encodeString(created))
+            try await ws.emit(
+                created,
+                logger: logger,
+                metadata: ["connectionId": .string(connectionId.uuidString)]
+            )
             await eventEmitter.broadcastToAllConnections(created, excluding: connectionId)
         } catch {
             await eventEmitter.sendError(
@@ -278,14 +286,14 @@ final class RealtimeRoutes: @unchecked Sendable {
                 conversation_id: event.conversation_id,
                 messages: dto
             )
-            logger.debug(
-                "Sending conversation history response",
+            try await ws.emit(
+                result,
+                logger: logger,
                 metadata: [
                     "requestId": .string(event.request_id.uuidString),
                     "conversationId": .string(event.conversation_id.uuidString)
                 ]
             )
-            try await ws.send(RealtimeEventCodec.encodeString(result))
         } catch {
             await eventEmitter.sendError(
                 msg: "Failed to load history",
@@ -309,11 +317,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                 request_id: event.request_id,
                 conversations: dto
             )
-            logger.debug(
-                "Sending conversation list response",
+            try await ws.emit(
+                result,
+                logger: logger,
                 metadata: ["requestId": .string(event.request_id.uuidString)]
             )
-            try await ws.send(RealtimeEventCodec.encodeString(result))
         } catch {
             await eventEmitter.sendError(
                 msg: "Failed to list conversations",
@@ -347,14 +355,14 @@ final class RealtimeRoutes: @unchecked Sendable {
             }
             let dto = ConversationDTO(snapshot: snapshot)
             let updated = ConversationUpdatedEvent(conversation_id: snapshot.id, conversation: dto)
-            logger.debug(
-                "Sending conversation updated",
+            try await ws.emit(
+                updated,
+                logger: logger,
                 metadata: [
                     "connectionId": .string(connectionId.uuidString),
                     "conversationId": .string(snapshot.id.uuidString)
                 ]
             )
-            try await ws.send(RealtimeEventCodec.encodeString(updated))
             await eventEmitter.broadcastToAllConnections(updated, excluding: connectionId)
         } catch {
             await eventEmitter.sendError(
@@ -397,14 +405,14 @@ final class RealtimeRoutes: @unchecked Sendable {
                 }
             }
             let deleted = ConversationDeletedEvent(conversation_id: snapshot.id)
-            logger.debug(
-                "Sending conversation deleted",
+            try await ws.emit(
+                deleted,
+                logger: logger,
                 metadata: [
                     "connectionId": .string(connectionId.uuidString),
                     "conversationId": .string(snapshot.id.uuidString)
                 ]
             )
-            try await ws.send(RealtimeEventCodec.encodeString(deleted))
             await eventEmitter.broadcastToAllConnections(deleted, excluding: connectionId)
         } catch {
             await eventEmitter.sendError(
@@ -476,11 +484,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                     capability: req.capability,
                     ok: true
                 )
-                logger.debug(
-                    "Sending provider probe response",
-                    metadata: ["requestId": .string(req.request_id)]
-                )
-                try await ws.send(RealtimeEventCodec.encodeString(out))
+                try await ws.emit(out, logger: logger)
             } catch {
                 await eventEmitter.sendError(
                     msg: "Probe failed",
@@ -499,11 +503,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 capability: req.capability,
                 ok: true
             )
-            logger.debug(
-                "Sending provider probe response",
-                metadata: ["requestId": .string(req.request_id)]
-            )
-            try await ws.send(RealtimeEventCodec.encodeString(out))
+            try await ws.emit(out, logger: logger)
         }
     }
 
@@ -528,20 +528,20 @@ final class RealtimeRoutes: @unchecked Sendable {
                 data: models.map { TagInfo(id: $0) }
             )
             logger.info(
-                "Resolved provider model list",
+                "Resolved provider tags",
                 metadata: [
                     "requestId": .string(req.request_id),
                     "modelCount": .stringConvertible(models.count)
                 ]
             )
-            logger.info(
-                "Sending provider model list response",
+            try await ws.emit(
+                out,
+                logger: logger,
                 metadata: [
                     "requestId": .string(req.request_id),
                     "modelCount": .stringConvertible(models.count)
                 ]
             )
-            try await ws.send(RealtimeEventCodec.encodeString(out))
         } catch {
             await eventEmitter.sendError(
                 msg: "Failed to load models",

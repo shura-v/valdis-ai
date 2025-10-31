@@ -32,6 +32,45 @@ struct ServerBackedCodec: Sendable {
                 return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
             }
 
+        case .conversationCreated:
+            do {
+                return .conversationCreated(
+                    try decoder.decode(ServerBackedConversationCreatedEvent.self, from: payload)
+                )
+            } catch {
+                logger.warning(
+                    "Failed to decode conversation.created",
+                    metadata: ["error": "\(error)"]
+                )
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case .conversationUpdated:
+            do {
+                return .conversationUpdated(
+                    try decoder.decode(ServerBackedConversationUpdatedEvent.self, from: payload)
+                )
+            } catch {
+                logger.warning(
+                    "Failed to decode conversation.updated",
+                    metadata: ["error": "\(error)"]
+                )
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
+        case .conversationDeleted:
+            do {
+                return .conversationDeleted(
+                    try decoder.decode(ServerBackedConversationDeletedEvent.self, from: payload)
+                )
+            } catch {
+                logger.warning(
+                    "Failed to decode conversation.deleted",
+                    metadata: ["error": "\(error)"]
+                )
+                return .unknown(.init(kind: envelope.kind.rawValue, payload: payload))
+            }
+
         case .providerTagsRequest:
             logger.warning(
                 "Received provider.tags.request from server; treating as unknown",
@@ -128,11 +167,19 @@ struct ServerBackedCodec: Sendable {
         case let .error(payload):
             return .init(kind: .error, payload: try encoder.encode(payload))
 
+        case .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted:
+            throw ServerBackedCodecError.eventEncodingFailed("Encoding conversation events is unsupported")
+
         case let .providerTagsResponse(payload):
             return .init(kind: .providerTagsResponse, payload: try encoder.encode(payload))
 
         case let .llm(payload):
             return .init(kind: payload.kind, payload: try payload.encode(with: encoder))
+
+        case let .command(envelope):
+            return .init(kind: .custom(envelope.type.rawValue), payload: envelope.payload)
 
         case let .unknown(payload):
             return .init(kind: .custom(payload.kind), payload: payload.payload)

@@ -61,6 +61,9 @@ struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
     var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
     var handleMessageCreated: @Sendable (_ event: ServerBackedLLMMessageCreatedEvent) async -> Void
+    var handleConversationCreated: @Sendable (_ event: ServerBackedConversationCreatedEvent) async -> Void
+    var handleConversationUpdated: @Sendable (_ event: ServerBackedConversationUpdatedEvent) async -> Void
+    var handleConversationDeleted: @Sendable (_ event: ServerBackedConversationDeletedEvent) async -> Void
 }
 
 extension ServerBackedMessageFacetClient {
@@ -74,6 +77,15 @@ extension ServerBackedMessageFacetClient {
         },
         handleMessageCreated: { _ in
             XCTFail("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
+        },
+        handleConversationCreated: { _ in
+            XCTFail("ServerBackedMessageFacetClient.handleConversationCreated is unimplemented")
+        },
+        handleConversationUpdated: { _ in
+            XCTFail("ServerBackedMessageFacetClient.handleConversationUpdated is unimplemented")
+        },
+        handleConversationDeleted: { _ in
+            XCTFail("ServerBackedMessageFacetClient.handleConversationDeleted is unimplemented")
         }
     )
 
@@ -82,7 +94,10 @@ extension ServerBackedMessageFacetClient {
         submit: { request in
             ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
         },
-        handleMessageCreated: { _ in }
+        handleMessageCreated: { _ in },
+        handleConversationCreated: { _ in },
+        handleConversationUpdated: { _ in },
+        handleConversationDeleted: { _ in }
     )
 
     static func live(facet: ServerBackedMessageFacet) -> Self {
@@ -95,6 +110,15 @@ extension ServerBackedMessageFacetClient {
             },
             handleMessageCreated: { event in
                 await facet.handleMessageCreated(event)
+            },
+            handleConversationCreated: { event in
+                await facet.handleConversationCreated(event)
+            },
+            handleConversationUpdated: { event in
+                await facet.handleConversationUpdated(event)
+            },
+            handleConversationDeleted: { event in
+                await facet.handleConversationDeleted(event)
             }
         )
     }

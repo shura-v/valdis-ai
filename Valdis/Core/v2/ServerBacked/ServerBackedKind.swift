@@ -2,6 +2,9 @@ import Foundation
 
 enum ServerBackedKind: Equatable, Sendable {
     case error
+    case conversationCreated
+    case conversationUpdated
+    case conversationDeleted
     case providerTagsRequest
     case providerTagsResponse
     case llmMessageCreated
@@ -15,6 +18,12 @@ enum ServerBackedKind: Equatable, Sendable {
         switch rawValue {
         case "error":
             self = .error
+        case "conversation.created":
+            self = .conversationCreated
+        case "conversation.updated":
+            self = .conversationUpdated
+        case "conversation.deleted":
+            self = .conversationDeleted
         case "provider.tags.request":
             self = .providerTagsRequest
         case "provider.tags.response":
@@ -38,6 +47,12 @@ enum ServerBackedKind: Equatable, Sendable {
         switch self {
         case .error:
             return "error"
+        case .conversationCreated:
+            return "conversation.created"
+        case .conversationUpdated:
+            return "conversation.updated"
+        case .conversationDeleted:
+            return "conversation.deleted"
         case .providerTagsRequest:
             return "provider.tags.request"
         case .providerTagsResponse:

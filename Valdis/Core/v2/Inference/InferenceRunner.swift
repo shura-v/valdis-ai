@@ -136,9 +136,15 @@ actor InferenceRunner: InferenceRunning {
             task: eventTask
         )
 
+        let inferenceItem = ConversationItemsCreateEvent.Item(
+            text: trimmedPrompt,
+            id: responseId
+        )
+
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
             responseID: responseId,
+            items: [inferenceItem],
             prompt: trimmedPrompt,
             modelID: request.model,
             params: request.params
@@ -210,7 +216,12 @@ private extension InferenceRunner {
         inferenceId: UUID
     ) async {
         switch event {
-        case .connected, .providerTagsResponse, .unknown:
+        case .connected,
+             .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted,
+             .providerTagsResponse,
+             .unknown:
             break
 
         case let .conversationItemAdded(payload):

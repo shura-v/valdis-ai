@@ -2,8 +2,12 @@ import Foundation
 
 enum ServerBackedEvent: Equatable, Sendable {
     case error(ServerBackedErrorEvent)
+    case conversationCreated(ServerBackedConversationCreatedEvent)
+    case conversationUpdated(ServerBackedConversationUpdatedEvent)
+    case conversationDeleted(ServerBackedConversationDeletedEvent)
     case providerTagsResponse(ServerBackedProviderTagsResponseEvent)
     case llm(ServerBackedLLMEvent)
+    case command(RealtimeEventEnvelope)
     case unknown(ServerBackedUnknownEvent)
 }
 
@@ -16,6 +20,34 @@ struct ServerBackedErrorEvent: Codable, Equatable, Sendable {
     init(message: String, details: [String: String] = [:]) {
         self.message = message
         self.details = details
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case message
+        case details
+        case error
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        if container.contains(.error) {
+            let nested = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .error)
+            message = try nested.decode(String.self, forKey: .message)
+            details = try nested.decodeIfPresent([String: String].self, forKey: .details) ?? [:]
+        } else {
+            message = try container.decode(String.self, forKey: .message)
+            details = try container.decodeIfPresent([String: String].self, forKey: .details) ?? [:]
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        var nested = container.nestedContainer(keyedBy: CodingKeys.self, forKey: .error)
+        try nested.encode(message, forKey: .message)
+        if details.isEmpty == false {
+            try nested.encode(details, forKey: .details)
+        }
     }
 }
 
@@ -41,6 +73,50 @@ struct ServerBackedProviderTagsResponseEvent: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case requestID = "request_id"
         case models = "data"
+    }
+}
+
+// MARK: - Conversation events
+
+struct ServerBackedConversationCreatedEvent: Codable, Equatable, Sendable {
+    var conversationID: UUID
+    var conversation: ConversationDTO?
+
+    init(conversationID: UUID, conversation: ConversationDTO?) {
+        self.conversationID = conversationID
+        self.conversation = conversation
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case conversationID = "conversation_id"
+        case conversation
+    }
+}
+
+struct ServerBackedConversationUpdatedEvent: Codable, Equatable, Sendable {
+    var conversationID: UUID
+    var conversation: ConversationDTO
+
+    init(conversationID: UUID, conversation: ConversationDTO) {
+        self.conversationID = conversationID
+        self.conversation = conversation
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case conversationID = "conversation_id"
+        case conversation
+    }
+}
+
+struct ServerBackedConversationDeletedEvent: Codable, Equatable, Sendable {
+    var conversationID: UUID
+
+    init(conversationID: UUID) {
+        self.conversationID = conversationID
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case conversationID = "conversation_id"
     }
 }
 

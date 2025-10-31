@@ -71,6 +71,7 @@ struct ChatConversationFeature {
             startup: SessionStartup?
         )
         case _localSubmissionFinished(UUID, [UUID])
+        case _serverSubmissionFinished(UUID, [UUID])
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
     }
@@ -211,31 +212,34 @@ struct ChatConversationFeature {
                         }
 
                         let descriptor = ProviderDescriptor(snapshot: provider)
-                        let stageRequest = ServerBackedMessageStageRequest(
-                            descriptor: descriptor,
-                            conversationID: resolvedConversationID,
-                            messageID: messageId,
-                            text: normalized,
-                            createdAt: timestamp,
-                            isNewConversation: createdConversationID != nil
-                        )
+                        let authority = descriptor.conversationAuthority
 
-                        do {
-                            try await serverBackedMessageFacet.stage(stageRequest)
-                        } catch {
-                            if let createdConversationID {
-                                await send(
-                                    ._conversationCreationFailed(
-                                        createdConversationID,
-                                        String(describing: error)
+                        if authority.isServerBacked {
+                            let stageRequest = ServerBackedMessageStageRequest(
+                                descriptor: descriptor,
+                                conversationID: resolvedConversationID,
+                                messageID: messageId,
+                                text: normalized,
+                                createdAt: timestamp,
+                                isNewConversation: createdConversationID != nil
+                            )
+
+                            do {
+                                try await serverBackedMessageFacet.stage(stageRequest)
+                            } catch {
+                                if let createdConversationID {
+                                    await send(
+                                        ._conversationCreationFailed(
+                                            createdConversationID,
+                                            String(describing: error)
+                                        )
                                     )
-                                )
+                                }
+                                return
                             }
-                            return
                         }
 
                         if let createdConversationID {
-                            let authority = provider.conversationAuthority
                             let needsQueue = authority.requiresQueueing
                             let startup = SessionStartup(
                                 queueOperations: needsQueue ? [.create(id: createdConversationID, title: nil)] : [],
@@ -335,6 +339,19 @@ struct ChatConversationFeature {
                 )
 
             case let ._localSubmissionFinished(conversationId, messageIds):
+                state.isFlushInFlight = false
+                for messageId in messageIds {
+                    state.bufferedMessages.removeValue(forKey: messageId)
+                }
+                guard state.activeConversationId == conversationId else { return .none }
+                if state.bufferedMessages
+                    .values
+                    .contains(where: { $0.conversationId == conversationId }) {
+                    return .send(.flushBufferedMessages)
+                }
+                return .none
+
+            case let ._serverSubmissionFinished(conversationId, messageIds):
                 state.isFlushInFlight = false
                 for messageId in messageIds {
                     state.bufferedMessages.removeValue(forKey: messageId)
@@ -523,6 +540,32 @@ struct ChatConversationFeature {
                 )
             }
 
+        case let .conversationCreated(event):
+            if state.activeConversationId == event.conversationID {
+                state.mode = .idle
+                state.isFlushInFlight = false
+            }
+            return .run { [serverBackedMessageFacet] _ in
+                await serverBackedMessageFacet.handleConversationCreated(event)
+            }
+
+        case let .conversationUpdated(event):
+            return .run { [serverBackedMessageFacet] _ in
+                await serverBackedMessageFacet.handleConversationUpdated(event)
+            }
+
+        case let .conversationDeleted(event):
+            if state.activeConversationId == event.conversationID {
+                state.mode = .idle
+                state.isFlushInFlight = false
+            }
+            state.bufferedMessages = state.bufferedMessages.filter { _, buffered in
+                buffered.conversationId != event.conversationID
+            }
+            return .run { [serverBackedMessageFacet] _ in
+                await serverBackedMessageFacet.handleConversationDeleted(event)
+            }
+
         case let .conversationItemAdded(item):
             state.bufferedMessages = state.bufferedMessages.filter { _, buffered in
                 buffered.conversationId != item.conversationID
@@ -686,7 +729,13 @@ struct ChatConversationFeature {
                 params: selection?.params
             )
             do {
-                _ = try await serverBackedMessageFacet.submit(submitRequest)
+                let result = try await serverBackedMessageFacet.submit(submitRequest)
+                await send(
+                    ._serverSubmissionFinished(
+                        conversationId,
+                        result.messageIDs
+                    )
+                )
             } catch {
                 let payload = ServerBackedErrorEvent(message: String(describing: error))
                 await send(.sessionEvent(.error(payload)))

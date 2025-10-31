@@ -5,17 +5,20 @@ actor ServerBackedMessageFacet {
     private let conversations: ConversationsClient
     private let tempHistory: StorageTempHistoryClient
     private let chatClient: ChatClient
+    private let dateProvider: DateProvider
     private let logger: Logger
 
     init(
         conversations: ConversationsClient,
         tempHistory: StorageTempHistoryClient,
         chatClient: ChatClient,
+        dateProvider: DateProvider = .live,
         logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet")
     ) {
         self.conversations = conversations
         self.tempHistory = tempHistory
         self.chatClient = chatClient
+        self.dateProvider = dateProvider
         self.logger = logger
     }
 
@@ -153,21 +156,6 @@ actor ServerBackedMessageFacet {
             throw error
         }
 
-        do {
-            if let snapshot = try await conversations.snapshot(request.conversationID),
-               snapshot.state == .sending {
-                try await conversations.updateState(request.conversationID, .streaming)
-            }
-        } catch {
-            logger.error(
-                "Failed to update conversation state after submit",
-                metadata: [
-                    "conversationId": .string(request.conversationID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-        }
-
         return ServerBackedMessageSubmitResult(
             messageIDs: request.items.map(\.id)
         )
@@ -227,6 +215,109 @@ actor ServerBackedMessageFacet {
                 "Failed to mark activity for message",
                 metadata: [
                     "conversationId": .string(event.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
+    func handleConversationCreated(_ event: ServerBackedConversationCreatedEvent) async {
+        if let dto = event.conversation {
+            let snapshots = snapshots(from: dto)
+            await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
+            await importConversation(dto)
+        } else {
+            let now = dateProvider.now()
+            let temp = TempConversationSnapshot(
+                id: event.conversationID,
+                title: nil,
+                createdAt: now,
+                lastActivityAt: now,
+                state: .idle
+            )
+            let durable = temp.toConversationSnapshot(isDeleted: false)
+            await promoteConversation(temp: temp, durable: durable)
+        }
+    }
+
+    func handleConversationUpdated(_ event: ServerBackedConversationUpdatedEvent) async {
+        let snapshots = snapshots(from: event.conversation)
+        await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
+        await importConversation(event.conversation)
+    }
+
+    func handleConversationDeleted(_ event: ServerBackedConversationDeletedEvent) async {
+        do {
+            try await tempHistory.deleteConversation(event.conversationID)
+        } catch {
+            logger.warning(
+                "Failed to delete temp conversation",
+                metadata: [
+                    "conversationId": .string(event.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+
+        do {
+            _ = try await conversations.delete(event.conversationID)
+        } catch {
+            logger.warning(
+                "Failed to delete durable conversation",
+                metadata: [
+                    "conversationId": .string(event.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
+    private func snapshots(from dto: ConversationDTO) -> (temp: TempConversationSnapshot, durable: ConversationSnapshot) {
+        let durable = ConversationSnapshot(
+            id: dto.id,
+            title: dto.title,
+            createdAt: dto.created_at,
+            lastActivityAt: dto.last_activity_at,
+            state: dto.state,
+            isDeleted: dto.is_deleted
+        )
+
+        let temp = TempConversationSnapshot(
+            id: durable.id,
+            title: durable.title,
+            createdAt: durable.createdAt,
+            lastActivityAt: durable.lastActivityAt,
+            state: durable.state
+        )
+
+        return (temp, durable)
+    }
+
+    private func promoteConversation(
+        temp: TempConversationSnapshot,
+        durable: ConversationSnapshot
+    ) async {
+        do {
+            try await tempHistory.promoteConversation(temp, durable)
+        } catch {
+            logger.error(
+                "Failed to promote conversation",
+                metadata: [
+                    "conversationId": .string(durable.id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
+    private func importConversation(_ dto: ConversationDTO) async {
+        do {
+            try await conversations.importConversation(dto)
+        } catch {
+            logger.error(
+                "Failed to import conversation",
+                metadata: [
+                    "conversationId": .string(dto.id.uuidString),
                     "error": .string(String(describing: error))
                 ]
             )

@@ -12,7 +12,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient
+            chatClient: chatClient,
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
         let conversationID = UUID()
@@ -53,7 +54,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient
+            chatClient: chatClient,
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
         let conversationID = UUID()
@@ -100,7 +102,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
-            chatClient: chatClient
+            chatClient: chatClient,
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
         let conversationID = UUID()

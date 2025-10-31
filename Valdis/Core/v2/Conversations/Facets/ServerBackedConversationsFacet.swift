@@ -2,18 +2,6 @@ import Foundation
 import Logging
 
 struct ServerBackedConversationsFacet: LlmConversationsFacet {
-    private struct ConversationPayload: Encodable, Sendable {
-        var commandID: UUID
-        var conversationID: UUID
-        var title: String?
-
-        enum CodingKeys: String, CodingKey {
-            case commandID = "command_id"
-            case conversationID = "conversation_id"
-            case title
-        }
-    }
-
     private let descriptor: ProviderDescriptor
     private let transport: any TransportConnection
     private let uuidProvider: @Sendable () -> UUID
@@ -32,25 +20,37 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
     }
 
     func createConversation(id: UUID, title: String?) async throws {
+        let commandID = uuidProvider()
+        let event = ConversationCreateEvent(conversation_id: id)
         try await send(
-            kind: "conversation.create",
-            payload: ConversationPayload(commandID: uuidProvider(), conversationID: id, title: title),
+            commandID: commandID,
+            conversationID: id,
+            event: event,
             logMessage: "Creating server conversation"
         )
     }
 
     func editConversation(id: UUID, title: String?) async throws {
+        let commandID = uuidProvider()
+        let event = ConversationRenameRequestEvent(
+            conversation_id: id,
+            title: title
+        )
         try await send(
-            kind: "conversation.rename.request",
-            payload: ConversationPayload(commandID: uuidProvider(), conversationID: id, title: title),
+            commandID: commandID,
+            conversationID: id,
+            event: event,
             logMessage: "Updating server conversation"
         )
     }
 
     func deleteConversation(id: UUID) async throws {
+        let commandID = uuidProvider()
+        let event = ConversationDeleteRequestEvent(conversation_id: id)
         try await send(
-            kind: "conversation.delete.request",
-            payload: ConversationPayload(commandID: uuidProvider(), conversationID: id, title: nil),
+            commandID: commandID,
+            conversationID: id,
+            event: event,
             logMessage: "Deleting server conversation"
         )
     }
@@ -64,33 +64,48 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
 }
 
 private extension ServerBackedConversationsFacet {
-    private func send(
-        kind: String,
-        payload: ConversationPayload,
+    private func send<Event: RealtimeEvent>(
+        commandID: UUID,
+        conversationID: UUID,
+        event: Event,
         logMessage: String
     ) async throws {
         logger.debug(
             Logger.Message(stringLiteral: logMessage),
             metadata: [
-                "conversationId": .string(payload.conversationID.uuidString),
+                "conversationId": .string(conversationID.uuidString),
                 "providerKind": .string(descriptor.kind.rawValue)
             ]
         )
 
-        let encoder = ServerBackedJSON.makeEncoder()
-        let payloadData = try encoder.encode(payload)
-        let event = ServerBackedEvent.unknown(
-            ServerBackedUnknownEvent(kind: kind, payload: payloadData)
-        )
-        let command = TransportCommand(id: payload.commandID, payload: .envelope(event))
+        let commandKind = Swift.type(of: event).eventType.rawValue
+
+        let envelope: RealtimeEventEnvelope
+        do {
+            envelope = try RealtimeEventEnvelope(event)
+        } catch {
+            logger.error(
+                "Failed to encode conversation command",
+                metadata: [
+                    "conversationId": .string(conversationID.uuidString),
+                    "providerKind": .string(descriptor.kind.rawValue),
+                    "commandKind": .string(commandKind),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            throw error
+        }
+
+        let command = TransportCommand(id: commandID, payload: .envelope(.command(envelope)))
         do {
             try await transport.send(command)
         } catch {
             logger.error(
                 "Failed to dispatch conversation command",
                 metadata: [
-                    "conversationId": .string(payload.conversationID.uuidString),
-                    "commandKind": .string(kind),
+                    "conversationId": .string(conversationID.uuidString),
+                    "providerKind": .string(descriptor.kind.rawValue),
+                    "commandKind": .string(commandKind),
                     "error": .string(String(describing: error))
                 ]
             )
