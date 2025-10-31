@@ -29,6 +29,10 @@ enum RealtimeEventType: String, Codable {
     case conversationItemAdded = "conversation.item.added"
     case conversationItemIgnored = "conversation.item.ignored"
     case conversationItemUpdated = "conversation.item.updated"
+    case conversationResponseCreated = "conversation.response.created"
+    case conversationResponseCompleted = "conversation.response.completed"
+    case conversationResponseFailed = "conversation.response.failed"
+    case conversationResponseCancelled = "conversation.response.cancelled"
     case providerProbeResponse = "provider.probe.response"
     case providerTagsResponse = "provider.tags.response"
 }
@@ -37,9 +41,36 @@ struct RealtimeErrorPayload: Codable, Equatable, Sendable {
     let message: String
     let details: [String: String]
 
+    private enum CodingKeys: String, CodingKey {
+        case message
+        case details
+        case error
+    }
+
     init(message: String, details: [String: String] = [:]) {
         self.message = message
         self.details = details
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.contains(.error) {
+            let nested = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .error)
+            self.message = try nested.decode(String.self, forKey: .message)
+            self.details = try nested.decodeIfPresent([String: String].self, forKey: .details) ?? [:]
+        } else {
+            self.message = try container.decode(String.self, forKey: .message)
+            self.details = try container.decodeIfPresent([String: String].self, forKey: .details) ?? [:]
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        var nested = container.nestedContainer(keyedBy: CodingKeys.self, forKey: .error)
+        try nested.encode(message, forKey: .message)
+        if details.isEmpty == false {
+            try nested.encode(details, forKey: .details)
+        }
     }
 
     func humanMessage() -> String {
@@ -219,6 +250,40 @@ struct ConversationItemUpdatedEvent: RealtimeEvent {
 
     let conversation_id: UUID
     let message: MessageDTO
+}
+
+struct ConversationResponseCreatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationResponseCreated
+
+    let conversation_id: UUID
+    let response_id: UUID
+    let created_at: Date
+    let model: String
+}
+
+struct ConversationResponseCompletedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationResponseCompleted
+
+    let conversation_id: UUID
+    let response_id: UUID
+    let updated_at: Date
+}
+
+struct ConversationResponseFailedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationResponseFailed
+
+    let conversation_id: UUID
+    let response_id: UUID
+    let error: RealtimeErrorPayload
+    let updated_at: Date
+}
+
+struct ConversationResponseCancelledEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationResponseCancelled
+
+    let conversation_id: UUID
+    let response_id: UUID
+    let updated_at: Date
 }
 
 struct ProviderProbeRequestEvent: RealtimeEvent {

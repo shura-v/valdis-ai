@@ -47,6 +47,10 @@ enum RealtimeEventCodec {
         case .conversationItemAdded: return try ConversationItemAddedEvent.fromJSON(payloadData)
         case .conversationItemIgnored: return try ConversationItemIgnoredEvent.fromJSON(payloadData)
         case .conversationItemUpdated: return try ConversationItemUpdatedEvent.fromJSON(payloadData)
+        case .conversationResponseCreated: return try ConversationResponseCreatedEvent.fromJSON(payloadData)
+        case .conversationResponseCompleted: return try ConversationResponseCompletedEvent.fromJSON(payloadData)
+        case .conversationResponseFailed: return try ConversationResponseFailedEvent.fromJSON(payloadData)
+        case .conversationResponseCancelled: return try ConversationResponseCancelledEvent.fromJSON(payloadData)
         case .providerProbeResponse: return try ProviderProbeResponseEvent.fromJSON(payloadData)
         case .providerTagsResponse: return try ProviderTagsResponseEvent.fromJSON(payloadData)
         }

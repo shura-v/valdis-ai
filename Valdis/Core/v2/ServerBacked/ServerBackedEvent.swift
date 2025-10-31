@@ -11,115 +11,6 @@ enum ServerBackedEvent: Equatable, Sendable {
     case unknown(ServerBackedUnknownEvent)
 }
 
-// MARK: - Error payload
-
-struct ServerBackedErrorEvent: Codable, Equatable, Sendable {
-    var message: String
-    var details: [String: String]
-
-    init(message: String, details: [String: String] = [:]) {
-        self.message = message
-        self.details = details
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case message
-        case details
-        case error
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-
-        if container.contains(.error) {
-            let nested = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .error)
-            message = try nested.decode(String.self, forKey: .message)
-            details = try nested.decodeIfPresent([String: String].self, forKey: .details) ?? [:]
-        } else {
-            message = try container.decode(String.self, forKey: .message)
-            details = try container.decodeIfPresent([String: String].self, forKey: .details) ?? [:]
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        var nested = container.nestedContainer(keyedBy: CodingKeys.self, forKey: .error)
-        try nested.encode(message, forKey: .message)
-        if details.isEmpty == false {
-            try nested.encode(details, forKey: .details)
-        }
-    }
-}
-
-// MARK: - Provider model list response
-
-struct ServerBackedProviderTagsResponseEvent: Codable, Equatable, Sendable {
-    struct Model: Codable, Equatable, Sendable {
-        var id: String
-
-        init(id: String) {
-            self.id = id
-        }
-    }
-
-    var requestID: String
-    var models: [Model]
-
-    init(requestID: String, models: [Model]) {
-        self.requestID = requestID
-        self.models = models
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case requestID = "request_id"
-        case models = "data"
-    }
-}
-
-// MARK: - Conversation events
-
-struct ServerBackedConversationCreatedEvent: Codable, Equatable, Sendable {
-    var conversationID: UUID
-    var conversation: ConversationDTO?
-
-    init(conversationID: UUID, conversation: ConversationDTO?) {
-        self.conversationID = conversationID
-        self.conversation = conversation
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case conversationID = "conversation_id"
-        case conversation
-    }
-}
-
-struct ServerBackedConversationUpdatedEvent: Codable, Equatable, Sendable {
-    var conversationID: UUID
-    var conversation: ConversationDTO
-
-    init(conversationID: UUID, conversation: ConversationDTO) {
-        self.conversationID = conversationID
-        self.conversation = conversation
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case conversationID = "conversation_id"
-        case conversation
-    }
-}
-
-struct ServerBackedConversationDeletedEvent: Codable, Equatable, Sendable {
-    var conversationID: UUID
-
-    init(conversationID: UUID) {
-        self.conversationID = conversationID
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case conversationID = "conversation_id"
-    }
-}
-
 // MARK: - Unknown payload
 
 struct ServerBackedUnknownEvent: Equatable, Sendable {
@@ -142,16 +33,46 @@ enum ServerBackedLLMEvent: Equatable, Sendable {
     case responseCancelled(ServerBackedLLMResponseCancelledEvent)
 }
 
-struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
-    var conversationID: UUID
-    var messageID: UUID
-    var seq: Int
-    var role: MessageRole
-    var text: String
-    var createdAt: Date
-    var updatedAt: Date
-    var isDeleted: Bool
+// MARK: - Shared payload aliases
 
+typealias ServerBackedErrorEvent = RealtimeErrorPayload
+typealias ServerBackedProviderTagsResponseEvent = ProviderTagsResponseEvent
+typealias ServerBackedConversationCreatedEvent = ConversationCreatedEvent
+typealias ServerBackedConversationUpdatedEvent = ConversationUpdatedEvent
+typealias ServerBackedConversationDeletedEvent = ConversationDeletedEvent
+typealias ServerBackedLLMMessageCreatedEvent = ConversationItemAddedEvent
+typealias ServerBackedLLMResponseCreatedEvent = ConversationResponseCreatedEvent
+typealias ServerBackedLLMResponseCompletedEvent = ConversationResponseCompletedEvent
+typealias ServerBackedLLMResponseFailedEvent = ConversationResponseFailedEvent
+typealias ServerBackedLLMResponseCancelledEvent = ConversationResponseCancelledEvent
+
+// MARK: - Convenience accessors for Realtime payloads
+
+extension ConversationCreatedEvent {
+    init(conversationID: UUID, conversation: ConversationDTO?) {
+        self.init(conversation_id: conversationID, conversation: conversation)
+    }
+
+    var conversationID: UUID { conversation_id }
+}
+
+extension ConversationUpdatedEvent {
+    init(conversationID: UUID, conversation: ConversationDTO) {
+        self.init(conversation_id: conversationID, conversation: conversation)
+    }
+
+    var conversationID: UUID { conversation_id }
+}
+
+extension ConversationDeletedEvent {
+    init(conversationID: UUID) {
+        self.init(conversation_id: conversationID)
+    }
+
+    var conversationID: UUID { conversation_id }
+}
+
+extension ConversationItemAddedEvent {
     init(
         conversationID: UUID,
         messageID: UUID,
@@ -162,136 +83,119 @@ struct ServerBackedLLMMessageCreatedEvent: Codable, Equatable, Sendable {
         updatedAt: Date,
         isDeleted: Bool = false
     ) {
-        self.conversationID = conversationID
-        self.messageID = messageID
-        self.seq = seq
-        self.role = role
-        self.text = text
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-        self.isDeleted = isDeleted
+        self.init(
+            conversation_id: conversationID,
+            message: MessageDTO(
+                id: messageID,
+                conversation_id: conversationID,
+                seq: seq,
+                is_deleted: isDeleted,
+                role: role,
+                text: text,
+                created_at: createdAt,
+                updated_at: updatedAt
+            )
+        )
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case conversationID = "conversation_id"
-        case messageID = "message_id"
-        case seq
-        case role
-        case text
-        case createdAt = "created_at"
-        case updatedAt = "updated_at"
-        case isDeleted = "is_deleted"
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        conversationID = try container.decode(UUID.self, forKey: .conversationID)
-        messageID = try container.decode(UUID.self, forKey: .messageID)
-        seq = try container.decode(Int.self, forKey: .seq)
-        role = try container.decode(MessageRole.self, forKey: .role)
-        text = try container.decode(String.self, forKey: .text)
-        createdAt = try container.decode(Date.self, forKey: .createdAt)
-        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
-        isDeleted = try container.decodeIfPresent(Bool.self, forKey: .isDeleted) ?? false
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(conversationID, forKey: .conversationID)
-        try container.encode(messageID, forKey: .messageID)
-        try container.encode(seq, forKey: .seq)
-        try container.encode(role, forKey: .role)
-        try container.encode(text, forKey: .text)
-        try container.encode(createdAt, forKey: .createdAt)
-        try container.encode(updatedAt, forKey: .updatedAt)
-        try container.encode(isDeleted, forKey: .isDeleted)
-    }
+    var conversationID: UUID { conversation_id }
+    var messageID: UUID { message.id }
+    var seq: Int { message.seq }
+    var role: MessageRole { message.role }
+    var text: String { message.text }
+    var createdAt: Date { message.created_at }
+    var updatedAt: Date { message.updated_at }
+    var isDeleted: Bool { message.is_deleted }
 }
 
-struct ServerBackedLLMResponseCreatedEvent: Codable, Equatable, Sendable {
-    var conversationID: UUID
-    var responseID: UUID
-    var createdAt: Date
-    var model: String
-
+extension ConversationResponseCreatedEvent {
     init(
         conversationID: UUID,
         responseID: UUID,
         createdAt: Date,
         model: String
     ) {
-        self.conversationID = conversationID
-        self.responseID = responseID
-        self.createdAt = createdAt
-        self.model = model
+        self.init(
+            conversation_id: conversationID,
+            response_id: responseID,
+            created_at: createdAt,
+            model: model
+        )
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case conversationID = "conversation_id"
-        case responseID = "response_id"
-        case createdAt = "created_at"
-        case model
-    }
+    var conversationID: UUID { conversation_id }
+    var responseID: UUID { response_id }
+    var createdAt: Date { created_at }
+    var modelID: String { model }
 }
 
-struct ServerBackedLLMResponseCompletedEvent: Codable, Equatable, Sendable {
-    var conversationID: UUID
-    var responseID: UUID
-    var updatedAt: Date
-
+extension ConversationResponseCompletedEvent {
     init(conversationID: UUID, responseID: UUID, updatedAt: Date) {
-        self.conversationID = conversationID
-        self.responseID = responseID
-        self.updatedAt = updatedAt
+        self.init(
+            conversation_id: conversationID,
+            response_id: responseID,
+            updated_at: updatedAt
+        )
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case conversationID = "conversation_id"
-        case responseID = "response_id"
-        case updatedAt = "updated_at"
-    }
+    var conversationID: UUID { conversation_id }
+    var responseID: UUID { response_id }
+    var updatedAt: Date { updated_at }
 }
 
-struct ServerBackedLLMResponseFailedEvent: Codable, Equatable, Sendable {
-    var conversationID: UUID
-    var responseID: UUID
-    var error: ServerBackedErrorEvent
-    var updatedAt: Date
-
+extension ConversationResponseFailedEvent {
     init(
         conversationID: UUID,
         responseID: UUID,
         error: ServerBackedErrorEvent,
         updatedAt: Date
     ) {
-        self.conversationID = conversationID
-        self.responseID = responseID
-        self.error = error
-        self.updatedAt = updatedAt
+        self.init(
+            conversation_id: conversationID,
+            response_id: responseID,
+            error: error,
+            updated_at: updatedAt
+        )
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case conversationID = "conversation_id"
-        case responseID = "response_id"
-        case error
-        case updatedAt = "updated_at"
-    }
+    var conversationID: UUID { conversation_id }
+    var responseID: UUID { response_id }
+    var updatedAt: Date { updated_at }
 }
 
-struct ServerBackedLLMResponseCancelledEvent: Codable, Equatable, Sendable {
-    var conversationID: UUID
-    var responseID: UUID
-    var updatedAt: Date
-
+extension ConversationResponseCancelledEvent {
     init(conversationID: UUID, responseID: UUID, updatedAt: Date) {
-        self.conversationID = conversationID
-        self.responseID = responseID
-        self.updatedAt = updatedAt
+        self.init(
+            conversation_id: conversationID,
+            response_id: responseID,
+            updated_at: updatedAt
+        )
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case conversationID = "conversation_id"
-        case responseID = "response_id"
-        case updatedAt = "updated_at"
+    var conversationID: UUID { conversation_id }
+    var responseID: UUID { response_id }
+    var updatedAt: Date { updated_at }
+}
+
+extension ProviderTagsResponseEvent {
+    struct Model: Codable, Equatable, Sendable {
+        var id: String
+
+        init(id: String) {
+            self.id = id
+        }
+    }
+
+    init(requestID: String, models: [Model]) {
+        self.init(
+            request_id: requestID,
+            data: models.map { TagInfo(id: $0.id) }
+        )
+    }
+
+    var requestID: String { request_id }
+
+    var models: [Model] {
+        data.map { Model(id: $0.id) }
     }
 }
