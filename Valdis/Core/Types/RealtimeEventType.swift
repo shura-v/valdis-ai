@@ -9,14 +9,14 @@ import Foundation
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
     case conversationCreate = "conversation.create"
-    case providerResponseCreate = "provider.response.create"
+    case conversationItemsCreate = "conversation.items.create"
     case conversationHistoryRequest = "conversation.history.request"
     case conversationSubscribe = "conversation.subscribe"
     case conversationListRequest = "conversation.list.request"
     case conversationRenameRequest = "conversation.rename.request"
     case conversationDeleteRequest = "conversation.delete.request"
     case providerProbeRequest = "provider.probe.request"
-    case providerModelListRequest = "provider.model.list.request"
+    case providerTagsRequest = "provider.tags.request"
 
     // outbound (server → client)
     case error = "error"
@@ -26,11 +26,11 @@ enum RealtimeEventType: String, Codable {
     case conversationDeleted = "conversation.deleted"
     case conversationListResponse = "conversation.list.response"
     case conversationHistoryResponse = "conversation.history.response"
-    case conversationMessageCreated = "conversation.message.created"
-    case conversationMessageIgnored = "conversation.message.ignored"
-    case conversationMessageUpdated = "conversation.message.updated"
+    case conversationItemAdded = "conversation.item.added"
+    case conversationItemIgnored = "conversation.item.ignored"
+    case conversationItemUpdated = "conversation.item.updated"
     case providerProbeResponse = "provider.probe.response"
-    case providerModelListResponse = "provider.model.list.response"
+    case providerTagsResponse = "provider.tags.response"
 }
 
 struct RealtimeErrorPayload: Codable, Equatable, Sendable {
@@ -116,16 +116,16 @@ struct ConversationCreateEvent: RealtimeEvent {
     let conversation_id: UUID
 }
 
-struct ProviderResponseCreateEvent: RealtimeEvent {
-    struct Message: Codable, Equatable {
+struct ConversationItemsCreateEvent: RealtimeEvent {
+    struct Item: Codable, Equatable {
         let text: String
         let id: UUID
     }
 
-    static let eventType = RealtimeEventType.providerResponseCreate
+    static let eventType = RealtimeEventType.conversationItemsCreate
 
     let conversation_id: UUID
-    let messages: [Message]
+    let items: [Item]
     let model: String
     let params: LLMParams?
 }
@@ -201,21 +201,21 @@ struct ConversationHistoryResponseEvent: RealtimeEvent {
     let messages: [MessageDTO]
 }
 
-struct ConversationMessageCreatedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.conversationMessageCreated
+struct ConversationItemAddedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationItemAdded
 
     let conversation_id: UUID
     let message: MessageDTO
 }
 
-struct ConversationMessageIgnoredEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.conversationMessageIgnored
+struct ConversationItemIgnoredEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationItemIgnored
 
     let message_id: UUID
 }
 
-struct ConversationMessageUpdatedEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.conversationMessageUpdated
+struct ConversationItemUpdatedEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationItemUpdated
 
     let conversation_id: UUID
     let message: MessageDTO
@@ -236,20 +236,20 @@ struct ProviderProbeResponseEvent: RealtimeEvent {
     let ok: Bool
 }
 
-struct ProviderModelListRequestEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.providerModelListRequest
+struct ProviderTagsRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.providerTagsRequest
 
     let request_id: String
 }
 
-struct ProviderModelListResponseEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.providerModelListResponse
+struct ProviderTagsResponseEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.providerTagsResponse
 
     let request_id: String
-    let data: [ModelInfo]
+    let data: [TagInfo]
 }
 
-struct ModelInfo: Codable, Equatable {
+struct TagInfo: Codable, Equatable {
     let id: String
 }
 
@@ -409,4 +409,3 @@ struct ConversationDTO: Codable, Equatable, Sendable {
         )
     }
 }
-

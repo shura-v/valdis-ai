@@ -67,7 +67,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let data = Data(text.utf8)
             let event = try RealtimeEventCodec.decode(data)
-            logger.debug(
+            logger.info(
                 "Received realtime event",
                 metadata: [
                     "event": .string(type(of: event).eventType.rawValue),
@@ -83,6 +83,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "error": .string(String(describing: error))
                 ]
             )
+
             await eventEmitter.sendError(
                 msg: "Failed to decode event",
                 ws: ws,
@@ -97,9 +98,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationCreate:
             guard let ev = event as? ConversationCreateEvent else { return }
             try await handleConversationCreate(ev, ws: ws, connectionId: connectionId)
-        case .providerResponseCreate:
-            guard let ev = event as? ProviderResponseCreateEvent else { return }
-            await handleProviderResponseCreate(ev, connectionId: connectionId)
+        case .conversationItemsCreate:
+            guard let ev = event as? ConversationItemsCreateEvent else { return }
+            await handleConversationItemsCreate(ev, connectionId: connectionId)
         case .conversationHistoryRequest:
             guard let ev = event as? ConversationHistoryRequestEvent else { return }
             try await handleHistoryRequest(ev, ws: ws)
@@ -115,28 +116,15 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationDeleteRequest:
             guard let ev = event as? ConversationDeleteRequestEvent else { return }
             try await handleConversationDelete(ev, ws: ws, connectionId: connectionId)
-        case .providerProbeRequest, .providerModelListRequest:
-            try await legacyHandle(event: event, ws: ws)
-        default:
-            logger.debug(
-                "No handler for realtime event",
-                metadata: ["event": .string(type(of: event).eventType.rawValue)]
-            )
-            break
-        }
-    }
-
-    private func legacyHandle(event: any RealtimeEvent, ws: WebSocket) async throws {
-        switch type(of: event).eventType {
         case .providerProbeRequest:
             guard let req = event as? ProviderProbeRequestEvent else { return }
             try await handleProbe(req, ws: ws)
-        case .providerModelListRequest:
-            guard let req = event as? ProviderModelListRequestEvent else { return }
-            try await handleModelsList(req, ws: ws)
+        case .providerTagsRequest:
+            guard let req = event as? ProviderTagsRequestEvent else { return }
+            try await handleTagsRequest(req, ws: ws)
         default:
-            logger.debug(
-                "No legacy handler for realtime event",
+            logger.info(
+                "No handler for realtime event",
                 metadata: ["event": .string(type(of: event).eventType.rawValue)]
             )
             break
@@ -221,14 +209,14 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     @MainActor
-    func handleProviderResponseCreate(_ event: ProviderResponseCreateEvent, connectionId: UUID) async {
+    func handleConversationItemsCreate(_ event: ConversationItemsCreateEvent, connectionId: UUID) async {
         let conversationId = event.conversation_id
         logger.debug(
-            "Handling provider.response.create",
+            "Handling conversation.items.create",
             metadata: [
                 "connectionId": .string(connectionId.uuidString),
                 "conversationId": .string(conversationId.uuidString),
-                "messageCount": .stringConvertible(event.messages.count)
+                "itemCount": .stringConvertible(event.items.count)
             ]
         )
 
@@ -239,7 +227,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 connectionId: connectionId,
                 details: [
                     "conversation_id": conversationId.uuidString,
-                    "type": RealtimeEventType.providerResponseCreate.rawValue
+                    "type": RealtimeEventType.conversationItemsCreate.rawValue
                 ]
             )
             return
@@ -249,7 +237,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         let request = LocalMessageRequest(
             descriptor: descriptor,
             conversationID: conversationId,
-            messages: event.messages,
+            items: event.items,
             model: event.model,
             params: event.params,
             source: .realtime(connectionId: connectionId)
@@ -271,7 +259,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 connectionId: connectionId,
                 details: [
                     "conversation_id": conversationId.uuidString,
-                    "type": RealtimeEventType.providerResponseCreate.rawValue
+                    "type": RealtimeEventType.conversationItemsCreate.rawValue
                 ]
             )
         }
@@ -438,7 +426,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             let snapshots = try await storage.messages.messages(since: after, conversationId: conversationId)
             if snapshots.isEmpty == false {
                 for snapshot in snapshots {
-                    try await eventEmitter.sendConversationMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
+                    try await eventEmitter.sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
                 }
             }
         }
@@ -520,7 +508,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     @MainActor
-    private func handleModelsList(_ req: ProviderModelListRequestEvent, ws: WebSocket) async throws {
+    private func handleTagsRequest(_ req: ProviderTagsRequestEvent, ws: WebSocket) async throws {
         do {
             let models: [String]
             if let provider = selection.llmProvider {
@@ -535,11 +523,18 @@ final class RealtimeRoutes: @unchecked Sendable {
             } else {
                 models = []
             }
-            let out = ProviderModelListResponseEvent(
+            let out = ProviderTagsResponseEvent(
                 request_id: req.request_id,
-                data: models.map { ModelInfo(id: $0) }
+                data: models.map { TagInfo(id: $0) }
             )
-            logger.debug(
+            logger.info(
+                "Resolved provider model list",
+                metadata: [
+                    "requestId": .string(req.request_id),
+                    "modelCount": .stringConvertible(models.count)
+                ]
+            )
+            logger.info(
                 "Sending provider model list response",
                 metadata: [
                     "requestId": .string(req.request_id),

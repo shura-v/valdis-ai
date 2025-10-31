@@ -54,6 +54,7 @@ struct RealtimeServerFeature {
     private enum CancelID: Hashable {
         case settings
         case transition
+        case retryHandler
     }
 
     var body: some ReducerOf<Self> {
@@ -69,13 +70,19 @@ struct RealtimeServerFeature {
                     return .none
                 }
 
-                var effects: [Effect<Action>] = [
-                    .run { [connectionContext] send in
+                let retryEffect: Effect<Action> = .run { [connectionContext] send in
+                    try await withTaskCancellationHandler {
                         await connectionContext.installRetryAction {
                             await send(.retry)
                         }
+                        try await Task.never()
+                    } onCancel: {
+                        Task { await connectionContext.clearRetryAction() }
                     }
-                ]
+                }
+                .cancellable(id: CancelID.retryHandler)
+
+                var effects: [Effect<Action>] = [retryEffect]
 
                 if let snapshot = state.lastSnapshot {
                     state.pendingSnapshot = snapshot
@@ -97,9 +104,7 @@ struct RealtimeServerFeature {
 
                 return .merge(
                     .cancel(id: CancelID.transition),
-                    .run { [connectionContext] _ in
-                        await connectionContext.clearRetryAction()
-                    }
+                    .cancel(id: CancelID.retryHandler)
                 )
 
             case .retry:

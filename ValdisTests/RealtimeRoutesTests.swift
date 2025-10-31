@@ -10,20 +10,20 @@ final class RealtimeRoutesTests: XCTestCase {
         let conversationId = UUID()
         let messageId = UUID()
 
-        let event = ProviderResponseCreateEvent(
+        let event = ConversationItemsCreateEvent(
             conversation_id: conversationId,
-            messages: [.init(text: "Hello", id: messageId)],
+            items: [.init(text: "Hello", id: messageId)],
             model: "gemma",
             params: nil
         )
 
         await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleProviderResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
 
         let recorded = await system.facet.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
         XCTAssertEqual(recorded.first?.conversationID, conversationId)
-        XCTAssertEqual(recorded.first?.messages.first?.id, messageId)
+        XCTAssertEqual(recorded.first?.items.first?.id, messageId)
         XCTAssertEqual(recorded.first?.source.connectionId, connectionId)
     }
 
@@ -31,9 +31,9 @@ final class RealtimeRoutesTests: XCTestCase {
         let system = try await makeSystem()
         let connectionId = UUID()
         let conversationId = UUID()
-        let event = ProviderResponseCreateEvent(
+        let event = ConversationItemsCreateEvent(
             conversation_id: conversationId,
-            messages: [.init(text: "Hello", id: UUID())],
+            items: [.init(text: "Hello", id: UUID())],
             model: "gemma",
             params: nil
         )
@@ -41,7 +41,7 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.selection.setProvider(kind: .ollama)
         await system.facet.setError(LocalMessageFacetError.serverBackedProvider(kind: .ollama))
 
-        await system.routes.handleProviderResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
 
         let errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 1)
@@ -133,9 +133,9 @@ private actor LocalMessageFacetStub {
 private actor TestEventEmitter: RealtimeEventEmitting {
     private(set) var errors: [String] = []
 
-    func sendConversationMessageIgnored(id _: UUID, connectionId _: UUID) async {}
-    func sendConversationMessageCreated(_ dto: MessageDTO, conversationId _: UUID, initiating _: UUID?) async throws {}
-    func sendConversationMessageUpdated(_ dto: MessageDTO, conversationId _: UUID, initiating _: UUID?) async throws {}
+    func sendMessageIgnored(id _: UUID, connectionId _: UUID) async {}
+    func sendMessageCreated(_ dto: MessageDTO, conversationId _: UUID, initiating _: UUID?) async throws {}
+    func sendMessageUpdated(_ dto: MessageDTO, conversationId _: UUID, initiating _: UUID?) async throws {}
     func sendConversationStateChanged(_ dto: ConversationDTO, excluding _: UUID?) async {}
     func broadcastToAllConnections(_ event: any RealtimeEvent, excluding _: UUID?) async {}
     func sendError(msg: String, ws _: WebSocket?, connectionId _: UUID?, details _: [String: String]) async {

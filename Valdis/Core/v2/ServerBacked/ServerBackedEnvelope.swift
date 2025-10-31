@@ -12,13 +12,13 @@ struct ServerBackedEnvelope: Equatable, Sendable {
 
 extension ServerBackedEnvelope: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind
+        case type
         case payload
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.kind = try container.decode(ServerBackedKind.self, forKey: .kind)
+        self.kind = try container.decode(ServerBackedKind.self, forKey: .type)
 
         let payloadDecoder = try container.superDecoder(forKey: .payload)
         let jsonValue = try JSONValue(from: payloadDecoder)
@@ -27,7 +27,7 @@ extension ServerBackedEnvelope: Codable {
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(kind, forKey: .kind)
+        try container.encode(kind, forKey: .type)
 
         let payloadEncoder = container.superEncoder(forKey: .payload)
         let jsonValue = try JSONValue(data: payload)

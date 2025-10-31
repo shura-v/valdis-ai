@@ -178,8 +178,8 @@ private extension LlmSession {
         case .error:
             isConnected = false
 
-        case .providerModelListResponse,
-             .messageCreated,
+        case .providerTagsResponse,
+             .conversationItemAdded,
              .responseCreated,
              .responseCompleted,
              .responseFailed,

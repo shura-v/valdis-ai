@@ -43,7 +43,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             var collected: [LlmSessionEvent] = []
             for await event in capability.events() {
                 collected.append(event)
-                if case .providerModelListResponse = event {
+                if case .providerTagsResponse = event {
                     expectation.fulfill()
                     break
                 }
@@ -65,7 +65,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             return
         }
 
-        if case let .providerModelListResponse(response) = last {
+        if case let .providerTagsResponse(response) = last {
             let ids = response.models.map(\.id)
             XCTAssertEqual(Set(ids), Set(["llama", "mistral"]))
         } else {
@@ -154,7 +154,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             XCTFail("Expected response created event")
         }
 
-        if case let .messageCreated(message) = events[2] {
+        if case let .conversationItemAdded(message) = events[2] {
             XCTAssertEqual(message.conversationID, request.conversationID)
             XCTAssertEqual(message.role, .assistant)
             XCTAssertEqual(message.text, "Hello world")

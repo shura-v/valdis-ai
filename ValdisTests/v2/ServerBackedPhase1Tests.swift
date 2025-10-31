@@ -6,11 +6,11 @@ import XCTest
 final class ServerBackedPhase1Tests: XCTestCase {
     func testCodecRoundTrip() throws {
         let codec = ServerBackedCodec()
-        let payload = ServerBackedProviderModelListResponseEvent(
+        let payload = ServerBackedProviderTagsResponseEvent(
             requestID: "req-1",
             models: [.init(id: "gpt-4"), .init(id: "sonnet")]
         )
-        let event = ServerBackedEvent.providerModelListResponse(payload)
+        let event = ServerBackedEvent.providerTagsResponse(payload)
 
         let data = try codec.encodeEvent(event).get()
         let decoded = try codec.decodeEvent(from: data).get()
@@ -96,7 +96,7 @@ final class ServerBackedPhase1Tests: XCTestCase {
     func testLlmSessionEventCoversServerBackedEvents() {
         let disconnection = ServerBackedSessionDisconnection(reason: "bye", willRetry: false)
         let failure = ServerBackedSessionFailure(error: ServerBackedErrorEvent(message: "boom"))
-        let providerModels = ServerBackedProviderModelListResponseEvent(
+        let providerModels = ServerBackedProviderTagsResponseEvent(
             requestID: "req",
             models: [.init(id: "gpt")]
         )
@@ -139,7 +139,7 @@ final class ServerBackedPhase1Tests: XCTestCase {
             .disconnected(disconnection),
             .failure(failure),
             .message(.error(failure.error)),
-            .message(.providerModelListResponse(providerModels)),
+            .message(.providerTagsResponse(providerModels)),
             .message(.llm(.messageCreated(message))),
             .message(.llm(.responseCreated(responseCreated))),
             .message(.llm(.responseCompleted(responseCompleted))),
@@ -155,8 +155,8 @@ final class ServerBackedPhase1Tests: XCTestCase {
         XCTAssertEqual(mapped[1], .disconnected(disconnection))
         XCTAssertEqual(mapped[2], .error(failure.error))
         XCTAssertEqual(mapped[3], .error(failure.error))
-        XCTAssertEqual(mapped[4], .providerModelListResponse(providerModels))
-        XCTAssertEqual(mapped[5], .messageCreated(message))
+        XCTAssertEqual(mapped[4], .providerTagsResponse(providerModels))
+        XCTAssertEqual(mapped[5], .conversationItemAdded(message))
         XCTAssertEqual(mapped[6], .responseCreated(responseCreated))
         XCTAssertEqual(mapped[7], .responseCompleted(responseCompleted))
         XCTAssertEqual(mapped[8], .responseFailed(responseFailed))

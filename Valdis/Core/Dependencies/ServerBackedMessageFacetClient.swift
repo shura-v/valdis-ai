@@ -1,0 +1,114 @@
+import Dependencies
+import Foundation
+import XCTestDynamicOverlay
+
+struct ServerBackedMessageStageRequest: Sendable, Equatable {
+    var descriptor: ProviderDescriptor
+    var conversationID: UUID
+    var messageID: UUID
+    var text: String
+    var createdAt: Date
+    var isNewConversation: Bool
+
+    init(
+        descriptor: ProviderDescriptor,
+        conversationID: UUID,
+        messageID: UUID,
+        text: String,
+        createdAt: Date,
+        isNewConversation: Bool
+    ) {
+        self.descriptor = descriptor
+        self.conversationID = conversationID
+        self.messageID = messageID
+        self.text = text
+        self.createdAt = createdAt
+        self.isNewConversation = isNewConversation
+    }
+}
+
+struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
+    var descriptor: ProviderDescriptor
+    var conversationID: UUID
+    var items: [ConversationItemsCreateEvent.Item]
+    var model: String
+    var params: LLMParams?
+
+    init(
+        descriptor: ProviderDescriptor,
+        conversationID: UUID,
+        items: [ConversationItemsCreateEvent.Item],
+        model: String,
+        params: LLMParams?
+    ) {
+        self.descriptor = descriptor
+        self.conversationID = conversationID
+        self.items = items
+        self.model = model
+        self.params = params
+    }
+}
+
+struct ServerBackedMessageSubmitResult: Sendable, Equatable {
+    var messageIDs: [UUID]
+
+    init(messageIDs: [UUID]) {
+        self.messageIDs = messageIDs
+    }
+}
+
+struct ServerBackedMessageFacetClient: Sendable {
+    var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
+    var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
+    var handleMessageCreated: @Sendable (_ event: ServerBackedLLMMessageCreatedEvent) async -> Void
+}
+
+extension ServerBackedMessageFacetClient {
+    static let unimplemented = Self(
+        stage: { _ in
+            XCTFail("ServerBackedMessageFacetClient.stage is unimplemented")
+        },
+        submit: { _ in
+            XCTFail("ServerBackedMessageFacetClient.submit is unimplemented")
+            return ServerBackedMessageSubmitResult(messageIDs: [])
+        },
+        handleMessageCreated: { _ in
+            XCTFail("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
+        }
+    )
+
+    static let testValue = Self(
+        stage: { _ in },
+        submit: { request in
+            ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
+        },
+        handleMessageCreated: { _ in }
+    )
+
+    static func live(facet: ServerBackedMessageFacet) -> Self {
+        Self(
+            stage: { request in
+                try await facet.stage(request)
+            },
+            submit: { request in
+                try await facet.submit(request)
+            },
+            handleMessageCreated: { event in
+                await facet.handleMessageCreated(event)
+            }
+        )
+    }
+}
+
+private enum ServerBackedMessageFacetClientKey: DependencyKey, TestDependencyKey {
+    static let liveValue = ServerBackedMessageFacetClient.unimplemented
+    static let testValue = ServerBackedMessageFacetClient.testValue
+    static let previewValue = ServerBackedMessageFacetClient.testValue
+}
+
+extension DependencyValues {
+    var serverBackedMessageFacet: ServerBackedMessageFacetClient {
+        get { self[ServerBackedMessageFacetClientKey.self] }
+        set { self[ServerBackedMessageFacetClientKey.self] = newValue }
+    }
+}

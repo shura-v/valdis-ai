@@ -3,6 +3,32 @@ import Logging
 
 private typealias MetadataValue = Logger.MetadataValue
 
+private extension ServerBackedEvent {
+    static func providerTagsRequest(_ request: LlmModelListRequest) -> Self {
+        let payload = ProviderTagsRequestPayload(
+            requestID: request.requestID.uuidString
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+
+        do {
+            let data = try encoder.encode(payload)
+            return .unknown(ServerBackedUnknownEvent(kind: "provider.tags.request", payload: data))
+        } catch {
+            assertionFailure("Failed to encode provider.tags.request payload: \(error)")
+            return .unknown(ServerBackedUnknownEvent(kind: "provider.tags.request", payload: Data()))
+        }
+    }
+}
+
+private struct ProviderTagsRequestPayload: Codable {
+    var requestID: String
+
+    enum CodingKeys: String, CodingKey {
+        case requestID = "request_id"
+    }
+}
+
 final actor ServerBackedLlmCapability: LlmCapability {
     private struct LogMetadataContext: Sendable {
         let descriptor: ProviderDescriptor
@@ -39,16 +65,6 @@ final actor ServerBackedLlmCapability: LlmCapability {
                 metadata["baseURL"] = .string(descriptor.baseURL)
             }
             return metadata
-        }
-    }
-
-    private struct ModelListPayload: Encodable, Sendable {
-        var commandID: UUID
-        var requestID: UUID
-
-        enum CodingKeys: String, CodingKey {
-            case commandID = "command_id"
-            case requestID = "request_id"
         }
     }
 
@@ -164,18 +180,18 @@ private extension ServerBackedLlmCapability {
         try Task.checkCancellation()
 
         let commandID = request.requestID
-        let payload = ModelListPayload(commandID: commandID, requestID: request.requestID)
         let context = LogMetadataContext(descriptor: descriptor, commandID: commandID)
 
         logger.info(
-            "Dispatching model list request",
+            "Dispatching provider tags request",
             metadata: context.metadata()
         )
 
+        let event = ServerBackedEvent.providerTagsRequest(request)
         try await sendCommand(
             id: commandID,
-            kind: "provider.model.list.request",
-            payload: payload,
+            kind: "provider.tags.request",
+            event: event,
             context: context
         )
     }
@@ -339,7 +355,7 @@ private extension ServerBackedLlmCapability {
             hasEmittedConnected = true
             emit(.connected)
 
-        case .disconnected, .providerModelListResponse, .messageCreated, .responseCreated:
+        case .disconnected, .providerTagsResponse, .conversationItemAdded, .responseCreated:
             emit(mapped)
 
         case .responseCompleted(let event):
@@ -394,6 +410,15 @@ private extension ServerBackedLlmCapability {
         let event = ServerBackedEvent.unknown(
             ServerBackedUnknownEvent(kind: kind, payload: data)
         )
+        try await sendCommand(id: id, kind: kind, event: event, context: context)
+    }
+
+    private func sendCommand(
+        id: UUID,
+        kind: String,
+        event: ServerBackedEvent,
+        context: LogMetadataContext
+    ) async throws {
         let command = TransportCommand(id: id, payload: .envelope(event))
         do {
             try await transport.send(command)

@@ -34,10 +34,10 @@ final class ChatClientTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        let firstMessage = ProviderResponseCreateEvent.Message(text: "Hello", id: UUID())
-        let firstEvent = ProviderResponseCreateEvent(
+        let firstMessage = ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())
+        let firstEvent = ConversationItemsCreateEvent(
             conversation_id: conversationID,
-            messages: [firstMessage],
+            items: [firstMessage],
             model: "model-a",
             params: nil
         )
@@ -48,10 +48,10 @@ final class ChatClientTests: XCTestCase {
         XCTAssertEqual(firstRequests.count, 1)
         XCTAssertEqual(firstRequests.first?.prompt, "Hello")
 
-        let secondMessage = ProviderResponseCreateEvent.Message(text: "Second", id: UUID())
-        let secondEvent = ProviderResponseCreateEvent(
+        let secondMessage = ConversationItemsCreateEvent.Item(text: "Second", id: UUID())
+        let secondEvent = ConversationItemsCreateEvent(
             conversation_id: conversationID,
-            messages: [secondMessage],
+            items: [secondMessage],
             model: "model-b",
             params: nil
         )
@@ -116,10 +116,10 @@ final class ChatClientTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        let firstMessage = ProviderResponseCreateEvent.Message(text: "Hello", id: UUID())
-        let firstEvent = ProviderResponseCreateEvent(
+        let firstMessage = ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())
+        let firstEvent = ConversationItemsCreateEvent(
             conversation_id: conversationID,
-            messages: [firstMessage],
+            items: [firstMessage],
             model: "model-a",
             params: nil
         )
@@ -139,10 +139,10 @@ final class ChatClientTests: XCTestCase {
             )
         )
 
-        let secondMessage = ProviderResponseCreateEvent.Message(text: "Second", id: UUID())
-        let secondEvent = ProviderResponseCreateEvent(
+        let secondMessage = ConversationItemsCreateEvent.Item(text: "Second", id: UUID())
+        let secondEvent = ConversationItemsCreateEvent(
             conversation_id: conversationID,
-            messages: [secondMessage],
+            items: [secondMessage],
             model: "model-b",
             params: nil
         )

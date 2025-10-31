@@ -72,7 +72,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let third = await iterator.next()
         let fourth = await iterator.next()
 
-        if case let .messageCreated(message)? = third {
+        if case let .conversationItemAdded(message)? = third {
             XCTAssertEqual(message.text, "world")
         } else {
             XCTFail("Expected messageCreated event")
@@ -287,8 +287,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let models = ["model-a", "model-b"]
         let identifier = UUID()
         let response = ServerBackedSessionEvent.message(
-            .providerModelListResponse(
-                ServerBackedProviderModelListResponseEvent(
+            .providerTagsResponse(
+                ServerBackedProviderTagsResponseEvent(
                     requestID: identifier.uuidString,
                     models: models.map { .init(id: $0) }
                 )
@@ -312,7 +312,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         _ = await iterator.next()
         let next = await iterator.next()
-        if case let .providerModelListResponse(event)? = next {
+        if case let .providerTagsResponse(event)? = next {
             XCTAssertEqual(event.models.map(\.id), models)
         } else {
             XCTFail("Expected provider model list response")
