@@ -28,15 +28,15 @@ enum ServerBackedKind: Equatable, Sendable {
             self = .providerTagsRequest
         case "provider.tags.response":
             self = .providerTagsResponse
-        case "llm.message.created":
+        case "llm.message.created", "conversation.item.added":
             self = .llmMessageCreated
-        case "llm.response.created":
+        case "llm.response.created", "conversation.response.created":
             self = .llmResponseCreated
-        case "llm.response.completed":
+        case "llm.response.completed", "conversation.response.completed":
             self = .llmResponseCompleted
-        case "llm.response.failed":
+        case "llm.response.failed", "conversation.response.failed":
             self = .llmResponseFailed
-        case "llm.response.cancelled":
+        case "llm.response.cancelled", "conversation.response.cancelled":
             self = .llmResponseCancelled
         default:
             self = .custom(rawValue)
