@@ -241,6 +241,11 @@ struct ValdisApp: App {
                 $0.sessionRegistry = sessionRegistry
                 $0.llmCapabilityFactory = llmCapabilityFactory
                 $0.sessionPolicy = sessionPolicy
+                $0.sessionKeepAlive = .live(
+                    registry: sessionRegistry,
+                    capabilityFactory: llmCapabilityFactory,
+                    policy: sessionPolicy
+                )
                 $0.chat = .live(
                     registry: sessionRegistry,
                     capabilityFactory: llmCapabilityFactory,

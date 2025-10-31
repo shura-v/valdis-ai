@@ -285,19 +285,44 @@ struct ChatConversationFeature {
             case .retryActiveInference:
                 guard let conversationId = state.activeConversationId else { return .none }
 
+                var effects: [Effect<Action>] = []
+
+                if case .error = state.mode {
+                    if state.isSessionConnected {
+                        state.mode = .idle
+                        effects.append(
+                            .run { [conversations] _ in
+                                await updateConversationState(
+                                    conversations: conversations,
+                                    conversationId: conversationId,
+                                    state: .idle
+                                )
+                            }
+                        )
+                    } else {
+                        state.mode = .loading
+                    }
+                }
+
                 let buffered = state.bufferedMessages
                     .values
                     .filter { $0.conversationId == conversationId }
                     .sorted(by: { $0.order < $1.order })
                     .map(\.payload)
 
-                guard buffered.isEmpty == false else { return .none }
+                guard buffered.isEmpty == false else {
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
 
-                return flushEffect(
-                    conversationId: conversationId,
-                    messages: buffered,
-                    isConnected: state.isSessionConnected
+                effects.append(
+                    flushEffect(
+                        conversationId: conversationId,
+                        messages: buffered,
+                        isConnected: state.isSessionConnected
+                    )
                 )
+
+                return .merge(effects)
 
             case .requestHistory(shouldFlush: _):
                 return .none
@@ -448,7 +473,7 @@ struct ChatConversationFeature {
         switch event {
         case .connected:
             state.isSessionConnected = true
-            if state.mode == .loading {
+            if state.mode != .idle {
                 state.mode = .idle
             }
             var effects: [Effect<Action>] = []
@@ -458,6 +483,17 @@ struct ChatConversationFeature {
             }
             if state.isFlushInFlight == false {
                 effects.append(.send(.flushBufferedMessages))
+            }
+            if let active = state.activeConversationId {
+                effects.append(
+                    .run { [conversations] _ in
+                        await updateConversationState(
+                            conversations: conversations,
+                            conversationId: active,
+                            state: .idle
+                        )
+                    }
+                )
             }
             return .merge(effects)
 
@@ -470,6 +506,20 @@ struct ChatConversationFeature {
 
         case let .error(payload):
             guard let active = state.activeConversationId else { return .none }
+            let normalizedErrorMessage = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
+            if normalizedErrorMessage.caseInsensitiveCompare("Session cancelled") == .orderedSame {
+                state.isSessionConnected = false
+                state.hasRequestedPrimarySync = false
+                state.mode = .idle
+                state.isFlushInFlight = false
+                return .run { [conversations] _ in
+                    await updateConversationState(
+                        conversations: conversations,
+                        conversationId: active,
+                        state: .idle
+                    )
+                }
+            }
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.mode = .error(errorMessage(payload))
@@ -487,7 +537,7 @@ struct ChatConversationFeature {
                 buffered.conversationId != message.conversationID
             }
             if state.activeConversationId == message.conversationID,
-               state.mode == .loading {
+               state.mode != .idle {
                 state.mode = .idle
             }
             let tempHistory = storageClient.tempHistory
