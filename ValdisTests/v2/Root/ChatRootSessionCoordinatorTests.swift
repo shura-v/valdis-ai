@@ -34,6 +34,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 historyProvider
             }
             dependencies.historySyncStateClient = historyClient
+            dependencies.sessionKeepAlive = .testValue
         }
 
         await store.send(.session(.bootstrap(conversationID: nil)))
@@ -52,10 +53,18 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             state.session.conversationAuthority = .remote
             state.session.isBootstrapping = true
             state.session.lifecycleSteps = []
+            state.session.pendingKeepAliveDescriptor = descriptor
         }
 
         await store.receive(.session(.history(.detach)))
         XCTAssertEqual(store.state.session.shell, ChatShellPrototype.State())
+
+        await store.receive(.session(.establishKeepAlive(descriptor)))
+
+        await store.receive(.session(.keepAliveEstablished(descriptor))) { state in
+            state.session.keepAliveDescriptor = descriptor
+            state.session.pendingKeepAliveDescriptor = nil
+        }
 
         await store.receive(.session(.lifecycleStep(.attach(conversationID)))) { state in
             state.session.lifecycleSteps = [.attach(conversationID)]
@@ -173,6 +182,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 historyProvider
             }
             dependencies.historySyncStateClient = historyClient
+            dependencies.sessionKeepAlive = .testValue
         }
 
         await store.send(.session(.conversationChanged(overrideConversationID)))
@@ -193,10 +203,18 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             state.session.conversationAuthority = .remote
             state.session.isBootstrapping = true
             state.session.lifecycleSteps = []
+            state.session.pendingKeepAliveDescriptor = descriptor
         }
 
         await store.receive(.session(.history(.detach)))
         XCTAssertEqual(store.state.session.shell, ChatShellPrototype.State())
+
+        await store.receive(.session(.establishKeepAlive(descriptor)))
+
+        await store.receive(.session(.keepAliveEstablished(descriptor))) { state in
+            state.session.keepAliveDescriptor = descriptor
+            state.session.pendingKeepAliveDescriptor = nil
+        }
 
         await store.receive(.session(.lifecycleStep(.attach(overrideConversationID)))) { state in
             state.session.lifecycleSteps = [.attach(overrideConversationID)]
@@ -310,6 +328,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in
                 TestLlmCapability()
             }
+            dependencies.sessionKeepAlive = .testValue
         }
 
         await store.send(.session(.bootstrap(conversationID: nil)))
@@ -328,9 +347,17 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             state.session.conversationAuthority = .local
             state.session.isBootstrapping = true
             state.session.lifecycleSteps = []
+            state.session.pendingKeepAliveDescriptor = descriptor
         }
 
         await store.receive(.session(.history(.detach)))
+
+        await store.receive(.session(.establishKeepAlive(descriptor)))
+
+        await store.receive(.session(.keepAliveEstablished(descriptor))) { state in
+            state.session.keepAliveDescriptor = descriptor
+            state.session.pendingKeepAliveDescriptor = nil
+        }
 
         await store.receive(.session(.lifecycleStep(.attach(conversationID)))) { state in
             state.session.lifecycleSteps = [.attach(conversationID)]
@@ -397,6 +424,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 activeConversationId: { conversationID },
                 setActiveConversationId: { _ in }
             )
+            dependencies.sessionKeepAlive = .testValue
         }
 
         XCTAssertEqual(store.state.session.activeConversationID, conversationID)
@@ -423,6 +451,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             state.session.conversationAuthority = nil
             state.session.isBootstrapping = false
             state.session.lifecycleSteps = []
+            state.session.pendingKeepAliveDescriptor = nil
         }
 
         await store.receive(.session(.history(.detach))) { state in

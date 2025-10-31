@@ -201,6 +201,8 @@ extension ChatRootFeature {
             var conversationAuthority: ConversationAuthority?
             var isBootstrapping = false
             var lifecycleSteps: [SessionLifecycleStep] = []
+            var keepAliveDescriptor: ProviderDescriptor?
+            var pendingKeepAliveDescriptor: ProviderDescriptor?
 
             init(
                 shell: ChatShellPrototype.State = .init(),
@@ -208,7 +210,9 @@ extension ChatRootFeature {
                 activeDescriptor: ProviderDescriptor? = nil,
                 conversationAuthority: ConversationAuthority? = nil,
                 isBootstrapping: Bool = false,
-                lifecycleSteps: [SessionLifecycleStep] = []
+                lifecycleSteps: [SessionLifecycleStep] = [],
+                keepAliveDescriptor: ProviderDescriptor? = nil,
+                pendingKeepAliveDescriptor: ProviderDescriptor? = nil
             ) {
                 self.shell = shell
                 self.activeConversationID = activeConversationID
@@ -216,6 +220,8 @@ extension ChatRootFeature {
                 self.conversationAuthority = conversationAuthority
                 self.isBootstrapping = isBootstrapping
                 self.lifecycleSteps = lifecycleSteps
+                self.keepAliveDescriptor = keepAliveDescriptor
+                self.pendingKeepAliveDescriptor = pendingKeepAliveDescriptor
             }
         }
 
@@ -228,6 +234,11 @@ extension ChatRootFeature {
             case detach
             case providerSelectionChanged
             case history(ChatShellPrototype.Action)
+            case establishKeepAlive(ProviderDescriptor)
+            case releaseKeepAlive(ProviderDescriptor)
+            case keepAliveEstablished(ProviderDescriptor)
+            case keepAliveReleased(ProviderDescriptor)
+            case keepAliveFailed(ProviderDescriptor, String)
         }
 
         struct LifecycleCompletion: Equatable {
@@ -255,6 +266,7 @@ extension ChatRootFeature {
         @Dependency(\.chat) private var chatClient
         @Dependency(\.llmCapabilityFactory) private var capabilityFactory
         @Dependency(\.sessionPolicy) private var sessionPolicy
+        @Dependency(\.sessionKeepAlive) private var sessionKeepAlive
 
         private let logger = Logger(label: "ChatRoot.SessionCoordinator")
 
@@ -289,6 +301,28 @@ extension ChatRootFeature {
                     var effects: [Effect<Action>] = [
                         .send(.history(.detach))
                     ]
+
+                    let shouldKeepAlive = descriptor.connectionType != .onDevice
+
+                    if shouldKeepAlive {
+                        if state.keepAliveDescriptor == descriptor {
+                            state.pendingKeepAliveDescriptor = nil
+                        } else if state.pendingKeepAliveDescriptor == descriptor {
+                            // Already establishing; no-op.
+                        } else {
+                            state.pendingKeepAliveDescriptor = descriptor
+                            if let existing = state.keepAliveDescriptor {
+                                effects.append(.send(.releaseKeepAlive(existing)))
+                            }
+                            effects.append(.send(.establishKeepAlive(descriptor)))
+                        }
+                    } else {
+                        state.pendingKeepAliveDescriptor = nil
+                        if let existing = state.keepAliveDescriptor {
+                            effects.append(.send(.releaseKeepAlive(existing)))
+                        }
+                    }
+
                     effects.append(
                         lifecycleEffect(
                             conversationID: conversationID,
@@ -358,15 +392,97 @@ extension ChatRootFeature {
                     state.conversationAuthority = nil
                     state.isBootstrapping = false
                     state.lifecycleSteps.removeAll()
-                    return Effect<Action>.send(.history(.detach))
+                    state.pendingKeepAliveDescriptor = nil
+                    var effects: [Effect<Action>] = [
+                        .send(.history(.detach))
+                    ]
+                    if let existing = state.keepAliveDescriptor {
+                        effects.append(.send(.releaseKeepAlive(existing)))
+                    }
+                    return .merge(effects)
 
                 case .providerSelectionChanged:
                     let sessionRegistry = self.sessionRegistry
                     let chatClient = self.chatClient
+                    let sessionKeepAlive = self.sessionKeepAlive
+                    state.keepAliveDescriptor = nil
+                    state.pendingKeepAliveDescriptor = nil
                     return .run { _ in
                         await sessionRegistry.reset(capability: .llm)
                         await chatClient.reset()
+                        await sessionKeepAlive.reset()
                     }
+
+                case let .establishKeepAlive(descriptor):
+                    return .run { [sessionKeepAlive] send in
+                        do {
+                            try await sessionKeepAlive.retain(descriptor)
+                            await send(.keepAliveEstablished(descriptor))
+                        } catch {
+                            await send(
+                                .keepAliveFailed(
+                                    descriptor,
+                                    String(describing: error)
+                                )
+                            )
+                        }
+                    }
+
+                case let .releaseKeepAlive(descriptor):
+                    if state.keepAliveDescriptor == descriptor {
+                        state.keepAliveDescriptor = nil
+                    }
+                    if state.pendingKeepAliveDescriptor == descriptor {
+                        state.pendingKeepAliveDescriptor = nil
+                    }
+                    return .run { [sessionKeepAlive] send in
+                        await sessionKeepAlive.release(descriptor)
+                        await send(.keepAliveReleased(descriptor))
+                    }
+
+                case let .keepAliveEstablished(descriptor):
+                    if state.pendingKeepAliveDescriptor == descriptor || state.keepAliveDescriptor == descriptor {
+                        state.keepAliveDescriptor = descriptor
+                        if state.pendingKeepAliveDescriptor == descriptor {
+                            state.pendingKeepAliveDescriptor = nil
+                        }
+                        return .none
+                    }
+
+                    logger.warning(
+                        "Dropping stale keep-alive descriptor",
+                        metadata: [
+                            "providerID": .string(descriptor.id.uuidString),
+                            "baseURL": .string(descriptor.baseURL)
+                        ]
+                    )
+                    return .send(.releaseKeepAlive(descriptor))
+
+                case let .keepAliveReleased(descriptor):
+                    if state.keepAliveDescriptor == descriptor {
+                        state.keepAliveDescriptor = nil
+                    }
+                    if state.pendingKeepAliveDescriptor == descriptor {
+                        state.pendingKeepAliveDescriptor = nil
+                    }
+                    return .none
+
+                case let .keepAliveFailed(descriptor, message):
+                    if state.keepAliveDescriptor == descriptor {
+                        state.keepAliveDescriptor = nil
+                    }
+                    if state.pendingKeepAliveDescriptor == descriptor {
+                        state.pendingKeepAliveDescriptor = nil
+                    }
+                    logger.error(
+                        "Failed to establish keep-alive session",
+                        metadata: [
+                            "providerID": .string(descriptor.id.uuidString),
+                            "baseURL": .string(descriptor.baseURL),
+                            "error": .string(message)
+                        ]
+                    )
+                    return .none
 
                 case .history:
                     return .none
