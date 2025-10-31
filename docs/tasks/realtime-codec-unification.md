@@ -8,15 +8,23 @@
 ## Target State
 - Транспорт `ServerBackedWebSocketConnection` использует `RealtimeEventCodec` для сериализации/десериализации.
 - Команды/ивенты в `ServerBackedLlmCapability`, `ServerBackedConversationsFacet` и сопр. клиентах строятся напрямую из `RealtimeEvent`-типов.
-- `ServerBackedEvent`, `ServerBackedCodec` и `ServerBackedKind` устранены; клиент и сервер оперируют исключительно `RealtimeEvent`-типами.
+- Потоки сессий (`AsyncStream`) публикуют события в унифицированном виде `RealtimeSessionEvent`, а потребители (`LlmSession`, история, локальные executors) не зависят от транспорта.
+- `ServerBackedCodec` больше не участвует в runtime-пути транспорта; остаточные вызовы (заглушки/тесты) переводятся на `RealtimeEventEnvelope` и удаляются.
+- `ServerBackedEvent` и `ServerBackedKind` остаются лишь во временном адаптере истории; план — свернуть слой после того, как хранилище научится есть `RealtimeEvent` напрямую.
 - Тестовые транспорты и заглушки используют те же энкоды/декоды, что и production-сервер.
+
+### Зачем появился `RealtimeSessionEvent`
+- Агрегировать состояние транспорта: `.connected`, `.disconnected` (с деталями повторной попытки) и `.failure` теперь приходят тем же потоком, что и полезная нагрузка (`RealtimeEventEnvelope`).
+- Свести HTTP, WebSocket и локальные executors к общей подписи (`TransportConnection.events()`), чтобы политика повторных попыток/отмены работала одинаково.
+- Избавиться от старого `ServerBackedSessionEvent`, который подтягивал server-only enum’ы и требовал двойного маппинга в сессиях и истории.
+- Договориться о терминах: вместо «message» используем «envelope»/«payload», подчёркивая, что в потоке летит сериализованный `RealtimeEventEnvelope`.
 
 ## Migration Plan
 1. **Подготовка типов**  
    - Использовать только типы, которые есть в RealtimeEvent. Если чего-то не хватает, дописать в этот файл. Важное уточнение: provider.response события покрываются conversation событиями. Сейчас рассинхрон.  
 
 2. **WebSocket транспорт**  
-   - Заменить использование `ServerBackedCodec` в `ServerBackedWebSocketConnection` на `RealtimeEventCodec`.  
+   - Заменить использование `ServerBackedCodec` в `ServerBackedWebSocketConnection` на `RealtimeEventCodec` и `RealtimeEventEnvelope`.  
    - В логировании оставляем форматирование через `RealtimeEventEnvelope` (type + payload), добавляем fallback для не-UTF8.
 
 3. **Команда → Event**  
@@ -24,18 +32,18 @@
    - Удаляем собственные структуры вроде `ServerBackedProviderResponseCreateCommand`: используем `ConversationItemsCreateEvent` и т.д.
 
 4. **Session/Event слой**  
-   - Перевести фичи напрямую на `RealtimeEvent`.  
+   - Перевести фичи напрямую на `RealtimeEventEnvelope`, используя `RealtimeSessionEvent` как общий транспортный маркер.  
    - Проверить, что `LlmSessionEvent` продолжает получать все нужные данные.
 
 5. **История и storage**  
-   - `ServerBackedHistoryProvider`/фасеты читают realtime-события через общий маппер, без промежуточных server-specific enum’ов.
+   - `ServerBackedHistoryProvider`/фасеты читают realtime-события через `RealtimeEventEnvelope`, без промежуточных server-specific enum’ов.
 
 6. **Тесты и заглушки**  
-   - Обновить юнит/интеграционные тесты: фикстуры строятся через `RealtimeEventCodec`.  
+   - Обновить юнит/интеграционные тесты: фикстуры строятся через `RealtimeEventCodec` и `RealtimeEventEnvelope`.  
    - Удалить/адаптировать вспомогательные структуры, которые сериализовали payload вручную.
 
 7. **Очистка**  
-   - После перехода удалить `ServerBackedEvent`, `ServerBackedCodec`, `ServerBackedKind`, obsolete-типажи и вспомогательные конвертеры.  
+   - После перехода удалить оставшиеся адаптеры `ServerBackedEvent`/`ServerBackedKind`, obsolete-типажи и вспомогательные конвертеры.  
    - Обновить документацию по data-flow (Architecture / Server-backed).
 
 ## Risks & Mitigations
