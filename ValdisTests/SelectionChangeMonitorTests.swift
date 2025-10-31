@@ -187,6 +187,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
     }
 }
 
+@MainActor
 private func makeSettingsStore(
     isLocalServerEnabled: Bool = false
 ) -> StoreOf<AppSettingsFeature> {

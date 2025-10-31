@@ -60,7 +60,8 @@ actor SelectionBootstrapper {
         await storage.applySelection(
             capability: .llm,
             providerKind: providerKind,
-            instanceId: llmId
+            instanceId: llmId,
+            params: LLMParams(maxContextMessages: 20)
         )
     }
 
