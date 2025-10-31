@@ -96,7 +96,7 @@ private extension ServerBackedConversationsFacet {
             throw error
         }
 
-        let command = TransportCommand(id: commandID, payload: .envelope(.command(envelope)))
+        let command = TransportCommand(id: commandID, payload: .realtime(envelope))
         do {
             try await transport.send(command)
         } catch {

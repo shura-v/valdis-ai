@@ -68,9 +68,8 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         logCommand(command)
 
         switch command.payload {
-        case .envelope(let event):
+        case .realtime(let envelope):
             do {
-                let envelope = try makeOutboundEnvelope(from: event)
                 logOutbound(envelope)
                 let data = try encodeEnvelope(envelope)
                 if let string = String(data: data, encoding: .utf8) {
@@ -82,7 +81,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
                 throw TransportError.codecFailure(error)
             }
         case .rest:
-            throw TransportError.invalidCommandContext(expected: "envelope")
+            throw TransportError.invalidCommandContext(expected: "realtime")
         }
     }
 
@@ -195,16 +194,6 @@ private extension Duration {
 }
 
 private extension ServerBackedWebSocketConnection {
-    func makeOutboundEnvelope(from event: ServerBackedEvent) throws -> RealtimeEventEnvelope {
-        switch event {
-        case .command(let envelope):
-            return envelope
-        default:
-            let realtimeEvent = try makeRealtimeEvent(from: event)
-            return try RealtimeEventEnvelope(realtimeEvent)
-        }
-    }
-
     func encodeEnvelope(_ envelope: RealtimeEventEnvelope) throws -> Data {
         let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
         let object: [String: Any] = [
@@ -213,81 +202,14 @@ private extension ServerBackedWebSocketConnection {
         ]
         return try JSONSerialization.data(withJSONObject: object)
     }
-
-    func makeRealtimeEvent(from event: ServerBackedEvent) throws -> any RealtimeEvent {
-        switch event {
-        case let .error(payload):
-            return ErrorEvent(error: payload)
-
-        case .conversationCreated,
-             .conversationUpdated,
-             .conversationDeleted:
-            throw RealtimeEnvelopeEncodingError.unsupportedOutboundEvent(String(describing: event))
-
-        case let .providerTagsResponse(response):
-            return response
-
-        case let .llm(llmEvent):
-            return try makeRealtimeEvent(from: llmEvent)
-
-        case let .command(envelope):
-            return try makeRealtimeCommand(from: envelope)
-
-        case let .unknown(unknown):
-            throw RealtimeEnvelopeEncodingError.unsupportedOutboundEvent(unknown.kind)
-        }
-    }
-
-    func makeRealtimeEvent(from event: ServerBackedLLMEvent) throws -> any RealtimeEvent {
-        switch event {
-        case let .messageCreated(payload):
-            return payload
-        case let .responseCreated(payload):
-            return payload
-        case let .responseCompleted(payload):
-            return payload
-        case let .responseFailed(payload):
-            return payload
-        case let .responseCancelled(payload):
-            return payload
-        }
-    }
-
-    func makeRealtimeCommand(from envelope: RealtimeEventEnvelope) throws -> any RealtimeEvent {
-        switch envelope.type {
-        case .conversationCreate:
-            return try ConversationCreateEvent.fromJSON(envelope.payload)
-        case .conversationItemsCreate:
-            return try ConversationItemsCreateEvent.fromJSON(envelope.payload)
-        case .conversationHistoryRequest:
-            return try ConversationHistoryRequestEvent.fromJSON(envelope.payload)
-        case .conversationSubscribe:
-            return try ConversationSubscribeEvent.fromJSON(envelope.payload)
-        case .conversationListRequest:
-            return try ConversationListRequestEvent.fromJSON(envelope.payload)
-        case .conversationRenameRequest:
-            return try ConversationRenameRequestEvent.fromJSON(envelope.payload)
-        case .conversationDeleteRequest:
-            return try ConversationDeleteRequestEvent.fromJSON(envelope.payload)
-        case .providerProbeRequest:
-            return try ProviderProbeRequestEvent.fromJSON(envelope.payload)
-        case .providerTagsRequest:
-            return try ProviderTagsRequestEvent.fromJSON(envelope.payload)
-        default:
-            throw RealtimeEnvelopeEncodingError.unsupportedCommandType(envelope.type.rawValue)
-        }
-    }
-
     func logCommand(_ command: TransportCommand) {
         var metadata: Logger.Metadata = [
             "commandId": .string(command.id.uuidString)
         ]
 
         switch command.payload {
-        case let .envelope(event):
-            var merged = metadata
-            self.metadata(for: event).forEach { merged[$0.key] = $0.value }
-            metadata = merged
+        case let .realtime(envelope):
+            metadata.merge(metadata(for: envelope)) { _, new in new }
             logger.info("Sending websocket command", metadata: metadata)
         case let .rest(rest):
             metadata["restPath"] = .string(rest.path)
@@ -295,6 +217,46 @@ private extension ServerBackedWebSocketConnection {
             metadata["restCommandId"] = .string(rest.identifier.uuidString)
             logger.info("Sending REST command", metadata: metadata)
         }
+    }
+
+    func metadata(for envelope: RealtimeEventEnvelope) -> Logger.Metadata {
+        var metadata: Logger.Metadata = [
+            "eventKind": .string(envelope.type.rawValue)
+        ]
+
+        switch envelope.type {
+        case .conversationItemsCreate:
+            if let payload = envelope.decode(ConversationItemsCreateEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+                metadata["model"] = .string(payload.model)
+                metadata["itemsCount"] = .string(String(payload.items.count))
+            }
+
+        case .conversationCreate:
+            if let payload = envelope.decode(ConversationCreateEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+            }
+
+        case .conversationRenameRequest:
+            if let payload = envelope.decode(ConversationRenameRequestEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+            }
+
+        case .conversationDeleteRequest:
+            if let payload = envelope.decode(ConversationDeleteRequestEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+            }
+
+        case .providerTagsRequest:
+            if let payload = envelope.decode(ProviderTagsRequestEvent.self) {
+                metadata["requestId"] = .string(payload.request_id)
+            }
+
+        default:
+            break
+        }
+
+        return metadata
     }
 
     func logOutbound(_ envelope: RealtimeEventEnvelope) {
@@ -423,20 +385,6 @@ private extension ServerBackedWebSocketConnection {
                 "conversationId": .string(response.conversationID.uuidString),
                 "responseId": .string(response.responseID.uuidString)
             ]
-        }
-    }
-}
-
-private enum RealtimeEnvelopeEncodingError: Error, LocalizedError {
-    case unsupportedOutboundEvent(String)
-    case unsupportedCommandType(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .unsupportedOutboundEvent(let kind):
-            return "Unsupported outbound realtime event: \(kind)"
-        case .unsupportedCommandType(let type):
-            return "Unsupported realtime command type: \(type)"
         }
     }
 }
