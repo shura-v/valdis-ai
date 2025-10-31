@@ -210,10 +210,10 @@ private final class TestLocalExecutor: LocalExecutor {
     }
 
     func send(_ command: TransportCommand) async throws {
-        guard case let .envelope(event) = command.payload else {
-            throw TransportError.invalidCommandContext(expected: "envelope")
+        guard case let .realtime(envelope) = command.payload else {
+            throw TransportError.invalidCommandContext(expected: "realtime")
         }
-        eventContinuation.yield(.message(event))
+        eventContinuation.yield(.message(.command(envelope)))
     }
 
     func events() -> AsyncStream<ServerBackedSessionEvent> {

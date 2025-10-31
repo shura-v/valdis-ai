@@ -91,12 +91,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(recordedCommands.count, 1)
         let createCommand = recordedCommands[0]
         XCTAssertEqual(createCommand.id, UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
-        guard case let .envelope(event) = createCommand.payload else {
-            XCTFail("Expected envelope payload")
-            return
-        }
-        guard case let .command(envelope) = event else {
-            XCTFail("Expected command event payload")
+        guard case let .realtime(envelope) = createCommand.payload else {
+            XCTFail("Expected realtime payload")
             return
         }
         XCTAssertEqual(envelope.type, .conversationItemsCreate)
@@ -244,8 +240,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let commands = await transport.recordedCommands()
         XCTAssertEqual(commands.count, 3)
 
-        guard case let .envelope(createEvent) = commands[0].payload,
-              case let .command(createEnvelope) = createEvent else {
+        guard case let .realtime(createEnvelope) = commands[0].payload else {
             XCTFail("Expected create command envelope")
             return
         }
@@ -253,8 +248,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let createPayload = try XCTUnwrap(createEnvelope.decode(ConversationCreateEvent.self))
         XCTAssertEqual(createPayload.conversation_id, conversationID)
 
-        guard case let .envelope(renameEvent) = commands[1].payload,
-              case let .command(renameEnvelope) = renameEvent else {
+        guard case let .realtime(renameEnvelope) = commands[1].payload else {
             XCTFail("Expected rename command envelope")
             return
         }
@@ -263,8 +257,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(renamePayload.conversation_id, conversationID)
         XCTAssertEqual(renamePayload.title, "B")
 
-        guard case let .envelope(deleteEvent) = commands[2].payload,
-              case let .command(deleteEnvelope) = deleteEvent else {
+        guard case let .realtime(deleteEnvelope) = commands[2].payload else {
             XCTFail("Expected delete command envelope")
             return
         }
@@ -305,8 +298,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         let commands = await transport.recordedCommands()
         XCTAssertEqual(commands.count, 1)
-        guard case let .envelope(event) = commands[0].payload,
-              case let .command(envelope) = event else {
+        guard case let .realtime(envelope) = commands[0].payload else {
             XCTFail("Expected model list command envelope")
             return
         }

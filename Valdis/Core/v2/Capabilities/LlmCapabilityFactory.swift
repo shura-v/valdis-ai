@@ -44,7 +44,6 @@ extension LlmCapabilityFactory {
         keychain: KeychainClient = .live,
         networkClient: OllamaLlmCapability.NetworkClient = .live(),
         transportFactory: TransportFactory = TransportFactory(),
-        codec: ServerBackedCodec = ServerBackedCodec(),
         policy: SessionPolicy = SessionPolicy(),
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         dateProvider: @escaping @Sendable () -> Date = Date.init,
@@ -78,7 +77,6 @@ extension LlmCapabilityFactory {
                     return try ServerBackedLlmCapability(
                         descriptor: descriptor,
                         transport: transport,
-                        codec: codec,
                         policy: policy,
                         dateProvider: dateProvider,
                         uuidProvider: uuidProvider

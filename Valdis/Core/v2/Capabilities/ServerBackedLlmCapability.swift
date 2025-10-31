@@ -44,7 +44,6 @@ final actor ServerBackedLlmCapability: LlmCapability {
 
     private let descriptor: ProviderDescriptor
     private let transport: any TransportConnection
-    private let codec: ServerBackedCodec
     private let policy: SessionPolicy
     private let dateProvider: @Sendable () -> Date
     private let uuidProvider: @Sendable () -> UUID
@@ -63,14 +62,12 @@ final actor ServerBackedLlmCapability: LlmCapability {
     init(
         descriptor: ProviderDescriptor,
         transport: any TransportConnection,
-        codec: ServerBackedCodec = ServerBackedCodec(),
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         logger: Logger = Logger(label: "Capabilities.ServerBackedLlmCapability")
     ) throws {
         self.descriptor = descriptor
-        self.codec = codec
         self.policy = policy
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
@@ -190,7 +187,6 @@ private extension ServerBackedLlmCapability {
             createdAt: createdAt,
             model: request.modelID
         )
-        _ = try? codec.makeEnvelope(from: .llm(.responseCreated(createdEvent)))
         emit(.responseCreated(createdEvent))
     }
 
@@ -350,7 +346,7 @@ private extension ServerBackedLlmCapability {
             throw error
         }
 
-        let command = TransportCommand(id: id, payload: .envelope(.command(envelope)))
+        let command = TransportCommand(id: id, payload: .realtime(envelope))
         do {
             try await transport.send(command)
         } catch {
