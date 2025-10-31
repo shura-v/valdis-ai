@@ -7,7 +7,7 @@ actor SttSession {
 
     private enum TerminationOutcome {
         case completed
-        case failed(ServerBackedErrorEvent)
+        case failed(RealtimeErrorPayload)
     }
 
     private let descriptor: ProviderDescriptor
@@ -68,7 +68,7 @@ actor SttSession {
     }
 
     func teardown() async {
-        let error = ServerBackedErrorEvent(
+        let error = RealtimeErrorPayload(
             message: "Session cancelled",
             details: [
                 "providerKind": descriptor.kind.rawValue,

@@ -324,13 +324,12 @@ status changes (`connected`/`disconnected`) and continues with domain payloads
 `cancelled`). Features remain oblivious to transport mechanics—they react to
 events and issue commands through their clients.
 
-> **Phase 1 status:** The new `v2` stack now ships `ServerBackedKind`,
-> `ServerBackedEnvelope`, `ServerBackedEvent`, and `RealtimeSessionEvent`
-> alongside a resilient `ServerBackedCodec`. These types live under
-> `Valdis/Core/v2` and surface a typed `AsyncStream` via `LlmSession.events()` so
-> reducers can start experimenting without touching the previous runtime. Unknown
-> `kind` values downgrade to `.unknown` while logging, ensuring forward
-> compatibility during the rollout.
+> **Phase 1 status:** The `v2` stack exposes realtime transport data through
+> `RealtimeEventEnvelope` and `RealtimeSessionEvent`, feeding typed
+> `AsyncStream`s via `LlmSession.events()`. The earlier `ServerBacked*` envelope
+> types served as a compatibility shim and have since been removed; unknown
+> realtime payloads degrade to `.unknown` while logging, preserving forward
+> compatibility.
 
 ### Storage model
 

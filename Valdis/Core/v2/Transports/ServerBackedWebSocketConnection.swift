@@ -77,7 +77,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
                     try await task?.send(.data(data))
                 }
             } catch {
-                throw TransportError.codecFailure(error)
+                throw TransportError.codecFailure(String(describing: error))
             }
         case .rest:
             throw TransportError.invalidCommandContext(expected: "realtime")
@@ -203,19 +203,19 @@ private extension ServerBackedWebSocketConnection {
     }
 
     func logCommand(_ command: TransportCommand) {
-        var metadata: Logger.Metadata = [
+        var commandMetadata: Logger.Metadata = [
             "commandId": .string(command.id.uuidString)
         ]
 
         switch command.payload {
         case let .realtime(envelope):
-            metadata.merge(metadata(for: envelope)) { _, new in new }
-            logger.info("Sending websocket command", metadata: metadata)
+            commandMetadata.merge(metadata(for: envelope)) { _, new in new }
+            logger.info("Sending websocket command", metadata: commandMetadata)
         case let .rest(rest):
-            metadata["restPath"] = .string(rest.path)
-            metadata["restMethod"] = .string(rest.method.rawValue.uppercased())
-            metadata["restCommandId"] = .string(rest.identifier.uuidString)
-            logger.info("Sending REST command", metadata: metadata)
+            commandMetadata["restPath"] = .string(rest.path)
+            commandMetadata["restMethod"] = .string(rest.method.rawValue.uppercased())
+            commandMetadata["restCommandId"] = .string(rest.identifier.uuidString)
+            logger.info("Sending REST command", metadata: commandMetadata)
         }
     }
 
@@ -327,7 +327,7 @@ private extension ServerBackedWebSocketConnection {
             if let payload = envelope.decode(ConversationListResponseEvent.self) {
                 return [
                     "eventKind": .string("conversation.list.response"),
-                    "requestId": .string(payload.request_id),
+                    "requestId": .string(payload.request_id.uuidString),
                     "conversationCount": .string(String(payload.conversations.count))
                 ]
             }
@@ -336,7 +336,7 @@ private extension ServerBackedWebSocketConnection {
             if let payload = envelope.decode(ConversationHistoryResponseEvent.self) {
                 return [
                     "eventKind": .string("conversation.history.response"),
-                    "requestId": .string(payload.request_id),
+                    "requestId": .string(payload.request_id.uuidString),
                     "conversationId": .string(payload.conversation_id.uuidString),
                     "messageCount": .string(String(payload.messages.count))
                 ]

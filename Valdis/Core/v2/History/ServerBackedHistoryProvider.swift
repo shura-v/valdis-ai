@@ -58,8 +58,8 @@ actor ServerBackedHistoryProvider: HistoryProvider {
         }
 
         if messageEvents.isEmpty == false {
-            let sortedMessages = messageEvents.sorted(by: Self.compareMessages)
-            for message in sortedMessages {
+            let sorted = messageEvents.sorted(by: Self.compareMessages)
+            for message in sorted {
                 let mapped = await handleMessageCreated(message)
                 historyEvents.append(contentsOf: mapped)
             }

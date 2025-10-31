@@ -60,10 +60,10 @@ struct ServerBackedMessageSubmitResult: Sendable, Equatable {
 struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
     var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
-    var handleMessageCreated: @Sendable (_ event: ServerBackedLLMMessageCreatedEvent) async -> Void
-    var handleConversationCreated: @Sendable (_ event: ServerBackedConversationCreatedEvent) async -> Void
-    var handleConversationUpdated: @Sendable (_ event: ServerBackedConversationUpdatedEvent) async -> Void
-    var handleConversationDeleted: @Sendable (_ event: ServerBackedConversationDeletedEvent) async -> Void
+    var handleMessageCreated: @Sendable (_ event: ConversationItemAddedEvent) async -> Void
+    var handleConversationCreated: @Sendable (_ event: ConversationCreatedEvent) async -> Void
+    var handleConversationUpdated: @Sendable (_ event: ConversationUpdatedEvent) async -> Void
+    var handleConversationDeleted: @Sendable (_ event: ConversationDeletedEvent) async -> Void
 }
 
 extension ServerBackedMessageFacetClient {

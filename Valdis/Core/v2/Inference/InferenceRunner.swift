@@ -280,7 +280,7 @@ private extension InferenceRunner {
     }
 
     func handleMessageCreated(
-        _ message: ServerBackedLLMMessageCreatedEvent,
+        _ message: ConversationItemAddedEvent,
         request: InferenceRequest
     ) async {
         guard message.conversationID == request.conversationId else { return }
@@ -332,7 +332,7 @@ private extension InferenceRunner {
     }
 
     func finalizeCompletion(
-        payload: ServerBackedLLMResponseCompletedEvent,
+        payload: ConversationResponseCompletedEvent,
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
@@ -355,7 +355,7 @@ private extension InferenceRunner {
     }
 
     func finalizeFailure(
-        payload: ServerBackedLLMResponseFailedEvent,
+        payload: ConversationResponseFailedEvent,
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
@@ -385,7 +385,7 @@ private extension InferenceRunner {
     }
 
     func finalizeCancellation(
-        payload: ServerBackedLLMResponseCancelledEvent,
+        payload: ConversationResponseCancelledEvent,
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
@@ -408,7 +408,7 @@ private extension InferenceRunner {
     }
 
     func handleSessionError(
-        _ errorEvent: ServerBackedErrorEvent,
+        _ errorEvent: RealtimeErrorPayload,
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
