@@ -43,7 +43,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         }
 
         let messageEnvelope = try! RealtimeEventEnvelope(
-            ServerBackedLLMMessageCreatedEvent(
+            ConversationItemAddedEvent(
                 conversationID: request.conversationID,
                 messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000012")!,
                 seq: 0,
@@ -56,7 +56,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         await transport.yield(.message(messageEnvelope))
 
         let completionEnvelope = try! RealtimeEventEnvelope(
-            ServerBackedLLMResponseCompletedEvent(
+            ConversationResponseCompletedEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 updatedAt: Date(timeIntervalSince1970: 2)
@@ -112,7 +112,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         await transport.yield(
             .failure(
                 RealtimeSessionFailure(
-                    error: ServerBackedErrorEvent(message: "boom")
+                    error: RealtimeErrorPayload(message: "boom")
                 )
             )
         )
@@ -274,7 +274,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let models = ["model-a", "model-b"]
         let identifier = UUID()
         let responseEnvelope = try! RealtimeEventEnvelope(
-            ServerBackedProviderTagsResponseEvent(
+            ProviderTagsResponseEvent(
                 requestID: identifier.uuidString,
                 models: models.map { .init(id: $0) }
             )
