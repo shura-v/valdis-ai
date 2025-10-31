@@ -8,7 +8,7 @@
 ## Target State
 - Транспорт `ServerBackedWebSocketConnection` использует `RealtimeEventCodec` для сериализации/десериализации.
 - Команды/ивенты в `ServerBackedLlmCapability`, `ServerBackedConversationsFacet` и сопр. клиентах строятся напрямую из `RealtimeEvent`-типов.
-- `ServerBackedEvent`, `ServerBackedCodec` и связанные прослойки остаются только как адаптеры для `LlmSessionEvent` (или устраняются, если больше не нужны).
+- `ServerBackedEvent`, `ServerBackedCodec` и `ServerBackedKind` устранены; клиент и сервер оперируют исключительно `RealtimeEvent`-типами.
 - Тестовые транспорты и заглушки используют те же энкоды/декоды, что и production-сервер.
 
 ## Migration Plan
@@ -20,7 +20,7 @@
    - В логировании оставляем форматирование через `RealtimeEventEnvelope` (type + payload), добавляем fallback для не-UTF8.
 
 3. **Команда → Event**  
-   - `ServerBackedLlmCapability` и `ServerBackedConversationsFacet` отправляют команды, формируя `RealtimeEventEnvelope` через новый кодек.  
+   - `ServerBackedLlmCapability` и `ServerBackedConversationsFacet` отправляют команды, формируя `RealtimeEventEnvelope` через кодек.  
    - Удаляем собственные структуры вроде `ServerBackedProviderResponseCreateCommand`: используем `ConversationItemsCreateEvent` и т.д.
 
 4. **Session/Event слой**  
@@ -35,7 +35,7 @@
    - Удалить/адаптировать вспомогательные структуры, которые сериализовали payload вручную.
 
 7. **Очистка**  
-   - После перехода удалить `ServerBackedCodec`, obsolete-типажи и вспомогательные конвертеры.  
+   - После перехода удалить `ServerBackedEvent`, `ServerBackedCodec`, `ServerBackedKind`, obsolete-типажи и вспомогательные конвертеры.  
    - Обновить документацию по data-flow (Architecture / Server-backed).
 
 ## Risks & Mitigations
