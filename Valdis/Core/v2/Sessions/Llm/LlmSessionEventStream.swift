@@ -1,6 +1,6 @@
 import Foundation
 
-extension AsyncStream where Element == ServerBackedSessionEvent {
+extension AsyncStream where Element == RealtimeSessionEvent {
     func mapToLlmSessionEvents() -> AsyncStream<LlmSessionEvent> {
         AsyncStream<LlmSessionEvent> { continuation in
             let task = Task {

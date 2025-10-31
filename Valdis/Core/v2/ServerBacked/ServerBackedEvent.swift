@@ -199,3 +199,74 @@ extension ProviderTagsResponseEvent {
         data.map { Model(id: $0.id) }
     }
 }
+
+extension ServerBackedEvent {
+    init(envelope: RealtimeEventEnvelope) {
+        switch envelope.type {
+        case .error:
+            if let event = envelope.decode(ErrorEvent.self) {
+                self = .error(event.error)
+                return
+            }
+
+        case .conversationCreated:
+            if let event = envelope.decode(ConversationCreatedEvent.self) {
+                self = .conversationCreated(event)
+                return
+            }
+
+        case .conversationUpdated:
+            if let event = envelope.decode(ConversationUpdatedEvent.self) {
+                self = .conversationUpdated(event)
+                return
+            }
+
+        case .conversationDeleted:
+            if let event = envelope.decode(ConversationDeletedEvent.self) {
+                self = .conversationDeleted(event)
+                return
+            }
+
+        case .providerTagsResponse:
+            if let event = envelope.decode(ProviderTagsResponseEvent.self) {
+                self = .providerTagsResponse(event)
+                return
+            }
+
+        case .conversationItemAdded:
+            if let event = envelope.decode(ConversationItemAddedEvent.self) {
+                self = .llm(.messageCreated(event))
+                return
+            }
+
+        case .conversationResponseCreated:
+            if let event = envelope.decode(ConversationResponseCreatedEvent.self) {
+                self = .llm(.responseCreated(event))
+                return
+            }
+
+        case .conversationResponseCompleted:
+            if let event = envelope.decode(ConversationResponseCompletedEvent.self) {
+                self = .llm(.responseCompleted(event))
+                return
+            }
+
+        case .conversationResponseFailed:
+            if let event = envelope.decode(ConversationResponseFailedEvent.self) {
+                self = .llm(.responseFailed(event))
+                return
+            }
+
+        case .conversationResponseCancelled:
+            if let event = envelope.decode(ConversationResponseCancelledEvent.self) {
+                self = .llm(.responseCancelled(event))
+                return
+            }
+
+        default:
+            break
+        }
+
+        self = .unknown(ServerBackedUnknownEvent(kind: envelope.type.rawValue, payload: envelope.payload))
+    }
+}

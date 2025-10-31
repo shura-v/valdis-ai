@@ -97,8 +97,8 @@ private final class TestWebSocketConnection: WebSocketConnection {
     let label: String
     let policy: SessionPolicy
 
-    private let eventPair: AsyncStream<ServerBackedSessionEvent>
-    private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
+    private let eventPair: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
     private let provisioningPair: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
 
@@ -106,7 +106,7 @@ private final class TestWebSocketConnection: WebSocketConnection {
         self.label = label
         self.policy = policy
         let eventStream = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
         )
         eventPair = eventStream.stream
@@ -120,7 +120,7 @@ private final class TestWebSocketConnection: WebSocketConnection {
         // no-op
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
+    func events() -> AsyncStream<RealtimeSessionEvent> {
         eventPair
     }
 
@@ -138,8 +138,8 @@ private final class TestRestConnection: RestConnection {
     let label: String
     let policy: SessionPolicy
 
-    private let eventPair: AsyncStream<ServerBackedSessionEvent>
-    private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
+    private let eventPair: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
     private let provisioningPair: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
 
@@ -147,7 +147,7 @@ private final class TestRestConnection: RestConnection {
         self.label = label
         self.policy = policy
         let eventStream = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
         )
         eventPair = eventStream.stream
@@ -166,12 +166,12 @@ private final class TestRestConnection: RestConnection {
         }
     }
 
-    func execute(_ command: RestCommand) async throws -> ServerBackedSessionEvent? {
+    func execute(_ command: RestCommand) async throws -> RealtimeSessionEvent? {
         _ = command
         return .connected
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
+    func events() -> AsyncStream<RealtimeSessionEvent> {
         eventPair
     }
 
@@ -190,8 +190,8 @@ private final class TestLocalExecutor: LocalExecutor {
     let label: String
     let policy: SessionPolicy
 
-    private let eventPair: AsyncStream<ServerBackedSessionEvent>
-    private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
+    private let eventPair: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
     private let provisioningPair: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
 
@@ -199,7 +199,7 @@ private final class TestLocalExecutor: LocalExecutor {
         self.label = label
         self.policy = policy
         let eventStream = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
         )
         eventPair = eventStream.stream
@@ -213,10 +213,10 @@ private final class TestLocalExecutor: LocalExecutor {
         guard case let .realtime(envelope) = command.payload else {
             throw TransportError.invalidCommandContext(expected: "realtime")
         }
-        eventContinuation.yield(.message(.command(envelope)))
+        eventContinuation.yield(.message(envelope))
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
+    func events() -> AsyncStream<RealtimeSessionEvent> {
         eventPair
     }
 

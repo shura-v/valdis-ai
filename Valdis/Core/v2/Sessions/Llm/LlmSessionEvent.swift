@@ -2,22 +2,22 @@ import Foundation
 
 enum LlmSessionEvent: Equatable, Sendable {
     case connected
-    case disconnected(ServerBackedSessionDisconnection)
-    case error(ServerBackedErrorEvent)
-    case conversationCreated(ServerBackedConversationCreatedEvent)
-    case conversationUpdated(ServerBackedConversationUpdatedEvent)
-    case conversationDeleted(ServerBackedConversationDeletedEvent)
-    case providerTagsResponse(ServerBackedProviderTagsResponseEvent)
-    case conversationItemAdded(ServerBackedLLMMessageCreatedEvent)
-    case responseCreated(ServerBackedLLMResponseCreatedEvent)
-    case responseCompleted(ServerBackedLLMResponseCompletedEvent)
-    case responseFailed(ServerBackedLLMResponseFailedEvent)
-    case responseCancelled(ServerBackedLLMResponseCancelledEvent)
-    case unknown(ServerBackedUnknownEvent)
+    case disconnected(RealtimeSessionDisconnection)
+    case error(RealtimeErrorPayload)
+    case conversationCreated(ConversationCreatedEvent)
+    case conversationUpdated(ConversationUpdatedEvent)
+    case conversationDeleted(ConversationDeletedEvent)
+    case providerTagsResponse(ProviderTagsResponseEvent)
+    case conversationItemAdded(ConversationItemAddedEvent)
+    case responseCreated(ConversationResponseCreatedEvent)
+    case responseCompleted(ConversationResponseCompletedEvent)
+    case responseFailed(ConversationResponseFailedEvent)
+    case responseCancelled(ConversationResponseCancelledEvent)
+    case unknown(RealtimeEventEnvelope)
 }
 
 extension LlmSessionEvent {
-    init(sessionEvent: ServerBackedSessionEvent) {
+    init(sessionEvent: RealtimeSessionEvent) {
         switch sessionEvent {
         case .connected:
             self = .connected
@@ -28,49 +28,77 @@ extension LlmSessionEvent {
         case let .failure(failure):
             self = .error(failure.error)
 
-        case let .message(message):
-            switch message {
-            case let .error(error):
-                self = .error(error)
-
-            case let .conversationCreated(created):
-                self = .conversationCreated(created)
-
-            case let .conversationUpdated(updated):
-                self = .conversationUpdated(updated)
-
-            case let .conversationDeleted(deleted):
-                self = .conversationDeleted(deleted)
-
-            case let .providerTagsResponse(response):
-                self = .providerTagsResponse(response)
-
-            case let .llm(llm):
-                switch llm {
-                case let .messageCreated(payload):
-                    self = .conversationItemAdded(payload)
-
-                case let .responseCreated(payload):
-                    self = .responseCreated(payload)
-
-                case let .responseCompleted(payload):
-                    self = .responseCompleted(payload)
-
-                case let .responseFailed(payload):
-                    self = .responseFailed(payload)
-
-                case let .responseCancelled(payload):
-                    self = .responseCancelled(payload)
-                }
-
-            case let .command(envelope):
-                self = .unknown(
-                    ServerBackedUnknownEvent(kind: envelope.type.rawValue, payload: envelope.payload)
-                )
-
-            case let .unknown(unknown):
-                self = .unknown(unknown)
-            }
+        case let .message(envelope):
+            self = LlmSessionEvent(envelope: envelope)
         }
+    }
+
+    private init(envelope: RealtimeEventEnvelope) {
+        switch envelope.type {
+        case .error:
+            if let event = envelope.decode(ErrorEvent.self) {
+                self = .error(event.error)
+                return
+            }
+
+        case .conversationCreated:
+            if let event = envelope.decode(ConversationCreatedEvent.self) {
+                self = .conversationCreated(event)
+                return
+            }
+
+        case .conversationUpdated:
+            if let event = envelope.decode(ConversationUpdatedEvent.self) {
+                self = .conversationUpdated(event)
+                return
+            }
+
+        case .conversationDeleted:
+            if let event = envelope.decode(ConversationDeletedEvent.self) {
+                self = .conversationDeleted(event)
+                return
+            }
+
+        case .providerTagsResponse:
+            if let event = envelope.decode(ProviderTagsResponseEvent.self) {
+                self = .providerTagsResponse(event)
+                return
+            }
+
+        case .conversationItemAdded:
+            if let event = envelope.decode(ConversationItemAddedEvent.self) {
+                self = .conversationItemAdded(event)
+                return
+            }
+
+        case .conversationResponseCreated:
+            if let event = envelope.decode(ConversationResponseCreatedEvent.self) {
+                self = .responseCreated(event)
+                return
+            }
+
+        case .conversationResponseCompleted:
+            if let event = envelope.decode(ConversationResponseCompletedEvent.self) {
+                self = .responseCompleted(event)
+                return
+            }
+
+        case .conversationResponseFailed:
+            if let event = envelope.decode(ConversationResponseFailedEvent.self) {
+                self = .responseFailed(event)
+                return
+            }
+
+        case .conversationResponseCancelled:
+            if let event = envelope.decode(ConversationResponseCancelledEvent.self) {
+                self = .responseCancelled(event)
+                return
+            }
+
+        default:
+            break
+        }
+
+        self = .unknown(envelope)
     }
 }

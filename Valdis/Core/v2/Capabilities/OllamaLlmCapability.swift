@@ -157,9 +157,9 @@ private extension OllamaLlmCapability {
             ])
         )
 
-        let responseEvent = ServerBackedProviderTagsResponseEvent(
+        let responseEvent = ProviderTagsResponseEvent(
             requestID: request.requestID.uuidString,
-            models: models.map { model in ServerBackedProviderTagsResponseEvent.Model(id: model) }
+            models: models.map { model in ProviderTagsResponseEvent.Model(id: model) }
         )
         emit(.providerTagsResponse(responseEvent))
     }
@@ -202,7 +202,7 @@ private extension OllamaLlmCapability {
                 metadata: requestContext.metadata()
             )
 
-            let created = ServerBackedLLMResponseCreatedEvent(
+            let created = ConversationResponseCreatedEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
                 createdAt: dateProvider(),
@@ -284,7 +284,7 @@ private extension OllamaLlmCapability {
                 if didComplete {
                     let now = dateProvider()
                     let sequence = await self.nextSequence(for: request.conversationID)
-                    let message = ServerBackedLLMMessageCreatedEvent(
+                    let message = ConversationItemAddedEvent(
                         conversationID: request.conversationID,
                         messageID: uuidProvider(),
                         seq: sequence,
@@ -303,7 +303,7 @@ private extension OllamaLlmCapability {
                         ])
                     )
 
-                    let completed = ServerBackedLLMResponseCompletedEvent(
+                    let completed = ConversationResponseCompletedEvent(
                         conversationID: request.conversationID,
                         responseID: request.responseID,
                         updatedAt: now
@@ -315,7 +315,7 @@ private extension OllamaLlmCapability {
                     )
                 }
             } catch is CancellationError {
-                let cancelled = ServerBackedLLMResponseCancelledEvent(
+                let cancelled = ConversationResponseCancelledEvent(
                     conversationID: request.conversationID,
                     responseID: request.responseID,
                     updatedAt: dateProvider()
@@ -326,10 +326,10 @@ private extension OllamaLlmCapability {
                     metadata: requestContext.metadata()
                 )
             } catch {
-                let failure = ServerBackedLLMResponseFailedEvent(
+                let failure = ConversationResponseFailedEvent(
                     conversationID: request.conversationID,
                     responseID: request.responseID,
-                    error: ServerBackedErrorEvent(
+                    error: RealtimeErrorPayload(
                         message: error.localizedDescription,
                         details: [
                             "providerKind": descriptor.kind.rawValue,

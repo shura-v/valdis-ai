@@ -181,7 +181,7 @@ private extension ServerBackedLlmCapability {
 
         emitConnectedIfNeeded()
 
-        let createdEvent = ServerBackedLLMResponseCreatedEvent(
+        let createdEvent = ConversationResponseCreatedEvent(
             conversationID: request.conversationID,
             responseID: request.responseID,
             createdAt: createdAt,
@@ -266,7 +266,7 @@ private extension ServerBackedLlmCapability {
         }
     }
 
-    func handle(sessionEvent: ServerBackedSessionEvent) async {
+    func handle(sessionEvent: RealtimeSessionEvent) async {
         guard isFinished == false else { return }
 
         let mapped = LlmSessionEvent(sessionEvent: sessionEvent)

@@ -94,8 +94,8 @@ final class ServerBackedPhase1Tests: XCTestCase {
     }
 
     func testLlmSessionEventCoversServerBackedEvents() {
-        let disconnection = ServerBackedSessionDisconnection(reason: "bye", willRetry: false)
-        let failure = ServerBackedSessionFailure(error: ServerBackedErrorEvent(message: "boom"))
+        let disconnection = RealtimeSessionDisconnection(reason: "bye", willRetry: false)
+        let failure = RealtimeSessionFailure(error: ServerBackedErrorEvent(message: "boom"))
         let providerModels = ServerBackedProviderTagsResponseEvent(
             requestID: "req",
             models: [.init(id: "gpt")]
@@ -132,20 +132,27 @@ final class ServerBackedPhase1Tests: XCTestCase {
             responseID: responseCreated.responseID,
             updatedAt: Date()
         )
-        let unknown = ServerBackedUnknownEvent(kind: "future", payload: Data())
+        let errorEnvelope = try! RealtimeEventEnvelope(ErrorEvent(error: failure.error))
+        let providerEnvelope = try! RealtimeEventEnvelope(providerModels)
+        let messageEnvelope = try! RealtimeEventEnvelope(message)
+        let responseCreatedEnvelope = try! RealtimeEventEnvelope(responseCreated)
+        let responseCompletedEnvelope = try! RealtimeEventEnvelope(responseCompleted)
+        let responseFailedEnvelope = try! RealtimeEventEnvelope(responseFailed)
+        let responseCancelledEnvelope = try! RealtimeEventEnvelope(responseCancelled)
+        let unknownEnvelope = RealtimeEventEnvelope(type: .conversationCreated, payloadData: Data())
 
-        let samples: [ServerBackedSessionEvent] = [
+        let samples: [RealtimeSessionEvent] = [
             .connected,
             .disconnected(disconnection),
             .failure(failure),
-            .message(.error(failure.error)),
-            .message(.providerTagsResponse(providerModels)),
-            .message(.llm(.messageCreated(message))),
-            .message(.llm(.responseCreated(responseCreated))),
-            .message(.llm(.responseCompleted(responseCompleted))),
-            .message(.llm(.responseFailed(responseFailed))),
-            .message(.llm(.responseCancelled(responseCancelled))),
-            .message(.unknown(unknown))
+            .message(errorEnvelope),
+            .message(providerEnvelope),
+            .message(messageEnvelope),
+            .message(responseCreatedEnvelope),
+            .message(responseCompletedEnvelope),
+            .message(responseFailedEnvelope),
+            .message(responseCancelledEnvelope),
+            .message(unknownEnvelope)
         ]
 
         let mapped = samples.map(LlmSessionEvent.init(sessionEvent:))
@@ -161,6 +168,11 @@ final class ServerBackedPhase1Tests: XCTestCase {
         XCTAssertEqual(mapped[7], .responseCompleted(responseCompleted))
         XCTAssertEqual(mapped[8], .responseFailed(responseFailed))
         XCTAssertEqual(mapped[9], .responseCancelled(responseCancelled))
-        XCTAssertEqual(mapped[10], .unknown(unknown))
+        if case let .unknown(envelope) = mapped[10] {
+            XCTAssertEqual(envelope.type, unknownEnvelope.type)
+            XCTAssertEqual(envelope.payload, unknownEnvelope.payload)
+        } else {
+            XCTFail("Expected unknown event")
+        }
     }
 }
