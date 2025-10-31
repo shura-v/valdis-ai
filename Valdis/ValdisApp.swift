@@ -116,13 +116,11 @@ struct ValdisApp: App {
 
             let sessionPolicy = SessionPolicy()
             let sessionRegistry = SessionRegistry()
-            let serverBackedCodec = ServerBackedCodec()
             let transportFactory = TransportFactory(
                 serverBackedRemote: { descriptor in
                     try ServerBackedWebSocketConnection(
                         descriptor: descriptor,
                         policy: sessionPolicy,
-                        codec: serverBackedCodec,
                         keychain: .live
                     )
                 },
@@ -130,7 +128,6 @@ struct ValdisApp: App {
                     try ServerBackedWebSocketConnection(
                         descriptor: descriptor,
                         policy: sessionPolicy,
-                        codec: serverBackedCodec,
                         keychain: .live
                     )
                 }

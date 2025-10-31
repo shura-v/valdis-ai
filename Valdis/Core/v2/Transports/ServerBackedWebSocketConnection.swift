@@ -4,7 +4,6 @@ import Logging
 actor ServerBackedWebSocketConnection: WebSocketConnection {
     nonisolated let policy: SessionPolicy
 
-    private let codec: ServerBackedCodec
     nonisolated private let logger: Logger
     private let urlSession: URLSession
     private var task: URLSessionWebSocketTask?
@@ -17,13 +16,11 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     init(
         descriptor: ProviderDescriptor,
         policy: SessionPolicy,
-        codec: ServerBackedCodec,
         keychain: KeychainClient,
         urlSession: URLSession = .shared,
         logger: Logger = Logger(label: "Transports.ServerBackedWebSocket")
     ) throws {
         self.policy = policy
-        self.codec = codec
         self.logger = logger
         self.urlSession = urlSession
 
@@ -72,16 +69,16 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
 
         switch command.payload {
         case .envelope(let event):
-            let encoded = codec.encodeEvent(event)
-            switch encoded {
-            case .success(let data):
-                logOutboundPayload(data)
+            do {
+                let envelope = try makeOutboundEnvelope(from: event)
+                logOutbound(envelope)
+                let data = try encodeEnvelope(envelope)
                 if let string = String(data: data, encoding: .utf8) {
                     try await task?.send(.string(string))
                 } else {
                     try await task?.send(.data(data))
                 }
-            case .failure(let error):
+            } catch {
                 throw TransportError.codecFailure(error)
             }
         case .rest:
@@ -133,11 +130,12 @@ private extension ServerBackedWebSocketConnection {
 
         guard let payload else { return }
 
-        switch codec.decodeEvent(from: payload) {
-        case .success(let event):
-            logInbound(event)
-            eventContinuation?.yield(.message(event))
-        case .failure(let error):
+        do {
+            let realtimeEvent = try RealtimeEventCodec.decode(payload)
+            let serverEvent = ServerBackedEvent(realtimeEvent: realtimeEvent)
+            logInbound(serverEvent, realtimeEvent: realtimeEvent)
+            eventContinuation?.yield(.message(serverEvent))
+        } catch {
             logger.error(
                 "Failed to decode realtime payload",
                 metadata: ["reason": .string(String(describing: error))]
@@ -197,6 +195,89 @@ private extension Duration {
 }
 
 private extension ServerBackedWebSocketConnection {
+    func makeOutboundEnvelope(from event: ServerBackedEvent) throws -> RealtimeEventEnvelope {
+        switch event {
+        case .command(let envelope):
+            return envelope
+        default:
+            let realtimeEvent = try makeRealtimeEvent(from: event)
+            return try RealtimeEventEnvelope(realtimeEvent)
+        }
+    }
+
+    func encodeEnvelope(_ envelope: RealtimeEventEnvelope) throws -> Data {
+        let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
+        let object: [String: Any] = [
+            "type": envelope.type.rawValue,
+            "payload": payloadObject
+        ]
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    func makeRealtimeEvent(from event: ServerBackedEvent) throws -> any RealtimeEvent {
+        switch event {
+        case let .error(payload):
+            return ErrorEvent(error: payload)
+
+        case .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted:
+            throw RealtimeEnvelopeEncodingError.unsupportedOutboundEvent(String(describing: event))
+
+        case let .providerTagsResponse(response):
+            return response
+
+        case let .llm(llmEvent):
+            return try makeRealtimeEvent(from: llmEvent)
+
+        case let .command(envelope):
+            return try makeRealtimeCommand(from: envelope)
+
+        case let .unknown(unknown):
+            throw RealtimeEnvelopeEncodingError.unsupportedOutboundEvent(unknown.kind)
+        }
+    }
+
+    func makeRealtimeEvent(from event: ServerBackedLLMEvent) throws -> any RealtimeEvent {
+        switch event {
+        case let .messageCreated(payload):
+            return payload
+        case let .responseCreated(payload):
+            return payload
+        case let .responseCompleted(payload):
+            return payload
+        case let .responseFailed(payload):
+            return payload
+        case let .responseCancelled(payload):
+            return payload
+        }
+    }
+
+    func makeRealtimeCommand(from envelope: RealtimeEventEnvelope) throws -> any RealtimeEvent {
+        switch envelope.type {
+        case .conversationCreate:
+            return try ConversationCreateEvent.fromJSON(envelope.payload)
+        case .conversationItemsCreate:
+            return try ConversationItemsCreateEvent.fromJSON(envelope.payload)
+        case .conversationHistoryRequest:
+            return try ConversationHistoryRequestEvent.fromJSON(envelope.payload)
+        case .conversationSubscribe:
+            return try ConversationSubscribeEvent.fromJSON(envelope.payload)
+        case .conversationListRequest:
+            return try ConversationListRequestEvent.fromJSON(envelope.payload)
+        case .conversationRenameRequest:
+            return try ConversationRenameRequestEvent.fromJSON(envelope.payload)
+        case .conversationDeleteRequest:
+            return try ConversationDeleteRequestEvent.fromJSON(envelope.payload)
+        case .providerProbeRequest:
+            return try ProviderProbeRequestEvent.fromJSON(envelope.payload)
+        case .providerTagsRequest:
+            return try ProviderTagsRequestEvent.fromJSON(envelope.payload)
+        default:
+            throw RealtimeEnvelopeEncodingError.unsupportedCommandType(envelope.type.rawValue)
+        }
+    }
+
     func logCommand(_ command: TransportCommand) {
         var metadata: Logger.Metadata = [
             "commandId": .string(command.id.uuidString)
@@ -216,22 +297,56 @@ private extension ServerBackedWebSocketConnection {
         }
     }
 
-    func logOutboundPayload(_ payload: Data) {
-        if let string = String(data: payload, encoding: .utf8) {
-            logger.info("WebSocket outbound payload: \(string)")
+    func logOutbound(_ envelope: RealtimeEventEnvelope) {
+        if let string = String(data: envelope.payload, encoding: .utf8) {
+            logger.info("WebSocket outbound [\(envelope.type.rawValue)]: \(string)")
         } else {
             logger.info(
-                "WebSocket outbound payload (non-UTF8)",
+                "WebSocket outbound [\(envelope.type.rawValue)] (non-UTF8)",
                 metadata: [
-                    "payload": .string(payload.base64EncodedString()),
-                    "length": .string(String(payload.count))
+                    "payloadBase64": .string(envelope.payload.base64EncodedString()),
+                    "length": .string(String(envelope.payload.count))
                 ]
             )
         }
     }
 
-    func logInbound(_ event: ServerBackedEvent) {
+    func logInbound(_ event: ServerBackedEvent, realtimeEvent: any RealtimeEvent) {
+        if let envelope = try? RealtimeEventEnvelope(realtimeEvent) {
+            logInbound(envelope)
+        } else if case let .unknown(unknown) = event {
+            logInboundUnknown(kind: unknown.kind, payload: unknown.payload)
+        }
+
         logger.info("Received websocket event", metadata: self.metadata(for: event))
+    }
+
+    func logInbound(_ envelope: RealtimeEventEnvelope) {
+        if let string = String(data: envelope.payload, encoding: .utf8) {
+            logger.info("WebSocket inbound [\(envelope.type.rawValue)]: \(string)")
+        } else {
+            logger.info(
+                "WebSocket inbound [\(envelope.type.rawValue)] (non-UTF8)",
+                metadata: [
+                    "payloadBase64": .string(envelope.payload.base64EncodedString()),
+                    "length": .string(String(envelope.payload.count))
+                ]
+            )
+        }
+    }
+
+    func logInboundUnknown(kind: String, payload: Data) {
+        if let string = String(data: payload, encoding: .utf8) {
+            logger.info("WebSocket inbound [\(kind)]: \(string)")
+        } else {
+            logger.info(
+                "WebSocket inbound [\(kind)] (non-UTF8)",
+                metadata: [
+                    "payloadBase64": .string(payload.base64EncodedString()),
+                    "length": .string(String(payload.count))
+                ]
+            )
+        }
     }
 
     func metadata(for event: ServerBackedEvent) -> Logger.Metadata {
@@ -309,5 +424,93 @@ private extension ServerBackedWebSocketConnection {
                 "responseId": .string(response.responseID.uuidString)
             ]
         }
+    }
+}
+
+private enum RealtimeEnvelopeEncodingError: Error, LocalizedError {
+    case unsupportedOutboundEvent(String)
+    case unsupportedCommandType(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedOutboundEvent(let kind):
+            return "Unsupported outbound realtime event: \(kind)"
+        case .unsupportedCommandType(let type):
+            return "Unsupported realtime command type: \(type)"
+        }
+    }
+}
+
+private extension ServerBackedEvent {
+    init(realtimeEvent: any RealtimeEvent) {
+        let type = type(of: realtimeEvent).eventType
+
+        switch type {
+        case .error:
+            if let event = realtimeEvent as? ErrorEvent {
+                self = .error(event.error)
+                return
+            }
+
+        case .conversationCreated:
+            if let event = realtimeEvent as? ConversationCreatedEvent {
+                self = .conversationCreated(event)
+                return
+            }
+
+        case .conversationUpdated:
+            if let event = realtimeEvent as? ConversationUpdatedEvent {
+                self = .conversationUpdated(event)
+                return
+            }
+
+        case .conversationDeleted:
+            if let event = realtimeEvent as? ConversationDeletedEvent {
+                self = .conversationDeleted(event)
+                return
+            }
+
+        case .providerTagsResponse:
+            if let event = realtimeEvent as? ProviderTagsResponseEvent {
+                self = .providerTagsResponse(event)
+                return
+            }
+
+        case .conversationItemAdded:
+            if let event = realtimeEvent as? ConversationItemAddedEvent {
+                self = .llm(.messageCreated(event))
+                return
+            }
+
+        case .conversationResponseCreated:
+            if let event = realtimeEvent as? ConversationResponseCreatedEvent {
+                self = .llm(.responseCreated(event))
+                return
+            }
+
+        case .conversationResponseCompleted:
+            if let event = realtimeEvent as? ConversationResponseCompletedEvent {
+                self = .llm(.responseCompleted(event))
+                return
+            }
+
+        case .conversationResponseFailed:
+            if let event = realtimeEvent as? ConversationResponseFailedEvent {
+                self = .llm(.responseFailed(event))
+                return
+            }
+
+        case .conversationResponseCancelled:
+            if let event = realtimeEvent as? ConversationResponseCancelledEvent {
+                self = .llm(.responseCancelled(event))
+                return
+            }
+
+        default:
+            break
+        }
+
+        let payload = (try? realtimeEvent.toJSON()) ?? Data()
+        self = .unknown(ServerBackedUnknownEvent(kind: type.rawValue, payload: payload))
     }
 }
