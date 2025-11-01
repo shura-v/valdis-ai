@@ -71,7 +71,8 @@ struct ValdisApp: App {
             LastResource.self,
             InstallableResource.self,
             TempConversation.self,
-            TempMessage.self
+            TempMessage.self,
+            HistoryState.self
         ])
 
         do {
@@ -272,6 +273,9 @@ struct ValdisApp: App {
                 )
                 $0.chat = chatClient
                 $0.storageClient = storageClient
+                $0.historySyncStateClient = HistorySyncStateClient(
+                    historyStateRepo: storage.historyState
+                )
                 $0.historyProviderFactory = HistoryProviderFactory { _, _ in
                     LocalHistoryProvider(storageClient: storageClient)
                 }
@@ -363,8 +367,11 @@ struct ValdisApp: App {
         // Wipe all SwiftData models (will sync deletions via CloudKit for the "cloud" configuration)
         do {
             // Delete child/leaf entities first, then parents
-            for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
             for x in try context.fetch(FetchDescriptor<Message>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<TempMessage>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<Conversation>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<TempConversation>()) { context.delete(x) }
+            for x in try context.fetch(FetchDescriptor<HistoryState>()) { context.delete(x) }
 
             if !historyOnly {
                 for x in try context.fetch(FetchDescriptor<ProviderInstance>()) { context.delete(x) }
