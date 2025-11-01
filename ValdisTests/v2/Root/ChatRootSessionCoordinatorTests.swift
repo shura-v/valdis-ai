@@ -291,6 +291,66 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         await store.finish()
     }
 
+    func testProviderSelectionChangedResetsGlobalSessions() async {
+        let capabilityResets = LockedValue<[Capability]>([])
+        let chatResetCount = LockedValue<Int>(0)
+        let keepAliveResetCount = LockedValue<Int>(0)
+
+        let store = TestStore(initialState: ChatRootFeature.State()) {
+            ChatRootFeature()
+        } withDependencies: { dependencies in
+            dependencies.chatSelection = .testValue
+            dependencies.chatSettings = .testValue
+            dependencies.capabilitySessions = CapabilitySessionRegistryClient(
+                updateSelection: { _ in },
+                llmSession: {
+                    XCTFail("llmSession should not be called")
+                    throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+                },
+                sttSession: {
+                    XCTFail("sttSession should not be called")
+                    throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+                },
+                ttsSession: {
+                    XCTFail("ttsSession should not be called")
+                    throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+                },
+                reset: { capability in
+                    capabilityResets.withValue { values in
+                        values.append(capability)
+                    }
+                }
+            )
+            dependencies.chat = ChatClient(
+                submit: { _, _ in },
+                cancelActive: { _, _ in },
+                registerTerminalEvent: { _ in },
+                requiresConnection: { _ in false },
+                reset: {
+                    chatResetCount.withValue { value in
+                        value += 1
+                    }
+                }
+            )
+            dependencies.sessionKeepAlive = SessionKeepAliveClient(
+                retain: { _ in },
+                release: { _ in },
+                reset: {
+                    keepAliveResetCount.withValue { value in
+                        value += 1
+                    }
+                }
+            )
+        }
+
+        await store.send(.session(.providerSelectionChanged))
+        await store.finish()
+
+        XCTAssertEqual(capabilityResets.get(), [.llm])
+        XCTAssertEqual(chatResetCount.get(), 1)
+        XCTAssertEqual(keepAliveResetCount.get(), 1)
+    }
+
     func testBootstrapWithLocalProviderSkipsHistoryAttach() async throws {
         let conversationID = UUID()
         let provider = makeProviderSnapshot(
