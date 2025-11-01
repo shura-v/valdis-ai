@@ -18,8 +18,8 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
             state: .idle
         )
 
-        let requestBox = LockedBox<HistorySyncRequestEvent>()
-        let acknowledgementBox = LockedBox<[UUID]>()
+        let requestBox = LockedBox<HistorySyncRequestEvent?>(nil)
+        let acknowledgementBox = LockedBox<[UUID]?>(nil)
         let pendingMessages = [
             TempMessageSnapshot(
                 id: UUID(uuidString: "30000000-0000-0000-0000-000000000000")!,
@@ -163,6 +163,99 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
             }
         }
     }
+
+    func testWaitUntilSyncFinishedSuspendsUntilResponse() async throws {
+        let conversationID = UUID()
+        let requestID = UUID(uuidString: "50000000-0000-0000-0000-000000000000")!
+        let responseCursor = HistorySyncCursor(
+            lastUpdatedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            lastMessageID: UUID(uuidString: "60000000-0000-0000-0000-000000000000")!
+        )
+
+        let requestBox = LockedBox<HistorySyncRequestEvent?>(nil)
+        let continuationBox = LockedBox<CheckedContinuation<Void, Never>?>(nil)
+        let realtime = ChatRealtimeClient(
+            connectionState: { .connected },
+            connect: { _ in },
+            disconnect: {},
+            send: { _ in },
+            events: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
+            opened: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
+            closed: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
+            waitUntilConnected: { _ in true },
+            emitWithAck: { request, _, matcher, _ in
+                guard let event = request as? HistorySyncRequestEvent else {
+                    XCTFail("Unexpected request type")
+                    throw XCTSkip("invalid request")
+                }
+                requestBox.set(event)
+
+                await withCheckedContinuation { continuation in
+                    continuationBox.set(continuation)
+                }
+
+                let response = HistorySyncResponseEvent(
+                    request_id: event.request_id,
+                    conversation_id: event.conversation_id,
+                    cursor: responseCursor,
+                    messages: []
+                )
+
+                XCTAssertTrue(matcher(response))
+                return response
+            }
+        )
+
+        let dispatcher = HistorySyncRequestDispatcher.live(
+            realtime: realtime,
+            conversations: .stub(snapshot: nil),
+            tempHistory: .stub(pending: [], onAcknowledge: { _ in }),
+            sessionPolicy: SessionPolicy(requestTimeout: .seconds(5)),
+            uuid: IdGenerator { requestID }
+        )
+
+        let syncTask = Task {
+            try await dispatcher.sync(
+                descriptor: ProviderDescriptor(id: UUID(), kind: .serverBacked),
+                conversationID: conversationID,
+                cursor: HistorySyncCursor()
+            )
+        }
+
+        // Wait for the dispatcher to start the sync and block inside emitWithAck
+        while requestBox.get() == nil || continuationBox.get() == nil {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+
+        let waiterFinished = LockedBox(false)
+        let waiterTask = Task {
+            await dispatcher.waitUntilSyncFinished(for: conversationID)
+            waiterFinished.set(true)
+        }
+
+        // Give the waiter a chance to suspend
+        try await Task.sleep(nanoseconds: 5_000_000)
+        XCTAssertFalse(waiterFinished.get())
+
+        continuationBox.get()?.resume()
+
+        let _ = try await syncTask.value
+        await waiterTask.value
+
+        XCTAssertTrue(waiterFinished.get())
+    }
 }
 
 private extension StorageConversationsClient {
@@ -221,15 +314,19 @@ private func XCTAssertThrowsErrorAsync<T>(_ expression: @autoclosure () async th
 
 private final class LockedBox<Value>: @unchecked Sendable {
     private let lock = NSLock()
-    private var storage: Value?
+    private var storage: Value
 
-    func set(_ value: Value?) {
+    init(_ value: Value) {
+        storage = value
+    }
+
+    func set(_ value: Value) {
         lock.lock()
         storage = value
         lock.unlock()
     }
 
-    func get() -> Value? {
+    func get() -> Value {
         lock.lock()
         let current = storage
         lock.unlock()

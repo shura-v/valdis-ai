@@ -18,9 +18,10 @@ extension HistoryProviderFactory {
         storageClient: StorageClient,
         chatRealtime: ChatRealtimeClient,
         sessionPolicy: SessionPolicy,
-        uuid: IdGenerator
+        uuid: IdGenerator,
+        dispatcher: HistorySyncRequestDispatcher? = nil
     ) -> Self {
-        let dispatcher = HistorySyncRequestDispatcher.live(
+        let requestDispatcher = dispatcher ?? HistorySyncRequestDispatcher.live(
             realtime: chatRealtime,
             conversations: storageClient.conversations,
             tempHistory: storageClient.tempHistory,
@@ -33,7 +34,7 @@ extension HistoryProviderFactory {
                 return ServerBackedHistoryProvider(
                     storageClient: storageClient,
                     hydrate: { cursor in
-                        let response = try await dispatcher.sync(
+                        let response = try await requestDispatcher.sync(
                             descriptor: descriptor,
                             conversationID: conversationID,
                             cursor: cursor
