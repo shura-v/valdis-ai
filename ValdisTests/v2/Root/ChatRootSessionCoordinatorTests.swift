@@ -24,8 +24,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 activeConversationId: { conversationID },
                 setActiveConversationId: { _ in }
             )
-            dependencies.sessionRegistry = SessionRegistry()
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in TestLlmCapability() }
+            dependencies.capabilitySessions = makeCapabilitySessions(for: descriptor)
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in historyProvider }
             dependencies.historySyncStateClient = historyClient
             dependencies.sessionKeepAlive = .testValue
@@ -166,8 +165,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 activeConversationId: { fallbackConversationID },
                 setActiveConversationId: { _ in }
             )
-            dependencies.sessionRegistry = SessionRegistry()
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in TestLlmCapability() }
+            dependencies.capabilitySessions = makeCapabilitySessions(for: descriptor)
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in historyProvider }
             dependencies.historySyncStateClient = historyClient
             dependencies.sessionKeepAlive = .testValue
@@ -312,8 +310,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 activeConversationId: { conversationID },
                 setActiveConversationId: { _ in }
             )
-            dependencies.sessionRegistry = SessionRegistry()
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in TestLlmCapability() }
+            dependencies.capabilitySessions = makeCapabilitySessions(for: descriptor)
             dependencies.sessionKeepAlive = .testValue
         }
 
@@ -481,6 +478,28 @@ private func makeProviderSnapshot(
         authKind: .none,
         keychainRef: "kc.test.\(UUID().uuidString)",
         updatedAt: .now
+    )
+}
+
+private func makeCapabilitySessions(for descriptor: ProviderDescriptor) -> CapabilitySessionRegistryClient {
+    let session = LlmSession(
+        descriptor: descriptor,
+        capability: TestLlmCapability(),
+        policy: SessionPolicy()
+    )
+
+    return CapabilitySessionRegistryClient(
+        updateSelection: { _ in },
+        llmSession: { session },
+        sttSession: {
+            XCTFail("Unexpected STT session access")
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+        },
+        ttsSession: {
+            XCTFail("Unexpected TTS session access")
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+        },
+        reset: { _ in }
     )
 }
 
