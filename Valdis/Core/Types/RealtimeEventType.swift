@@ -10,6 +10,7 @@ enum RealtimeEventType: String, Codable {
     // inbound (client → server)
     case conversationItemsCreate = "conversation.items.create"
     case conversationHistoryRequest = "conversation.history.request"
+    case historySyncRequest = "history.sync.request"
     case conversationSubscribe = "conversation.subscribe"
     case conversationListRequest = "conversation.list.request"
     case conversationRenameRequest = "conversation.rename.request"
@@ -25,6 +26,7 @@ enum RealtimeEventType: String, Codable {
     case conversationDeleted = "conversation.deleted"
     case conversationListResponse = "conversation.list.response"
     case conversationHistoryResponse = "conversation.history.response"
+    case historySyncResponse = "history.sync.response"
     case conversationItemAdded = "conversation.item.added"
     case conversationItemIgnored = "conversation.item.ignored"
     case conversationItemUpdated = "conversation.item.updated"
@@ -181,6 +183,16 @@ struct ConversationDeleteRequestEvent: RealtimeEvent {
     let conversation_id: UUID
 }
 
+struct HistorySyncRequestEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.historySyncRequest
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let cursor: HistorySyncCursor
+    let messages: [MessageSnapshot]
+    let conversation: ConversationSnapshot?
+}
+
 struct ConversationHistoryRequestEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.conversationHistoryRequest
 
@@ -224,6 +236,15 @@ struct ConversationHistoryResponseEvent: RealtimeEvent {
     let request_id: UUID
     let conversation_id: UUID
     let messages: [MessageDTO]
+}
+
+struct HistorySyncResponseEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.historySyncResponse
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let cursor: HistorySyncCursor
+    let messages: [MessageSnapshot]
 }
 
 struct ConversationItemAddedEvent: RealtimeEvent {

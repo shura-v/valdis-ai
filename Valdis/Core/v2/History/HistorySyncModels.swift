@@ -1,6 +1,6 @@
 import Foundation
 
-struct HistorySyncCursor: Equatable, Sendable {
+struct HistorySyncCursor: Equatable, Sendable, Codable {
     var lastUpdatedAt: Date
     var lastMessageID: UUID?
 
@@ -10,6 +10,27 @@ struct HistorySyncCursor: Equatable, Sendable {
     ) {
         self.lastUpdatedAt = lastUpdatedAt
         self.lastMessageID = lastMessageID
+    }
+}
+
+extension HistorySyncCursor {
+    private enum CodingKeys: String, CodingKey {
+        case lastUpdatedAt = "last_sync_at"
+        case lastMessageID = "last_message_id"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.lastUpdatedAt = try container.decode(Date.self, forKey: .lastUpdatedAt)
+        self.lastMessageID = try container.decodeIfPresent(UUID.self, forKey: .lastMessageID)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(lastUpdatedAt, forKey: .lastUpdatedAt)
+        if let lastMessageID {
+            try container.encode(lastMessageID, forKey: .lastMessageID)
+        }
     }
 }
 
