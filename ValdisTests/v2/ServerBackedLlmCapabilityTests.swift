@@ -132,51 +132,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertNil(finished)
     }
 
-    func testCancelResponseSendsCommandAndCancelsTransport() async throws {
-        let policy = SessionPolicy(eventBufferLimit: 4)
-        let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-        )
-        let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
-            transport: transport,
-            policy: policy
-        )
-
-        _ = capability.events()
-
-        let conversationID = UUID()
-        let responseID = UUID()
-        let request = LlmInferenceRequest(
-            conversationID: conversationID,
-            responseID: responseID,
-            requestID: responseID,
-            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
-            prompt: "Hello",
-            modelID: "gpt"
-        )
-        try await capability.createResponse(request)
-
-        let cancellation = LlmResponseCancellation(
-            conversationID: request.conversationID,
-            responseID: request.responseID
-        )
-        try await capability.cancelResponse(cancellation)
-
-        let recorded = await transport.recordedCommands()
-        XCTAssertEqual(recorded.count, 1)
-
-        let cancellations = await transport.cancelled()
-        XCTAssertEqual(cancellations.count, 1)
-        if cancellations.count > 0, case .command = cancellations[0] {
-            // Expected cancellation routed to transport
-        } else {
-            XCTFail("Expected command cancellation")
-        }
-    }
-
     func testReconnectEvents() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)

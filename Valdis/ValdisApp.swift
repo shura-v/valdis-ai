@@ -261,9 +261,6 @@ struct ValdisApp: App {
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(selection: selection)
-                $0.sessionRegistry = sessionRegistry
-                $0.llmCapabilityFactory = llmCapabilityFactory
-                $0.sessionPolicy = sessionPolicy
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.sessionKeepAlive = .live(
                     registry: sessionRegistry,
