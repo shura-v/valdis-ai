@@ -45,11 +45,13 @@ final class RealtimeRoutes: @unchecked Sendable {
     func registerConnection(ws: WebSocket) async -> (connectionId: UUID, clientId: UUID) {
         let ids = await clientHub.register()
         await socketStore.set(ws, for: ids.connectionId)
+        let activeConnections = await clientHub.connectionCount()
         logger.debug(
             "Registered realtime connection",
             metadata: [
                 "connectionId": .string(ids.connectionId.uuidString),
-                "clientId": .string(ids.clientId.uuidString)
+                "clientId": .string(ids.clientId.uuidString),
+                "activeConnections": .stringConvertible(activeConnections)
             ]
         )
         return ids
@@ -58,9 +60,13 @@ final class RealtimeRoutes: @unchecked Sendable {
     func unregisterConnection(connectionId: UUID) async {
         await socketStore.remove(id: connectionId)
         _ = await clientHub.unregister(connectionId: connectionId)
+        let activeConnections = await clientHub.connectionCount()
         logger.debug(
             "Unregistered realtime connection",
-            metadata: ["connectionId": .string(connectionId.uuidString)]
+            metadata: [
+                "connectionId": .string(connectionId.uuidString),
+                "activeConnections": .stringConvertible(activeConnections)
+            ]
         )
     }
 

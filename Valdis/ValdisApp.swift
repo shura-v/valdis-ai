@@ -167,7 +167,9 @@ struct ValdisApp: App {
                 settingsStore: appSettingsStore,
                 selection: selection,
                 sessions: sessionsClient,
-                storage: storageClient
+                storage: storageClient,
+                capabilitySessions: capabilitySessionsClient,
+                sessionPolicy: sessionPolicy
             )
             self.setupHealthRunner = healthRunner
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {

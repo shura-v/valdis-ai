@@ -74,4 +74,8 @@ actor ClientHub {
     func clientId(for connectionId: UUID) -> UUID? {
         connections[connectionId]?.clientId
     }
+
+    func connectionCount() -> Int {
+        connections.count
+    }
 }

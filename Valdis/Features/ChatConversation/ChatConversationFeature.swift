@@ -89,6 +89,7 @@ struct ChatConversationFeature {
         )
         case _localSubmissionFinished(UUID, [UUID])
         case _serverSubmissionFinished(UUID, [UUID])
+        case _flushDeferred(UUID)
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
     }
@@ -372,6 +373,12 @@ struct ChatConversationFeature {
                     .values
                     .contains(where: { $0.conversationId == conversationId }) {
                     return .send(.flushBufferedMessages)
+                }
+                return .none
+
+            case let ._flushDeferred(conversationId):
+                if state.activeConversationId == conversationId {
+                    state.isFlushInFlight = false
                 }
                 return .none
 
@@ -695,6 +702,7 @@ struct ChatConversationFeature {
 
             let requiresConnection = chatClient.requiresConnection(descriptor)
             if requiresConnection && isConnected == false {
+                await send(._flushDeferred(conversationId))
                 return
             }
             let requestID = items.first?.id ?? uuid.next()

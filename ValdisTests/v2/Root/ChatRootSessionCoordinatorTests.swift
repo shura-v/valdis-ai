@@ -319,7 +319,10 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                     capabilityResets.withValue { values in
                         values.append(capability)
                     }
-                }
+                },
+                existingLLMSession: { nil },
+                existingSTTSession: { nil },
+                existingTTSSession: { nil }
             )
             dependencies.chat = ChatClient(
                 submit: { _, _ in },
@@ -559,7 +562,10 @@ private func makeCapabilitySessions(for descriptor: ProviderDescriptor) -> Capab
             XCTFail("Unexpected TTS session access")
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
         },
-        reset: { _ in }
+        reset: { _ in },
+        existingLLMSession: { session },
+        existingSTTSession: { nil },
+        existingTTSSession: { nil }
     )
 }
 
