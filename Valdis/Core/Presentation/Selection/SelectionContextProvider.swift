@@ -8,6 +8,7 @@
 import ComposableArchitecture
 import Dependencies
 import Foundation
+import Logging
 import SwiftData
 import SwiftUI
 #if os(iOS)
@@ -31,8 +32,11 @@ struct SelectionContextProvider<Content: View>: View {
     @State private var didStartObservers = false
     @State private var realtimeObserver: Task<Void, Never>?
     @State private var activationObserver: Task<Void, Never>?
+    @State private var capabilitySessionTask: Task<Void, Never>?
     @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
+    @Dependency(\.capabilitySessions) private var capabilitySessions: CapabilitySessionRegistryClient
+    private let capabilitySessionsLogger = Logger(label: "Selection.CapabilitySessions")
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
@@ -135,12 +139,32 @@ struct SelectionContextProvider<Content: View>: View {
         let llmProvider = llmSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
-        store.llmProvider = llmProvider
-        store.sttProvider = sttSel.first.flatMap { rs in
+        let sttProvider = sttSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
-        store.ttsProvider = ttsSel.first.flatMap { rs in
+        let ttsProvider = ttsSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
+        }
+        store.llmProvider = llmProvider
+        store.sttProvider = sttProvider
+        store.ttsProvider = ttsProvider
+
+        let capabilitySelection = CapabilitySessionSelection(
+            llm: llmProvider.map(ProviderDescriptor.init(snapshot:)),
+            stt: sttProvider.map(ProviderDescriptor.init(snapshot:)),
+            tts: ttsProvider.map(ProviderDescriptor.init(snapshot:))
+        )
+
+        capabilitySessionTask?.cancel()
+        capabilitySessionTask = Task {
+            do {
+                try await capabilitySessions.updateSelection(capabilitySelection)
+            } catch {
+                capabilitySessionsLogger.error(
+                    "Failed to update capability sessions",
+                    metadata: ["error": .string(String(describing: error))]
+                )
+            }
         }
 
         let currentLLMInstanceId = store.llm?.instanceId
@@ -206,6 +230,8 @@ struct SelectionContextProvider<Content: View>: View {
         realtimeObserver = nil
         activationObserver?.cancel()
         activationObserver = nil
+        capabilitySessionTask?.cancel()
+        capabilitySessionTask = nil
         didStartObservers = false
     }
 }
