@@ -2,7 +2,7 @@ import Foundation
 import Logging
 
 actor LocalMessageFacet {
-    private struct NormalizedMessage: Sendable {
+    private struct NormalizedItem: Sendable {
         var id: UUID
         var text: String
     }
@@ -34,11 +34,7 @@ actor LocalMessageFacet {
     }
 
     func submit(_ request: LocalMessageRequest) async throws {
-        guard request.descriptor.conversationAuthority.isServerBacked == false else {
-            throw LocalMessageFacetError.serverBackedProvider(kind: request.descriptor.kind)
-        }
-
-        let normalizedMessages = normalize(messages: request.messages)
+        let normalizedMessages = normalize(items: request.items)
         guard normalizedMessages.isEmpty == false else {
             logger.debug(
                 "Skipping local inference: no normalized messages",
@@ -70,7 +66,7 @@ actor LocalMessageFacet {
 
         for ignored in ignoredMessageIds {
             if let connectionId = request.source.connectionId {
-                await eventEmitter.sendConversationMessageIgnored(id: ignored, connectionId: connectionId)
+                await eventEmitter.sendMessageIgnored(id: ignored, connectionId: connectionId)
             }
         }
 
@@ -82,13 +78,7 @@ actor LocalMessageFacet {
             return
         }
 
-        if conversationResult == .created {
-            if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
-                let dto = ConversationDTO(snapshot: snapshot)
-                let event = ConversationCreatedEvent(conversation_id: snapshot.id, conversation: dto)
-                await eventEmitter.broadcastToAllConnections(event, excluding: request.source.connectionId)
-            }
-        } else if conversationResult == .restored {
+        if conversationResult == .restored {
             if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
                 await eventEmitter.sendConversationStateChanged(
                     ConversationDTO(snapshot: snapshot),
@@ -99,7 +89,7 @@ actor LocalMessageFacet {
 
         for dto in createdMessages {
             do {
-                try await eventEmitter.sendConversationMessageCreated(
+                try await eventEmitter.sendMessageCreated(
                     dto,
                     conversationId: request.conversationID,
                     initiating: request.source.connectionId
@@ -185,11 +175,11 @@ private extension LocalMessageFacet {
         case restored
     }
 
-    private func normalize(messages: [ProviderResponseCreateEvent.Message]) -> [NormalizedMessage] {
-        messages.compactMap { payload in
+    private func normalize(items: [ConversationItemsCreateEvent.Item]) -> [NormalizedItem] {
+        items.compactMap { payload in
             let trimmed = payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.isEmpty == false else { return nil }
-            return NormalizedMessage(id: payload.id, text: trimmed)
+            return NormalizedItem(id: payload.id, text: trimmed)
         }
     }
 
@@ -208,7 +198,7 @@ private extension LocalMessageFacet {
     }
 
     private func persistUserMessages(
-        _ messages: [NormalizedMessage],
+        _ items: [NormalizedItem],
         conversationId: UUID,
         baseline: Date
     ) async throws -> ([MessageDTO], [UUID]) {
@@ -216,7 +206,7 @@ private extension LocalMessageFacet {
         var ignored: [UUID] = []
         var offset: TimeInterval = 0
 
-        for message in messages {
+        for message in items {
             if try await messageRepo.getSnapshot(message.id) != nil {
                 ignored.append(message.id)
                 continue

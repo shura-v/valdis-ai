@@ -105,11 +105,11 @@ private struct DynamicCodingKey: CodingKey {
 // MARK: - Helpers
 
 extension JSONValue {
-    init(data: Data, decoder: JSONDecoder = ServerBackedJSON.makeDecoder()) throws {
+    init(data: Data, decoder: JSONDecoder = RealtimeJSON.makeDecoder()) throws {
         self = try decoder.decode(JSONValue.self, from: data)
     }
 
-    func encodedData(encoder: JSONEncoder = ServerBackedJSON.makeEncoder()) throws -> Data {
+    func encodedData(encoder: JSONEncoder = RealtimeJSON.makeEncoder()) throws -> Data {
         try encoder.encode(self)
     }
 }

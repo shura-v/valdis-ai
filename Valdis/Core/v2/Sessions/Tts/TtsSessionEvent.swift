@@ -12,7 +12,7 @@ struct TtsVoiceListResponseEvent: Equatable, Sendable {
 
 enum TtsSessionEvent: Equatable, Sendable {
     case connected
-    case disconnected(ServerBackedSessionDisconnection)
-    case error(ServerBackedErrorEvent)
+    case disconnected(RealtimeSessionDisconnection)
+    case error(RealtimeErrorPayload)
     case voiceListResponse(TtsVoiceListResponseEvent)
 }

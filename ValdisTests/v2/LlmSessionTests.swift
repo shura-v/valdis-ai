@@ -19,7 +19,7 @@ final class LlmSessionTests: XCTestCase {
         let first = await iterator.next()
         XCTAssertEqual(first, .connected)
 
-        let failure = ServerBackedErrorEvent(message: "boom")
+        let failure = RealtimeErrorPayload(message: "boom")
         await capability.send(.error(failure))
 
         let second = await iterator.next()
@@ -67,9 +67,13 @@ final class LlmSessionTests: XCTestCase {
         let listRequest = LlmModelListRequest(requestID: UUID())
         try await session.listModels(listRequest)
 
+        let conversationID = UUID()
+        let responseID = UUID()
         let inference = LlmInferenceRequest(
-            conversationID: UUID(),
-            responseID: UUID(),
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: responseID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
             prompt: "Hello",
             modelID: "gpt-test"
         )

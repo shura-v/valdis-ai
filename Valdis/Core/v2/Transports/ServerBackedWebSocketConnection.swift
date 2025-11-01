@@ -4,31 +4,33 @@ import Logging
 actor ServerBackedWebSocketConnection: WebSocketConnection {
     nonisolated let policy: SessionPolicy
 
-    private let codec: ServerBackedCodec
     nonisolated private let logger: Logger
     private let urlSession: URLSession
+    private let descriptor: ProviderDescriptor
+    private let keychain: KeychainClient
     private var task: URLSessionWebSocketTask?
-    private var receiveTask: Task<Void, Never>?
-    nonisolated private let eventStream: AsyncStream<ServerBackedSessionEvent>
-    private var eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation?
+    nonisolated private let eventStream: AsyncStream<RealtimeSessionEvent>
+    private var eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation?
     nonisolated private let provisioningStream: AsyncStream<ProvisionEvent>
     private var provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation?
+    nonisolated(unsafe) private var connectionLoopTask: Task<Void, Never>?
+    private var shouldReconnect = true
 
     init(
         descriptor: ProviderDescriptor,
         policy: SessionPolicy,
-        codec: ServerBackedCodec,
         keychain: KeychainClient,
         urlSession: URLSession = .shared,
         logger: Logger = Logger(label: "Transports.ServerBackedWebSocket")
     ) throws {
         self.policy = policy
-        self.codec = codec
         self.logger = logger
         self.urlSession = urlSession
+        self.descriptor = descriptor
+        self.keychain = keychain
 
         let eventPair = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
         )
         eventStream = eventPair.stream
@@ -38,47 +40,50 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         provisioningStream = provisioningPair.stream
         provisioningContinuation = provisioningPair.continuation
 
-        let request = try Self.makeRealtimeRequest(descriptor: descriptor, keychain: keychain)
-        let task = urlSession.webSocketTask(with: request)
-        self.task = task
-        task.resume()
-        eventContinuation?.yield(.connected)
+        // Validate descriptor upfront so initialiser can throw early.
+        _ = try Self.makeRealtimeRequest(
+            descriptor: descriptor,
+            keychain: keychain,
+            timeout: policy.requestTimeout
+        )
 
-        Task { await self.startReceiving() }
-    }
-
-    private func startReceiving() {
-        // Ensure we don't leak multiple receivers if init somehow races
-        receiveTask?.cancel()
-        receiveTask = Task { [weak self] in
-            guard let self else { return }
-            await self.pumpMessages()
-        }
+        connectionLoopTask = Task { await self.connectionLoop() }
     }
 
     deinit {
-        receiveTask?.cancel()
+        shouldReconnect = false
+        connectionLoopTask?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         eventContinuation?.finish()
         provisioningContinuation?.finish()
     }
 
     func send(_ command: TransportCommand) async throws {
+        logCommand(command)
+
+        guard let task else {
+            throw TransportError.localFailure("WebSocket connection is not established")
+        }
+
         switch command.payload {
-        case .envelope(let event):
-            let encoded = codec.encodeEvent(event)
-            switch encoded {
-            case .success(let data):
-                try await task?.send(.data(data))
-            case .failure(let error):
-                throw TransportError.codecFailure(error)
+        case .realtime(let envelope):
+            do {
+                logOutbound(envelope)
+                let data = try encodeEnvelope(envelope)
+                if let string = String(data: data, encoding: .utf8) {
+                    try await task.send(.string(string))
+                } else {
+                    try await task.send(.data(data))
+                }
+            } catch {
+                throw TransportError.codecFailure(String(describing: error))
             }
         case .rest:
-            throw TransportError.invalidCommandContext(expected: "envelope")
+            throw TransportError.invalidCommandContext(expected: "realtime")
         }
     }
 
-    nonisolated func events() -> AsyncStream<ServerBackedSessionEvent> {
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
         eventStream
     }
 
@@ -92,21 +97,92 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
 }
 
 private extension ServerBackedWebSocketConnection {
-    func pumpMessages() async {
-        guard let task else { return }
+    func connectionLoop() async {
+        while shouldReconnect && Task.isCancelled == false {
+            do {
+                try await openConnection()
+                try await readLoop()
+                await cleanupConnection()
+                return
+            } catch {
+                let isCancellation = error is CancellationError
 
-        while Task.isCancelled == false {
+                if isCancellation, (Task.isCancelled || shouldReconnect == false) {
+                    await cleanupConnection()
+                    return
+                }
+
+                await handleFailure(error, willRetry: shouldReconnect)
+                await cleanupConnection()
+
+                guard shouldReconnect, Task.isCancelled == false else { return }
+
+                let delay = policy.reconnectDelay
+                let delaySeconds = delay.timeInterval
+                logger.info(
+                    "WebSocket reconnect scheduled",
+                    metadata: [
+                        "baseURL": .string(descriptor.baseURL),
+                        "delaySeconds": .string(String(format: "%.3f", delaySeconds))
+                    ]
+                )
+
+                if delay > .zero {
+                    do {
+                        try await Task.sleep(for: delay)
+                    } catch {
+                        return
+                    }
+                }
+
+                logger.info(
+                    "WebSocket reconnecting",
+                    metadata: ["baseURL": .string(descriptor.baseURL)]
+                )
+            }
+        }
+
+        if shouldReconnect == false || Task.isCancelled {
+            eventContinuation?.finish()
+            provisioningContinuation?.finish()
+        }
+    }
+
+    func openConnection() async throws {
+        let request = try Self.makeRealtimeRequest(
+            descriptor: descriptor,
+            keychain: keychain,
+            timeout: policy.requestTimeout
+        )
+
+        let task = urlSession.webSocketTask(with: request)
+        self.task = task
+        task.resume()
+        logger.info(
+            "WebSocket connection opened",
+            metadata: ["baseURL": .string(descriptor.baseURL)]
+        )
+        eventContinuation?.yield(.connected)
+    }
+
+    func readLoop() async throws {
+        guard let task else {
+            throw TransportError.localFailure("WebSocket connection is not established")
+        }
+
+        while shouldReconnect && Task.isCancelled == false {
             do {
                 let message = try await task.receive()
                 await handle(message: message)
             } catch {
-                await handleFailure(error)
-                break
+                throw error
             }
         }
+    }
 
-        eventContinuation?.finish()
-        provisioningContinuation?.finish()
+    func cleanupConnection() async {
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
     }
 
     func handle(message: URLSessionWebSocketTask.Message) async {
@@ -122,16 +198,18 @@ private extension ServerBackedWebSocketConnection {
 
         guard let payload else { return }
 
-        switch codec.decodeEvent(from: payload) {
-        case .success(let event):
-            eventContinuation?.yield(.message(event))
-        case .failure(let error):
+        do {
+            let realtimeEvent = try RealtimeEventCodec.decode(payload)
+            let envelope = try RealtimeEventEnvelope(realtimeEvent)
+            logInbound(envelope)
+            eventContinuation?.yield(.message(envelope))
+        } catch {
             logger.error(
                 "Failed to decode realtime payload",
                 metadata: ["reason": .string(String(describing: error))]
             )
-            let failure = ServerBackedSessionFailure(
-                error: ServerBackedErrorEvent(
+            let failure = RealtimeSessionFailure(
+                error: RealtimeErrorPayload(
                     message: "Failed to decode realtime payload",
                     details: ["reason": error.localizedDescription]
                 )
@@ -140,18 +218,19 @@ private extension ServerBackedWebSocketConnection {
         }
     }
 
-    func handleFailure(_ error: Error) async {
+    func handleFailure(_ error: Error, willRetry: Bool) async {
         logger.error("WebSocket receive failed", metadata: ["error": .string(String(describing: error))])
-        let disconnection = ServerBackedSessionDisconnection(
+        let disconnection = RealtimeSessionDisconnection(
             reason: error.localizedDescription,
-            willRetry: false
+            willRetry: willRetry
         )
         eventContinuation?.yield(.disconnected(disconnection))
     }
 
     static func makeRealtimeRequest(
         descriptor: ProviderDescriptor,
-        keychain: KeychainClient
+        keychain: KeychainClient,
+        timeout: Duration
     ) throws -> URLRequest {
         guard let endpoint = ServerBackedEndpoint(rawValue: descriptor.baseURL) else {
             throw ProviderError.capabilityUnavailable("Invalid base URL for WebSocket transport")
@@ -162,11 +241,256 @@ private extension ServerBackedWebSocketConnection {
         }
 
         var request = URLRequest(url: url)
+        if timeout != .zero {
+            request.timeoutInterval = timeout.timeInterval
+        }
         let resolved = try descriptor.authCredentials.resolved(using: keychain)
         if let header = resolved.authorizationHeader {
             request.setValue(header.value, forHTTPHeaderField: header.name)
         }
 
         return request
+    }
+}
+
+private extension Duration {
+    var timeInterval: TimeInterval {
+        let components = self.components
+        let seconds = Double(components.seconds)
+        let attoseconds = Double(components.attoseconds)
+        return seconds + attoseconds / 1_000_000_000_000_000_000
+    }
+}
+
+private extension ServerBackedWebSocketConnection {
+    func encodeEnvelope(_ envelope: RealtimeEventEnvelope) throws -> Data {
+        let payloadObject = try JSONSerialization.jsonObject(with: envelope.payload)
+        let object: [String: Any] = [
+            "type": envelope.type.rawValue,
+            "payload": payloadObject
+        ]
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    func logCommand(_ command: TransportCommand) {
+        var commandMetadata: Logger.Metadata = [
+            "commandId": .string(command.id.uuidString)
+        ]
+
+        switch command.payload {
+        case let .realtime(envelope):
+            commandMetadata.merge(metadata(for: envelope)) { _, new in new }
+            logger.info("Sending websocket command", metadata: commandMetadata)
+        case let .rest(rest):
+            commandMetadata["restPath"] = .string(rest.path)
+            commandMetadata["restMethod"] = .string(rest.method.rawValue.uppercased())
+            commandMetadata["restCommandId"] = .string(rest.identifier.uuidString)
+            logger.info("Sending REST command", metadata: commandMetadata)
+        }
+    }
+
+    func metadata(for envelope: RealtimeEventEnvelope) -> Logger.Metadata {
+        var metadata: Logger.Metadata = [
+            "eventKind": .string(envelope.type.rawValue)
+        ]
+
+        switch envelope.type {
+        case .conversationItemsCreate:
+            if let payload = envelope.decode(ConversationItemsCreateEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+                metadata["model"] = .string(payload.model)
+                metadata["itemsCount"] = .string(String(payload.items.count))
+                metadata["requestId"] = .string(payload.request_id.uuidString)
+            }
+
+        case .conversationRenameRequest:
+            if let payload = envelope.decode(ConversationRenameRequestEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+            }
+
+        case .conversationDeleteRequest:
+            if let payload = envelope.decode(ConversationDeleteRequestEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+            }
+
+        case .conversationCreate:
+            if let payload = envelope.decode(ConversationCreateEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+            }
+
+        case .providerTagsRequest:
+            if let payload = envelope.decode(ProviderTagsRequestEvent.self) {
+                metadata["requestId"] = .string(payload.request_id)
+            }
+
+        default:
+            break
+        }
+
+        return metadata
+    }
+
+    func logOutbound(_ envelope: RealtimeEventEnvelope) {
+        if let string = String(data: envelope.payload, encoding: .utf8) {
+            logger.info("WebSocket outbound [\(envelope.type.rawValue)]: \(string)")
+        } else {
+            logger.info(
+                "WebSocket outbound [\(envelope.type.rawValue)] (non-UTF8)",
+                metadata: [
+                    "payloadBase64": .string(envelope.payload.base64EncodedString()),
+                    "length": .string(String(envelope.payload.count))
+                ]
+            )
+        }
+    }
+
+    func logInbound(_ envelope: RealtimeEventEnvelope) {
+        if let string = String(data: envelope.payload, encoding: .utf8) {
+            logger.info("WebSocket inbound [\(envelope.type.rawValue)]: \(string)")
+        } else {
+            logger.info(
+                "WebSocket inbound [\(envelope.type.rawValue)] (non-UTF8)",
+                metadata: [
+                    "payloadBase64": .string(envelope.payload.base64EncodedString()),
+                    "length": .string(String(envelope.payload.count))
+                ]
+            )
+        }
+
+        logger.info("Received websocket event", metadata: metadataForInbound(envelope))
+    }
+
+    func metadataForInbound(_ envelope: RealtimeEventEnvelope) -> Logger.Metadata {
+        switch envelope.type {
+        case .error:
+            if let payload = envelope.decode(ErrorEvent.self) {
+                return [
+                    "eventKind": .string("error"),
+                    "message": .string(payload.error.message)
+                ]
+            }
+
+        case .conversationCreated:
+            if let payload = envelope.decode(ConversationCreatedEvent.self) {
+                return [
+                    "eventKind": .string("conversation.created"),
+                    "conversationId": .string(payload.conversation_id.uuidString)
+                ]
+            }
+
+        case .conversationUpdated:
+            if let payload = envelope.decode(ConversationUpdatedEvent.self) {
+                return [
+                    "eventKind": .string("conversation.updated"),
+                    "conversationId": .string(payload.conversation_id.uuidString)
+                ]
+            }
+
+        case .conversationDeleted:
+            if let payload = envelope.decode(ConversationDeletedEvent.self) {
+                return [
+                    "eventKind": .string("conversation.deleted"),
+                    "conversationId": .string(payload.conversation_id.uuidString)
+                ]
+            }
+
+        case .conversationListResponse:
+            if let payload = envelope.decode(ConversationListResponseEvent.self) {
+                return [
+                    "eventKind": .string("conversation.list.response"),
+                    "requestId": .string(payload.request_id.uuidString),
+                    "conversationCount": .string(String(payload.conversations.count))
+                ]
+            }
+
+        case .conversationHistoryResponse:
+            if let payload = envelope.decode(ConversationHistoryResponseEvent.self) {
+                return [
+                    "eventKind": .string("conversation.history.response"),
+                    "requestId": .string(payload.request_id.uuidString),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "messageCount": .string(String(payload.messages.count))
+                ]
+            }
+
+        case .providerTagsResponse:
+            if let payload = envelope.decode(ProviderTagsResponseEvent.self) {
+                return [
+                    "eventKind": .string("provider.tags.response"),
+                    "requestId": .string(payload.request_id)
+                ]
+            }
+
+        case .conversationItemAdded:
+            if let payload = envelope.decode(ConversationItemAddedEvent.self) {
+                return [
+                    "eventKind": .string("conversation.item.added"),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "messageId": .string(payload.message.id.uuidString)
+                ]
+            }
+
+        case .conversationItemUpdated:
+            if let payload = envelope.decode(ConversationItemUpdatedEvent.self) {
+                return [
+                    "eventKind": .string("conversation.item.updated"),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "messageId": .string(payload.message.id.uuidString)
+                ]
+            }
+
+        case .conversationItemIgnored:
+            if let payload = envelope.decode(ConversationItemIgnoredEvent.self) {
+                return [
+                    "eventKind": .string("conversation.item.ignored"),
+                    "messageId": .string(payload.message_id.uuidString)
+                ]
+            }
+
+        case .conversationResponseCreated:
+            if let payload = envelope.decode(ConversationResponseCreatedEvent.self) {
+                return [
+                    "eventKind": .string("conversation.response.created"),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "responseId": .string(payload.response_id.uuidString),
+                    "model": .string(payload.model)
+                ]
+            }
+
+        case .conversationResponseCompleted:
+            if let payload = envelope.decode(ConversationResponseCompletedEvent.self) {
+                return [
+                    "eventKind": .string("conversation.response.completed"),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "responseId": .string(payload.response_id.uuidString)
+                ]
+            }
+
+        case .conversationResponseFailed:
+            if let payload = envelope.decode(ConversationResponseFailedEvent.self) {
+                return [
+                    "eventKind": .string("conversation.response.failed"),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "responseId": .string(payload.response_id.uuidString),
+                    "error": .string(payload.error.message)
+                ]
+            }
+
+        case .conversationResponseCancelled:
+            if let payload = envelope.decode(ConversationResponseCancelledEvent.self) {
+                return [
+                    "eventKind": .string("conversation.response.cancelled"),
+                    "conversationId": .string(payload.conversation_id.uuidString),
+                    "responseId": .string(payload.response_id.uuidString)
+                ]
+            }
+
+        default:
+            break
+        }
+
+        return [
+            "eventKind": .string(envelope.type.rawValue)
+        ]
     }
 }

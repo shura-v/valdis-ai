@@ -43,7 +43,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             var collected: [LlmSessionEvent] = []
             for await event in capability.events() {
                 collected.append(event)
-                if case .providerModelListResponse = event {
+                if case .providerTagsResponse = event {
                     expectation.fulfill()
                     break
                 }
@@ -65,7 +65,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             return
         }
 
-        if case let .providerModelListResponse(response) = last {
+        if case let .providerTagsResponse(response) = last {
             let ids = response.models.map(\.id)
             XCTAssertEqual(Set(ids), Set(["llama", "mistral"]))
         } else {
@@ -130,9 +130,13 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             return collected
         }
 
+        let conversationID = UUID()
+        let responseID = UUID()
         let request = LlmInferenceRequest(
-            conversationID: UUID(),
-            responseID: UUID(),
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: responseID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hi", id: responseID)],
             prompt: "Hi",
             modelID: "llama"
         )
@@ -154,7 +158,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             XCTFail("Expected response created event")
         }
 
-        if case let .messageCreated(message) = events[2] {
+        if case let .conversationItemAdded(message) = events[2] {
             XCTAssertEqual(message.conversationID, request.conversationID)
             XCTAssertEqual(message.role, .assistant)
             XCTAssertEqual(message.text, "Hello world")
@@ -221,9 +225,13 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             return collected
         }
 
+        let conversationID = UUID()
+        let responseID = UUID()
         let request = LlmInferenceRequest(
-            conversationID: UUID(),
-            responseID: UUID(),
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: responseID,
+            items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: responseID)],
             prompt: "Cancel",
             modelID: "llama"
         )
@@ -326,8 +334,8 @@ private struct StubRestConnection: RestConnection {
         _ = command
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
-        AsyncStream<ServerBackedSessionEvent> { continuation in
+    func events() -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream<RealtimeSessionEvent> { continuation in
             continuation.finish()
         }
     }
@@ -342,7 +350,7 @@ private struct StubRestConnection: RestConnection {
         _ = id
     }
 
-    func execute(_ command: RestCommand) async throws -> ServerBackedSessionEvent? {
+    func execute(_ command: RestCommand) async throws -> RealtimeSessionEvent? {
         _ = command
         return nil
     }
@@ -359,8 +367,8 @@ private struct StubWebSocketConnection: WebSocketConnection {
         _ = command
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
-        AsyncStream<ServerBackedSessionEvent> { continuation in
+    func events() -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream<RealtimeSessionEvent> { continuation in
             continuation.finish()
         }
     }

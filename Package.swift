@@ -16,8 +16,7 @@ let package = Package(
         .package(url: "https://github.com/pointfreeco/swift-composable-architecture.git", from: "1.23.0"),
         .package(url: "https://github.com/gonzalezreal/MarkdownUI", from: "2.4.1"),
         .package(url: "https://github.com/vapor/vapor.git", from: "4.117.0"),
-        .package(url: "https://github.com/argmaxinc/WhisperKit.git", branch: "main"),
-        .package(url: "https://github.com/bsorrentino/LangGraph-Swift.git", from: "1.0.0")
+        .package(url: "https://github.com/argmaxinc/WhisperKit.git", branch: "main")
     ],
     targets: [
         .target(
@@ -26,8 +25,7 @@ let package = Package(
                 .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
                 .product(name: "MarkdownUI", package: "MarkdownUI"),
                 .product(name: "Vapor", package: "vapor"),
-                .product(name: "WhisperKit", package: "whisperkit"),
-                .product(name: "LangGraph", package: "langgraph-swift")
+                .product(name: "WhisperKit", package: "whisperkit")
             ],
             path: "Valdis",
             exclude: [

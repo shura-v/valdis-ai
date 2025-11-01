@@ -29,7 +29,7 @@ final class LocalMessageFacetTests: XCTestCase {
         let request = LocalMessageRequest(
             descriptor: descriptor,
             conversationID: conversationID,
-            messages: [.init(text: "Hello", id: messageID)],
+            items: [.init(text: "Hello", id: messageID)],
             model: "gemma",
             params: nil,
             source: .ui
@@ -87,7 +87,7 @@ final class LocalMessageFacetTests: XCTestCase {
         let request = LocalMessageRequest(
             descriptor: descriptor,
             conversationID: conversationID,
-            messages: [.init(text: "Hi again", id: messageID)],
+            items: [.init(text: "Hi again", id: messageID)],
             model: "gemma",
             params: nil,
             source: .ui
@@ -149,7 +149,7 @@ final class LocalMessageFacetTests: XCTestCase {
         let request = LocalMessageRequest(
             descriptor: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost"),
             conversationID: conversationID,
-            messages: [.init(text: "What is my name?", id: messageID)],
+            items: [.init(text: "What is my name?", id: messageID)],
             model: "gemma",
             params: nil,
             source: .ui
@@ -163,7 +163,7 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.prompt, expectedPrompt)
     }
 
-    func testSubmitRejectsServerBackedProvider() async throws {
+    func testSubmitAcceptsServerBackedProvider() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let facet = LocalMessageFacet(
             conversationRepo: storage.conversations,
@@ -181,19 +181,15 @@ final class LocalMessageFacetTests: XCTestCase {
         let request = LocalMessageRequest(
             descriptor: descriptor,
             conversationID: UUID(),
-            messages: [.init(text: "Hello", id: UUID())],
+            items: [.init(text: "Hello", id: UUID())],
             model: "remote",
             params: nil,
             source: .ui
         )
 
-        await XCTAssertThrowsErrorAsync(try await facet.submit(request)) { error in
-            guard case let LocalMessageFacetError.serverBackedProvider(kind) = error else {
-                XCTFail("Unexpected error: \(error)")
-                return
-            }
-            XCTAssertEqual(kind, .serverBacked)
-        }
+        try await facet.submit(request)
+        let snapshot = try await storage.conversations.snapshot(request.conversationID)
+        XCTAssertNotNil(snapshot)
     }
 }
 
@@ -215,9 +211,9 @@ private actor TestEventEmitter: RealtimeEventEmitting {
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
 
-    func sendConversationMessageIgnored(id _: UUID, connectionId _: UUID) async {}
+    func sendMessageIgnored(id _: UUID, connectionId _: UUID) async {}
 
-    func sendConversationMessageCreated(
+    func sendMessageCreated(
         _ dto: MessageDTO,
         conversationId _: UUID,
         initiating _: UUID?
@@ -225,7 +221,7 @@ private actor TestEventEmitter: RealtimeEventEmitting {
         createdMessages.append(dto)
     }
 
-    func sendConversationMessageUpdated(
+    func sendMessageUpdated(
         _ dto: MessageDTO,
         conversationId _: UUID,
         initiating _: UUID?
@@ -258,18 +254,4 @@ private actor TestEventEmitter: RealtimeEventEmitting {
         connectionId _: UUID?,
         details _: [String: String]
     ) async {}
-}
-
-private extension XCTestCase {
-    func XCTAssertThrowsErrorAsync(
-        _ expression: @autoclosure () async throws -> Void,
-        _ errorHandler: (Error) -> Void
-    ) async {
-        do {
-            try await expression()
-            XCTFail("Expected error")
-        } catch {
-            errorHandler(error)
-        }
-    }
 }

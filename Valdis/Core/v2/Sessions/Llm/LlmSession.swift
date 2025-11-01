@@ -8,7 +8,7 @@ actor LlmSession {
 
     private enum TerminationOutcome {
         case completed
-        case failed(ServerBackedErrorEvent)
+        case failed(RealtimeErrorPayload)
     }
 
     private let descriptor: ProviderDescriptor
@@ -133,7 +133,7 @@ actor LlmSession {
     }
 
     func teardown() async {
-        let error = ServerBackedErrorEvent(
+        let error = RealtimeErrorPayload(
             message: "Session cancelled",
             details: [
                 "providerKind": descriptor.kind.rawValue,
@@ -178,8 +178,11 @@ private extension LlmSession {
         case .error:
             isConnected = false
 
-        case .providerModelListResponse,
-             .messageCreated,
+        case .providerTagsResponse,
+             .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted,
+             .conversationItemAdded,
              .responseCreated,
              .responseCompleted,
              .responseFailed,

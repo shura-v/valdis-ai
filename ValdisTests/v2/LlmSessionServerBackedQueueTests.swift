@@ -18,7 +18,6 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         let conversationID = UUID()
         let stepRecorder = StepRecorder()
 
-        await session.enqueueConversationOperation(.create(id: conversationID, title: "First"))
         await session.enqueueConversationOperation(.edit(id: conversationID, title: "Renamed"))
         await session.enqueueConversationOperation(.delete(id: conversationID))
 
@@ -39,7 +38,6 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         XCTAssertEqual(
             recordedOps,
             [
-                .create(id: conversationID, title: "First"),
                 .edit(id: conversationID, title: "Renamed"),
                 .delete(id: conversationID)
             ]
@@ -60,7 +58,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
             clock: ContinuousClock()
         )
 
-        await session.enqueueConversationOperation(.create(id: UUID(), title: "One"))
+        await session.enqueueConversationOperation(.edit(id: UUID(), title: "One"))
         _ = try await session.performServerBackedLifecycle(attach: {}, hydrate: {})
 
         let recomputeCalls = await facet.recomputeCalls()
@@ -69,7 +67,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
 
     func testQueueIdempotencyAcrossReconnects() async throws {
         let conversationID = UUID()
-        let facet = TestConversationsFacet(createFailures: [conversationID: 1])
+        let facet = TestConversationsFacet(editFailures: [conversationID: 1])
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
         let retry = SessionPolicy.RetryPolicy(step: .zero, maximumDelay: .zero, maximumAttempts: 1)
@@ -81,15 +79,15 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
             clock: ContinuousClock()
         )
 
-        await session.enqueueConversationOperation(.create(id: conversationID, title: "One"))
-        await session.enqueueConversationOperation(.create(id: conversationID, title: "Duplicate"))
+        await session.enqueueConversationOperation(.edit(id: conversationID, title: "One"))
+        await session.enqueueConversationOperation(.edit(id: conversationID, title: "Duplicate"))
         await session.enqueueConversationOperation(.delete(id: conversationID))
 
         let initialPending = await session.pendingConversationOperations()
         XCTAssertEqual(
             initialPending,
             [
-                .create(id: conversationID, title: "Duplicate"),
+                .edit(id: conversationID, title: "Duplicate"),
                 .delete(id: conversationID)
             ]
         )
@@ -100,7 +98,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         XCTAssertEqual(
             afterFirstPending,
             [
-                .create(id: conversationID, title: "Duplicate"),
+                .edit(id: conversationID, title: "Duplicate"),
                 .delete(id: conversationID)
             ]
         )
@@ -111,7 +109,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         XCTAssertEqual(
             recordedFacetOps,
             [
-                .create(id: conversationID, title: "Duplicate"),
+                .edit(id: conversationID, title: "Duplicate"),
                 .delete(id: conversationID)
             ]
         )
@@ -168,7 +166,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         }
 
         let conversationID = UUID()
-        let facet = TestConversationsFacet(alwaysFailCreate: [conversationID])
+        let facet = TestConversationsFacet(alwaysFailEdit: [conversationID])
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
         let retry = SessionPolicy.RetryPolicy(step: .zero, maximumDelay: .zero, maximumAttempts: 2)
@@ -181,7 +179,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
             logger: logger
         )
 
-        await session.enqueueConversationOperation(.create(id: conversationID, title: nil))
+        await session.enqueueConversationOperation(.edit(id: conversationID, title: nil))
 
         let result = try await session.performServerBackedLifecycle(attach: {}, hydrate: {})
         XCTAssertEqual(result, .some(.stalled))
@@ -194,7 +192,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
 
         XCTAssertEqual(warning.level, .warning)
         XCTAssertEqual(warning.metadata["conversationId"], .string(conversationID.uuidString))
-        XCTAssertEqual(warning.metadata["operation"], .string("create"))
+        XCTAssertEqual(warning.metadata["operation"], .string("edit"))
     }
 }
 

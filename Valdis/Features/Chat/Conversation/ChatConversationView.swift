@@ -6,6 +6,7 @@ struct ChatConversationView: View {
     let conversationState: ConversationState
     let availableWidth: CGFloat
     let availableHeight: CGFloat
+    let canRetry: Bool
     let onRetry: () -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var proxy: ScrollViewProxy?
@@ -76,6 +77,7 @@ struct ChatConversationView: View {
             ChatConversationStatusIndicator(
                 conversationState: conversationState,
                 availableHeight: availableHeight,
+                canRetry: canRetry,
                 onRetry: onRetry,
                 scrollToBottom: scrollToBottom
             )
