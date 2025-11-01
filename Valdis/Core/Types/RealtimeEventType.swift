@@ -8,7 +8,6 @@ import Foundation
 
 enum RealtimeEventType: String, Codable {
     // inbound (client → server)
-    case conversationCreate = "conversation.create"
     case conversationItemsCreate = "conversation.items.create"
     case conversationHistoryRequest = "conversation.history.request"
     case conversationSubscribe = "conversation.subscribe"
@@ -140,12 +139,6 @@ extension RealtimeEvent {
 }
 
 // MARK: - Inbound Events (client → server)
-
-struct ConversationCreateEvent: RealtimeEvent {
-    static let eventType = RealtimeEventType.conversationCreate
-
-    let conversation_id: UUID
-}
 
 struct ConversationItemsCreateEvent: RealtimeEvent {
     struct Item: Codable, Equatable {

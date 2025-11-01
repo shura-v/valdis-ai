@@ -56,11 +56,11 @@ Refer to: docs/tasks/new-architecture-migration, docs/new.md
 Refer to: docs/tasks/new-architecture-migration, docs/new.md
 
 5. **History Sync + HistoryState**
-   - Создать `HistoryState` в SwiftData (по записи на беседу) и обновлять `lastSyncAt` только после успешного ответа синка.
-   - Собрать `HistorySyncRequest/Response`: передавать локальные изменения (`messages`), поддерживать upsert по `updatedAt` и сценарий, когда сервер восстанавливает беседу при отсутствии записи.
-   - Во время синка принимать live `conversation.item.*`/`conversation.*` события, сразу писать их в durable стор, но не обновлять `lastSyncAt`, и после ответа отправлять все накопленные `TempMessage` на сервер.
-   - Управлять `historySyncInProgress[conversationId]`, предотвращать гонки с повторными запросами и ручными отправками из UI.
-   - При активном локальном сервере блокировать синк для провайдеров с `kind == .serverBacked`, чтобы не смешивать режимы, и возвращать конфигурационную ошибку до старта обмена.
+   - [x] Создать `HistoryState` в SwiftData (по записи на беседу) и обновлять `lastSyncAt` только после успешного ответа синка.
+   - [ ] Собрать `HistorySyncRequest/Response`: передавать локальные изменения (`messages`), поддерживать upsert по `updatedAt` и сценарий, когда сервер восстанавливает беседу при отсутствии записи.
+   - [ ] Во время синка принимать live `conversation.item.*`/`conversation.*` события, сразу писать их в durable стор, но не обновлять `lastSyncAt`, и после ответа отправлять все накопленные `TempMessage` на сервер.
+   - [ ] Управлять `historySyncInProgress[conversationId]`, предотвращать гонки с повторными запросами и ручными отправками из UI.
+   - [ ] При активном локальном сервере блокировать синк для провайдеров с `kind == .serverBacked`, чтобы не смешивать режимы, и возвращать конфигурационную ошибку до старта обмена.
    - Объём: крупный (новая модель синка, требует координации клиента/сервера).
 
 Refer to: docs/tasks/new-architecture-migration, docs/new.md
