@@ -19,6 +19,25 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
         )
 
         let requestBox = LockedBox<HistorySyncRequestEvent>()
+        let acknowledgementBox = LockedBox<[UUID]>()
+        let pendingMessages = [
+            TempMessageSnapshot(
+                id: UUID(uuidString: "30000000-0000-0000-0000-000000000000")!,
+                conversationId: expectedConversationID,
+                role: .user,
+                text: "Hello",
+                createdAt: Date(timeIntervalSince1970: 1_700_000_010),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_010)
+            ),
+            TempMessageSnapshot(
+                id: UUID(uuidString: "40000000-0000-0000-0000-000000000000")!,
+                conversationId: expectedConversationID,
+                role: .assistant,
+                text: "World",
+                createdAt: Date(timeIntervalSince1970: 1_700_000_020),
+                updatedAt: Date(timeIntervalSince1970: 1_700_000_025)
+            )
+        ]
 
         let realtime = ChatRealtimeClient(
             connectionState: { .connected },
@@ -66,6 +85,10 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
         let dispatcher = HistorySyncRequestDispatcher.live(
             realtime: realtime,
             conversations: .stub(snapshot: expectedConversation),
+            tempHistory: .stub(
+                pending: pendingMessages,
+                onAcknowledge: { acknowledgementBox.set($0) }
+            ),
             sessionPolicy: SessionPolicy(requestTimeout: .seconds(5)),
             uuid: IdGenerator { expectedRequestID }
         )
@@ -83,7 +106,12 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
         XCTAssertEqual(capturedRequest?.conversation_id, expectedConversationID)
         XCTAssertEqual(capturedRequest?.cursor, expectedCursor)
         XCTAssertEqual(capturedRequest?.conversation, expectedConversation)
-        XCTAssertEqual(capturedRequest?.messages.isEmpty, true)
+        XCTAssertEqual(
+            capturedRequest?.messages,
+            pendingMessages.map(MessageSnapshot.init(temp:))
+        )
+        let acknowledged = try XCTUnwrap(acknowledgementBox.get())
+        XCTAssertEqual(acknowledged, pendingMessages.map(\.id))
     }
 
     func testSyncThrowsWhenConnectionUnavailable() async {
@@ -117,6 +145,7 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
         let dispatcher = HistorySyncRequestDispatcher.live(
             realtime: realtime,
             conversations: .stub(snapshot: nil),
+            tempHistory: .stub(pending: [], onAcknowledge: { _ in }),
             sessionPolicy: SessionPolicy(requestTimeout: .seconds(2)),
             uuid: .live
         )
@@ -152,6 +181,31 @@ private extension StorageConversationsClient {
             deletionState: { _ in nil },
             snapshot: { _ in snapshot },
             listOrderedByActivity: { [] }
+        )
+    }
+}
+
+private extension StorageTempHistoryClient {
+    static func stub(
+        pending: [TempMessageSnapshot],
+        onAcknowledge: @escaping @Sendable ([UUID]) -> Void
+    ) -> StorageTempHistoryClient {
+        StorageTempHistoryClient(
+            createConversation: { _ in },
+            createMessage: { _ in },
+            promoteConversation: { _, _ in },
+            promoteMessage: { _, _ in
+                MessagePromotionResult(
+                    promotedMessageIDs: [],
+                    cursor: MessagePromotionCursor(),
+                    didAdvanceCursor: false
+                )
+            },
+            hasPendingMessages: { _ in false },
+            pendingMessages: { _ in pending },
+            markMessagesAcknowledged: { ids in onAcknowledge(ids) },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
         )
     }
 }

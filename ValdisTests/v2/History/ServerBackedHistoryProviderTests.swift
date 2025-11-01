@@ -1013,6 +1013,8 @@ private func makeStorageDependency(
             promoteConversation: { _, _ in },
             promoteMessage: promote,
             hasPendingMessages: { _ in false },
+            pendingMessages: { _ in [] },
+            markMessagesAcknowledged: { _ in },
             deleteConversation: { _ in },
             deleteMessage: { _ in }
         )

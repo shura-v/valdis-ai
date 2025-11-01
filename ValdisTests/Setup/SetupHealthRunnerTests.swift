@@ -135,6 +135,8 @@ final class SetupHealthRunnerTests: XCTestCase {
                     )
                 },
                 hasPendingMessages: { _ in false },
+                pendingMessages: { _ in [] },
+                markMessagesAcknowledged: { _ in },
                 deleteConversation: { _ in },
                 deleteMessage: { _ in }
             )
@@ -508,6 +510,8 @@ final class SetupHealthRunnerTests: XCTestCase {
                     )
                 },
                 hasPendingMessages: { _ in false },
+                pendingMessages: { _ in [] },
+                markMessagesAcknowledged: { _ in },
                 deleteConversation: { _ in },
                 deleteMessage: { _ in }
             )

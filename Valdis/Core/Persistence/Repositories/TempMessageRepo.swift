@@ -38,4 +38,38 @@ actor TempMessageRepo {
         fetch.fetchLimit = 1
         return try modelContext.fetch(fetch).isEmpty == false
     }
+
+    func pendingMessages(conversationId: UUID) async throws -> [TempMessageSnapshot] {
+        let fetch = FetchDescriptor<TempMessage>(
+            predicate: #Predicate {
+                $0.conversationId == conversationId && $0.isAcknowledged == false
+            },
+            sortBy: [
+                SortDescriptor(\.updatedAt, order: .forward),
+                SortDescriptor(\.id, order: .forward)
+            ]
+        )
+        let records = try modelContext.fetch(fetch)
+        return records.map { $0.toSnapshot() }
+    }
+
+    func markAcknowledged(_ ids: [UUID]) async throws {
+        guard ids.isEmpty == false else { return }
+        try modelContext.transaction {
+            var didChange = false
+            for identifier in ids {
+                let fetch = FetchDescriptor<TempMessage>(
+                    predicate: #Predicate { $0.id == identifier }
+                )
+                if let record = try modelContext.fetch(fetch).first,
+                   record.isAcknowledged == false {
+                    record.isAcknowledged = true
+                    didChange = true
+                }
+            }
+            if didChange, modelContext.hasChanges {
+                try modelContext.save()
+            }
+        }
+    }
 }

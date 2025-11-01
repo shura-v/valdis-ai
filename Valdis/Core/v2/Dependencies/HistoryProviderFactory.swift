@@ -23,6 +23,7 @@ extension HistoryProviderFactory {
         let dispatcher = HistorySyncRequestDispatcher.live(
             realtime: chatRealtime,
             conversations: storageClient.conversations,
+            tempHistory: storageClient.tempHistory,
             sessionPolicy: sessionPolicy,
             uuid: uuid
         )
