@@ -112,6 +112,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationHistoryRequest:
             guard let ev = event as? ConversationHistoryRequestEvent else { return }
             try await handleHistoryRequest(ev, ws: ws)
+        case .historySyncRequest:
+            guard let ev = event as? HistorySyncRequestEvent else { return }
+            try await handleHistorySyncRequest(ev, ws: ws)
         case .conversationSubscribe:
             guard let ev = event as? ConversationSubscribeEvent else { return }
             try await handleConversationSubscribe(ev, connectionId: connectionId, ws: ws)
@@ -253,6 +256,86 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
+    private func handleHistorySyncRequest(_ event: HistorySyncRequestEvent, ws: WebSocket) async throws {
+        let conversationId = event.conversation_id
+        do {
+            try await ensureConversationExists(for: event)
+
+            var latestAppliedTimestamp: Date?
+            for message in event.messages {
+                let didUpdate = try await upsertIncomingHistoryMessageIfNewer(message)
+                if didUpdate {
+                    if let current = latestAppliedTimestamp {
+                        latestAppliedTimestamp = max(current, message.updatedAt)
+                    } else {
+                        latestAppliedTimestamp = message.updatedAt
+                    }
+                }
+            }
+
+            if let latestAppliedTimestamp {
+                try await storage.conversations.markActivity(
+                    conversationId: conversationId,
+                    at: latestAppliedTimestamp
+                )
+            }
+
+            let snapshots = try await storage.messages.historySnapshots(conversationId: conversationId)
+            var responseCursor = event.cursor
+            var outgoing: [MessageSnapshot] = []
+
+            for snapshot in snapshots {
+                let candidate = HistorySyncCursor(
+                    lastUpdatedAt: snapshot.updatedAt,
+                    lastMessageID: snapshot.id
+                )
+                if candidate.isLexicographicallyAfter(event.cursor) {
+                    outgoing.append(snapshot)
+                }
+                if candidate.isLexicographicallyAfter(responseCursor) {
+                    responseCursor = candidate
+                }
+            }
+
+            let response = HistorySyncResponseEvent(
+                request_id: event.request_id,
+                conversation_id: conversationId,
+                cursor: responseCursor,
+                messages: outgoing
+            )
+
+            try await ws.emit(
+                response,
+                logger: logger,
+                metadata: [
+                    "requestId": .string(event.request_id.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "outgoing": .stringConvertible(outgoing.count)
+                ]
+            )
+        } catch {
+            logger.error(
+                "Failed to sync history",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await eventEmitter.sendError(
+                msg: "Failed to sync history",
+                ws: ws,
+                connectionId: nil,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.historySyncRequest.rawValue,
+                    "request_id": event.request_id.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+        }
+    }
+
     private func handleConversationListRequest(_ event: ConversationListRequestEvent, ws: WebSocket) async throws {
         do {
             let snapshots = try await storage.conversations.listOrderedByActivity()
@@ -373,6 +456,49 @@ final class RealtimeRoutes: @unchecked Sendable {
                 ]
             )
         }
+    }
+
+    private func ensureConversationExists(for event: HistorySyncRequestEvent) async throws {
+        let conversationId = event.conversation_id
+        let existingSnapshot = try await storage.conversations.snapshot(conversationId)
+
+        if let snapshot = event.conversation {
+            if let existingSnapshot {
+                let shouldUpsert = snapshot.lastActivityAt > existingSnapshot.lastActivityAt ||
+                    snapshot.title != existingSnapshot.title ||
+                    snapshot.state != existingSnapshot.state ||
+                    snapshot.isDeleted != existingSnapshot.isDeleted
+                if shouldUpsert {
+                    try await storage.conversations.upsert(snapshot)
+                }
+            } else {
+                try await storage.conversations.upsert(snapshot)
+            }
+            return
+        }
+
+        guard existingSnapshot == nil else { return }
+
+        let createdAt = event.messages.map(\MessageSnapshot.createdAt).min() ?? Date()
+        let lastActivity = event.messages.map(\MessageSnapshot.updatedAt).max() ?? createdAt
+
+        try await storage.conversations.create(
+            id: conversationId,
+            title: nil,
+            createdAt: createdAt,
+            state: .idle
+        )
+        try await storage.conversations.markActivity(conversationId: conversationId, at: lastActivity)
+    }
+
+    private func upsertIncomingHistoryMessageIfNewer(_ message: MessageSnapshot) async throws -> Bool {
+        if let existing = try await storage.messages.getSnapshot(message.id) {
+            if existing.updatedAt >= message.updatedAt {
+                return false
+            }
+        }
+        try await storage.messages.upsert(message)
+        return true
     }
 
     private func handleConversationSubscribe(_ event: ConversationSubscribeEvent, connectionId: UUID, ws _: WebSocket) async throws {

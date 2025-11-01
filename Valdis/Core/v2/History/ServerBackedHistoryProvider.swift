@@ -257,6 +257,8 @@ extension ServerBackedHistoryProvider {
              .conversationResponseCompleted,
              .conversationResponseFailed,
              .conversationResponseCancelled,
+             .historySyncRequest,
+             .historySyncResponse,
              .conversationHistoryRequest,
              .conversationSubscribe,
              .conversationListRequest,

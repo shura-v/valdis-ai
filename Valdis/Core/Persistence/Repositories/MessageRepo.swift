@@ -209,6 +209,21 @@ actor MessageRepo {
         try modelContext.save()
     }
 
+    func historySnapshots(conversationId: UUID) async throws -> [MessageSnapshot] {
+        let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == conversationId })
+        var records = try modelContext.fetch(fetch)
+        if records.contains(where: { $0.seq == 0 }) {
+            records = try assignSequences(conversationId: conversationId)
+        }
+        records.sort { lhs, rhs in
+            if lhs.updatedAt != rhs.updatedAt {
+                return lhs.updatedAt < rhs.updatedAt
+            }
+            return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
+        }
+        return records.map { $0.toSnapshot() }
+    }
+
     private func assignSequenceIfNeeded(_ message: Message) throws {
         guard message.seq <= 0 else { return }
         message.seq = try Self.normalizedSequence(
