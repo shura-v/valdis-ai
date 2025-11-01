@@ -27,6 +27,8 @@ struct ValdisApp: App {
     @StateObject private var realtimeAgent: RealtimeAgentStub
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
+    @StateObject private var selectionMonitor = SelectionChangeMonitor()
+    @StateObject private var selectionLifecycle = SelectionWindowLifecycle()
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var featureFlags: FeatureFlags
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
@@ -441,6 +443,8 @@ struct ValdisApp: App {
         .environmentObject(chatRootStore)
         .environmentObject(composerStore)
         .environmentObject(selection)
+        .environmentObject(selectionMonitor)
+        .environmentObject(selectionLifecycle)
         .environmentObject(capabilitySetupStores)
         .environmentObject(initialSetupStore)
         .environmentObject(capabilitySelectionStore)
