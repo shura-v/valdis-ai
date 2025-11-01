@@ -11,6 +11,13 @@ struct ChatConversationFeature {
             case error(String)
         }
 
+        enum ConnectionState: Equatable {
+            case idle
+            case connecting
+            case connected
+            case failed
+        }
+
         struct BufferedMessage: Equatable {
             var id: UUID
             var conversationId: UUID
@@ -27,6 +34,7 @@ struct ChatConversationFeature {
         var isSessionConnected: Bool
         var hasRequestedPrimarySync: Bool
         var isFlushInFlight: Bool
+        var connectionState: ConnectionState
 
         init(
             mode: Mode = .idle,
@@ -36,7 +44,8 @@ struct ChatConversationFeature {
             nextBufferedOrder: Int = 0,
             isSessionConnected: Bool = false,
             hasRequestedPrimarySync: Bool = false,
-            isFlushInFlight: Bool = false
+            isFlushInFlight: Bool = false,
+            connectionState: ConnectionState? = nil
         ) {
             self.mode = mode
             self.activeConversationId = activeConversationId
@@ -46,6 +55,14 @@ struct ChatConversationFeature {
             self.isSessionConnected = isSessionConnected
             self.hasRequestedPrimarySync = hasRequestedPrimarySync
             self.isFlushInFlight = isFlushInFlight
+            if let connectionState {
+                self.connectionState = connectionState
+                if connectionState == .connected {
+                    self.isSessionConnected = true
+                }
+            } else {
+                self.connectionState = isSessionConnected ? .connected : .idle
+            }
         }
     }
 
@@ -129,6 +146,11 @@ struct ChatConversationFeature {
                 state.isSessionConnected = false
                 state.mode = id == nil ? .idle : .loading
                 state.isFlushInFlight = false
+                if id == nil {
+                    state.connectionState = .idle
+                } else if shouldBootstrap {
+                    state.connectionState = .connecting
+                }
 
                 var effects: [Effect<Action>] = [
                     .run { [chatSettings] _ in
@@ -165,6 +187,7 @@ struct ChatConversationFeature {
                     state.hasRequestedPrimarySync = false
                     state.activeDescriptor = nil
                     state.isFlushInFlight = false
+                    state.connectionState = .connecting
                 }
 
                 guard let conversationId else { return .none }
@@ -329,6 +352,7 @@ struct ChatConversationFeature {
                     state.hasRequestedPrimarySync = false
                 }
                 state.activeDescriptor = descriptor
+                state.connectionState = .connecting
                 return sessionSubscriptionEffect(
                     conversationId: conversationId,
                     descriptor: descriptor,
@@ -375,6 +399,7 @@ struct ChatConversationFeature {
                     state.mode = .error(message)
                     state.isSessionConnected = false
                     state.hasRequestedPrimarySync = false
+                    state.connectionState = .failed
                     return .merge([
                         .cancel(id: CancelID.sessionStream),
                         .run { [chatSettings] _ in
@@ -487,6 +512,7 @@ struct ChatConversationFeature {
         switch event {
         case .connected:
             state.isSessionConnected = true
+            state.connectionState = .connected
             if state.mode != .idle {
                 state.mode = .idle
             }
@@ -516,6 +542,7 @@ struct ChatConversationFeature {
             state.hasRequestedPrimarySync = false
             state.mode = .idle
             state.isFlushInFlight = false
+            state.connectionState = .connecting
             return .none
 
         case let .error(payload):
@@ -526,6 +553,7 @@ struct ChatConversationFeature {
                 state.hasRequestedPrimarySync = false
                 state.mode = .idle
                 state.isFlushInFlight = false
+                state.connectionState = .connecting
                 return .run { [conversations] _ in
                     await updateConversationState(
                         conversations: conversations,
@@ -538,6 +566,7 @@ struct ChatConversationFeature {
             state.hasRequestedPrimarySync = false
             state.mode = .error(errorMessage(payload))
             state.isFlushInFlight = false
+            state.connectionState = .failed
             return .run { [conversations] _ in
                 await updateConversationState(
                     conversations: conversations,

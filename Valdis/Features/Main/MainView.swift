@@ -186,7 +186,12 @@ struct MainView: View {
             guard let descriptor, descriptor.connectionType == .serverBacked else {
                 return false
             }
-            return state.conversation.isSessionConnected == false
+            switch state.conversation.connectionState {
+            case .connecting, .failed:
+                return true
+            case .idle, .connected:
+                return false
+            }
         }
     }
 

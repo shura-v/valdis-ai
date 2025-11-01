@@ -29,6 +29,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.isSessionConnected = true
             state.mode = .idle
             state.hasRequestedPrimarySync = true
+            state.connectionState = .connected
         }
 
         await store.receive(.delegate(.requestPrimarySync))
@@ -124,6 +125,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.hasRequestedPrimarySync = false
             state.isFlushInFlight = false
             state.mode = .error(expectedMessage)
+            state.connectionState = .failed
         }
 
         await store.finish()

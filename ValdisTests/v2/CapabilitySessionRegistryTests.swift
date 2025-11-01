@@ -115,6 +115,71 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(values.last, second)
     }
 
+    func testResetAfterFailureRecreatesSession() async throws {
+        let recorder = InvocationRecorder<ProviderDescriptor>()
+        let policy = SessionPolicy()
+        let sessionRegistry = SessionRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { descriptor in
+                await recorder.record(descriptor)
+                return TestLlmCapability()
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
+        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+
+        await assertRecorderCount(recorder, equals: 1)
+
+        _ = try await registry.llmSession()
+
+        await registry.reset(capability: .llm)
+
+        _ = try await registry.llmSession()
+
+        await assertRecorderCount(recorder, equals: 2)
+        let recordedDescriptors = await recorder.values()
+        XCTAssertEqual(recordedDescriptors.last, descriptor)
+    }
+
+    func testMultipleResetsRecreateSessionEachTime() async throws {
+        let recorder = InvocationRecorder<ProviderDescriptor>()
+        let policy = SessionPolicy()
+        let sessionRegistry = SessionRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { descriptor in
+                await recorder.record(descriptor)
+                return TestLlmCapability()
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
+        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+
+        _ = try await registry.llmSession()
+        await assertRecorderCount(recorder, equals: 1)
+
+        await registry.reset(capability: .llm)
+        _ = try await registry.llmSession()
+        await assertRecorderCount(recorder, equals: 2)
+
+        await registry.reset(capability: .llm)
+        _ = try await registry.llmSession()
+        await assertRecorderCount(recorder, equals: 3)
+
+        let descriptors = await recorder.values()
+        XCTAssertEqual(descriptors.count, 3)
+        XCTAssertTrue(descriptors.allSatisfy { $0 == descriptor })
+    }
+
     private func assertRecorderCount<Value: Sendable>(
         _ recorder: InvocationRecorder<Value>,
         equals expected: Int,
