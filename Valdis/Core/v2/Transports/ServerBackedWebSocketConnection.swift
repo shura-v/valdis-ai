@@ -117,14 +117,22 @@ private extension ServerBackedWebSocketConnection {
 
                 guard shouldReconnect, Task.isCancelled == false else { return }
 
-                do {
-                    logger.info(
-                        "WebSocket reconnect scheduled",
-                        metadata: ["baseURL": .string(descriptor.baseURL)]
-                    )
-                    try await Task.sleep(for: .seconds(1))
-                } catch {
-                    return
+                let delay = policy.reconnectDelay
+                let delaySeconds = delay.timeInterval
+                logger.info(
+                    "WebSocket reconnect scheduled",
+                    metadata: [
+                        "baseURL": .string(descriptor.baseURL),
+                        "delaySeconds": .string(String(format: "%.3f", delaySeconds))
+                    ]
+                )
+
+                if delay > .zero {
+                    do {
+                        try await Task.sleep(for: delay)
+                    } catch {
+                        return
+                    }
                 }
 
                 logger.info(

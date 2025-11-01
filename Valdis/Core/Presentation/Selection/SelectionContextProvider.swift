@@ -8,13 +8,9 @@
 import ComposableArchitecture
 import Dependencies
 import Foundation
+import Logging
 import SwiftData
 import SwiftUI
-#if os(iOS)
-import UIKit
-#elseif os(macOS)
-import AppKit
-#endif
 
 fileprivate let __llmRaw = Capability.llm.rawValue
 fileprivate let __sttRaw = Capability.stt.rawValue
@@ -27,12 +23,12 @@ struct SelectionContextProvider<Content: View>: View {
     @Environment(\.modelContext) private var modelContext
     @State private var isReady = false
     @State private var didRunInitialization = false
-    @StateObject private var selectionMonitor = SelectionChangeMonitor()
-    @State private var didStartObservers = false
-    @State private var realtimeObserver: Task<Void, Never>?
-    @State private var activationObserver: Task<Void, Never>?
+    @EnvironmentObject private var selectionMonitor: SelectionChangeMonitor
+    @EnvironmentObject private var selectionLifecycle: SelectionWindowLifecycle
     @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
+    @Dependency(\.capabilitySessions) private var capabilitySessions: CapabilitySessionRegistryClient
+    private let capabilitySessionsLogger = Logger(label: "Selection.CapabilitySessions")
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
@@ -48,7 +44,6 @@ struct SelectionContextProvider<Content: View>: View {
 
     let content: Content
     private let runInitEnvironment: @Sendable () async -> Void
-    @State private var lastPublishedLLMInstanceId: UUID?
 
     init(runInitEnvironment: @escaping @Sendable () async -> Void, @ViewBuilder content: () -> Content) {
         self.runInitEnvironment = runInitEnvironment
@@ -72,9 +67,6 @@ struct SelectionContextProvider<Content: View>: View {
             }
             // 2) Then perform bootstrap; changes will retrigger sync via onChange
             await runInitEnvironmentIfNeeded()
-            await MainActor.run {
-                startObserversIfNeeded()
-            }
         }
         // React both to insertion (count change) and updates (updatedAt change)
         .onChange(of: llmSel.count) { sync() }
@@ -86,8 +78,14 @@ struct SelectionContextProvider<Content: View>: View {
         .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
             selectionMonitor.handleLocalServerEnabledChanged(newValue)
         }
+        .onAppear {
+            selectionLifecycle.retain(
+                chatRealtime: chatRealtime,
+                selectionMonitor: selectionMonitor
+            )
+        }
         .onDisappear {
-            cancelObservers()
+            selectionLifecycle.release()
         }
     }
 
@@ -135,19 +133,32 @@ struct SelectionContextProvider<Content: View>: View {
         let llmProvider = llmSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
+        let sttProvider = sttSel.first.flatMap { rs in
+            fetchProvider(rs.instanceId)
+        }
+        let ttsProvider = ttsSel.first.flatMap { rs in
+            fetchProvider(rs.instanceId)
+        }
         store.llmProvider = llmProvider
-        store.sttProvider = sttSel.first.flatMap { rs in
-            fetchProvider(rs.instanceId)
-        }
-        store.ttsProvider = ttsSel.first.flatMap { rs in
-            fetchProvider(rs.instanceId)
-        }
+        store.sttProvider = sttProvider
+        store.ttsProvider = ttsProvider
 
-        let currentLLMInstanceId = store.llm?.instanceId
-        if currentLLMInstanceId != lastPublishedLLMInstanceId {
-            lastPublishedLLMInstanceId = currentLLMInstanceId
-            chatRootStore.send(.session(.providerSelectionChanged))
-        }
+        let capabilitySelection = CapabilitySessionSelection(
+            llm: llmProvider.map(ProviderDescriptor.init(snapshot:)),
+            stt: sttProvider.map(ProviderDescriptor.init(snapshot:)),
+            tts: ttsProvider.map(ProviderDescriptor.init(snapshot:))
+        )
+
+        selectionLifecycle.applyCapabilitySelection(
+            capabilitySelection,
+            using: capabilitySessions,
+            logger: capabilitySessionsLogger
+        )
+
+        selectionLifecycle.notifyProviderSelectionChange(
+            instanceId: store.llm?.instanceId,
+            chatRootStore: chatRootStore
+        )
 
         selectionMonitor.update(
             llm: store.llm,
@@ -163,49 +174,4 @@ struct SelectionContextProvider<Content: View>: View {
         return try? modelContext.fetch(fd).first?.toSnapshot()
     }
 
-    @MainActor
-    private func startObserversIfNeeded() {
-        guard didStartObservers == false else { return }
-        didStartObservers = true
-
-        let isConnected = chatRealtime.connectionState() == .connected
-        if isConnected {
-            selectionMonitor.handleServerBackedConnectionOpened()
-        }
-
-        realtimeObserver = Task { [chatRealtime, selectionMonitor] in
-            let opened = await MainActor.run { chatRealtime.opened() }
-            for await _ in opened {
-                await MainActor.run {
-                    selectionMonitor.handleServerBackedConnectionOpened()
-                }
-            }
-        }
-
-        activationObserver = Task { [selectionMonitor] in
-#if os(iOS)
-            let notifications = NotificationCenter.default.notifications(
-                named: UIApplication.didBecomeActiveNotification
-            )
-#elseif os(macOS)
-            let notifications = NotificationCenter.default.notifications(
-                named: NSApplication.didBecomeActiveNotification
-            )
-#endif
-            for await _ in notifications {
-                await MainActor.run {
-                    selectionMonitor.handleAppActivation()
-                }
-            }
-        }
-    }
-
-    @MainActor
-    private func cancelObservers() {
-        realtimeObserver?.cancel()
-        realtimeObserver = nil
-        activationObserver?.cancel()
-        activationObserver = nil
-        didStartObservers = false
-    }
 }
