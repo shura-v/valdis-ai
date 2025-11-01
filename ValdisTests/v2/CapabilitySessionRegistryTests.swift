@@ -34,23 +34,23 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         try await registry.updateSelection(selection)
 
-        XCTAssertEqual(await llmRecorder.count(), 1)
-        XCTAssertEqual(await sttRecorder.count(), 1)
-        XCTAssertEqual(await ttsRecorder.count(), 1)
+        await assertRecorderCount(llmRecorder, equals: 1)
+        await assertRecorderCount(sttRecorder, equals: 1)
+        await assertRecorderCount(ttsRecorder, equals: 1)
 
         try await registry.updateSelection(selection)
 
-        XCTAssertEqual(await llmRecorder.count(), 1)
-        XCTAssertEqual(await sttRecorder.count(), 1)
-        XCTAssertEqual(await ttsRecorder.count(), 1)
+        await assertRecorderCount(llmRecorder, equals: 1)
+        await assertRecorderCount(sttRecorder, equals: 1)
+        await assertRecorderCount(ttsRecorder, equals: 1)
 
         _ = try await registry.llmSession()
         _ = try await registry.sttSession()
         _ = try await registry.ttsSession()
 
-        XCTAssertEqual(await llmRecorder.count(), 1)
-        XCTAssertEqual(await sttRecorder.count(), 1)
-        XCTAssertEqual(await ttsRecorder.count(), 1)
+        await assertRecorderCount(llmRecorder, equals: 1)
+        await assertRecorderCount(sttRecorder, equals: 1)
+        await assertRecorderCount(ttsRecorder, equals: 1)
     }
 
     func testClearingSelectionResetsCapability() async throws {
@@ -70,7 +70,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
-        XCTAssertEqual(await recorder.count(), 1)
+        await assertRecorderCount(recorder, equals: 1)
 
         _ = try await registry.llmSession()
 
@@ -105,14 +105,24 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let second = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.backup")
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: first))
-        XCTAssertEqual(await recorder.count(), 1)
+        await assertRecorderCount(recorder, equals: 1)
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: second))
-        XCTAssertEqual(await recorder.count(), 2)
+        await assertRecorderCount(recorder, equals: 2)
 
         let values = await recorder.values()
         XCTAssertEqual(values.first, first)
         XCTAssertEqual(values.last, second)
+    }
+
+    private func assertRecorderCount<Value: Sendable>(
+        _ recorder: InvocationRecorder<Value>,
+        equals expected: Int,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        let count = await recorder.count()
+        XCTAssertEqual(count, expected, file: file, line: line)
     }
 }
 
