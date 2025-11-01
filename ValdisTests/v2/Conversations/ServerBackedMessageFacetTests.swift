@@ -142,6 +142,65 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let activity = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(activity?.lastActivityAt, event.updatedAt)
     }
+
+    func testCancellationKeepsSendingStateWhileMessagesPending() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+
+        let chatClient = ChatClient(
+            submit: { _, _ in throw CancellationError() },
+            cancelActive: { _, _ in },
+            registerTerminalEvent: { _ in },
+            requiresConnection: { _ in false },
+            reset: {}
+        )
+
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) })
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let createdAt = Date(timeIntervalSince1970: 1_700_000_300)
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                descriptor: descriptor,
+                conversationID: conversationID,
+                messageID: messageID,
+                text: "Hello",
+                createdAt: createdAt,
+                isNewConversation: true
+            )
+        )
+
+        do {
+            _ = try await facet.submit(
+                ServerBackedMessageSubmitRequest(
+                    descriptor: descriptor,
+                    conversationID: conversationID,
+                    requestID: UUID(),
+                    items: [.init(text: "Hello", id: messageID)],
+                    model: "gpt",
+                    params: nil
+                )
+            )
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {
+            // expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let snapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .sending)
+    }
 }
 
 private func fetchTempMessage(id: UUID, storage: Valdis.Storage) async throws -> TempMessageSnapshot? {

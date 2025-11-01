@@ -44,7 +44,8 @@ actor ServerBackedMessageFacet {
                 id: request.conversationID,
                 title: nil,
                 createdAt: request.createdAt,
-                lastActivityAt: request.createdAt
+                lastActivityAt: request.createdAt,
+                state: .sending
             )
 
             do {
@@ -200,10 +201,24 @@ actor ServerBackedMessageFacet {
             "Submission cancelled",
             metadata: ["conversationId": .string(conversationId.uuidString)]
         )
+        let targetState: ConversationState
+        do {
+            let hasPending = try await tempHistory.hasPendingMessages(conversationId)
+            targetState = hasPending ? .sending : .idle
+        } catch {
+            logger.error(
+                "Failed to inspect pending temp messages",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            targetState = .idle
+        }
         do {
             try await conversations.updateState(
                 conversationId,
-                .idle
+                targetState
             )
             await broadcastStateChange(conversationId: conversationId)
         } catch {
@@ -316,16 +331,10 @@ actor ServerBackedMessageFacet {
                 id: event.conversationID,
                 title: nil,
                 createdAt: now,
-                lastActivityAt: now
+                lastActivityAt: now,
+                state: .idle
             )
-            let durable = ConversationSnapshot(
-                id: temp.id,
-                title: temp.title,
-                createdAt: temp.createdAt,
-                lastActivityAt: temp.lastActivityAt,
-                state: .idle,
-                isDeleted: false
-            )
+            let durable = temp.toConversationSnapshot(isDeleted: false)
             await promoteConversation(temp: temp, durable: durable)
         }
     }
@@ -376,7 +385,8 @@ actor ServerBackedMessageFacet {
             id: durable.id,
             title: durable.title,
             createdAt: durable.createdAt,
-            lastActivityAt: durable.lastActivityAt
+            lastActivityAt: durable.lastActivityAt,
+            state: durable.state
         )
 
         return (temp, durable)

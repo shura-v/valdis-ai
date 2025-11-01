@@ -18,17 +18,53 @@ public final class TempConversation {
     public var title: String? = nil
     public var createdAt: Date = Date()
     public var lastActivityAt: Date = Date()
+    public var stateRaw: String = ConversationStateCase.idle.rawValue
+    public var stateErrorMessage: String? = nil
+
+    public var state: ConversationState {
+        get {
+            guard let stored = ConversationStateCase(rawValue: stateRaw) else { return .idle }
+            switch stored {
+            case .idle:
+                return .idle
+            case .sending:
+                return .sending
+            case .streaming:
+                return .streaming
+            case .error:
+                return .error(stateErrorMessage ?? "Unknown error")
+            }
+        }
+        set {
+            switch newValue {
+            case .idle:
+                stateRaw = ConversationStateCase.idle.rawValue
+                stateErrorMessage = nil
+            case .sending:
+                stateRaw = ConversationStateCase.sending.rawValue
+                stateErrorMessage = nil
+            case .streaming:
+                stateRaw = ConversationStateCase.streaming.rawValue
+                stateErrorMessage = nil
+            case .error(let message):
+                stateRaw = ConversationStateCase.error.rawValue
+                stateErrorMessage = message
+            }
+        }
+    }
 
     public init(
         id: UUID = UUID(),
         title: String? = nil,
         createdAt: Date = Date(),
-        lastActivityAt: Date = Date()
+        lastActivityAt: Date = Date(),
+        state: ConversationState = .idle
     ) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
+        self.state = state
     }
 }
 
@@ -71,17 +107,20 @@ public struct TempConversationSnapshot: Sendable, Identifiable, Equatable {
     public let title: String?
     public let createdAt: Date
     public let lastActivityAt: Date
+    public let state: ConversationState
 
     public init(
         id: UUID,
         title: String?,
         createdAt: Date,
-        lastActivityAt: Date
+        lastActivityAt: Date,
+        state: ConversationState
     ) {
         self.id = id
         self.title = title
         self.createdAt = createdAt
         self.lastActivityAt = lastActivityAt
+        self.state = state
     }
 }
 
@@ -119,7 +158,8 @@ public extension TempConversation {
             id: id,
             title: title,
             createdAt: createdAt,
-            lastActivityAt: lastActivityAt
+            lastActivityAt: lastActivityAt,
+            state: state
         )
     }
 }
@@ -130,7 +170,19 @@ public extension TempConversationSnapshot {
             id: id,
             title: title,
             createdAt: createdAt,
-            lastActivityAt: lastActivityAt
+            lastActivityAt: lastActivityAt,
+            state: state
+        )
+    }
+
+    func toConversationSnapshot(isDeleted: Bool = false) -> ConversationSnapshot {
+        ConversationSnapshot(
+            id: id,
+            title: title,
+            createdAt: createdAt,
+            lastActivityAt: lastActivityAt,
+            state: state,
+            isDeleted: isDeleted
         )
     }
 }
