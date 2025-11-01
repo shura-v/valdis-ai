@@ -28,4 +28,14 @@ actor TempMessageRepo {
             }
         }
     }
+
+    func hasPendingMessages(conversationId: UUID) async throws -> Bool {
+        var fetch = FetchDescriptor<TempMessage>(
+            predicate: #Predicate {
+                $0.conversationId == conversationId && $0.isAcknowledged == false
+            }
+        )
+        fetch.fetchLimit = 1
+        return try modelContext.fetch(fetch).isEmpty == false
+    }
 }

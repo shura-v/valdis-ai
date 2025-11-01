@@ -447,7 +447,8 @@ extension ServerBackedHistoryProvider {
             id: durable.id,
             title: durable.title,
             createdAt: durable.createdAt,
-            lastActivityAt: durable.lastActivityAt
+            lastActivityAt: durable.lastActivityAt,
+            state: durable.state
         )
 
         return (temp, durable)

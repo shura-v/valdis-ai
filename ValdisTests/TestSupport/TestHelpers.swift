@@ -64,6 +64,7 @@ extension StorageClient {
                         didAdvanceCursor: false
                     )
                 },
+                hasPendingMessages: { _ async throws in false },
                 deleteConversation: { _ async throws in },
                 deleteMessage: { _ async throws in }
             )
