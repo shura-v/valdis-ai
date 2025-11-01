@@ -30,7 +30,6 @@ enum RealtimeEventCodec {
 
         switch type {
         case .error: return try ErrorEvent.fromJSON(payloadData)
-        case .conversationCreate: return try ConversationCreateEvent.fromJSON(payloadData)
         case .conversationItemsCreate: return try ConversationItemsCreateEvent.fromJSON(payloadData)
         case .conversationHistoryRequest: return try ConversationHistoryRequestEvent.fromJSON(payloadData)
         case .conversationSubscribe: return try ConversationSubscribeEvent.fromJSON(payloadData)

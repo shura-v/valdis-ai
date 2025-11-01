@@ -313,11 +313,6 @@ private extension ServerBackedWebSocketConnection {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)
             }
 
-        case .conversationCreate:
-            if let payload = envelope.decode(ConversationCreateEvent.self) {
-                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
-            }
-
         case .providerTagsRequest:
             if let payload = envelope.decode(ProviderTagsRequestEvent.self) {
                 metadata["requestId"] = .string(payload.request_id)

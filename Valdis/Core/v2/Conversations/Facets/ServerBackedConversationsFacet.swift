@@ -21,7 +21,7 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
 
     func createConversation(id: UUID, title: String?) async throws {
         logger.debug(
-            "Ignoring conversation.create command",
+            "Ignoring explicit conversation.create; creation happens via conversation.items.create",
             metadata: [
                 "conversationId": .string(id.uuidString),
                 "providerKind": .string(descriptor.kind.rawValue)
