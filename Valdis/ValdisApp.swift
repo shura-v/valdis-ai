@@ -253,6 +253,8 @@ struct ValdisApp: App {
                 selection: selection
             )
 
+            let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
+
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(
                     conversation: .init(
@@ -262,7 +264,7 @@ struct ValdisApp: App {
             ) {
                 ChatRootFeature()
             } withDependencies: {
-                $0.chatRealtime = .live(agent: realtimeAgent)
+                $0.chatRealtime = chatRealtimeClient
                 $0.conversations = conversationsClient
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
@@ -278,9 +280,12 @@ struct ValdisApp: App {
                 $0.historySyncStateClient = HistorySyncStateClient(
                     historyStateRepo: storage.historyState
                 )
-                $0.historyProviderFactory = HistoryProviderFactory { _, _ in
-                    LocalHistoryProvider(storageClient: storageClient)
-                }
+                $0.historyProviderFactory = .live(
+                    storageClient: storageClient,
+                    chatRealtime: chatRealtimeClient,
+                    sessionPolicy: sessionPolicy,
+                    uuid: .live
+                )
                 $0.localMessageFacet = .live(facet: localMessageFacetActor)
                 $0.serverBackedMessageFacet = .live(facet: serverBackedMessageFacetActor)
             }
