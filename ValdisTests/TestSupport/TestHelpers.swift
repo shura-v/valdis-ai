@@ -86,7 +86,8 @@ extension Storage {
             LastResource.self,
             InstallableResource.self,
             TempConversation.self,
-            TempMessage.self
+            TempMessage.self,
+            HistoryState.self
         ])
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(

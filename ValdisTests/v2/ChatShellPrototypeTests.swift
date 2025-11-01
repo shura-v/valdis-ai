@@ -17,6 +17,12 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
     }
 
+    private func makeHistoryClient() -> (HistorySyncStateClient, Storage) {
+        let storage = try! Storage.makeInMemoryTestStorage()
+        let client = HistorySyncStateClient(historyStateRepo: storage.historyState)
+        return (client, storage)
+    }
+
     override func setUp() {
         super.setUp()
         logRecorder.reset()
@@ -35,12 +41,8 @@ final class ChatShellPrototypeTests: XCTestCase {
         )
 
         let provider = TestHistoryProvider(hydrateResult: [.cursorAdvanced(hydrateCursor)])
-        let historyClient = HistorySyncStateClient(
-            configuration: HistorySyncStateClient.Configuration(
-                baseDirectory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            )
-        )
+        let (historyClient, storage) = makeHistoryClient()
+        _ = storage
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
             makeReducer()
@@ -108,12 +110,8 @@ final class ChatShellPrototypeTests: XCTestCase {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
         let provider = TestHistoryProvider(hydrateResult: [])
-        let historyClient = HistorySyncStateClient(
-            configuration: HistorySyncStateClient.Configuration(
-                baseDirectory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            )
-        )
+        let (historyClient, storage) = makeHistoryClient()
+        _ = storage
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
             makeReducer()
@@ -152,12 +150,8 @@ final class ChatShellPrototypeTests: XCTestCase {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
         let provider = TestHistoryProvider(hydrateResult: [])
-        let historyClient = HistorySyncStateClient(
-            configuration: HistorySyncStateClient.Configuration(
-                baseDirectory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            )
-        )
+        let (historyClient, storage) = makeHistoryClient()
+        _ = storage
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
             makeReducer()
@@ -219,12 +213,8 @@ final class ChatShellPrototypeTests: XCTestCase {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
         let provider = TestHistoryProvider(hydrateResult: [])
-        let historyClient = HistorySyncStateClient(
-            configuration: HistorySyncStateClient.Configuration(
-                baseDirectory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            )
-        )
+        let (historyClient, storage) = makeHistoryClient()
+        _ = storage
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
             makeReducer()
@@ -527,12 +517,8 @@ final class ChatShellPrototypeTests: XCTestCase {
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
         let providerA = TestHistoryProvider(hydrateResult: [])
         let providerB = TestHistoryProvider(hydrateResult: [])
-        let historyClient = HistorySyncStateClient(
-            configuration: HistorySyncStateClient.Configuration(
-                baseDirectory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            )
-        )
+        let (historyClient, storage) = makeHistoryClient()
+        _ = storage
 
         enum HistoryFactoryError: Error, Sendable { case missing }
 
@@ -676,12 +662,8 @@ final class ChatShellPrototypeTests: XCTestCase {
         ]
 
         let provider = TestHistoryProvider(hydrateResult: hydrateEvents)
-        let historyClient = HistorySyncStateClient(
-            configuration: HistorySyncStateClient.Configuration(
-                baseDirectory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            )
-        )
+        let (historyClient, storage) = makeHistoryClient()
+        _ = storage
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
             makeReducer()
@@ -961,12 +943,8 @@ final class ChatShellPrototypeTests: XCTestCase {
 
         let orderedEvents = hydrateEvents.sortedForHydration()
         let provider = TestHistoryProvider(hydrateResult: hydrateEvents)
-        let historyClient = HistorySyncStateClient(
-            configuration: HistorySyncStateClient.Configuration(
-                baseDirectory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            )
-        )
+        let (historyClient, storage) = makeHistoryClient()
+        _ = storage
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
             makeReducer()
@@ -1054,12 +1032,8 @@ final class ChatShellPrototypeTests: XCTestCase {
         let secondProvider = TestHistoryProvider(hydrateResult: hydrateEventsSecond)
         let providerPool = HistoryProviderPool(providers: [firstProvider, secondProvider])
 
-        let historyClient = HistorySyncStateClient(
-            configuration: HistorySyncStateClient.Configuration(
-                baseDirectory: FileManager.default.temporaryDirectory
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            )
-        )
+        let (historyClient, storage) = makeHistoryClient()
+        _ = storage
 
         let store = TestStore(initialState: ChatShellPrototype.State()) {
             makeReducer()
