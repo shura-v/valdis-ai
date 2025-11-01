@@ -37,19 +37,10 @@ enum SessionRegistryError: Error, Equatable {
 
 actor SessionRegistry {
     private struct ManagedSession: Sendable {
-        var refCount: Int
-        var session: any Sendable
+        let session: any Sendable
         let typeID: ObjectIdentifier
         let typeName: String
         let teardown: (@Sendable (any Sendable) async -> Void)?
-
-        mutating func increment() {
-            refCount += 1
-        }
-
-        mutating func decrement() {
-            refCount -= 1
-        }
 
         func typedSession<Session: Sendable>(as _: Session.Type) throws -> Session {
             guard typeID == ObjectIdentifier(Session.self) else {
@@ -90,19 +81,12 @@ actor SessionRegistry {
         while true {
             if let entry = storage[key] {
                 switch entry {
-                case .ready(var managed):
-                    let value = try managed.typedSession(as: Session.self)
-                    managed.increment()
-                    storage[key] = .ready(managed)
-                    return value
+                case .ready(let managed):
+                    return try managed.typedSession(as: Session.self)
                 case .creating(let creation):
-                    logger.warning(
-                        "Concurrent acquire while session is still creating",
-                        metadata: metadata(for: key)
-                    )
                     do {
                         let managed = try await creation.task.value
-                        if case .creating = storage[key] {
+                        if case let .creating(state) = storage[key], state.task == creation.task {
                             storage[key] = .ready(managed)
                         }
                     } catch {
@@ -113,8 +97,7 @@ actor SessionRegistry {
                 }
             }
 
-            let creationTask: Task<ManagedSession, Error> = Task<ManagedSession, Error> {
-                () async throws -> ManagedSession in
+            let creationTask: Task<ManagedSession, Error> = Task {
                 let session = try await create()
 
                 let teardown: (@Sendable (any Sendable) async -> Void)? = onTeardown.map { teardown in
@@ -125,20 +108,19 @@ actor SessionRegistry {
                 }
 
                 return ManagedSession(
-                    refCount: 1,
                     session: session,
                     typeID: ObjectIdentifier(Session.self),
                     typeName: String(reflecting: Session.self),
                     teardown: teardown
                 )
             }
+
             storage[key] = .creating(CreationState(task: creationTask))
 
             do {
                 let managed = try await creationTask.value
                 storage[key] = .ready(managed)
-                let value = try managed.typedSession(as: Session.self)
-                return value
+                return try managed.typedSession(as: Session.self)
             } catch {
                 storage.removeValue(forKey: key)
                 throw error
@@ -164,22 +146,15 @@ actor SessionRegistry {
 
         switch entry {
         case .creating:
-            logger.warning(
-                "Release called before session finished creating",
+            logger.debug(
+                "Release called while session is creating",
                 metadata: metadata(for: key)
             )
-        case .ready(var managed):
-            managed.decrement()
-            if managed.refCount <= 0 {
-                storage.removeValue(forKey: key)
-                let teardown = managed.teardown
-                let session = managed.session
-                if let teardown {
-                    await teardown(session)
-                }
-            } else {
-                storage[key] = .ready(managed)
-            }
+        case .ready:
+            logger.debug(
+                "Release ignored; session kept alive",
+                metadata: metadata(for: key)
+            )
         }
     }
 

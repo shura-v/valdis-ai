@@ -27,7 +27,7 @@
 ### Conversation Authority = .local
 
 Сообщение может приходить:
-- Из запущенного WS сервера (входящее событие message.create - содержит conversationId, messageId, модель и LLMParams
+- Из запущенного WS сервера (входящее событие conversation.items.create — содержит conversationId, messageId, модель, LLMParams и request_id)
 - Из UI (сабмите формы) - указывается conversationId, messageId, текущая выбранная модель и параметры.
 
 Id message генерится при сабмите формы (и является авторитетом для сервера).
@@ -41,14 +41,14 @@ try (optimistic):
 3. Если conversationId удален, восстанавливаем (обновляем isDeleted -> false)
 4. Если conversationId неизвестен
    - Создаем conversation
-   - Оповещаем событием conversation.created подписчиков сервера
+   - При первой записи беседы переводим её в streaming и рассылаем conversation.updated
 5. Меняем стейт у conversation на .streaming, рассылаем conversation.updated
 6. Пишем в MessageRepo с указанным messageId (upsert)
-7. Оповещаем подписчиков message.created через локальный сервер (если запущен)
+7. Оповещаем подписчиков conversation.item.added через локальный сервер (если запущен)
 8. Запускаем `InferenceRunner` → прогоняет через LLM (onDevice / HTTP)
 9. Если ок
    - пишем ответ ассистента в MessageRepo
-   - раздаём подписчикам message.created (если запущен сервер)
+   - раздаём подписчикам conversation.item.added (если запущен сервер)
    - меняем стейт у conversation на .idle
    - раздаем подписчикам conversation.updated (если запущен сервер)
 catch:
@@ -63,9 +63,9 @@ catch:
 2. Если conversationId отсутствует в БД, создаем TempConversation
 3. Ставим state = .sending у Conversation/TempConversation
 4. Создаём TempMessage
-5. Отправляем message.create (conversationId, messageId, текущую выбранную модель и параметры)
-6. На conversation.created/updated промоутим TempConversation в Conversation (если он был создан), удаляем temp (не флагом, хард delete)
-7. На message.created/updated промоутим TempMessage в Message, удаляем temp (не флагом, хард delete)
+5. Отправляем conversation.items.create (conversationId, messageId, текущую выбранную модель и параметры, request_id)
+6. На conversation.updated промоутим TempConversation в Conversation (если он был создан), удаляем temp (не флагом, хард delete)
+7. На conversation.item.added/conversation.item.updated промоутим TempMessage в Message, удаляем temp (не флагом, хард delete)
 8. Если получаем error с сервера, на UI отображаем ошибку, Temp НЕ удаляются, остаются для будущей реализации retry
 
 ## History Sync
@@ -85,7 +85,7 @@ catch:
 
 **Создание/возрождение беседы**
 - Отдельной команды `conversation.create` больше нет.
-- Клиент шлёт `message.create` сразу после пользовательского сообщения (UI и WebSocket-источники используют один канал команд).
+- Клиент шлёт `conversation.items.create` сразу после пользовательского сообщения (UI и WebSocket-источники используют один канал команд, обязательный `request_id`).
 - Если сервер не находит запись, он делает upsert: восстанавливает беседу из payload и продолжает обработку.
 - Если беседа помечена как удалённая → сервер отвечает ошибкой, клиент отменяет локальные temp-сообщения и показывает фейл.
 

@@ -11,7 +11,7 @@ import SwiftUI
 
 struct NewChatButton: View {
     let action: () -> Void
-    
+
     var body: some View {
         Button(action: action) {
             Label("New chat", systemImage: "square.and.pencil")
@@ -51,7 +51,7 @@ struct SidebarVisibilityToggleButton: View {
 
 struct CompactSidebarToggleButton: View {
     @Binding var isSidebarPresented: Bool
-    
+
     var body: some View {
         Button(action: toggleSidebar) {
             Label("Toggle sidebar", systemImage: "sidebar.left")
@@ -60,7 +60,7 @@ struct CompactSidebarToggleButton: View {
         .accessibilityLabel("Toggle sidebar")
         .help("Toggle sidebar")
     }
-    
+
     private func toggleSidebar() {
         withAnimation(.easeInOut(duration: 0.3)) {
             isSidebarPresented.toggle()
@@ -70,10 +70,21 @@ struct CompactSidebarToggleButton: View {
 
 struct HealthCheckButton: View {
     let action: () -> Void
+    var showsReconnectBadge: Bool = false
 
     var body: some View {
         Button(action: action) {
-            Label("Health check", systemImage: "stethoscope")
+            if showsReconnectBadge {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .accessibilityHidden(false)
+            } else {
+                Label {
+                    Text("Health check")
+                } icon: {
+                    Image(systemName: "stethoscope")
+                }
+            }
         }
         .accessibilityLabel("Run health check")
         .help("Run health check")

@@ -11,6 +11,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let messageId = UUID()
 
         let event = ConversationItemsCreateEvent(
+            request_id: messageId,
             conversation_id: conversationId,
             items: [.init(text: "Hello", id: messageId)],
             model: "gemma",
@@ -31,9 +32,12 @@ final class RealtimeRoutesTests: XCTestCase {
         let system = try await makeSystem()
         let connectionId = UUID()
         let conversationId = UUID()
+        let requestId = UUID()
+        let messageId = UUID()
         let event = ConversationItemsCreateEvent(
+            request_id: requestId,
             conversation_id: conversationId,
-            items: [.init(text: "Hello", id: UUID())],
+            items: [.init(text: "Hello", id: messageId)],
             model: "gemma",
             params: nil
         )
@@ -45,6 +49,29 @@ final class RealtimeRoutesTests: XCTestCase {
 
         let errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 1)
+    }
+
+    func testHandleProviderResponseCreateDeduplicatesByRequestId() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+        let requestId = UUID()
+
+        let event = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [.init(text: "Hello", id: messageId)],
+            model: "gemma",
+            params: nil
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+
+        let recorded = await system.facet.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
     }
 }
 

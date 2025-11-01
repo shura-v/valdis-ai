@@ -166,6 +166,7 @@ private actor ChatCoordinator {
             let request = LlmInferenceRequest(
                 conversationID: event.conversation_id,
                 responseID: responseID,
+                requestID: event.request_id,
                 items: event.items,
                 prompt: prompt,
                 modelID: event.model,

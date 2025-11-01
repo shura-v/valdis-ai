@@ -34,10 +34,6 @@ actor LocalMessageFacet {
     }
 
     func submit(_ request: LocalMessageRequest) async throws {
-        guard request.descriptor.conversationAuthority.isServerBacked == false else {
-            throw LocalMessageFacetError.serverBackedProvider(kind: request.descriptor.kind)
-        }
-
         let normalizedMessages = normalize(items: request.items)
         guard normalizedMessages.isEmpty == false else {
             logger.debug(
@@ -82,13 +78,7 @@ actor LocalMessageFacet {
             return
         }
 
-        if conversationResult == .created {
-            if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
-                let dto = ConversationDTO(snapshot: snapshot)
-                let event = ConversationCreatedEvent(conversation_id: snapshot.id, conversation: dto)
-                await eventEmitter.broadcastToAllConnections(event, excluding: request.source.connectionId)
-            }
-        } else if conversationResult == .restored {
+        if conversationResult == .restored {
             if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
                 await eventEmitter.sendConversationStateChanged(
                     ConversationDTO(snapshot: snapshot),

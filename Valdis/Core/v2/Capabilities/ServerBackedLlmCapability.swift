@@ -132,7 +132,7 @@ private extension ServerBackedLlmCapability {
     func performCreateResponse(_ request: LlmInferenceRequest) async throws {
         try Task.checkCancellation()
 
-        let commandID = uuidProvider()
+        let commandID = request.requestID
         let context = LogMetadataContext(
             descriptor: descriptor,
             conversationID: request.conversationID,
@@ -162,6 +162,7 @@ private extension ServerBackedLlmCapability {
 
         let createdAt = dateProvider()
         let event = ConversationItemsCreateEvent(
+            request_id: request.requestID,
             conversation_id: request.conversationID,
             items: items,
             model: request.modelID,

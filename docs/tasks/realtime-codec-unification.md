@@ -43,8 +43,8 @@
    - Удалить/адаптировать вспомогательные структуры, которые сериализовали payload вручную.
 
 7. **Очистка**  
-   - Удалить оставшиеся адаптеры `ServerBackedEvent`/`ServerBackedKind`, obsolete-типажи и вспомогательные конвертеры.  *(Выполнено: история и фасеты теперь читают `RealtimeEventEnvelope` напрямую.)*
-   - Обновить документацию по data-flow (Architecture / Server-backed).
+   - Удалить оставшиеся адаптеры `ServerBackedEvent`/`ServerBackedKind`, obsolete-типажи и вспомогательные конвертеры.  *(Готово: историю и фасеты питают `RealtimeEventEnvelope`, `ServerBackedJSON` заменён на `RealtimeJSON`, а вспомогательные `ServerBacked*` DTO удалены.)*
+   - Обновить документацию по data-flow (Architecture / Server-backed).  *(Готово: разделы архитектуры теперь описывают поток `RealtimeSessionEvent` и деградацию `.unknown`.)*
 
 ## Risks & Mitigations
 - **Синхронное обновление репо**: сервер и клиент должны выпускаться одной веткой → включаем автоматические тесты, которые гоняют round-trip реального кодека.  

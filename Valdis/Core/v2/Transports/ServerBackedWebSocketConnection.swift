@@ -6,12 +6,15 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
 
     nonisolated private let logger: Logger
     private let urlSession: URLSession
+    private let descriptor: ProviderDescriptor
+    private let keychain: KeychainClient
     private var task: URLSessionWebSocketTask?
-    private var receiveTask: Task<Void, Never>?
     nonisolated private let eventStream: AsyncStream<RealtimeSessionEvent>
     private var eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation?
     nonisolated private let provisioningStream: AsyncStream<ProvisionEvent>
     private var provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation?
+    nonisolated(unsafe) private var connectionLoopTask: Task<Void, Never>?
+    private var shouldReconnect = true
 
     init(
         descriptor: ProviderDescriptor,
@@ -23,6 +26,8 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         self.policy = policy
         self.logger = logger
         self.urlSession = urlSession
+        self.descriptor = descriptor
+        self.keychain = keychain
 
         let eventPair = AsyncStream.makeStream(
             of: RealtimeSessionEvent.self,
@@ -35,29 +40,19 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         provisioningStream = provisioningPair.stream
         provisioningContinuation = provisioningPair.continuation
 
-        let request = try Self.makeRealtimeRequest(
+        // Validate descriptor upfront so initialiser can throw early.
+        _ = try Self.makeRealtimeRequest(
             descriptor: descriptor,
             keychain: keychain,
             timeout: policy.requestTimeout
         )
-        let task = urlSession.webSocketTask(with: request)
-        self.task = task
-        task.resume()
-        eventContinuation?.yield(.connected)
 
-        Task { await self.startReceiving() }
-    }
-
-    private func startReceiving() {
-        receiveTask?.cancel()
-        receiveTask = Task { [weak self] in
-            guard let self else { return }
-            await self.pumpMessages()
-        }
+        connectionLoopTask = Task { await self.connectionLoop() }
     }
 
     deinit {
-        receiveTask?.cancel()
+        shouldReconnect = false
+        connectionLoopTask?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         eventContinuation?.finish()
         provisioningContinuation?.finish()
@@ -66,15 +61,19 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     func send(_ command: TransportCommand) async throws {
         logCommand(command)
 
+        guard let task else {
+            throw TransportError.localFailure("WebSocket connection is not established")
+        }
+
         switch command.payload {
         case .realtime(let envelope):
             do {
                 logOutbound(envelope)
                 let data = try encodeEnvelope(envelope)
                 if let string = String(data: data, encoding: .utf8) {
-                    try await task?.send(.string(string))
+                    try await task.send(.string(string))
                 } else {
-                    try await task?.send(.data(data))
+                    try await task.send(.data(data))
                 }
             } catch {
                 throw TransportError.codecFailure(String(describing: error))
@@ -98,21 +97,84 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
 }
 
 private extension ServerBackedWebSocketConnection {
-    func pumpMessages() async {
-        guard let task else { return }
+    func connectionLoop() async {
+        while shouldReconnect && Task.isCancelled == false {
+            do {
+                try await openConnection()
+                try await readLoop()
+                await cleanupConnection()
+                return
+            } catch {
+                let isCancellation = error is CancellationError
 
-        while Task.isCancelled == false {
+                if isCancellation, (Task.isCancelled || shouldReconnect == false) {
+                    await cleanupConnection()
+                    return
+                }
+
+                await handleFailure(error, willRetry: shouldReconnect)
+                await cleanupConnection()
+
+                guard shouldReconnect, Task.isCancelled == false else { return }
+
+                do {
+                    logger.info(
+                        "WebSocket reconnect scheduled",
+                        metadata: ["baseURL": .string(descriptor.baseURL)]
+                    )
+                    try await Task.sleep(for: .seconds(1))
+                } catch {
+                    return
+                }
+
+                logger.info(
+                    "WebSocket reconnecting",
+                    metadata: ["baseURL": .string(descriptor.baseURL)]
+                )
+            }
+        }
+
+        if shouldReconnect == false || Task.isCancelled {
+            eventContinuation?.finish()
+            provisioningContinuation?.finish()
+        }
+    }
+
+    func openConnection() async throws {
+        let request = try Self.makeRealtimeRequest(
+            descriptor: descriptor,
+            keychain: keychain,
+            timeout: policy.requestTimeout
+        )
+
+        let task = urlSession.webSocketTask(with: request)
+        self.task = task
+        task.resume()
+        logger.info(
+            "WebSocket connection opened",
+            metadata: ["baseURL": .string(descriptor.baseURL)]
+        )
+        eventContinuation?.yield(.connected)
+    }
+
+    func readLoop() async throws {
+        guard let task else {
+            throw TransportError.localFailure("WebSocket connection is not established")
+        }
+
+        while shouldReconnect && Task.isCancelled == false {
             do {
                 let message = try await task.receive()
                 await handle(message: message)
             } catch {
-                await handleFailure(error)
-                break
+                throw error
             }
         }
+    }
 
-        eventContinuation?.finish()
-        provisioningContinuation?.finish()
+    func cleanupConnection() async {
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
     }
 
     func handle(message: URLSessionWebSocketTask.Message) async {
@@ -148,11 +210,11 @@ private extension ServerBackedWebSocketConnection {
         }
     }
 
-    func handleFailure(_ error: Error) async {
+    func handleFailure(_ error: Error, willRetry: Bool) async {
         logger.error("WebSocket receive failed", metadata: ["error": .string(String(describing: error))])
         let disconnection = RealtimeSessionDisconnection(
             reason: error.localizedDescription,
-            willRetry: false
+            willRetry: willRetry
         )
         eventContinuation?.yield(.disconnected(disconnection))
     }
@@ -230,11 +292,7 @@ private extension ServerBackedWebSocketConnection {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)
                 metadata["model"] = .string(payload.model)
                 metadata["itemsCount"] = .string(String(payload.items.count))
-            }
-
-        case .conversationCreate:
-            if let payload = envelope.decode(ConversationCreateEvent.self) {
-                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+                metadata["requestId"] = .string(payload.request_id.uuidString)
             }
 
         case .conversationRenameRequest:
@@ -244,6 +302,11 @@ private extension ServerBackedWebSocketConnection {
 
         case .conversationDeleteRequest:
             if let payload = envelope.decode(ConversationDeleteRequestEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+            }
+
+        case .conversationCreate:
+            if let payload = envelope.decode(ConversationCreateEvent.self) {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)
             }
 

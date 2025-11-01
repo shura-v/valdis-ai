@@ -14,6 +14,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private var clientHub: ClientHub { realtime.clientHub }
     private var socketStore: SocketStore { realtime.socketStore }
     private let logger = Logger(label: "RealtimeRoutes")
+    @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
 
 
     init(
@@ -99,9 +100,6 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleInbound(event: any RealtimeEvent, ws: WebSocket, connectionId: UUID) async throws {
         switch type(of: event).eventType {
-        case .conversationCreate:
-            guard let ev = event as? ConversationCreateEvent else { return }
-            try await handleConversationCreate(ev, ws: ws, connectionId: connectionId)
         case .conversationItemsCreate:
             guard let ev = event as? ConversationItemsCreateEvent else { return }
             await handleConversationItemsCreate(ev, connectionId: connectionId)
@@ -135,87 +133,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    private func handleConversationCreate(
-        _ event: ConversationCreateEvent,
-        ws: WebSocket,
-        connectionId: UUID
-    ) async throws {
-        let now = Date()
-        logger.debug(
-            "Handling conversation create",
-            metadata: ["conversationId": .string(event.conversation_id.uuidString)]
-        )
-        do {
-            let conversationId = event.conversation_id
-            if let isDeleted = try await storage.conversations.deletionState(for: conversationId) {
-                if isDeleted {
-                    logger.warning(
-                        "Rejecting conversation create for deleted conversation",
-                        metadata: ["conversationId": .string(conversationId.uuidString)]
-                    )
-                    await eventEmitter.sendError(
-                        msg: "Conversation has been deleted",
-                        ws: ws,
-                        connectionId: connectionId,
-                        details: [
-                            "conversation_id": conversationId.uuidString,
-                            "type": RealtimeEventType.conversationCreate.rawValue
-                        ]
-                    )
-                    return
-                }
-                logger.debug(
-                    "Conversation already exists",
-                    metadata: ["conversationId": .string(conversationId.uuidString)]
-                )
-            } else {
-                logger.debug(
-                    "Creating conversation record",
-                    metadata: ["conversationId": .string(conversationId.uuidString)]
-                )
-                try await storage.conversations.create(
-                    id: conversationId,
-                    createdAt: now,
-                    state: .idle
-                )
-            }
-
-            let snapshot = try await storage.conversations.snapshot(conversationId)
-                ?? ConversationSnapshot(
-                    id: conversationId,
-                    title: nil,
-                    createdAt: now,
-                    lastActivityAt: now,
-                    state: .idle
-                )
-            let created = ConversationCreatedEvent(
-                conversation_id: conversationId,
-                conversation: ConversationDTO(snapshot: snapshot)
-            )
-            logger.debug(
-                "Broadcasting conversation.created",
-                metadata: ["conversationId": .string(conversationId.uuidString)]
-            )
-            try await ws.emit(
-                created,
-                logger: logger,
-                metadata: ["connectionId": .string(connectionId.uuidString)]
-            )
-            await eventEmitter.broadcastToAllConnections(created, excluding: connectionId)
-        } catch {
-            await eventEmitter.sendError(
-                msg: "Failed to create conversation",
-                ws: ws,
-                connectionId: connectionId,
-                details: [
-                    "error": String(describing: error),
-                    "conversation_id": event.conversation_id.uuidString,
-                    "type": RealtimeEventType.conversationCreate.rawValue
-                ]
-            )
-        }
-    }
-
     @MainActor
     func handleConversationItemsCreate(_ event: ConversationItemsCreateEvent, connectionId: UUID) async {
         let conversationId = event.conversation_id
@@ -224,9 +141,30 @@ final class RealtimeRoutes: @unchecked Sendable {
             metadata: [
                 "connectionId": .string(connectionId.uuidString),
                 "conversationId": .string(conversationId.uuidString),
-                "itemCount": .stringConvertible(event.items.count)
+                "itemCount": .stringConvertible(event.items.count),
+                "requestId": .string(event.request_id.uuidString)
             ]
         )
+
+        if processedItemRequestIDs[conversationId, default: []].contains(event.request_id) {
+            logger.debug(
+                "Ignoring duplicate conversation.items.create",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString)
+                ]
+            )
+            return
+        }
+        var requestIDs = processedItemRequestIDs[conversationId, default: []]
+        requestIDs.insert(event.request_id)
+        if requestIDs.count > 32 {
+            if let first = requestIDs.first {
+                requestIDs.remove(first)
+            }
+        }
+        processedItemRequestIDs[conversationId] = requestIDs
 
         guard let provider = selection.llmProvider else {
             await eventEmitter.sendError(
@@ -414,6 +352,9 @@ final class RealtimeRoutes: @unchecked Sendable {
                 ]
             )
             await eventEmitter.broadcastToAllConnections(deleted, excluding: connectionId)
+            await MainActor.run { [weak self] in
+                _ = self?.processedItemRequestIDs.removeValue(forKey: snapshot.id)
+            }
         } catch {
             await eventEmitter.sendError(
                 msg: "Failed to delete conversation",

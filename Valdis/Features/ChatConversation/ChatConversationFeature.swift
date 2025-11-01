@@ -240,9 +240,8 @@ struct ChatConversationFeature {
                         }
 
                         if let createdConversationID {
-                            let needsQueue = authority.requiresQueueing
                             let startup = SessionStartup(
-                                queueOperations: needsQueue ? [.create(id: createdConversationID, title: nil)] : [],
+                                queueOperations: [],
                                 recovery: .init(conversationId: createdConversationID)
                             )
                             await send(
@@ -683,7 +682,8 @@ struct ChatConversationFeature {
             chatClient,
             chatSelection,
             localMessageFacet,
-            serverBackedMessageFacet
+            serverBackedMessageFacet,
+            uuid
         ] send in
             let selectionContext = await chatSelection.llmContext()
             guard let provider = selectionContext.provider else { return }
@@ -721,9 +721,11 @@ struct ChatConversationFeature {
             if requiresConnection && isConnected == false {
                 return
             }
+            let requestID = items.first?.id ?? uuid.next()
             let submitRequest = ServerBackedMessageSubmitRequest(
                 descriptor: descriptor,
                 conversationID: conversationId,
+                requestID: requestID,
                 items: items,
                 model: selection?.resourceID ?? "",
                 params: selection?.params
