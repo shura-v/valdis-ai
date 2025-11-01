@@ -8,6 +8,7 @@ actor ServerBackedMessageFacet {
     private let dateProvider: DateProvider
     private let eventEmitter: any RealtimeEventEmitting
     private let logger: Logger
+    private let historyBarrier: any HistorySyncBarrier
 
     init(
         conversations: ConversationsClient,
@@ -15,6 +16,7 @@ actor ServerBackedMessageFacet {
         chatClient: ChatClient,
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider = .live,
+        historyBarrier: any HistorySyncBarrier = NoopHistorySyncBarrier(),
         logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet")
     ) {
         self.conversations = conversations
@@ -22,6 +24,7 @@ actor ServerBackedMessageFacet {
         self.chatClient = chatClient
         self.eventEmitter = eventEmitter
         self.dateProvider = dateProvider
+        self.historyBarrier = historyBarrier
         self.logger = logger
     }
 
@@ -145,6 +148,7 @@ actor ServerBackedMessageFacet {
         )
 
         do {
+            await historyBarrier.waitUntilSyncFinished(for: request.conversationID)
             try await chatClient.submit(event, request.descriptor)
             try await conversations.updateState(
                 request.conversationID,
@@ -436,4 +440,8 @@ enum ServerBackedMessageFacetError: LocalizedError, Equatable, Sendable {
             return "Failed to create conversation \(id.uuidString): \(message)"
         }
     }
+}
+
+struct NoopHistorySyncBarrier: HistorySyncBarrier {
+    func waitUntilSyncFinished(for conversationID: UUID) async {}
 }

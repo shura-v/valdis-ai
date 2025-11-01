@@ -231,12 +231,22 @@ struct ValdisApp: App {
                 uuid: .live
             )
 
+            let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
+            let historySyncDispatcher = HistorySyncRequestDispatcher.live(
+                realtime: chatRealtimeClient,
+                conversations: storageClient.conversations,
+                tempHistory: storageClient.tempHistory,
+                sessionPolicy: sessionPolicy,
+                uuid: .live
+            )
+
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
                 tempHistory: storageClient.tempHistory,
                 chatClient: chatClient,
                 eventEmitter: eventEmitter,
-                dateProvider: .live
+                dateProvider: .live,
+                historyBarrier: historySyncDispatcher
             )
 
             let realtimeRoutes = RealtimeRoutes(
@@ -252,8 +262,6 @@ struct ValdisApp: App {
                 settingsStore: appSettingsStore,
                 selection: selection
             )
-
-            let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
 
             let chatRootStore = Store(
                 initialState: ChatRootFeature.State(
@@ -284,7 +292,8 @@ struct ValdisApp: App {
                     storageClient: storageClient,
                     chatRealtime: chatRealtimeClient,
                     sessionPolicy: sessionPolicy,
-                    uuid: .live
+                    uuid: .live,
+                    dispatcher: historySyncDispatcher
                 )
                 $0.localMessageFacet = .live(facet: localMessageFacetActor)
                 $0.serverBackedMessageFacet = .live(facet: serverBackedMessageFacetActor)

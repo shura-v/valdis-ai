@@ -1,6 +1,10 @@
 import Foundation
 
-struct HistorySyncRequestDispatcher: Sendable {
+protocol HistorySyncBarrier: Sendable {
+    func waitUntilSyncFinished(for conversationID: UUID) async
+}
+
+actor HistorySyncRequestDispatcher {
     enum Error: Swift.Error, Equatable, Sendable {
         case connectionUnavailable
         case requestFailed(message: String, details: [String: String])
@@ -12,6 +16,9 @@ struct HistorySyncRequestDispatcher: Sendable {
     private let tempHistory: StorageTempHistoryClient
     private let sessionPolicy: SessionPolicy
     private let uuid: IdGenerator
+    private var activeConversations: Set<UUID> = []
+    private var waiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
+    private var inflightTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
 
     init(
         realtime: ChatRealtimeClient,
@@ -31,6 +38,52 @@ struct HistorySyncRequestDispatcher: Sendable {
         descriptor _: ProviderDescriptor,
         conversationID: UUID,
         cursor: HistorySyncCursor
+    ) async throws -> HistorySyncResponseEvent {
+        if let existing = inflightTasks[conversationID] {
+            return try await existing.value
+        }
+
+        activeConversations.insert(conversationID)
+
+        let realtime = realtime
+        let conversations = conversations
+        let tempHistory = tempHistory
+        let sessionPolicy = sessionPolicy
+        let uuid = uuid
+
+        let task = Task<HistorySyncResponseEvent, Swift.Error> {
+            try await HistorySyncRequestDispatcher.executeSync(
+                conversationID: conversationID,
+                cursor: cursor,
+                realtime: realtime,
+                conversations: conversations,
+                tempHistory: tempHistory,
+                sessionPolicy: sessionPolicy,
+                uuid: uuid
+            )
+        }
+        inflightTasks[conversationID] = task
+
+        defer { finishSync(for: conversationID) }
+
+        return try await task.value
+    }
+
+    func waitUntilSyncFinished(for conversationID: UUID) async {
+        guard activeConversations.contains(conversationID) else { return }
+        await wait(for: conversationID)
+    }
+}
+
+private extension HistorySyncRequestDispatcher {
+    static func executeSync(
+        conversationID: UUID,
+        cursor: HistorySyncCursor,
+        realtime: ChatRealtimeClient,
+        conversations: StorageConversationsClient,
+        tempHistory: StorageTempHistoryClient,
+        sessionPolicy: SessionPolicy,
+        uuid: IdGenerator
     ) async throws -> HistorySyncResponseEvent {
         let isConnected = await MainActor.run {
             realtime.connectionState() == .connected
@@ -90,6 +143,7 @@ struct HistorySyncRequestDispatcher: Sendable {
 
         return response
     }
+
 }
 
 extension HistorySyncRequestDispatcher {
@@ -131,5 +185,28 @@ private extension Duration {
         let seconds = Double(components.seconds)
         let attoseconds = Double(components.attoseconds)
         return seconds + attoseconds / 1_000_000_000_000_000_000
+    }
+}
+
+extension HistorySyncRequestDispatcher: HistorySyncBarrier {}
+
+private extension HistorySyncRequestDispatcher {
+    func finishSync(for conversationID: UUID) {
+        inflightTasks.removeValue(forKey: conversationID)
+        activeConversations.remove(conversationID)
+        guard let continuations = waiters.removeValue(forKey: conversationID) else { return }
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+
+    func wait(for conversationID: UUID) async {
+        await withCheckedContinuation { continuation in
+            if waiters[conversationID] != nil {
+                waiters[conversationID]?.append(continuation)
+            } else {
+                waiters[conversationID] = [continuation]
+            }
+        }
     }
 }
