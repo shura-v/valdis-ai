@@ -158,6 +158,20 @@ actor SessionRegistry {
         }
     }
 
+    func existingSession<Session: Sendable>(
+        key: SessionKey,
+        as _: Session.Type
+    ) async -> Session? {
+        guard let entry = storage[key] else { return nil }
+
+        switch entry {
+        case .creating:
+            return nil
+        case .ready(let managed):
+            return try? managed.typedSession(as: Session.self)
+        }
+    }
+
     func reset(capability: Capability) async {
         let targets = storage.filter { $0.key.capability == capability }
         for key in targets.keys {

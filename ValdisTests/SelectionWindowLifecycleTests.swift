@@ -24,7 +24,10 @@ final class SelectionWindowLifecycleTests: XCTestCase {
                 XCTFail("ttsSession should not be called")
                 throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
             },
-            reset: { _ in }
+            reset: { _ in },
+            existingLLMSession: { nil },
+            existingSTTSession: { nil },
+            existingTTSSession: { nil }
         )
 
         let selection = CapabilitySessionSelection(
@@ -105,7 +108,10 @@ final class SelectionWindowLifecycleTests: XCTestCase {
                 XCTFail("ttsSession should not be called")
                 throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
             },
-            reset: { _ in }
+            reset: { _ in },
+            existingLLMSession: { nil },
+            existingSTTSession: { nil },
+            existingTTSSession: { nil }
         )
 
         lifecycle.applyCapabilitySelection(

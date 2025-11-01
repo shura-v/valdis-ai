@@ -39,6 +39,9 @@ struct CapabilitySessionRegistryClient: Sendable {
     var sttSession: @Sendable () async throws -> SttSession
     var ttsSession: @Sendable () async throws -> TtsSession
     var reset: @Sendable (Capability) async -> Void
+    var existingLLMSession: @Sendable () async -> LlmSession?
+    var existingSTTSession: @Sendable () async -> SttSession?
+    var existingTTSSession: @Sendable () async -> TtsSession?
 }
 
 extension CapabilitySessionRegistryClient {
@@ -60,6 +63,18 @@ extension CapabilitySessionRegistryClient {
         },
         reset: { _ in
             XCTFail("CapabilitySessionRegistryClient.reset is unimplemented")
+        },
+        existingLLMSession: {
+            XCTFail("CapabilitySessionRegistryClient.existingLLMSession is unimplemented")
+            return nil
+        },
+        existingSTTSession: {
+            XCTFail("CapabilitySessionRegistryClient.existingSTTSession is unimplemented")
+            return nil
+        },
+        existingTTSSession: {
+            XCTFail("CapabilitySessionRegistryClient.existingTTSSession is unimplemented")
+            return nil
         }
     )
 
@@ -79,6 +94,15 @@ extension CapabilitySessionRegistryClient {
             },
             reset: { capability in
                 await registry.reset(capability: capability)
+            },
+            existingLLMSession: {
+                await registry.existingLLMSession()
+            },
+            existingSTTSession: {
+                await registry.existingSTTSession()
+            },
+            existingTTSSession: {
+                await registry.existingTTSSession()
             }
         )
     }
@@ -162,6 +186,21 @@ actor CapabilitySessionRegistry {
     func reset(capability: Capability) async {
         entries.removeValue(forKey: capability)
         await sessionRegistry.reset(capability: capability)
+    }
+
+    func existingLLMSession() async -> LlmSession? {
+        guard let entry = entries[.llm] else { return nil }
+        return await sessionRegistry.existingSession(key: entry.key, as: LlmSession.self)
+    }
+
+    func existingSTTSession() async -> SttSession? {
+        guard let entry = entries[.stt] else { return nil }
+        return await sessionRegistry.existingSession(key: entry.key, as: SttSession.self)
+    }
+
+    func existingTTSSession() async -> TtsSession? {
+        guard let entry = entries[.tts] else { return nil }
+        return await sessionRegistry.existingSession(key: entry.key, as: TtsSession.self)
     }
 }
 

@@ -20,20 +20,26 @@ final class SetupHealthRunner {
 
     private let selection: SelectionContext
     private let settingsStore: StoreOf<AppSettingsFeature>
-    private let sessions: SessionsClient
+    private let sessions: SessionsClient?
     private let storage: StorageClient
+    private let capabilitySessions: CapabilitySessionRegistryClient?
+    private let sessionPolicy: SessionPolicy
     private let logger = Logger(label: "SetupHealthRunner")
 
     init(
         settingsStore: StoreOf<AppSettingsFeature>,
         selection: SelectionContext,
-        sessions: SessionsClient,
-        storage: StorageClient
+        sessions: SessionsClient? = nil,
+        storage: StorageClient,
+        capabilitySessions: CapabilitySessionRegistryClient? = nil,
+        sessionPolicy: SessionPolicy = SessionPolicy()
     ) {
         self.selection = selection
         self.settingsStore = settingsStore
         self.sessions = sessions
         self.storage = storage
+        self.capabilitySessions = capabilitySessions
+        self.sessionPolicy = sessionPolicy
     }
 
     func run(request: SetupHealthRequest) -> AsyncStream<SetupHealthEvent> {
@@ -60,6 +66,23 @@ extension SetupHealthRunner {
             return .failure(
                 RunnerError(message: CapabilitySetupFeature.State.serverBackedConflictMessage)
             )
+        }
+
+        if let capabilitySessions {
+            guard let session = await capabilitySessions.existingLLMSession() else {
+                return .failure(RunnerError(message: "LLM session is not active"))
+            }
+
+            do {
+                _ = try await fetchLlmModels(using: session)
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
+
+        guard let sessions else {
+            return .failure(RunnerError(message: "LLM session is not active"))
         }
 
         let descriptor = ProviderDescriptor(snapshot: provider)
@@ -237,6 +260,26 @@ private extension SetupHealthRunner {
             return .failure(RunnerError(message: "No LLM model selected"))
         }
 
+        if let capabilitySessions {
+            guard let session = await capabilitySessions.existingLLMSession() else {
+                return .failure(RunnerError(message: "LLM session is not active"))
+            }
+
+            do {
+                let models = try await fetchLlmModels(using: session)
+                guard models.contains(modelID) else {
+                    return .failure(RunnerError(message: "Selected LLM model is not available"))
+                }
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
+
+        guard let sessions else {
+            return .failure(RunnerError(message: "LLM session is not active"))
+        }
+
         let descriptor = ProviderDescriptor(snapshot: provider)
 
         do {
@@ -267,8 +310,66 @@ private extension SetupHealthRunner {
         let storageKind = provider.storageKind
         let connectionType = provider.connectionType
         let providerKind = provider.kind
-        let sessions = sessions
         let storageClient = storage
+
+        if let capabilitySessions {
+            guard let session = await capabilitySessions.existingSTTSession() else {
+                return .failure(RunnerError(message: "STT session is not active"))
+            }
+
+            do {
+                let support = try await fetchSttModelSupport(using: session)
+                if support.supportedModels.isEmpty == false,
+                   support.supportedModels.contains(modelID) == false {
+                    return .failure(RunnerError(message: "Selected STT model is not supported"))
+                }
+
+                let validateLocalModel: ProvisioningHandler = { request in
+                    if support.supportedModels.isEmpty == false,
+                       support.supportedModels.contains(request.modelID) == false {
+                        throw RunnerError(message: "Selected STT model is not supported")
+                    }
+
+                    if storageKind == .appSupport {
+                        let url = await storageClient.installables.localURL(.stt, providerKind, request.modelID)
+                        guard let url else {
+                            throw RunnerError(message: "STT model is missing")
+                        }
+                        let size = await healthCheckFileSize(at: url)
+                        guard size > 0 else {
+                            throw RunnerError(message: "STT model is empty")
+                        }
+                    }
+                }
+
+                let ensureHandler: ProvisioningHandler?
+                if storageKind == .system {
+                    ensureHandler = { _ in }
+                } else {
+                    ensureHandler = nil
+                }
+
+                let provisioning = HealthCheckProvisioning(
+                    download: storageKind == .system ? nil : validateLocalModel,
+                    ensure: ensureHandler,
+                    pull: storageKind == .providerLocal ? validateLocalModel : nil
+                )
+
+                try await runProvisioningCheck(
+                    provisioning: provisioning,
+                    request: ModelProvisioningRequest(modelID: modelID),
+                    storageKind: storageKind,
+                    connectionType: connectionType
+                )
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
+
+        guard let sessions else {
+            return .failure(RunnerError(message: "STT session is not configured"))
+        }
 
         let downloadHandler: ProvisioningHandler = { request in
             let session = try await sessions.resolveSTT(
@@ -333,9 +434,44 @@ private extension SetupHealthRunner {
         let descriptor = ProviderDescriptor(snapshot: provider)
         let storageKind = provider.storageKind
         let connectionType = provider.connectionType
-        let sessions = sessions
 
         let normalizedLanguage = baseLanguageCode(from: language)
+
+        if let capabilitySessions {
+            guard let session = await capabilitySessions.existingTTSSession() else {
+                return .failure(RunnerError(message: "TTS session is not active"))
+            }
+
+            do {
+                let voices = try await fetchTtsVoices(using: session)
+                let matching = voices.filter { voice in
+                    baseLanguageCode(from: voice.language) == normalizedLanguage
+                }
+                guard matching.isEmpty == false else {
+                    return .failure(RunnerError(message: "No TTS voices for language \(normalizedLanguage)"))
+                }
+                if let voiceID, matching.contains(where: { $0.id == voiceID }) == false {
+                    return .failure(RunnerError(message: "Selected TTS voice is not installed"))
+                }
+
+                let ensureHandler: ProvisioningHandler = { _ in }
+                let provisioning = HealthCheckProvisioning(ensure: ensureHandler)
+
+                try await runProvisioningCheck(
+                    provisioning: provisioning,
+                    request: ModelProvisioningRequest(modelID: language, variant: voiceID),
+                    storageKind: storageKind,
+                    connectionType: connectionType
+                )
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
+
+        guard let sessions else {
+            return .failure(RunnerError(message: "TTS session is not configured"))
+        }
 
         let ensureHandler: ProvisioningHandler = { _ in
             let session = try await sessions.resolveTTS(
@@ -460,6 +596,174 @@ private extension SetupHealthRunner {
                 }
             }
         }
+    }
+}
+
+private extension SetupHealthRunner {
+    func fetchLlmModels(using session: LlmSession) async throws -> [String] {
+        let requestID = UUID()
+        let stream = await session.events()
+        let waiter = Task<[String], Error> {
+            try await waitForModelList(stream: stream, requestID: requestID)
+        }
+
+        do {
+            try await session.listModels(LlmModelListRequest(requestID: requestID))
+            let models = try await withTimeout(
+                duration: sessionPolicy.requestTimeout,
+                message: "Timed out waiting for remote model list"
+            ) {
+                try await waiter.value
+            }
+            return models
+        } catch {
+            waiter.cancel()
+            throw error
+        }
+    }
+
+    func fetchSttModelSupport(using session: SttSession) async throws -> STTModelSupport {
+        let requestID = UUID()
+        let stream = await session.events()
+        let waiter = Task<STTModelSupport, Error> {
+            try await waitForModelSupport(stream: stream, requestID: requestID)
+        }
+
+        do {
+            try await session.listModels(SttModelListRequest(requestID: requestID))
+            let support = try await withTimeout(
+                duration: sessionPolicy.requestTimeout,
+                message: "Timed out waiting for STT model support"
+            ) {
+                try await waiter.value
+            }
+            return support
+        } catch {
+            waiter.cancel()
+            throw error
+        }
+    }
+
+    func fetchTtsVoices(using session: TtsSession) async throws -> [TTSVoice] {
+        let requestID = UUID()
+        let stream = await session.events()
+        let waiter = Task<[TTSVoice], Error> {
+            try await waitForVoiceList(stream: stream, requestID: requestID)
+        }
+
+        do {
+            try await session.listModels(TtsModelListRequest(requestID: requestID))
+            let voices = try await withTimeout(
+                duration: sessionPolicy.requestTimeout,
+                message: "Timed out waiting for TTS voice list"
+            ) {
+                try await waiter.value
+            }
+            return voices
+        } catch {
+            waiter.cancel()
+            throw error
+        }
+    }
+
+    func withTimeout<T: Sendable>(
+        duration: Duration,
+        message: String,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        guard duration > .zero else {
+            return try await operation()
+        }
+
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+
+            group.addTask {
+                try await Task.sleep(for: duration)
+                throw ProviderError.operationFailed(message)
+            }
+
+            guard let result = try await group.next() else {
+                throw ProviderError.operationFailed(message)
+            }
+
+            group.cancelAll()
+            return result
+        }
+    }
+
+    func waitForModelList(
+        stream: AsyncStream<LlmSessionEvent>,
+        requestID: UUID
+    ) async throws -> [String] {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case .providerTagsResponse(let response):
+                guard response.requestID == requestID.uuidString else { continue }
+                return response.models.map(\.id)
+            case .error(let error):
+                throw ProviderError.operationFailed(error.message)
+            case .disconnected(let disconnection):
+                if disconnection.willRetry { continue }
+                let reason = disconnection.reason ?? "Provider disconnected"
+                throw ProviderError.operationFailed(reason)
+            default:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("Model list response missing")
+    }
+
+    func waitForModelSupport(
+        stream: AsyncStream<SttSessionEvent>,
+        requestID: UUID
+    ) async throws -> STTModelSupport {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case .modelSupportResponse(let response):
+                guard response.requestID == requestID else { continue }
+                return response.support
+            case .error(let error):
+                throw ProviderError.operationFailed(error.message)
+            case .disconnected(let disconnection):
+                if disconnection.willRetry { continue }
+                let reason = disconnection.reason ?? "STT capability disconnected"
+                throw ProviderError.operationFailed(reason)
+            case .connected:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("STT model support response missing")
+    }
+
+    func waitForVoiceList(
+        stream: AsyncStream<TtsSessionEvent>,
+        requestID: UUID
+    ) async throws -> [TTSVoice] {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case .voiceListResponse(let response):
+                guard response.requestID == requestID else { continue }
+                return response.voices
+            case .error(let error):
+                throw ProviderError.operationFailed(error.message)
+            case .disconnected(let disconnection):
+                if disconnection.willRetry { continue }
+                let reason = disconnection.reason ?? "TTS capability disconnected"
+                throw ProviderError.operationFailed(reason)
+            case .connected:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("TTS voice list response missing")
     }
 }
 
