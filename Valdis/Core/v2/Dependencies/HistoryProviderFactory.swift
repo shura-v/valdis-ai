@@ -13,6 +13,43 @@ extension HistoryProviderFactory {
             throw HistoryProviderFactoryError.unimplemented
         }
     }
+
+    static func live(
+        storageClient: StorageClient,
+        chatRealtime: ChatRealtimeClient,
+        sessionPolicy: SessionPolicy,
+        uuid: IdGenerator
+    ) -> Self {
+        let dispatcher = HistorySyncRequestDispatcher.live(
+            realtime: chatRealtime,
+            conversations: storageClient.conversations,
+            sessionPolicy: sessionPolicy,
+            uuid: uuid
+        )
+
+        return Self { conversationID, descriptor in
+            if descriptor.conversationAuthority.isServerBacked {
+                return ServerBackedHistoryProvider(
+                    storageClient: storageClient,
+                    hydrate: { cursor in
+                        let response = try await dispatcher.sync(
+                            descriptor: descriptor,
+                            conversationID: conversationID,
+                            cursor: cursor
+                        )
+                        return [try RealtimeEventEnvelope(response)]
+                    },
+                    sessionEvents: {
+                        HistoryRealtimeSessionStream.make(
+                            chatRealtime: chatRealtime
+                        )
+                    }
+                )
+            }
+
+            return LocalHistoryProvider(storageClient: storageClient)
+        }
+    }
 }
 
 enum HistoryProviderFactoryError: Error, Sendable {
@@ -29,5 +66,50 @@ extension DependencyValues {
     var historyProviderFactory: HistoryProviderFactory {
         get { self[HistoryProviderFactoryKey.self] }
         set { self[HistoryProviderFactoryKey.self] = newValue }
+    }
+}
+
+private enum HistoryRealtimeSessionStream {
+    static func make(
+        chatRealtime: ChatRealtimeClient
+    ) -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream { continuation in
+            let eventsTask = Task {
+                let stream = await MainActor.run { chatRealtime.events() }
+                for await event in stream {
+                    guard Task.isCancelled == false else { break }
+                    guard let envelope = try? RealtimeEventEnvelope(event) else { continue }
+                    continuation.yield(.message(envelope))
+                }
+                continuation.finish()
+            }
+
+            let openedTask = Task {
+                let opened = await MainActor.run { chatRealtime.opened() }
+                for await _ in opened {
+                    guard Task.isCancelled == false else { break }
+                    continuation.yield(.connected)
+                }
+            }
+
+            let closedTask = Task {
+                let closed = await MainActor.run { chatRealtime.closed() }
+                for await _ in closed {
+                    guard Task.isCancelled == false else { break }
+                    let disconnection = RealtimeSessionDisconnection(
+                        reason: "socket_closed",
+                        willRetry: true
+                    )
+                    continuation.yield(.disconnected(disconnection))
+                }
+            }
+
+            continuation.onTermination = { _ in
+                eventsTask.cancel()
+                openedTask.cancel()
+                closedTask.cancel()
+            }
+
+        }
     }
 }

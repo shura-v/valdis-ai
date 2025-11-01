@@ -249,6 +249,10 @@ extension ServerBackedHistoryProvider {
             guard let event = envelope.decode(ConversationItemAddedEvent.self) else { return [] }
             return await handleMessageCreated(event)
 
+        case .historySyncResponse:
+            guard let response = envelope.decode(HistorySyncResponseEvent.self) else { return [] }
+            return await handleHistorySyncResponse(response)
+
         case .providerTagsResponse,
              .conversationItemsCreate,
              .conversationItemIgnored,
@@ -258,7 +262,6 @@ extension ServerBackedHistoryProvider {
              .conversationResponseFailed,
              .conversationResponseCancelled,
              .historySyncRequest,
-             .historySyncResponse,
              .conversationHistoryRequest,
              .conversationSubscribe,
              .conversationListRequest,
@@ -434,6 +437,43 @@ extension ServerBackedHistoryProvider {
         return events
     }
 
+    fileprivate func handleHistorySyncResponse(
+        _ response: HistorySyncResponseEvent
+    ) async -> [HistorySyncEvent] {
+        guard response.messages.isEmpty == false else {
+            if response.cursor.isLexicographicallyAfter(currentCursor) {
+                currentCursor = response.cursor
+                return [.cursorAdvanced(response.cursor)]
+            }
+            return []
+        }
+
+        let sortedMessages = response.messages.sorted(by: Self.compareSnapshots)
+        var aggregated: [HistorySyncEvent] = []
+
+        for snapshot in sortedMessages {
+            let event = ConversationItemAddedEvent(
+                conversationID: snapshot.conversationId,
+                messageID: snapshot.id,
+                seq: snapshot.seq,
+                role: snapshot.role,
+                text: snapshot.text,
+                createdAt: snapshot.createdAt,
+                updatedAt: snapshot.updatedAt,
+                isDeleted: snapshot.isDeleted
+            )
+            let mapped = await handleMessageCreated(event)
+            aggregated.append(contentsOf: mapped)
+        }
+
+        if response.cursor.isLexicographicallyAfter(currentCursor) {
+            currentCursor = response.cursor
+            aggregated.append(.cursorAdvanced(response.cursor))
+        }
+
+        return aggregated
+    }
+
     private func snapshots(from dto: ConversationDTO) -> (temp: TempConversationSnapshot, durable: ConversationSnapshot) {
         let durable = ConversationSnapshot(
             id: dto.id,
@@ -453,6 +493,19 @@ extension ServerBackedHistoryProvider {
         )
 
         return (temp, durable)
+    }
+}
+
+private extension ServerBackedHistoryProvider {
+    static func compareSnapshots(
+        _ lhs: MessageSnapshot,
+        _ rhs: MessageSnapshot
+    ) -> Bool {
+        if lhs.updatedAt != rhs.updatedAt {
+            return lhs.updatedAt < rhs.updatedAt
+        }
+
+        return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
     }
 }
 
