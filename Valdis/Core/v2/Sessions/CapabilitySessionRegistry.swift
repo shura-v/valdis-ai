@@ -38,6 +38,7 @@ struct CapabilitySessionRegistryClient: Sendable {
     var llmSession: @Sendable () async throws -> LlmSession
     var sttSession: @Sendable () async throws -> SttSession
     var ttsSession: @Sendable () async throws -> TtsSession
+    var reset: @Sendable (Capability) async -> Void
 }
 
 extension CapabilitySessionRegistryClient {
@@ -56,6 +57,9 @@ extension CapabilitySessionRegistryClient {
         ttsSession: {
             XCTFail("CapabilitySessionRegistryClient.ttsSession is unimplemented")
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+        },
+        reset: { _ in
+            XCTFail("CapabilitySessionRegistryClient.reset is unimplemented")
         }
     )
 
@@ -72,6 +76,9 @@ extension CapabilitySessionRegistryClient {
             },
             ttsSession: {
                 try await registry.ttsSession()
+            },
+            reset: { capability in
+                await registry.reset(capability: capability)
             }
         )
     }
@@ -150,6 +157,11 @@ actor CapabilitySessionRegistry {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
         }
         return try await acquireTtsSession(key: entry.key, descriptor: entry.descriptor)
+    }
+
+    func reset(capability: Capability) async {
+        entries.removeValue(forKey: capability)
+        await sessionRegistry.reset(capability: capability)
     }
 }
 

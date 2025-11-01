@@ -91,9 +91,7 @@ struct ChatConversationFeature {
     @Dependency(\.chat) var chatClient
     @Dependency(\.date) var date
     @Dependency(\.uuid) var uuid
-    @Dependency(\.sessionRegistry) var sessionRegistry
-    @Dependency(\.llmCapabilityFactory) var llmCapabilityFactory
-    @Dependency(\.sessionPolicy) var sessionPolicy
+    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.localMessageFacet) var localMessageFacet
     @Dependency(\.serverBackedMessageFacet) var serverBackedMessageFacet
 
@@ -417,23 +415,17 @@ struct ChatConversationFeature {
     ) -> Effect<Action> {
         let startupOperations = startup?.queueOperations ?? []
         let recovery = startup?.recovery
-        return .run { [
-            sessionRegistry,
-            llmCapabilityFactory,
-            sessionPolicy
-        ] send in
+        return .run { [capabilitySessions] send in
             do {
-                try await withSession(
-                    registry: sessionRegistry,
-                    factory: llmCapabilityFactory,
-                    policy: sessionPolicy,
-                    descriptor: descriptor
-                ) { session in
+                let session = try await capabilitySessions.llmSession()
+
+                do {
                     if startupOperations.isEmpty == false {
                         for operation in startupOperations {
                             await session.enqueueConversationOperation(operation)
                         }
                     }
+
                     if descriptor.conversationAuthority.requiresQueueing {
                         let flushResult = try await session.performServerBackedLifecycle(
                             attach: {},
@@ -450,9 +442,24 @@ struct ChatConversationFeature {
                             return
                         }
                     }
+
                     let events = await session.events()
                     for await event in events {
+                        guard Task.isCancelled == false else { break }
                         await send(.sessionEvent(event))
+                    }
+                } catch is CancellationError {
+                } catch {
+                    if let recovery {
+                        await send(
+                            ._conversationCreationFailed(
+                                recovery.conversationId,
+                                String(describing: error)
+                            )
+                        )
+                    } else {
+                        let payload = RealtimeErrorPayload(message: String(describing: error))
+                        await send(.sessionEvent(.error(payload)))
                     }
                 }
             } catch is CancellationError {
@@ -783,53 +790,4 @@ private func updateConversationState(
     do {
         try await conversations.updateState(conversationId, state)
     } catch {}
-}
-
-private func acquireSession(
-    registry: SessionRegistry,
-    factory: LlmCapabilityFactory,
-    policy: SessionPolicy,
-    descriptor: ProviderDescriptor
-) async throws -> (session: LlmSession, key: SessionKey) {
-    let key = SessionKey(
-        capability: .llm,
-        providerID: descriptor.id,
-        descriptor: descriptor
-    )
-
-    let session = try await registry.acquire(
-        key: key,
-        create: {
-            let capability = try await factory.make(descriptor)
-            return LlmSession(
-                descriptor: descriptor,
-                capability: capability,
-                policy: policy
-            )
-        },
-        onTeardown: { session in
-            await session.teardown()
-        }
-    )
-
-    return (session, key)
-}
-
-private func withSession<R: Sendable>(
-    registry: SessionRegistry,
-    factory: LlmCapabilityFactory,
-    policy: SessionPolicy,
-    descriptor: ProviderDescriptor,
-    body: @escaping @Sendable (LlmSession) async throws -> R
-) async throws -> R {
-    let acquisition = try await acquireSession(
-        registry: registry,
-        factory: factory,
-        policy: policy,
-        descriptor: descriptor
-    )
-    defer {
-        Task { await registry.release(key: acquisition.key) }
-    }
-    return try await body(acquisition.session)
 }

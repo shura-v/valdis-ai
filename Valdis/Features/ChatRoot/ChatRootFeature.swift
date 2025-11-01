@@ -268,10 +268,8 @@ extension ChatRootFeature {
 
         @Dependency(\.chatSelection) private var selection
         @Dependency(\.chatSettings) private var settings
-        @Dependency(\.sessionRegistry) private var sessionRegistry
+        @Dependency(\.capabilitySessions) private var capabilitySessions
         @Dependency(\.chat) private var chatClient
-        @Dependency(\.llmCapabilityFactory) private var capabilityFactory
-        @Dependency(\.sessionPolicy) private var sessionPolicy
         @Dependency(\.sessionKeepAlive) private var sessionKeepAlive
 
         private let logger = Logger(label: "ChatRoot.SessionCoordinator")
@@ -460,13 +458,13 @@ extension ChatRootFeature {
                     return .merge(effects)
 
                 case .providerSelectionChanged:
-                    let sessionRegistry = self.sessionRegistry
+                    let capabilitySessions = self.capabilitySessions
                     let chatClient = self.chatClient
                     let sessionKeepAlive = self.sessionKeepAlive
                     state.keepAliveDescriptor = nil
                     state.pendingKeepAliveDescriptor = nil
                     return .run { _ in
-                        await sessionRegistry.reset(capability: .llm)
+                        await capabilitySessions.reset(.llm)
                         await chatClient.reset()
                         await sessionKeepAlive.reset()
                     }
@@ -590,101 +588,77 @@ extension ChatRootFeature {
             descriptor: ProviderDescriptor,
             authority: ConversationAuthority
         ) -> Effect<Action> {
-            .run { [
-                sessionRegistry,
-                capabilityFactory,
-                sessionPolicy,
-                logger
-            ] send in
-                let key = SessionKey(
-                    capability: .llm,
-                    providerID: descriptor.id,
-                    descriptor: descriptor
-                )
-
+            .run { [capabilitySessions, logger] send in
                 do {
-                    try await sessionRegistry.withSession(
-                        key: key,
-                        create: {
-                            let capability = try await capabilityFactory.make(descriptor)
-                            return LlmSession(
-                                descriptor: descriptor,
-                                capability: capability,
-                                policy: sessionPolicy
-                            )
-                        },
-                        onTeardown: { (session: LlmSession) async in
-                            await session.teardown()
+                    let session = try await capabilitySessions.llmSession()
+
+                    do {
+                        let attach: @Sendable () async throws -> Void = {
+                            await send(.lifecycleStep(.attach(conversationID)))
                         }
-                    ) { session in
-                        do {
-                            let attach: @Sendable () async throws -> Void = {
-                                await send(.lifecycleStep(.attach(conversationID)))
-                            }
-                            let hydrate: @Sendable () async throws -> Void = {
-                                await send(.lifecycleStep(.hydrate(conversationID)))
-                            }
+                        let hydrate: @Sendable () async throws -> Void = {
+                            await send(.lifecycleStep(.hydrate(conversationID)))
+                        }
 
-                            if authority.requiresQueueing {
-                                let flushResult = try await session.performServerBackedLifecycle(
-                                    attach: attach,
-                                    hydrate: hydrate
-                                )
-
-                                await send(
-                                    .lifecycleStep(.flush(conversationID, flushResult))
-                                )
-
-                                await send(
-                                    .lifecycleResponse(
-                                        .success(
-                                            LifecycleCompletion(
-                                                conversationID: conversationID,
-                                                descriptor: descriptor,
-                                                flushResult: flushResult
-                                            )
-                                        )
-                                    )
-                                )
-                            } else {
-                                try await attach()
-                                try await hydrate()
-
-                                await send(
-                                    .lifecycleStep(.flush(conversationID, nil))
-                                )
-
-                                await send(
-                                    .lifecycleResponse(
-                                        .success(
-                                            LifecycleCompletion(
-                                                conversationID: conversationID,
-                                                descriptor: descriptor,
-                                                flushResult: nil
-                                            )
-                                        )
-                                    )
-                                )
-                            }
-                        } catch {
-                            logger.error(
-                                "Failed to perform lifecycle",
-                                metadata: [
-                                    "conversationID": .string(conversationID.uuidString),
-                                    "error": .string(String(describing: error))
-                                ]
+                        if authority.requiresQueueing {
+                            let flushResult = try await session.performServerBackedLifecycle(
+                                attach: attach,
+                                hydrate: hydrate
                             )
+
+                            await send(
+                                .lifecycleStep(.flush(conversationID, flushResult))
+                            )
+
                             await send(
                                 .lifecycleResponse(
-                                    .failure(
-                                        SessionError(
+                                    .success(
+                                        LifecycleCompletion(
                                             conversationID: conversationID,
-                                            message: String(describing: error)
+                                            descriptor: descriptor,
+                                            flushResult: flushResult
+                                        )
+                                    )
+                                )
+                            )
+                        } else {
+                            try await attach()
+                            try await hydrate()
+
+                            await send(
+                                .lifecycleStep(.flush(conversationID, nil))
+                            )
+
+                            await send(
+                                .lifecycleResponse(
+                                    .success(
+                                        LifecycleCompletion(
+                                            conversationID: conversationID,
+                                            descriptor: descriptor,
+                                            flushResult: nil
                                         )
                                     )
                                 )
                             )
                         }
+                    } catch {
+                        logger.error(
+                            "Failed to perform lifecycle",
+                            metadata: [
+                                "conversationID": .string(conversationID.uuidString),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                        await send(
+                            .lifecycleResponse(
+                                .failure(
+                                    SessionError(
+                                        conversationID: conversationID,
+                                        message: String(describing: error)
+                                    )
+                                )
+                            )
+                        )
                     }
                 } catch {
                     logger.error(
