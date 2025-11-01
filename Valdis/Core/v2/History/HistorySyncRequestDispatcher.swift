@@ -9,17 +9,20 @@ struct HistorySyncRequestDispatcher: Sendable {
 
     private let realtime: ChatRealtimeClient
     private let conversations: StorageConversationsClient
+    private let tempHistory: StorageTempHistoryClient
     private let sessionPolicy: SessionPolicy
     private let uuid: IdGenerator
 
     init(
         realtime: ChatRealtimeClient,
         conversations: StorageConversationsClient,
+        tempHistory: StorageTempHistoryClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
     ) {
         self.realtime = realtime
         self.conversations = conversations
+        self.tempHistory = tempHistory
         self.sessionPolicy = sessionPolicy
         self.uuid = uuid
     }
@@ -48,11 +51,14 @@ struct HistorySyncRequestDispatcher: Sendable {
             conversationSnapshot = nil
         }
 
+        let pendingTempMessages = try await tempHistory.pendingMessages(conversationID)
+        let pendingSnapshots = pendingTempMessages.map(MessageSnapshot.init(temp:))
+
         let request = HistorySyncRequestEvent(
             request_id: requestID,
             conversation_id: conversationID,
             cursor: cursor,
-            messages: [],
+            messages: pendingSnapshots,
             conversation: conversationSnapshot
         )
 
@@ -78,6 +84,10 @@ struct HistorySyncRequestDispatcher: Sendable {
             throw Error.unexpectedAcknowledgement
         }
 
+        if pendingTempMessages.isEmpty == false {
+            try await tempHistory.markMessagesAcknowledged(pendingTempMessages.map(\.id))
+        }
+
         return response
     }
 }
@@ -86,14 +96,31 @@ extension HistorySyncRequestDispatcher {
     static func live(
         realtime: ChatRealtimeClient,
         conversations: StorageConversationsClient,
+        tempHistory: StorageTempHistoryClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
     ) -> Self {
         Self(
             realtime: realtime,
             conversations: conversations,
+            tempHistory: tempHistory,
             sessionPolicy: sessionPolicy,
             uuid: uuid
+        )
+    }
+}
+
+extension MessageSnapshot {
+    init(temp: TempMessageSnapshot) {
+        self.init(
+            id: temp.id,
+            conversationId: temp.conversationId,
+            seq: 0,
+            isDeleted: false,
+            role: temp.role,
+            text: temp.text,
+            createdAt: temp.createdAt,
+            updatedAt: temp.updatedAt
         )
     }
 }

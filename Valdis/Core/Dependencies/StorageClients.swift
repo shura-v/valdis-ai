@@ -62,6 +62,8 @@ struct StorageTempHistoryClient: Sendable {
     var promoteConversation: @Sendable (TempConversationSnapshot, ConversationSnapshot) async throws -> Void
     var promoteMessage: @Sendable (TempMessageSnapshot, MessageSnapshot) async throws -> MessagePromotionResult
     var hasPendingMessages: @Sendable (UUID) async throws -> Bool
+    var pendingMessages: @Sendable (UUID) async throws -> [TempMessageSnapshot]
+    var markMessagesAcknowledged: @Sendable ([UUID]) async throws -> Void
     var deleteConversation: @Sendable (UUID) async throws -> Void
     var deleteMessage: @Sendable (UUID) async throws -> Void
 }
@@ -203,6 +205,12 @@ private extension StorageTempHistoryClient {
             },
             hasPendingMessages: { id in
                 try await storage.tempMessages.hasPendingMessages(conversationId: id)
+            },
+            pendingMessages: { id in
+                try await storage.tempMessages.pendingMessages(conversationId: id)
+            },
+            markMessagesAcknowledged: { ids in
+                try await storage.tempMessages.markAcknowledged(ids)
             },
             deleteConversation: { id in
                 try await storage.tempConversations.delete(id)
@@ -378,6 +386,13 @@ extension StorageTempHistoryClient {
             hasPendingMessages: { _ in
                 XCTFail("StorageTempHistoryClient.hasPendingMessages is unimplemented")
                 return false
+            },
+            pendingMessages: { _ in
+                XCTFail("StorageTempHistoryClient.pendingMessages is unimplemented")
+                return []
+            },
+            markMessagesAcknowledged: { _ in
+                XCTFail("StorageTempHistoryClient.markMessagesAcknowledged is unimplemented")
             },
             deleteConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteConversation"),
             deleteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteMessage")

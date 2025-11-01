@@ -65,6 +65,8 @@ extension StorageClient {
                     )
                 },
                 hasPendingMessages: { _ async throws in false },
+                pendingMessages: { _ async throws in [] },
+                markMessagesAcknowledged: { _ async throws in },
                 deleteConversation: { _ async throws in },
                 deleteMessage: { _ async throws in }
             )
