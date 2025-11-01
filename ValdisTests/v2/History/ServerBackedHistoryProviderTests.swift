@@ -870,6 +870,7 @@ private func makeStorageDependency(
             createMessage: { _ in },
             promoteConversation: { _, _ in },
             promoteMessage: promote,
+            hasPendingMessages: { _ in false },
             deleteConversation: { _ in },
             deleteMessage: { _ in }
         )

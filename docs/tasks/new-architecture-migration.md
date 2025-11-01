@@ -51,6 +51,7 @@ Refer to: docs/tasks/new-architecture-migration, docs/new.md
    - Ввести или пересобрать `TempConversationSnapshot`/`TempMessageSnapshot`, учитывая новые правила.
    - Проверить, что локальный сервер корректно реплицирует изменения состояния.
    - Объём: средний (модель + синхронизация).
+   - Убрать loading state из сайдбара в списке ChatList
 
 Refer to: docs/tasks/new-architecture-migration, docs/new.md
 

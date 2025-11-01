@@ -134,6 +134,7 @@ final class SetupHealthRunnerTests: XCTestCase {
                         didAdvanceCursor: false
                     )
                 },
+                hasPendingMessages: { _ in false },
                 deleteConversation: { _ in },
                 deleteMessage: { _ in }
             )
@@ -506,6 +507,7 @@ final class SetupHealthRunnerTests: XCTestCase {
                         didAdvanceCursor: false
                     )
                 },
+                hasPendingMessages: { _ in false },
                 deleteConversation: { _ in },
                 deleteMessage: { _ in }
             )

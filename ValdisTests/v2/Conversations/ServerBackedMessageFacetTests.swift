@@ -1,4 +1,5 @@
 import SwiftData
+import Vapor
 import XCTest
 @testable import Valdis
 
@@ -13,6 +14,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
@@ -37,7 +39,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(durable?.state, .sending)
 
         let tempConversations = try await storage.tempConversations.listOrderedByActivity()
-        XCTAssertTrue(tempConversations.contains { $0.id == conversationID && $0.state == .sending })
+        XCTAssertTrue(tempConversations.contains { $0.id == conversationID })
 
         let tempMessage = try await fetchTempMessage(id: messageID, storage: storage)
         XCTAssertEqual(tempMessage?.id, messageID)
@@ -55,6 +57,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
@@ -105,6 +108,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
@@ -138,12 +142,104 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let activity = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(activity?.lastActivityAt, event.updatedAt)
     }
+
+    func testCancellationKeepsSendingStateWhileMessagesPending() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+
+        let chatClient = ChatClient(
+            submit: { _, _ in throw CancellationError() },
+            cancelActive: { _, _ in },
+            registerTerminalEvent: { _ in },
+            requiresConnection: { _ in false },
+            reset: {}
+        )
+
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) })
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let createdAt = Date(timeIntervalSince1970: 1_700_000_300)
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                descriptor: descriptor,
+                conversationID: conversationID,
+                messageID: messageID,
+                text: "Hello",
+                createdAt: createdAt,
+                isNewConversation: true
+            )
+        )
+
+        do {
+            _ = try await facet.submit(
+                ServerBackedMessageSubmitRequest(
+                    descriptor: descriptor,
+                    conversationID: conversationID,
+                    requestID: UUID(),
+                    items: [.init(text: "Hello", id: messageID)],
+                    model: "gpt",
+                    params: nil
+                )
+            )
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {
+            // expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let snapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .sending)
+    }
 }
 
-private func fetchTempMessage(id: UUID, storage: Storage) async throws -> TempMessageSnapshot? {
+private func fetchTempMessage(id: UUID, storage: Valdis.Storage) async throws -> TempMessageSnapshot? {
     let context = ModelContext(storage.modelContainer)
     let fetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == id })
     return try context.fetch(fetch).first?.toSnapshot()
+}
+
+private struct NoopEventEmitter: RealtimeEventEmitting {
+    func sendMessageIgnored(id: UUID, connectionId: UUID) async {}
+
+    func sendMessageCreated(
+        _ dto: MessageDTO,
+        conversationId: UUID,
+        initiating: UUID?
+    ) async throws {}
+
+    func sendMessageUpdated(
+        _ dto: MessageDTO,
+        conversationId: UUID,
+        initiating: UUID?
+    ) async throws {}
+
+    func sendConversationStateChanged(
+        _ dto: ConversationDTO,
+        excluding: UUID?
+    ) async {}
+
+    func broadcastToAllConnections(
+        _ event: any RealtimeEvent,
+        excluding: UUID?
+    ) async {}
+
+    func sendError(
+        msg: String,
+        ws: WebSocket?,
+        connectionId: UUID?,
+        details: [String : String]
+    ) async {}
 }
 
 private actor ChatClientRecorder {
