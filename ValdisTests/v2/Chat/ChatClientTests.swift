@@ -34,10 +34,11 @@ final class ChatClientTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        let firstMessage = ProviderResponseCreateEvent.Message(text: "Hello", id: UUID())
-        let firstEvent = ProviderResponseCreateEvent(
+        let firstMessage = ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())
+        let firstEvent = ConversationItemsCreateEvent(
+            request_id: firstMessage.id,
             conversation_id: conversationID,
-            messages: [firstMessage],
+            items: [firstMessage],
             model: "model-a",
             params: nil
         )
@@ -47,11 +48,13 @@ final class ChatClientTests: XCTestCase {
         let firstRequests = await capability.inferenceRequests
         XCTAssertEqual(firstRequests.count, 1)
         XCTAssertEqual(firstRequests.first?.prompt, "Hello")
+        XCTAssertEqual(firstRequests.first?.requestID, firstMessage.id)
 
-        let secondMessage = ProviderResponseCreateEvent.Message(text: "Second", id: UUID())
-        let secondEvent = ProviderResponseCreateEvent(
+        let secondMessage = ConversationItemsCreateEvent.Item(text: "Second", id: UUID())
+        let secondEvent = ConversationItemsCreateEvent(
+            request_id: secondMessage.id,
             conversation_id: conversationID,
-            messages: [secondMessage],
+            items: [secondMessage],
             model: "model-b",
             params: nil
         )
@@ -66,7 +69,7 @@ final class ChatClientTests: XCTestCase {
         let cancelledResponseID = cancellation.responseID
         await capability.send(
             .responseCancelled(
-                ServerBackedLLMResponseCancelledEvent(
+                ConversationResponseCancelledEvent(
                     conversationID: conversationID,
                     responseID: cancelledResponseID,
                     updatedAt: Date()
@@ -79,6 +82,7 @@ final class ChatClientTests: XCTestCase {
         let allRequests = await capability.inferenceRequests
         XCTAssertEqual(allRequests.count, 2)
         XCTAssertEqual(allRequests.last?.prompt, "Second")
+        XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
     }
 
     func testSubmitDoesNotHangWhenPreviousResponseAlreadyCompleted() async throws {
@@ -116,10 +120,11 @@ final class ChatClientTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        let firstMessage = ProviderResponseCreateEvent.Message(text: "Hello", id: UUID())
-        let firstEvent = ProviderResponseCreateEvent(
+        let firstMessage = ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())
+        let firstEvent = ConversationItemsCreateEvent(
+            request_id: firstMessage.id,
             conversation_id: conversationID,
-            messages: [firstMessage],
+            items: [firstMessage],
             model: "model-a",
             params: nil
         )
@@ -128,10 +133,11 @@ final class ChatClientTests: XCTestCase {
 
         let firstRequests = await capability.inferenceRequests
         let firstResponseID = try XCTUnwrap(firstRequests.first?.responseID)
+        XCTAssertEqual(firstRequests.first?.requestID, firstMessage.id)
 
         await capability.send(
             .responseCompleted(
-                ServerBackedLLMResponseCompletedEvent(
+                ConversationResponseCompletedEvent(
                     conversationID: conversationID,
                     responseID: firstResponseID,
                     updatedAt: Date()
@@ -139,10 +145,11 @@ final class ChatClientTests: XCTestCase {
             )
         )
 
-        let secondMessage = ProviderResponseCreateEvent.Message(text: "Second", id: UUID())
-        let secondEvent = ProviderResponseCreateEvent(
+        let secondMessage = ConversationItemsCreateEvent.Item(text: "Second", id: UUID())
+        let secondEvent = ConversationItemsCreateEvent(
+            request_id: secondMessage.id,
             conversation_id: conversationID,
-            messages: [secondMessage],
+            items: [secondMessage],
             model: "model-b",
             params: nil
         )
@@ -155,7 +162,7 @@ final class ChatClientTests: XCTestCase {
 
         await client.registerTerminalEvent(
             .responseCompleted(
-                ServerBackedLLMResponseCompletedEvent(
+                ConversationResponseCompletedEvent(
                     conversationID: conversationID,
                     responseID: firstResponseID,
                     updatedAt: Date()
@@ -168,6 +175,7 @@ final class ChatClientTests: XCTestCase {
         let allRequests = await capability.inferenceRequests
         XCTAssertEqual(allRequests.count, 2)
         XCTAssertEqual(allRequests.last?.prompt, "Second")
+        XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
     }
 }
 
@@ -289,4 +297,3 @@ private actor State {
         continuation.resume(throwing: CancellationError())
     }
 }
-

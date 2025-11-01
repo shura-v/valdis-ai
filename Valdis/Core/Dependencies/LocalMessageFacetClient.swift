@@ -5,7 +5,7 @@ import XCTestDynamicOverlay
 struct LocalMessageRequest: Sendable, Equatable {
     var descriptor: ProviderDescriptor
     var conversationID: UUID
-    var messages: [ProviderResponseCreateEvent.Message]
+    var items: [ConversationItemsCreateEvent.Item]
     var model: String
     var params: LLMParams?
     var source: LocalMessageSource
@@ -13,14 +13,14 @@ struct LocalMessageRequest: Sendable, Equatable {
     init(
         descriptor: ProviderDescriptor,
         conversationID: UUID,
-        messages: [ProviderResponseCreateEvent.Message],
+        items: [ConversationItemsCreateEvent.Item],
         model: String,
         params: LLMParams?,
         source: LocalMessageSource
     ) {
         self.descriptor = descriptor
         self.conversationID = conversationID
-        self.messages = messages
+        self.items = items
         self.model = model
         self.params = params
         self.source = source

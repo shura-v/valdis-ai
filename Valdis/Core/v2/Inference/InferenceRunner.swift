@@ -136,9 +136,16 @@ actor InferenceRunner: InferenceRunning {
             task: eventTask
         )
 
+        let inferenceItem = ConversationItemsCreateEvent.Item(
+            text: trimmedPrompt,
+            id: responseId
+        )
+
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
             responseID: responseId,
+            requestID: responseId,
+            items: [inferenceItem],
             prompt: trimmedPrompt,
             modelID: request.model,
             params: request.params
@@ -210,10 +217,15 @@ private extension InferenceRunner {
         inferenceId: UUID
     ) async {
         switch event {
-        case .connected, .providerModelListResponse, .unknown:
+        case .connected,
+             .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted,
+             .providerTagsResponse,
+             .unknown:
             break
 
-        case let .messageCreated(payload):
+        case let .conversationItemAdded(payload):
             await handleMessageCreated(payload, request: request)
 
         case let .responseCreated(payload):
@@ -269,7 +281,7 @@ private extension InferenceRunner {
     }
 
     func handleMessageCreated(
-        _ message: ServerBackedLLMMessageCreatedEvent,
+        _ message: ConversationItemAddedEvent,
         request: InferenceRequest
     ) async {
         guard message.conversationID == request.conversationId else { return }
@@ -303,7 +315,7 @@ private extension InferenceRunner {
         }
 
         do {
-            try await eventEmitter.sendConversationMessageCreated(
+            try await eventEmitter.sendMessageCreated(
                 MessageDTO(snapshot: snapshot),
                 conversationId: message.conversationID,
                 initiating: request.initiatingConnectionId
@@ -321,7 +333,7 @@ private extension InferenceRunner {
     }
 
     func finalizeCompletion(
-        payload: ServerBackedLLMResponseCompletedEvent,
+        payload: ConversationResponseCompletedEvent,
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
@@ -344,7 +356,7 @@ private extension InferenceRunner {
     }
 
     func finalizeFailure(
-        payload: ServerBackedLLMResponseFailedEvent,
+        payload: ConversationResponseFailedEvent,
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
@@ -374,7 +386,7 @@ private extension InferenceRunner {
     }
 
     func finalizeCancellation(
-        payload: ServerBackedLLMResponseCancelledEvent,
+        payload: ConversationResponseCancelledEvent,
         request: InferenceRequest,
         inferenceId: UUID
     ) async {
@@ -397,7 +409,7 @@ private extension InferenceRunner {
     }
 
     func handleSessionError(
-        _ errorEvent: ServerBackedErrorEvent,
+        _ errorEvent: RealtimeErrorPayload,
         request: InferenceRequest,
         inferenceId: UUID
     ) async {

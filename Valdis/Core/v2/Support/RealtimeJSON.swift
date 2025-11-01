@@ -1,6 +1,6 @@
 import Foundation
 
-enum ServerBackedJSON {
+enum RealtimeJSON {
     static func makeEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom { date, encoder in

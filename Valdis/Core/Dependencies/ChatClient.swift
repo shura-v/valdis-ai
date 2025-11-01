@@ -5,7 +5,7 @@ import XCTestDynamicOverlay
 
 struct ChatClient: Sendable {
     var submit: @Sendable (
-        _ event: ProviderResponseCreateEvent,
+        _ event: ConversationItemsCreateEvent,
         _ descriptor: ProviderDescriptor
     ) async throws -> Void
 
@@ -113,16 +113,16 @@ private actor ChatCoordinator {
     }
 
     func submit(
-        event: ProviderResponseCreateEvent,
+        event: ConversationItemsCreateEvent,
         descriptor: ProviderDescriptor
     ) async throws {
         try Task.checkCancellation()
 
-        guard event.messages.isEmpty == false else {
+        guard event.items.isEmpty == false else {
             return
         }
 
-        let prompt = composePrompt(from: event.messages)
+        let prompt = composePrompt(from: event.items)
         guard prompt.isEmpty == false else {
             return
         }
@@ -166,6 +166,8 @@ private actor ChatCoordinator {
             let request = LlmInferenceRequest(
                 conversationID: event.conversation_id,
                 responseID: responseID,
+                requestID: event.request_id,
+                items: event.items,
                 prompt: prompt,
                 modelID: event.model,
                 params: event.params
@@ -224,8 +226,8 @@ private actor ChatCoordinator {
 }
 
 private extension ChatCoordinator {
-    func composePrompt(from messages: [ProviderResponseCreateEvent.Message]) -> String {
-        messages
+    func composePrompt(from items: [ConversationItemsCreateEvent.Item]) -> String {
+        items
             .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { $0.isEmpty == false }
             .joined(separator: "\n\n")

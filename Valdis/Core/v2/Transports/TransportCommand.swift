@@ -2,7 +2,7 @@ import Foundation
 
 struct TransportCommand: Equatable, Sendable {
     enum Payload: Equatable, Sendable {
-        case envelope(ServerBackedEvent)
+        case realtime(RealtimeEventEnvelope)
         case rest(RestCommand)
     }
 

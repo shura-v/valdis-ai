@@ -11,6 +11,8 @@ struct LlmModelListRequest: Equatable, Sendable {
 struct LlmInferenceRequest: Equatable, Sendable {
     var conversationID: UUID
     var responseID: UUID
+    var requestID: UUID
+    var items: [ConversationItemsCreateEvent.Item]
     var prompt: String
     var modelID: String
     var params: LLMParams?
@@ -18,12 +20,16 @@ struct LlmInferenceRequest: Equatable, Sendable {
     init(
         conversationID: UUID,
         responseID: UUID,
+        requestID: UUID,
+        items: [ConversationItemsCreateEvent.Item],
         prompt: String,
         modelID: String,
         params: LLMParams? = nil
     ) {
         self.conversationID = conversationID
         self.responseID = responseID
+        self.requestID = requestID
+        self.items = items
         self.prompt = prompt
         self.modelID = modelID
         self.params = params

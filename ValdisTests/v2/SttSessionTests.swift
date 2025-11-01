@@ -19,7 +19,7 @@ final class SttSessionTests: XCTestCase {
         let first = await iterator.next()
         XCTAssertEqual(first, .connected)
 
-        let failure = ServerBackedErrorEvent(message: "microphone unavailable")
+        let failure = RealtimeErrorPayload(message: "microphone unavailable")
         capability.send(.error(failure))
 
         let second = await iterator.next()

@@ -62,41 +62,32 @@ final class SessionRegistryTests: XCTestCase {
             await recorder.record(session)
         }
 
-        let _ = try await registry.acquire(key: key) {
+        let second = try await registry.acquire(key: key) {
             await counter.increment()
             return TestSession(id: 2)
         }
 
-        let countAfterSecond = await counter.value()
-        XCTAssertEqual(countAfterSecond, 1)
+        XCTAssertEqual(first, second)
+        let creations = await counter.value()
+        XCTAssertEqual(creations, 1)
 
         await registry.release(key: key)
-        let isEmptyAfterFirstRelease = await recorder.isEmpty()
-        XCTAssertTrue(isEmptyAfterFirstRelease)
+        await registry.release(key: key)
+        let teardownSnapshots = await recorder.snapshots()
+        XCTAssertTrue(teardownSnapshots.isEmpty)
+
+        await registry.reset(capability: .llm)
+        let teardownAfterReset = await recorder.snapshots()
+        XCTAssertEqual(teardownAfterReset, [first])
 
         let third = try await registry.acquire(key: key) {
             await counter.increment()
             return TestSession(id: 3)
         }
 
-        XCTAssertEqual(first, third)
-        let countAfterThird = await counter.value()
-        XCTAssertEqual(countAfterThird, 1)
-
-        await registry.release(key: key)
-        await registry.release(key: key)
-
-        let recorded = await recorder.snapshots()
-        XCTAssertEqual(recorded, [first])
-
-        let fourth = try await registry.acquire(key: key) {
-            await counter.increment()
-            return TestSession(id: 4)
-        }
-
-        XCTAssertNotEqual(first, fourth)
-        let countAfterFourth = await counter.value()
-        XCTAssertEqual(countAfterFourth, 2)
+        XCTAssertNotEqual(first, third)
+        let creationsAfterReset = await counter.value()
+        XCTAssertEqual(creationsAfterReset, 2)
     }
 
     func testConcurrentAcquireSharesCreationTask() async throws {
@@ -131,7 +122,10 @@ final class SessionRegistryTests: XCTestCase {
 
         await registry.release(key: key)
         await registry.release(key: key)
+        let teardownSnapshotsBeforeReset = await recorder.snapshots()
+        XCTAssertTrue(teardownSnapshotsBeforeReset.isEmpty)
 
+        await registry.reset(capability: .llm)
         let teardownSnapshots = await recorder.snapshots()
         XCTAssertEqual(teardownSnapshots, [firstSession])
     }
@@ -165,41 +159,6 @@ final class SessionRegistryTests: XCTestCase {
         }
 
         await registry.release(key: key)
-    }
-
-    func testWithSessionReleasesEvenOnThrow() async throws {
-        enum SampleError: Error { case boom }
-
-        let registry = SessionRegistry()
-        let key = SessionKey(
-            capability: .llm,
-            providerID: UUID(),
-            baseURL: "https://example.com",
-            connectionType: .serverBacked
-        )
-
-        let recorder = TeardownRecorder()
-
-        do {
-            _ = try await registry.withSession(
-                key: key,
-                create: {
-                    TestSession(id: 1)
-                },
-                onTeardown: { session in
-                    await recorder.record(session)
-                }
-            ) { (_: TestSession) async throws -> Int in
-                throw SampleError.boom
-            }
-            XCTFail("Expected error")
-        } catch let error as SampleError {
-            XCTAssertEqual(error, .boom)
-        }
-
-        try? await Task.sleep(nanoseconds: 10_000_000)
-        let snapshots = await recorder.snapshots()
-        XCTAssertEqual(snapshots, [TestSession(id: 1)])
     }
 }
 

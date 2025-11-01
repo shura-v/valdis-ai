@@ -298,8 +298,8 @@ registry, and subscribe to their `events()` streams.
 
 Sessions encapsulate reconnection and retry logic based on the descriptor:
 
-- **`webSocket`** – maintains a single shared link, monitors liveness, performs
-  backoff reconnects, and keeps the feature surface unaware of transport churn.
+- **`webSocket`** – maintains a single shared link, monitors liveness, and retries
+  with a fixed 1 s cadence so reconnects stay predictable for every capability.
 - **`rest`** – performs discrete HTTP/S calls without long-lived links; retries
   only idempotent requests.
 - **`local`** – executes on-device without networking, surfacing only local
@@ -324,13 +324,12 @@ status changes (`connected`/`disconnected`) and continues with domain payloads
 `cancelled`). Features remain oblivious to transport mechanics—they react to
 events and issue commands through their clients.
 
-> **Phase 1 status:** The new `v2` stack now ships `ServerBackedKind`,
-> `ServerBackedEnvelope`, `ServerBackedEvent`, and `ServerBackedSessionEvent`
-> alongside a resilient `ServerBackedCodec`. These types live under
-> `Valdis/Core/v2` and surface a typed `AsyncStream` via `LlmSession.events()` so
-> reducers can start experimenting without touching the previous runtime. Unknown
-> `kind` values downgrade to `.unknown` while logging, ensuring forward
-> compatibility during the rollout.
+> **Phase 1 status:** The `v2` stack exposes realtime transport data through
+> `RealtimeEventEnvelope` and `RealtimeSessionEvent`, feeding typed
+> `AsyncStream`s via `LlmSession.events()`. The earlier `ServerBacked*` envelope
+> types served as a compatibility shim and have since been removed; unknown
+> realtime payloads degrade to `.unknown` while logging, preserving forward
+> compatibility.
 
 ### Storage model
 
@@ -481,3 +480,29 @@ still working with domain-specific structs when handling each case. The codec
 also wraps outbound events in the same `{ "type": ..., "payload": ... }`
 envelope, so both the client and the embedded Vapor server exchange a consistent
 shape that is trivial to extend without breaking existing decoders.
+
+### Selection-driven capability sessions
+
+`SelectionContextProvider` now bridges SwiftData selections into the global
+session registry. Each sync pass materialises the latest provider snapshots and
+routes them through `SelectionWindowLifecycle.applyCapabilitySelection`, which
+deduplicates updates, cancels stale tasks, and ensures every window shares the
+same `CapabilitySessionRegistryClient`. Selection changes immediately notify the
+chat root reducer so bootstrap flows react to provider switches without local
+session factories lingering in feature code.【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L19-L166】【F:ValdisTests/SelectionWindowLifecycleTests.swift†L7-L168】
+
+The root coordinator now treats provider flips as a hard reset for all LLM
+runtime state: `.providerSelectionChanged` clears the shared `SessionRegistry`,
+resets the inference coordinator, and releases keep-alive leases so the next
+bootstrap acquires fresh capability actors instead of reusing potentially
+poisoned instances from the previous descriptor. The regression test exercises
+those resets directly to guarantee the DI surface—not feature-local wiring—owns
+reconnect semantics.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L339-L470】【F:ValdisTests/v2/Root/ChatRootSessionCoordinatorTests.swift†L294-L352】
+
+On the registry level, calling `CapabilitySessionRegistry.reset` now behaves as a
+first-class reconnection hook: the next `llmSession()` request spins up a new
+capability via the factory, proving that transient failures or intentional
+teardowns do not strand downstream features without a replacement session.
+Dedicated coverage keeps the reconnection contract explicit and protects the
+registry from future refactors that might forget to recreate entries after a
+reset.【F:Valdis/Core/v2/Sessions/CapabilitySessionRegistry.swift†L119-L170】【F:ValdisTests/v2/CapabilitySessionRegistryTests.swift†L118-L147】

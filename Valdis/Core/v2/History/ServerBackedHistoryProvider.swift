@@ -11,8 +11,8 @@ actor ServerBackedHistoryProvider: HistoryProvider {
     }
 
     private let storageClient: StorageClient
-    private let loadHydrateEvents: @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent]
-    private let makeSessionEvents: @Sendable () -> AsyncStream<ServerBackedSessionEvent>
+    private let loadHydrateEvents: @Sendable (HistorySyncCursor) async throws -> [RealtimeEventEnvelope]
+    private let makeSessionEvents: @Sendable () -> AsyncStream<RealtimeSessionEvent>
 
     private var subscribers: [UUID: Subscriber] = [:]
     private var outcome: TerminationOutcome?
@@ -22,8 +22,8 @@ actor ServerBackedHistoryProvider: HistoryProvider {
 
     init(
         storageClient: StorageClient,
-        hydrate: @escaping @Sendable (HistorySyncCursor) async throws -> [ServerBackedEvent] = { _ in [] },
-        sessionEvents: @escaping @Sendable () -> AsyncStream<ServerBackedSessionEvent>
+        hydrate: @escaping @Sendable (HistorySyncCursor) async throws -> [RealtimeEventEnvelope] = { _ in [] },
+        sessionEvents: @escaping @Sendable () -> AsyncStream<RealtimeSessionEvent>
     ) {
         self.storageClient = storageClient
         loadHydrateEvents = hydrate
@@ -38,34 +38,35 @@ actor ServerBackedHistoryProvider: HistoryProvider {
         try Task.checkCancellation()
         currentCursor = cursor
 
-        let serverEvents = try await loadHydrateEvents(cursor)
+        let envelopes = try await loadHydrateEvents(cursor)
         try Task.checkCancellation()
 
-        guard serverEvents.isEmpty == false else { return [] }
+        guard envelopes.isEmpty == false else { return [] }
 
         var historyEvents: [HistorySyncEvent] = []
 
-        var messageEvents: [ServerBackedLLMMessageCreatedEvent] = []
-        var remainingEvents: [ServerBackedEvent] = []
+        var messageEvents: [ConversationItemAddedEvent] = []
+        var remainingEnvelopes: [RealtimeEventEnvelope] = []
 
-        for event in serverEvents {
-            if case let .llm(.messageCreated(message)) = event {
+        for envelope in envelopes {
+            if envelope.type == .conversationItemAdded,
+               let message = envelope.decode(ConversationItemAddedEvent.self) {
                 messageEvents.append(message)
             } else {
-                remainingEvents.append(event)
+                remainingEnvelopes.append(envelope)
             }
         }
 
         if messageEvents.isEmpty == false {
-            let sortedMessages = messageEvents.sorted(by: Self.compareMessages)
-            for message in sortedMessages {
+            let sorted = messageEvents.sorted(by: Self.compareMessages)
+            for message in sorted {
                 let mapped = await handleMessageCreated(message)
                 historyEvents.append(contentsOf: mapped)
             }
         }
 
-        for event in remainingEvents {
-            let mapped = await map(serverEvent: event)
+        for envelope in remainingEnvelopes {
+            let mapped = await map(envelope: envelope)
             historyEvents.append(contentsOf: mapped)
         }
 
@@ -94,8 +95,8 @@ actor ServerBackedHistoryProvider: HistoryProvider {
 
 extension ServerBackedHistoryProvider {
     private static func compareMessages(
-        _ lhs: ServerBackedLLMMessageCreatedEvent,
-        _ rhs: ServerBackedLLMMessageCreatedEvent
+        _ lhs: ConversationItemAddedEvent,
+        _ rhs: ConversationItemAddedEvent
     ) -> Bool {
         if lhs.updatedAt == rhs.updatedAt {
             return lhs.messageID.uuidString.lowercased() < rhs.messageID.uuidString.lowercased()
@@ -114,7 +115,7 @@ extension ServerBackedHistoryProvider {
         }
     }
 
-    fileprivate func handle(_ sessionEvent: ServerBackedSessionEvent) async {
+    fileprivate func handle(_ sessionEvent: RealtimeSessionEvent) async {
         let mapped = await map(sessionEvent: sessionEvent)
         await broadcast(mapped)
     }
@@ -197,7 +198,7 @@ extension ServerBackedHistoryProvider {
         }
     }
 
-    fileprivate func map(sessionEvent: ServerBackedSessionEvent) async -> [HistorySyncEvent] {
+    fileprivate func map(sessionEvent: RealtimeSessionEvent) async -> [HistorySyncEvent] {
         switch sessionEvent {
         case .connected:
             return []
@@ -217,46 +218,154 @@ extension ServerBackedHistoryProvider {
             )
             return [.failure(error)]
 
-        case .message(let message):
-            return await map(serverEvent: message)
+        case .message(let envelope):
+            return await map(envelope: envelope)
         }
     }
 
-    fileprivate func map(serverEvent: ServerBackedEvent) async -> [HistorySyncEvent] {
-        switch serverEvent {
-        case .error(let errorEvent):
+    fileprivate func map(envelope: RealtimeEventEnvelope) async -> [HistorySyncEvent] {
+        switch envelope.type {
+        case .error:
+            guard let event = envelope.decode(ErrorEvent.self) else { return [] }
             let error = HistorySyncError(
-                message: errorEvent.message,
-                details: errorEvent.details
+                message: event.error.message,
+                details: event.error.details
             )
             return [.failure(error)]
 
-        case .providerModelListResponse:
-            return []
+        case .conversationCreated:
+            guard let event = envelope.decode(ConversationCreatedEvent.self) else { return [] }
+            return await handleConversationCreated(event)
 
-        case .llm(let llmEvent):
-            return await map(llmEvent: llmEvent)
+        case .conversationUpdated:
+            guard let event = envelope.decode(ConversationUpdatedEvent.self) else { return [] }
+            return await handleConversationUpdated(event)
 
-        case .unknown:
+        case .conversationDeleted:
+            guard let event = envelope.decode(ConversationDeletedEvent.self) else { return [] }
+            return await handleConversationDeleted(event)
+
+        case .conversationItemAdded:
+            guard let event = envelope.decode(ConversationItemAddedEvent.self) else { return [] }
+            return await handleMessageCreated(event)
+
+        case .providerTagsResponse,
+             .conversationItemsCreate,
+             .conversationItemIgnored,
+             .conversationItemUpdated,
+             .conversationResponseCreated,
+             .conversationResponseCompleted,
+             .conversationResponseFailed,
+             .conversationResponseCancelled,
+             .conversationCreate,
+             .conversationHistoryRequest,
+             .conversationSubscribe,
+             .conversationListRequest,
+             .conversationRenameRequest,
+             .conversationDeleteRequest,
+             .providerProbeRequest,
+             .providerTagsRequest,
+             .conversationListResponse,
+             .conversationHistoryResponse,
+             .providerProbeResponse:
             return []
         }
     }
 
-    fileprivate func map(llmEvent: ServerBackedLLMEvent) async -> [HistorySyncEvent] {
-        switch llmEvent {
-        case .messageCreated(let message):
-            return await handleMessageCreated(message)
+    fileprivate func handleConversationCreated(
+        _ event: ConversationCreatedEvent
+    ) async -> [HistorySyncEvent] {
+        guard let dto = event.conversation else { return [] }
+        let snapshots = snapshots(from: dto)
 
-        case .responseCreated,
-                .responseCompleted,
-                .responseFailed,
-                .responseCancelled:
-            return []
+        do {
+            try await storageClient.tempHistory.promoteConversation(snapshots.temp, snapshots.durable)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to promote conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
         }
+
+        return [
+            .mutation(
+                .promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
+            )
+        ]
+    }
+
+    fileprivate func handleConversationUpdated(
+        _ event: ConversationUpdatedEvent
+    ) async -> [HistorySyncEvent] {
+        let snapshots = snapshots(from: event.conversation)
+
+        do {
+            try await storageClient.tempHistory.promoteConversation(snapshots.temp, snapshots.durable)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to promote conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        do {
+            try await storageClient.conversations.importConversation(event.conversation)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to import conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        return [.mutation(.upsertConversation(snapshots.durable))]
+    }
+
+    fileprivate func handleConversationDeleted(
+        _ event: ConversationDeletedEvent
+    ) async -> [HistorySyncEvent] {
+        do {
+            try await storageClient.tempHistory.deleteConversation(event.conversationID)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to delete temp conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        do {
+            _ = try await storageClient.conversations.delete(event.conversationID)
+        } catch {
+            let failure = HistorySyncError(
+                message: "Failed to delete conversation",
+                details: [
+                    "conversation_id": event.conversationID.uuidString,
+                    "error": String(describing: error)
+                ]
+            )
+            return [.failure(failure)]
+        }
+
+        return [.mutation(.deleteConversation(event.conversationID))]
     }
 
     fileprivate func handleMessageCreated(
-        _ message: ServerBackedLLMMessageCreatedEvent
+        _ message: ConversationItemAddedEvent
     ) async -> [HistorySyncEvent] {
         let eventCursor = HistorySyncCursor(
             lastUpdatedAt: message.updatedAt,
@@ -322,6 +431,27 @@ extension ServerBackedHistoryProvider {
             events.append(.cursorAdvanced(candidateCursor))
         }
         return events
+    }
+
+    private func snapshots(from dto: ConversationDTO) -> (temp: TempConversationSnapshot, durable: ConversationSnapshot) {
+        let durable = ConversationSnapshot(
+            id: dto.id,
+            title: dto.title,
+            createdAt: dto.created_at,
+            lastActivityAt: dto.last_activity_at,
+            state: dto.state,
+            isDeleted: dto.is_deleted
+        )
+
+        let temp = TempConversationSnapshot(
+            id: durable.id,
+            title: durable.title,
+            createdAt: durable.createdAt,
+            lastActivityAt: durable.lastActivityAt,
+            state: durable.state
+        )
+
+        return (temp, durable)
     }
 }
 

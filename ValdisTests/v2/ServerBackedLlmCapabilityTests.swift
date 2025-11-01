@@ -20,9 +20,13 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         var iterator = capability.events().makeAsyncIterator()
 
+        let conversationID = UUID(uuidString: "00000000-0000-0000-0000-000000000010")!
+        let responseID = UUID(uuidString: "00000000-0000-0000-0000-000000000011")!
         let request = LlmInferenceRequest(
-            conversationID: UUID(uuidString: "00000000-0000-0000-0000-000000000010")!,
-            responseID: UUID(uuidString: "00000000-0000-0000-0000-000000000011")!,
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: responseID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
             prompt: "Hello",
             modelID: "gpt-test"
         )
@@ -39,40 +43,32 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             XCTFail("Expected responseCreated event")
         }
 
-        let messageEvent = ServerBackedSessionEvent.message(
-            .llm(
-                .messageCreated(
-                    ServerBackedLLMMessageCreatedEvent(
-                        conversationID: request.conversationID,
-                        messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000012")!,
-                        seq: 0,
-                        role: .assistant,
-                        text: "world",
-                        createdAt: Date(timeIntervalSince1970: 1),
-                        updatedAt: Date(timeIntervalSince1970: 1)
-                    )
-                )
+        let messageEnvelope = try! RealtimeEventEnvelope(
+            ConversationItemAddedEvent(
+                conversationID: request.conversationID,
+                messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000012")!,
+                seq: 0,
+                role: .assistant,
+                text: "world",
+                createdAt: Date(timeIntervalSince1970: 1),
+                updatedAt: Date(timeIntervalSince1970: 1)
             )
         )
-        await transport.yield(messageEvent)
+        await transport.yield(.message(messageEnvelope))
 
-        let completionEvent = ServerBackedSessionEvent.message(
-            .llm(
-                .responseCompleted(
-                    ServerBackedLLMResponseCompletedEvent(
-                        conversationID: request.conversationID,
-                        responseID: request.responseID,
-                        updatedAt: Date(timeIntervalSince1970: 2)
-                    )
-                )
+        let completionEnvelope = try! RealtimeEventEnvelope(
+            ConversationResponseCompletedEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date(timeIntervalSince1970: 2)
             )
         )
-        await transport.yield(completionEvent)
+        await transport.yield(.message(completionEnvelope))
 
         let third = await iterator.next()
         let fourth = await iterator.next()
 
-        if case let .messageCreated(message)? = third {
+        if case let .conversationItemAdded(message)? = third {
             XCTAssertEqual(message.text, "world")
         } else {
             XCTFail("Expected messageCreated event")
@@ -87,20 +83,17 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let recordedCommands = await transport.recordedCommands()
         XCTAssertEqual(recordedCommands.count, 1)
         let createCommand = recordedCommands[0]
-        XCTAssertEqual(createCommand.id, UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
-        guard case let .envelope(event) = createCommand.payload else {
-            XCTFail("Expected envelope payload")
+        XCTAssertEqual(createCommand.id, request.responseID)
+        guard case let .realtime(envelope) = createCommand.payload else {
+            XCTFail("Expected realtime payload")
             return
         }
-        guard case let .unknown(unknown) = event else {
-            XCTFail("Expected unknown event payload")
-            return
-        }
-        XCTAssertEqual(unknown.kind, "provider.response.create")
-        let decoder = ServerBackedJSON.makeDecoder()
-        let payload = try decoder.decode(ResponseCreateCommandPayload.self, from: unknown.payload)
-        XCTAssertEqual(payload.responseID, request.responseID)
-        XCTAssertEqual(payload.commandID, createCommand.id)
+        XCTAssertEqual(envelope.type, .conversationItemsCreate)
+        let payload = try XCTUnwrap(envelope.decode(ConversationItemsCreateEvent.self))
+        XCTAssertEqual(payload.conversation_id, request.conversationID)
+        XCTAssertEqual(payload.items, request.items)
+        XCTAssertEqual(payload.model, request.modelID)
+        XCTAssertEqual(payload.request_id, request.requestID)
     }
 
     func testTransportErrorFinishesStream() async throws {
@@ -120,8 +113,8 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         await transport.yield(
             .failure(
-                ServerBackedSessionFailure(
-                    error: ServerBackedErrorEvent(message: "boom")
+                RealtimeSessionFailure(
+                    error: RealtimeErrorPayload(message: "boom")
                 )
             )
         )
@@ -137,57 +130,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         let finished = await iterator.next()
         XCTAssertNil(finished)
-    }
-
-    func testCancelResponseSendsCommandAndCancelsTransport() async throws {
-        let policy = SessionPolicy(eventBufferLimit: 4)
-        let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-        )
-        let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
-            transport: transport,
-            policy: policy
-        )
-
-        _ = capability.events()
-
-        let request = LlmInferenceRequest(
-            conversationID: UUID(),
-            responseID: UUID(),
-            prompt: "Hello",
-            modelID: "gpt"
-        )
-        try await capability.createResponse(request)
-
-        let cancellation = LlmResponseCancellation(
-            conversationID: request.conversationID,
-            responseID: request.responseID
-        )
-        try await capability.cancelResponse(cancellation)
-
-        let recorded = await transport.recordedCommands()
-        XCTAssertEqual(recorded.count, 2)
-        guard case let .envelope(cancelPayload) = recorded[1].payload,
-              case let .unknown(unknown) = cancelPayload else {
-            XCTFail("Expected cancel command envelope")
-            return
-        }
-        XCTAssertEqual(unknown.kind, "provider.response.cancel")
-        let decoder = ServerBackedJSON.makeDecoder()
-        let payload = try decoder.decode(ResponseCancelCommandPayload.self, from: unknown.payload)
-        XCTAssertEqual(payload.responseID, request.responseID)
-        XCTAssertEqual(payload.commandID, recorded[1].id)
-
-        let cancellations = await transport.cancelled()
-        XCTAssertEqual(cancellations.count, 1)
-        if case .command = cancellations[0] {
-            // Expected cancellation routed to transport
-        } else {
-            XCTFail("Expected command cancellation")
-        }
     }
 
     func testReconnectEvents() async throws {
@@ -207,7 +149,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         await transport.yield(
             .disconnected(
-                ServerBackedSessionDisconnection(reason: "timeout", willRetry: true)
+                RealtimeSessionDisconnection(reason: "timeout", willRetry: true)
             )
         )
         await transport.yield(.connected)
@@ -241,34 +183,28 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let facet = try XCTUnwrap(capability.conversationsFacet as? ServerBackedConversationsFacet)
 
         let conversationID = UUID()
-        try await facet.createConversation(id: conversationID, title: "A")
         try await facet.editConversation(id: conversationID, title: "B")
         try await facet.deleteConversation(id: conversationID)
 
         let commands = await transport.recordedCommands()
-        XCTAssertEqual(commands.count, 3)
-        let decoder = ServerBackedJSON.makeDecoder()
-        let kinds = commands.compactMap { command -> String? in
-            guard case let .envelope(event) = command.payload,
-                  case let .unknown(unknown) = event else {
-                XCTFail("Expected envelope payload")
-                return nil
-            }
-            do {
-                let payload = try decoder.decode(ConversationCommandPayload.self, from: unknown.payload)
-                XCTAssertEqual(payload.commandID, command.id)
-                XCTAssertEqual(payload.conversationID, conversationID)
-            } catch {
-                XCTFail("Failed to decode conversation payload: \(error)")
-                return nil
-            }
-            return unknown.kind
+        XCTAssertEqual(commands.count, 2)
+
+        guard case let .realtime(renameEnvelope) = commands[0].payload else {
+            XCTFail("Expected rename command envelope")
+            return
         }
-        XCTAssertEqual(kinds, [
-            "conversation.create",
-            "conversation.rename.request",
-            "conversation.delete.request"
-        ])
+        XCTAssertEqual(renameEnvelope.type, .conversationRenameRequest)
+        let renamePayload = try XCTUnwrap(renameEnvelope.decode(ConversationRenameRequestEvent.self))
+        XCTAssertEqual(renamePayload.conversation_id, conversationID)
+        XCTAssertEqual(renamePayload.title, "B")
+
+        guard case let .realtime(deleteEnvelope) = commands[1].payload else {
+            XCTFail("Expected delete command envelope")
+            return
+        }
+        XCTAssertEqual(deleteEnvelope.type, .conversationDeleteRequest)
+        let deletePayload = try XCTUnwrap(deleteEnvelope.decode(ConversationDeleteRequestEvent.self))
+        XCTAssertEqual(deletePayload.conversation_id, conversationID)
     }
 
     func testListModelsEmitsResponseEvent() async throws {
@@ -286,12 +222,10 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         let models = ["model-a", "model-b"]
         let identifier = UUID()
-        let response = ServerBackedSessionEvent.message(
-            .providerModelListResponse(
-                ServerBackedProviderModelListResponseEvent(
-                    requestID: identifier.uuidString,
-                    models: models.map { .init(id: $0) }
-                )
+        let responseEnvelope = try! RealtimeEventEnvelope(
+            ProviderTagsResponseEvent(
+                requestID: identifier.uuidString,
+                models: models.map { .init(id: $0) }
             )
         )
 
@@ -299,20 +233,21 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         try await capability.listModels(LlmModelListRequest(requestID: identifier))
 
-        await transport.yield(response)
+        await transport.yield(.message(responseEnvelope))
 
         let commands = await transport.recordedCommands()
         XCTAssertEqual(commands.count, 1)
-        guard case let .envelope(event) = commands[0].payload,
-              case let .unknown(unknown) = event else {
+        guard case let .realtime(envelope) = commands[0].payload else {
             XCTFail("Expected model list command envelope")
             return
         }
-        XCTAssertEqual(unknown.kind, "provider.model.list.request")
+        XCTAssertEqual(envelope.type, .providerTagsRequest)
+        let payload = try XCTUnwrap(envelope.decode(ProviderTagsRequestEvent.self))
+        XCTAssertEqual(payload.request_id, identifier.uuidString)
 
         _ = await iterator.next()
         let next = await iterator.next()
-        if case let .providerModelListResponse(event)? = next {
+        if case let .providerTagsResponse(event)? = next {
             XCTAssertEqual(event.models.map(\.id), models)
         } else {
             XCTFail("Expected provider model list response")
@@ -326,8 +261,8 @@ private final class TestWebSocketTransport: WebSocketConnection {
     let policy: SessionPolicy
 
     // Иммутабельные: безопасно отдавать из sync-методов
-    private let eventStream: AsyncStream<ServerBackedSessionEvent>
-    private let eventContinuation: AsyncStream<ServerBackedSessionEvent>.Continuation
+    private let eventStream: AsyncStream<RealtimeSessionEvent>
+    private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
     private let provisioningStream: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
 
@@ -347,7 +282,7 @@ private final class TestWebSocketTransport: WebSocketConnection {
         self.policy = policy
 
         let eventPair = AsyncStream.makeStream(
-            of: ServerBackedSessionEvent.self,
+            of: RealtimeSessionEvent.self,
             bufferingPolicy: .bufferingOldest(policy.eventBufferLimit)
         )
         self.eventStream = eventPair.stream
@@ -364,7 +299,7 @@ private final class TestWebSocketTransport: WebSocketConnection {
         await state.appendCommand(command)
     }
 
-    func events() -> AsyncStream<ServerBackedSessionEvent> {
+    func events() -> AsyncStream<RealtimeSessionEvent> {
         eventStream
     }
 
@@ -379,7 +314,7 @@ private final class TestWebSocketTransport: WebSocketConnection {
 
     // MARK: - Test helpers
 
-    func yield(_ event: ServerBackedSessionEvent) async {
+    func yield(_ event: RealtimeSessionEvent) async {
         eventContinuation.yield(event)
     }
 
@@ -389,49 +324,5 @@ private final class TestWebSocketTransport: WebSocketConnection {
 
     func recordedCommands() async -> [TransportCommand] {
         await state.recordedCommands()
-    }
-}
-
-private struct ResponseCreateCommandPayload: Decodable, Equatable {
-    var commandID: UUID
-    var conversationID: UUID
-    var responseID: UUID
-    var model: String
-    var prompt: String
-    var params: LLMParams?
-    var createdAt: Date
-
-    private enum CodingKeys: String, CodingKey {
-        case commandID = "command_id"
-        case conversationID = "conversation_id"
-        case responseID = "response_id"
-        case model
-        case prompt
-        case params
-        case createdAt = "created_at"
-    }
-}
-
-private struct ResponseCancelCommandPayload: Decodable, Equatable {
-    var commandID: UUID
-    var conversationID: UUID
-    var responseID: UUID
-
-    private enum CodingKeys: String, CodingKey {
-        case commandID = "command_id"
-        case conversationID = "conversation_id"
-        case responseID = "response_id"
-    }
-}
-
-private struct ConversationCommandPayload: Decodable, Equatable {
-    var commandID: UUID
-    var conversationID: UUID
-    var title: String?
-
-    private enum CodingKeys: String, CodingKey {
-        case commandID = "command_id"
-        case conversationID = "conversation_id"
-        case title
     }
 }

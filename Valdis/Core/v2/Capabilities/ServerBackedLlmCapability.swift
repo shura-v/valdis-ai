@@ -42,51 +42,8 @@ final actor ServerBackedLlmCapability: LlmCapability {
         }
     }
 
-    private struct ModelListPayload: Encodable, Sendable {
-        var commandID: UUID
-        var requestID: UUID
-
-        enum CodingKeys: String, CodingKey {
-            case commandID = "command_id"
-            case requestID = "request_id"
-        }
-    }
-
-    private struct ResponseCreatePayload: Encodable, Sendable {
-        var commandID: UUID
-        var conversationID: UUID
-        var responseID: UUID
-        var model: String
-        var prompt: String
-        var params: LLMParams?
-        var createdAt: Date
-
-        enum CodingKeys: String, CodingKey {
-            case commandID = "command_id"
-            case conversationID = "conversation_id"
-            case responseID = "response_id"
-            case model
-            case prompt
-            case params
-            case createdAt = "created_at"
-        }
-    }
-
-    private struct ResponseCancelPayload: Encodable, Sendable {
-        var commandID: UUID
-        var conversationID: UUID
-        var responseID: UUID
-
-        enum CodingKeys: String, CodingKey {
-            case commandID = "command_id"
-            case conversationID = "conversation_id"
-            case responseID = "response_id"
-        }
-    }
-
     private let descriptor: ProviderDescriptor
     private let transport: any TransportConnection
-    private let codec: ServerBackedCodec
     private let policy: SessionPolicy
     private let dateProvider: @Sendable () -> Date
     private let uuidProvider: @Sendable () -> UUID
@@ -105,14 +62,12 @@ final actor ServerBackedLlmCapability: LlmCapability {
     init(
         descriptor: ProviderDescriptor,
         transport: any TransportConnection,
-        codec: ServerBackedCodec = ServerBackedCodec(),
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         logger: Logger = Logger(label: "Capabilities.ServerBackedLlmCapability")
     ) throws {
         self.descriptor = descriptor
-        self.codec = codec
         self.policy = policy
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
@@ -164,18 +119,12 @@ private extension ServerBackedLlmCapability {
         try Task.checkCancellation()
 
         let commandID = request.requestID
-        let payload = ModelListPayload(commandID: commandID, requestID: request.requestID)
         let context = LogMetadataContext(descriptor: descriptor, commandID: commandID)
 
-        logger.info(
-            "Dispatching model list request",
-            metadata: context.metadata()
-        )
-
+        let event = ProviderTagsRequestEvent(request_id: request.requestID.uuidString)
         try await sendCommand(
             id: commandID,
-            kind: "provider.model.list.request",
-            payload: payload,
+            event: event,
             context: context
         )
     }
@@ -183,7 +132,7 @@ private extension ServerBackedLlmCapability {
     func performCreateResponse(_ request: LlmInferenceRequest) async throws {
         try Task.checkCancellation()
 
-        let commandID = uuidProvider()
+        let commandID = request.requestID
         let context = LogMetadataContext(
             descriptor: descriptor,
             conversationID: request.conversationID,
@@ -201,28 +150,29 @@ private extension ServerBackedLlmCapability {
 
         responseCommands[request.responseID] = commandID
 
-        let payload = ResponseCreatePayload(
-            commandID: commandID,
-            conversationID: request.conversationID,
-            responseID: request.responseID,
-            model: request.modelID,
-            prompt: request.prompt,
-            params: request.params,
-            createdAt: dateProvider()
-        )
+        let items = request.items
+        guard items.isEmpty == false else {
+            logger.warning(
+                "Skipping response create: no items provided",
+                metadata: context.metadata()
+            )
+            responseCommands.removeValue(forKey: request.responseID)
+            return
+        }
 
-        logger.info(
-            "Dispatching response create request",
-            metadata: context.metadata([
-                "promptLength": MetadataValue.stringConvertible(request.prompt.count)
-            ])
+        let createdAt = dateProvider()
+        let event = ConversationItemsCreateEvent(
+            request_id: request.requestID,
+            conversation_id: request.conversationID,
+            items: items,
+            model: request.modelID,
+            params: request.params
         )
 
         do {
             try await sendCommand(
                 id: commandID,
-                kind: "provider.response.create",
-                payload: payload,
+                event: event,
                 context: context
             )
         } catch {
@@ -232,13 +182,12 @@ private extension ServerBackedLlmCapability {
 
         emitConnectedIfNeeded()
 
-        let createdEvent = ServerBackedLLMResponseCreatedEvent(
+        let createdEvent = ConversationResponseCreatedEvent(
             conversationID: request.conversationID,
             responseID: request.responseID,
-            createdAt: payload.createdAt,
+            createdAt: createdAt,
             model: request.modelID
         )
-        _ = try? codec.makeEnvelope(from: .llm(.responseCreated(createdEvent)))
         emit(.responseCreated(createdEvent))
     }
 
@@ -263,21 +212,9 @@ private extension ServerBackedLlmCapability {
             )
         }
 
-        let payload = ResponseCancelPayload(
-            commandID: cancellationCommandID,
-            conversationID: cancellation.conversationID,
-            responseID: cancellation.responseID
-        )
-        logger.info(
-            "Dispatching response cancellation",
+        logger.debug(
+            "Response cancellation dispatched",
             metadata: context.metadata()
-        )
-
-        try await sendCommand(
-            id: cancellationCommandID,
-            kind: "provider.response.cancel",
-            payload: payload,
-            context: context
         )
     }
 }
@@ -330,7 +267,7 @@ private extension ServerBackedLlmCapability {
         }
     }
 
-    func handle(sessionEvent: ServerBackedSessionEvent) async {
+    func handle(sessionEvent: RealtimeSessionEvent) async {
         guard isFinished == false else { return }
 
         let mapped = LlmSessionEvent(sessionEvent: sessionEvent)
@@ -339,7 +276,13 @@ private extension ServerBackedLlmCapability {
             hasEmittedConnected = true
             emit(.connected)
 
-        case .disconnected, .providerModelListResponse, .messageCreated, .responseCreated:
+        case .disconnected,
+             .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted,
+             .providerTagsResponse,
+             .conversationItemAdded,
+             .responseCreated:
             emit(mapped)
 
         case .responseCompleted(let event):
@@ -383,25 +326,35 @@ private extension ServerBackedLlmCapability {
         }
     }
 
-    private func sendCommand(
+    private func sendCommand<Event: RealtimeEvent>(
         id: UUID,
-        kind: String,
-        payload: some Encodable,
+        event: Event,
         context: LogMetadataContext
     ) async throws {
-        let encoder = ServerBackedJSON.makeEncoder()
-        let data = try encoder.encode(payload)
-        let event = ServerBackedEvent.unknown(
-            ServerBackedUnknownEvent(kind: kind, payload: data)
-        )
-        let command = TransportCommand(id: id, payload: .envelope(event))
+        let commandKind = Swift.type(of: event).eventType.rawValue
+
+        let envelope: RealtimeEventEnvelope
+        do {
+            envelope = try RealtimeEventEnvelope(event)
+        } catch {
+            logger.error(
+                "Failed to encode realtime command",
+                metadata: context.metadata([
+                    "commandKind": .string(commandKind),
+                    "error": .string(String(describing: error))
+                ])
+            )
+            throw error
+        }
+
+        let command = TransportCommand(id: id, payload: .realtime(envelope))
         do {
             try await transport.send(command)
         } catch {
             logger.error(
                 "Failed to dispatch server-backed command",
                 metadata: context.metadata([
-                    "commandKind": .string(kind),
+                    "commandKind": .string(commandKind),
                     "error": .string(String(describing: error))
                 ])
             )

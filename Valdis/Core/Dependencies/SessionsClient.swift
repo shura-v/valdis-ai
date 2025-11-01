@@ -33,11 +33,12 @@ struct TTSSession: Sendable {
 
 struct STTSession: Sendable {
     var loadModelSupport: @Sendable () async throws -> STTModelSupport
-    var download: @Sendable (
-        _ modelId: String,
-        _ useBackgroundSession: Bool,
-        _ onProgress: @escaping @Sendable (Double) -> Void
-    ) async throws -> URL
+    var download:
+        @Sendable (
+            _ modelId: String,
+            _ useBackgroundSession: Bool,
+            _ onProgress: @escaping @Sendable (Double) -> Void
+        ) async throws -> URL
 }
 
 extension SessionsClient {
@@ -158,8 +159,8 @@ private actor SessionResolver {
     }
 }
 
-private extension SessionResolver {
-    func normalizedLLMDescriptor(
+extension SessionResolver {
+    fileprivate func normalizedLLMDescriptor(
         _ descriptor: ProviderDescriptor,
         secretOverride: String?
     ) -> ProviderDescriptor {
@@ -195,33 +196,34 @@ private extension SessionResolver {
         return fallback
     }
 
-    func listModels(descriptor: ProviderDescriptor) async throws -> [String] {
+    fileprivate func listModels(descriptor: ProviderDescriptor) async throws -> [String] {
         try await withLlmSession(descriptor: descriptor) { session in
             let requestID = UUID()
             let stream = await session.events()
-            let waiter = Task<[String], Error> {
-                try await self.waitForModelList(
-                    stream: stream,
-                    requestID: requestID
-                )
-            }
 
             do {
                 try await session.listModels(LlmModelListRequest(requestID: requestID))
-                let models = try await waiter.value
+                let models = try await self.withTimeout(
+                    duration: self.policy.requestTimeout,
+                    message: "Timed out waiting for remote model list"
+                ) {
+                    try await self.waitForModelList(
+                        stream: stream,
+                        requestID: requestID
+                    )
+                }
                 return models
             } catch {
-                waiter.cancel()
                 throw error
             }
         }
     }
 
-    func probeConnection(descriptor: ProviderDescriptor) async throws {
+    fileprivate func probeConnection(descriptor: ProviderDescriptor) async throws {
         _ = try await listModels(descriptor: descriptor)
     }
 
-    func listVoices(descriptor: ProviderDescriptor) async throws -> [TTSVoice] {
+    fileprivate func listVoices(descriptor: ProviderDescriptor) async throws -> [TTSVoice] {
         try await withTtsSession(descriptor: descriptor) { session in
             let requestID = UUID()
             let stream = await session.events()
@@ -243,7 +245,7 @@ private extension SessionResolver {
         }
     }
 
-    func loadModelSupport(descriptor: ProviderDescriptor) async throws -> STTModelSupport {
+    fileprivate func loadModelSupport(descriptor: ProviderDescriptor) async throws -> STTModelSupport {
         try await withSttSession(descriptor: descriptor) { session in
             let requestID = UUID()
             let stream = await session.events()
@@ -265,7 +267,7 @@ private extension SessionResolver {
         }
     }
 
-    func downloadModel(
+    fileprivate func downloadModel(
         descriptor: ProviderDescriptor,
         modelId: String,
         useBackgroundSession: Bool,
@@ -298,7 +300,7 @@ private extension SessionResolver {
         )
     }
 
-    func withLlmSession<R>(
+    fileprivate func withLlmSession<R>(
         descriptor: ProviderDescriptor,
         _ body: @escaping @Sendable (LlmSession) async throws -> R
     ) async throws -> R {
@@ -318,7 +320,7 @@ private extension SessionResolver {
         return try await body(session)
     }
 
-    func withSttSession<R>(
+    fileprivate func withSttSession<R>(
         descriptor: ProviderDescriptor,
         _ body: @escaping @Sendable (SttSession) async throws -> R
     ) async throws -> R {
@@ -338,7 +340,7 @@ private extension SessionResolver {
         return try await body(session)
     }
 
-    func withTtsSession<R>(
+    fileprivate func withTtsSession<R>(
         descriptor: ProviderDescriptor,
         _ body: @escaping @Sendable (TtsSession) async throws -> R
     ) async throws -> R {
@@ -358,7 +360,7 @@ private extension SessionResolver {
         return try await body(session)
     }
 
-    func waitForModelList(
+    fileprivate func waitForModelList(
         stream: AsyncStream<LlmSessionEvent>,
         requestID: UUID
     ) async throws -> [String] {
@@ -366,12 +368,12 @@ private extension SessionResolver {
         while let event = await iterator.next() {
             try Task.checkCancellation()
             switch event {
-            case let .providerModelListResponse(response):
+            case .providerTagsResponse(let response):
                 guard response.requestID == requestID.uuidString else { continue }
                 return response.models.map(\.id)
-            case let .error(error):
+            case .error(let error):
                 throw ProviderError.operationFailed(error.message)
-            case let .disconnected(disconnection):
+            case .disconnected(let disconnection):
                 if disconnection.willRetry { continue }
                 let reason = disconnection.reason ?? "Provider disconnected"
                 throw ProviderError.operationFailed(reason)
@@ -382,7 +384,35 @@ private extension SessionResolver {
         throw ProviderError.operationFailed("Model list response missing")
     }
 
-    func waitForVoiceList(
+    fileprivate func withTimeout<T: Sendable>(
+        duration: Duration,
+        message: String,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        guard duration > .zero else {
+            return try await operation()
+        }
+
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+
+            group.addTask {
+                try await Task.sleep(for: duration)
+                throw ProviderError.operationFailed(message)
+            }
+
+            guard let result = try await group.next() else {
+                throw ProviderError.operationFailed(message)
+            }
+
+            group.cancelAll()
+            return result
+        }
+    }
+
+    fileprivate func waitForVoiceList(
         stream: AsyncStream<TtsSessionEvent>,
         requestID: UUID
     ) async throws -> [TTSVoice] {
@@ -390,12 +420,12 @@ private extension SessionResolver {
         while let event = await iterator.next() {
             try Task.checkCancellation()
             switch event {
-            case let .voiceListResponse(response):
+            case .voiceListResponse(let response):
                 guard response.requestID == requestID else { continue }
                 return response.voices
-            case let .error(error):
+            case .error(let error):
                 throw ProviderError.operationFailed(error.message)
-            case let .disconnected(disconnection):
+            case .disconnected(let disconnection):
                 if disconnection.willRetry { continue }
                 let reason = disconnection.reason ?? "TTS capability disconnected"
                 throw ProviderError.operationFailed(reason)
@@ -406,7 +436,7 @@ private extension SessionResolver {
         throw ProviderError.operationFailed("Voice list response missing")
     }
 
-    func waitForModelSupport(
+    fileprivate func waitForModelSupport(
         stream: AsyncStream<SttSessionEvent>,
         requestID: UUID
     ) async throws -> STTModelSupport {
@@ -414,12 +444,12 @@ private extension SessionResolver {
         while let event = await iterator.next() {
             try Task.checkCancellation()
             switch event {
-            case let .modelSupportResponse(response):
+            case .modelSupportResponse(let response):
                 guard response.requestID == requestID else { continue }
                 return response.support
-            case let .error(error):
+            case .error(let error):
                 throw ProviderError.operationFailed(error.message)
-            case let .disconnected(disconnection):
+            case .disconnected(let disconnection):
                 if disconnection.willRetry { continue }
                 let reason = disconnection.reason ?? "STT capability disconnected"
                 throw ProviderError.operationFailed(reason)
@@ -430,7 +460,7 @@ private extension SessionResolver {
         throw ProviderError.operationFailed("STT model support response missing")
     }
 
-    func consumeProvisioningStream(
+    fileprivate func consumeProvisioningStream(
         _ stream: AsyncStream<ProvisionEvent>,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
@@ -440,16 +470,16 @@ private extension SessionResolver {
             switch event {
             case .started:
                 continue
-            case let .progress(progress):
+            case .progress(let progress):
                 if let fraction = progress.fractionCompleted {
                     onProgress(fraction)
                 }
-            case let .completed(model):
+            case .completed(let model):
                 guard let location = model.location else {
                     throw ProviderError.operationFailed("Provisioning completed without location")
                 }
                 return location
-            case let .failed(error):
+            case .failed(let error):
                 throw error
             case .cancelled:
                 throw CancellationError()

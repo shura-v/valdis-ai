@@ -1,5 +1,7 @@
 import Foundation
 
+/// Shared configuration for capability sessions so transports and lifecycle
+/// coordinators follow the same buffering, retry, and reconnect rules.
 struct SessionPolicy: Equatable, Sendable {
     struct RetryPolicy: Equatable, Sendable {
         var step: Duration
@@ -18,6 +20,8 @@ struct SessionPolicy: Equatable, Sendable {
     }
 
     var eventBufferLimit: Int
+    /// Delay between reconnection attempts for long-lived WebSocket transports.
+    /// The lifecycle layer applies a fixed cadence to minimise server pressure.
     var reconnectDelay: Duration
     var pingInterval: Duration?
     var missedPingLimit: Int
@@ -26,7 +30,7 @@ struct SessionPolicy: Equatable, Sendable {
 
     init(
         eventBufferLimit: Int = 128,
-        reconnectDelay: Duration = .milliseconds(100),
+        reconnectDelay: Duration = .seconds(1),
         pingInterval: Duration? = .seconds(30),
         missedPingLimit: Int = 2,
         requestTimeout: Duration = .seconds(10),
