@@ -20,13 +20,12 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
     }
 
     func createConversation(id: UUID, title: String?) async throws {
-        let commandID = uuidProvider()
-        let event = ConversationCreateEvent(conversation_id: id)
-        try await send(
-            commandID: commandID,
-            conversationID: id,
-            event: event,
-            logMessage: "Creating server conversation"
+        logger.debug(
+            "Ignoring conversation.create command",
+            metadata: [
+                "conversationId": .string(id.uuidString),
+                "providerKind": .string(descriptor.kind.rawValue)
+            ]
         )
     }
 

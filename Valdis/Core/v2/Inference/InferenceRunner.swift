@@ -144,6 +144,7 @@ actor InferenceRunner: InferenceRunning {
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
             responseID: responseId,
+            requestID: responseId,
             items: [inferenceItem],
             prompt: trimmedPrompt,
             modelID: request.model,

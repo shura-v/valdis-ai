@@ -167,6 +167,9 @@ struct ChatRootFeature {
                     )
                 )
 
+            case .conversation(.sessionEvent(.error)):
+                return .none
+
             case let .conversation(.setActiveConversation(conversationID)):
                 return .send(.session(.conversationChanged(conversationID)))
 
@@ -229,6 +232,7 @@ extension ChatRootFeature {
             case bootstrap(conversationID: UUID?)
             case conversationChanged(UUID?)
             case attach(conversationID: UUID, descriptor: ProviderDescriptor, authority: ConversationAuthority)
+            case attachKeepAlive(descriptor: ProviderDescriptor, authority: ConversationAuthority)
             case lifecycleStep(SessionLifecycleStep)
             case lifecycleResponse(TaskResult<LifecycleCompletion>)
             case detach
@@ -258,7 +262,9 @@ extension ChatRootFeature {
             var message: String
         }
 
-        private enum CancelID: Hashable { case lifecycle }
+        private enum CancelID: Hashable {
+            case lifecycle
+        }
 
         @Dependency(\.chatSelection) private var selection
         @Dependency(\.chatSettings) private var settings
@@ -332,6 +338,58 @@ extension ChatRootFeature {
                     )
                     return .merge(effects)
 
+                case let .attachKeepAlive(descriptor, authority):
+                    let trimmedBaseURL = descriptor.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+
+                    if trimmedBaseURL.isEmpty {
+                        var effects: [Effect<Action>] = []
+                        if let existing = state.keepAliveDescriptor {
+                            effects.append(.send(.releaseKeepAlive(existing)))
+                        }
+                        state.activeConversationID = nil
+                        state.activeDescriptor = nil
+                        state.conversationAuthority = nil
+                        state.keepAliveDescriptor = nil
+                        state.pendingKeepAliveDescriptor = nil
+                        state.isBootstrapping = false
+                        state.lifecycleSteps.removeAll()
+                        effects.append(.send(.history(.detach)))
+                        return .merge(effects)
+                    }
+
+                    state.activeConversationID = nil
+                    state.activeDescriptor = descriptor
+                    state.conversationAuthority = authority
+                    state.isBootstrapping = false
+                    state.lifecycleSteps.removeAll()
+
+                    var effects: [Effect<Action>] = [
+                        .send(.history(.detach))
+                    ]
+
+                    let shouldKeepAlive = descriptor.connectionType != .onDevice
+
+                    if shouldKeepAlive {
+                        if state.keepAliveDescriptor == descriptor {
+                            state.pendingKeepAliveDescriptor = nil
+                        } else if state.pendingKeepAliveDescriptor == descriptor {
+                            // Already establishing; no-op.
+                        } else {
+                            state.pendingKeepAliveDescriptor = descriptor
+                            if let existing = state.keepAliveDescriptor {
+                                effects.append(.send(.releaseKeepAlive(existing)))
+                            }
+                            effects.append(.send(.establishKeepAlive(descriptor)))
+                        }
+                    } else {
+                        state.pendingKeepAliveDescriptor = nil
+                        if let existing = state.keepAliveDescriptor {
+                            effects.append(.send(.releaseKeepAlive(existing)))
+                        }
+                    }
+
+                    return .merge(effects)
+
                 case let .lifecycleStep(step):
                     state.lifecycleSteps.append(step)
                     return .none
@@ -356,7 +414,7 @@ extension ChatRootFeature {
                         return .none
                     }
 
-                    return Effect<Action>.send(
+                    return .send(
                         .history(
                             .attach(
                                 conversationID: completion.conversationID,
@@ -502,9 +560,7 @@ extension ChatRootFeature {
                 }
 
                 let selectionContext = await contextTask
-                guard let provider = selectionContext.provider,
-                      let conversationID = resolvedConversationID
-                else {
+                guard let provider = selectionContext.provider else {
                     await send(.detach)
                     return
                 }
@@ -512,11 +568,20 @@ extension ChatRootFeature {
                 let descriptor = ProviderDescriptor(snapshot: provider)
                 let authority = provider.conversationAuthority
 
-                await send(.attach(
-                    conversationID: conversationID,
-                    descriptor: descriptor,
-                    authority: authority
-                ))
+                if let conversationID = resolvedConversationID {
+                    await send(.attach(
+                        conversationID: conversationID,
+                        descriptor: descriptor,
+                        authority: authority
+                    ))
+                } else {
+                    let trimmedBaseURL = descriptor.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmedBaseURL.isEmpty {
+                        await send(.detach)
+                    } else {
+                        await send(.attachKeepAlive(descriptor: descriptor, authority: authority))
+                    }
+                }
             }
         }
 

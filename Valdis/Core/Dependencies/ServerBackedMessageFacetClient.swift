@@ -30,6 +30,7 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
 struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
     var descriptor: ProviderDescriptor
     var conversationID: UUID
+    var requestID: UUID
     var items: [ConversationItemsCreateEvent.Item]
     var model: String
     var params: LLMParams?
@@ -37,12 +38,14 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
     init(
         descriptor: ProviderDescriptor,
         conversationID: UUID,
+        requestID: UUID,
         items: [ConversationItemsCreateEvent.Item],
         model: String,
         params: LLMParams?
     ) {
         self.descriptor = descriptor
         self.conversationID = conversationID
+        self.requestID = requestID
         self.items = items
         self.model = model
         self.params = params

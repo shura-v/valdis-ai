@@ -158,7 +158,7 @@ struct MainView: View {
                 ChatAudioInteractionToggleButton(interaction: $chatInteraction)
                 HealthCheckButton(action: {
                     isHealthCheckPresented = true
-                })
+                }, showsReconnectBadge: isServerBackedReconnectActive)
                 SettingsButton(action: openSettings)
             }
         }
@@ -177,6 +177,16 @@ struct MainView: View {
     private var hasActiveConversation: Bool {
         chatRootStore.withState { state in
             state.conversation.activeConversationId != nil
+        }
+    }
+
+    private var isServerBackedReconnectActive: Bool {
+        chatRootStore.withState { state in
+            let descriptor = state.session.activeDescriptor ?? state.session.keepAliveDescriptor
+            guard let descriptor, descriptor.connectionType == .serverBacked else {
+                return false
+            }
+            return state.conversation.isSessionConnected == false
         }
     }
 

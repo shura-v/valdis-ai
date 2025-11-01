@@ -245,7 +245,6 @@ struct ValdisApp: App {
                 ChatRootFeature()
             } withDependencies: {
                 $0.chatRealtime = .live(agent: realtimeAgent)
-                $0.chatClock = .live()
                 $0.conversations = conversationsClient
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)

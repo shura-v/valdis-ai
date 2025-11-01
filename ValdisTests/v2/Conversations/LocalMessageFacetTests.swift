@@ -163,7 +163,7 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.prompt, expectedPrompt)
     }
 
-    func testSubmitRejectsServerBackedProvider() async throws {
+    func testSubmitAcceptsServerBackedProvider() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let facet = LocalMessageFacet(
             conversationRepo: storage.conversations,
@@ -187,16 +187,9 @@ final class LocalMessageFacetTests: XCTestCase {
             source: .ui
         )
 
-        do {
-            try await facet.submit(request)
-            XCTFail("Expected serverBackedProvider error")
-        } catch {
-            guard case let LocalMessageFacetError.serverBackedProvider(kind) = error else {
-                XCTFail("Unexpected error: \(error)")
-                return
-            }
-            XCTAssertEqual(kind, .serverBacked)
-        }
+        try await facet.submit(request)
+        let snapshot = try await storage.conversations.snapshot(request.conversationID)
+        XCTAssertNotNil(snapshot)
     }
 }
 

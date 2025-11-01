@@ -3,6 +3,7 @@ import SwiftUI
 struct ChatConversationStatusIndicator: View {
     let conversationState: ConversationState
     let availableHeight: CGFloat
+    let canRetry: Bool
     let onRetry: () -> Void
     let scrollToBottom: () -> Void
 
@@ -28,15 +29,15 @@ struct ChatConversationStatusIndicator: View {
                 .onAppear {
                     scrollToBottom()
                 }
-            case .error(let message):
-                indicatorRow(
-                    text: message,
-                    color: .red,
-                    showsSpinner: false,
-                    retryAction: onRetry
-                )
-            }
+        case .error(let message):
+            indicatorRow(
+                text: message,
+                color: .red,
+                showsSpinner: false,
+                retryAction: canRetry ? onRetry : nil
+            )
         }
+    }
     }
 
     private var streamingTransition: AnyTransition {

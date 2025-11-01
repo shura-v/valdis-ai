@@ -78,6 +78,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             ServerBackedMessageSubmitRequest(
                 descriptor: descriptor,
                 conversationID: conversationID,
+                requestID: messageID,
                 items: [.init(text: "Hello", id: messageID)],
                 model: "gpt",
                 params: nil
@@ -88,6 +89,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.count, 1)
         XCTAssertEqual(recorded.first?.event.conversation_id, conversationID)
         XCTAssertEqual(recorded.first?.event.items.first?.id, messageID)
+        XCTAssertEqual(recorded.first?.event.request_id, messageID)
 
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .streaming)

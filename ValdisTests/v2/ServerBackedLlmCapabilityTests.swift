@@ -25,6 +25,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let request = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
+            requestID: responseID,
             items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
             prompt: "Hello",
             modelID: "gpt-test"
@@ -82,7 +83,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let recordedCommands = await transport.recordedCommands()
         XCTAssertEqual(recordedCommands.count, 1)
         let createCommand = recordedCommands[0]
-        XCTAssertEqual(createCommand.id, UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        XCTAssertEqual(createCommand.id, request.responseID)
         guard case let .realtime(envelope) = createCommand.payload else {
             XCTFail("Expected realtime payload")
             return
@@ -92,6 +93,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.conversation_id, request.conversationID)
         XCTAssertEqual(payload.items, request.items)
         XCTAssertEqual(payload.model, request.modelID)
+        XCTAssertEqual(payload.request_id, request.requestID)
     }
 
     func testTransportErrorFinishesStream() async throws {
@@ -150,6 +152,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let request = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
+            requestID: responseID,
             items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
             prompt: "Hello",
             modelID: "gpt"
@@ -167,7 +170,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         let cancellations = await transport.cancelled()
         XCTAssertEqual(cancellations.count, 1)
-        if case .command = cancellations[0] {
+        if cancellations.count > 0, case .command = cancellations[0] {
             // Expected cancellation routed to transport
         } else {
             XCTFail("Expected command cancellation")
@@ -225,22 +228,13 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let facet = try XCTUnwrap(capability.conversationsFacet as? ServerBackedConversationsFacet)
 
         let conversationID = UUID()
-        try await facet.createConversation(id: conversationID, title: "A")
         try await facet.editConversation(id: conversationID, title: "B")
         try await facet.deleteConversation(id: conversationID)
 
         let commands = await transport.recordedCommands()
-        XCTAssertEqual(commands.count, 3)
+        XCTAssertEqual(commands.count, 2)
 
-        guard case let .realtime(createEnvelope) = commands[0].payload else {
-            XCTFail("Expected create command envelope")
-            return
-        }
-        XCTAssertEqual(createEnvelope.type, .conversationCreate)
-        let createPayload = try XCTUnwrap(createEnvelope.decode(ConversationCreateEvent.self))
-        XCTAssertEqual(createPayload.conversation_id, conversationID)
-
-        guard case let .realtime(renameEnvelope) = commands[1].payload else {
+        guard case let .realtime(renameEnvelope) = commands[0].payload else {
             XCTFail("Expected rename command envelope")
             return
         }
@@ -249,7 +243,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(renamePayload.conversation_id, conversationID)
         XCTAssertEqual(renamePayload.title, "B")
 
-        guard case let .realtime(deleteEnvelope) = commands[2].payload else {
+        guard case let .realtime(deleteEnvelope) = commands[1].payload else {
             XCTFail("Expected delete command envelope")
             return
         }

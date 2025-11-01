@@ -49,12 +49,17 @@ private struct ChatInterfaceTCARenderer: View {
         return VStack(spacing: 0) {
             if let conversationId = activeConversationId {
                 let mode = conversationStore.withState(\.mode)
+                let canRetry = conversationStore.withState { state in
+                    guard let active = state.activeConversationId else { return false }
+                    return state.bufferedMessages.values.contains(where: { $0.conversationId == active })
+                }
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
                         conversationId: conversationId,
                         mode: mode,
                         availableWidth: geometry.size.width,
                         availableHeight: geometry.size.height,
+                        canRetry: canRetry,
                         onRetry: { conversationStore.send(.retryActiveInference) }
                     )
                 }
@@ -122,6 +127,7 @@ private struct ChatConversationTCARenderer: View {
     let mode: ChatConversationFeature.State.Mode
     let availableWidth: CGFloat
     let availableHeight: CGFloat
+    let canRetry: Bool
     let onRetry: () -> Void
 
     @Query private var conversation: [Conversation]
@@ -133,12 +139,14 @@ private struct ChatConversationTCARenderer: View {
         mode: ChatConversationFeature.State.Mode,
         availableWidth: CGFloat,
         availableHeight: CGFloat,
+        canRetry: Bool,
         onRetry: @escaping () -> Void
     ) {
         self.conversationId = conversationId
         self.mode = mode
         self.availableWidth = availableWidth
         self.availableHeight = availableHeight
+        self.canRetry = canRetry
         self.onRetry = onRetry
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
@@ -171,6 +179,7 @@ private struct ChatConversationTCARenderer: View {
             conversationState: conversationState,
             availableWidth: availableWidth,
             availableHeight: availableHeight,
+            canRetry: canRetry,
             onRetry: onRetry
         )
     }

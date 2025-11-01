@@ -135,6 +135,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         let request = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
+            requestID: responseID,
             items: [ConversationItemsCreateEvent.Item(text: "Hi", id: responseID)],
             prompt: "Hi",
             modelID: "llama"
@@ -229,6 +230,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         let request = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
+            requestID: responseID,
             items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: responseID)],
             prompt: "Cancel",
             modelID: "llama"

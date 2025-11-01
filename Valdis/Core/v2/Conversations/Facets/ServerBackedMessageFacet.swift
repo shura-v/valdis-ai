@@ -128,23 +128,20 @@ actor ServerBackedMessageFacet {
     }
 
     func submit(_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult {
-        guard request.descriptor.conversationAuthority.isServerBacked else {
-            throw ServerBackedMessageFacetError.unsupportedAuthority(request.descriptor.conversationAuthority)
-        }
-
         guard request.items.isEmpty == false else {
             return ServerBackedMessageSubmitResult(messageIDs: [])
         }
 
         let event = ConversationItemsCreateEvent(
+            request_id: request.requestID,
             conversation_id: request.conversationID,
             items: request.items,
             model: request.model,
             params: request.params
         )
 
-        do {
-            try await chatClient.submit(event, request.descriptor)
+       do {
+           try await chatClient.submit(event, request.descriptor)
         } catch {
             logger.error(
                 "Failed to submit provider response",

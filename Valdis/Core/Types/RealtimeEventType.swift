@@ -155,6 +155,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
 
     static let eventType = RealtimeEventType.conversationItemsCreate
 
+    let request_id: UUID
     let conversation_id: UUID
     let items: [Item]
     let model: String

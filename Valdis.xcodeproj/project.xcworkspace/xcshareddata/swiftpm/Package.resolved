@@ -1,5 +1,5 @@
 {
-  "originHash" : "661f6d55bc67199ab9f95b97ddccbc6b6cebe873159a1c630acf4a9ded4e8acc",
+  "originHash" : "099935bd2eb83074a74dd2594603ffcb5b8b0636633e862512b53be6db32add0",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -44,15 +44,6 @@
       "state" : {
         "revision" : "5c0a87846dfd36ca6621795ad2f09fdaab82b739",
         "version" : "1.3.0"
-      }
-    },
-    {
-      "identity" : "langgraph-swift",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/bsorrentino/LangGraph-Swift.git",
-      "state" : {
-        "revision" : "9365b1b812e9f95982ed16deae2e232319f9abe0",
-        "version" : "1.2.2"
       }
     },
     {

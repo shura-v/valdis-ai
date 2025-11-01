@@ -7,9 +7,7 @@ import XCTest
 final class ChatRootSessionCoordinatorTests: XCTestCase {
     func testBootstrapPerformsLifecycleBeforeSubscribe() async throws {
         let conversationID = UUID()
-        let provider = makeProviderSnapshot(
-            kind: .serverBacked
-        )
+        let provider = makeProviderSnapshot(kind: .serverBacked)
         let descriptor = ProviderDescriptor(snapshot: provider)
 
         let historyProvider = RecordingHistoryProvider()
@@ -27,12 +25,8 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 setActiveConversationId: { _ in }
             )
             dependencies.sessionRegistry = SessionRegistry()
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in
-                TestLlmCapability()
-            }
-            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
-                historyProvider
-            }
+            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in TestLlmCapability() }
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in historyProvider }
             dependencies.historySyncStateClient = historyClient
             dependencies.sessionKeepAlive = .testValue
         }
@@ -155,9 +149,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         let overrideConversationID = UUID()
         XCTAssertNotEqual(fallbackConversationID, overrideConversationID)
 
-        let provider = makeProviderSnapshot(
-            kind: .serverBacked
-        )
+        let provider = makeProviderSnapshot(kind: .serverBacked)
         let descriptor = ProviderDescriptor(snapshot: provider)
 
         let historyProvider = RecordingHistoryProvider()
@@ -175,12 +167,8 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 setActiveConversationId: { _ in }
             )
             dependencies.sessionRegistry = SessionRegistry()
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in
-                TestLlmCapability()
-            }
-            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in
-                historyProvider
-            }
+            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in TestLlmCapability() }
+            dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in historyProvider }
             dependencies.historySyncStateClient = historyClient
             dependencies.sessionKeepAlive = .testValue
         }
@@ -325,9 +313,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 setActiveConversationId: { _ in }
             )
             dependencies.sessionRegistry = SessionRegistry()
-            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in
-                TestLlmCapability()
-            }
+            dependencies.llmCapabilityFactory = LlmCapabilityFactory { _ in TestLlmCapability() }
             dependencies.sessionKeepAlive = .testValue
         }
 
@@ -392,9 +378,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
 
     func testConversationRequestHistoryBootstrapsSession() async {
         let conversationID = UUID()
-        let provider = makeProviderSnapshot(
-            kind: .serverBacked
-        )
+        let provider = makeProviderSnapshot(kind: .serverBacked)
         let descriptor = ProviderDescriptor(snapshot: provider)
 
         let store = TestStore(
