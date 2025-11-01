@@ -179,7 +179,7 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    func createSessionEntry(
+    private func createSessionEntry(
         for capability: Capability,
         descriptor: ProviderDescriptor
     ) async throws -> SessionEntry {
@@ -205,11 +205,11 @@ private extension CapabilitySessionRegistry {
         try await sessionRegistry.acquire(
             key: key,
             create: {
-                let capability = try await llmFactory.make(descriptor)
+                let capability = try await self.llmFactory.make(descriptor)
                 return LlmSession(
                     descriptor: descriptor,
                     capability: capability,
-                    policy: policy
+                    policy: self.policy
                 )
             },
             onTeardown: { (session: LlmSession) async in
@@ -222,11 +222,11 @@ private extension CapabilitySessionRegistry {
         try await sessionRegistry.acquire(
             key: key,
             create: {
-                let capability = try await sttFactory.make(descriptor)
+                let capability = try await self.sttFactory.make(descriptor)
                 return SttSession(
                     descriptor: descriptor,
                     capability: capability,
-                    policy: policy
+                    policy: self.policy
                 )
             },
             onTeardown: { (session: SttSession) async in
@@ -239,11 +239,11 @@ private extension CapabilitySessionRegistry {
         try await sessionRegistry.acquire(
             key: key,
             create: {
-                let capability = try await ttsFactory.make(descriptor)
+                let capability = try await self.ttsFactory.make(descriptor)
                 return TtsSession(
                     descriptor: descriptor,
                     capability: capability,
-                    policy: policy
+                    policy: self.policy
                 )
             },
             onTeardown: { (session: TtsSession) async in

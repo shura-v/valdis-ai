@@ -298,8 +298,8 @@ registry, and subscribe to their `events()` streams.
 
 Sessions encapsulate reconnection and retry logic based on the descriptor:
 
-- **`webSocket`** – maintains a single shared link, monitors liveness, performs
-  backoff reconnects, and keeps the feature surface unaware of transport churn.
+- **`webSocket`** – maintains a single shared link, monitors liveness, and retries
+  with a fixed 1 s cadence so reconnects stay predictable for every capability.
 - **`rest`** – performs discrete HTTP/S calls without long-lived links; retries
   only idempotent requests.
 - **`local`** – executes on-device without networking, surfacing only local

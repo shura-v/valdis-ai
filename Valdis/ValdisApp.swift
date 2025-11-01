@@ -151,7 +151,8 @@ struct ValdisApp: App {
                 policy: sessionPolicy
             )
             self.capabilitySessions = capabilitySessions
-            self.capabilitySessionsClient = .live(registry: capabilitySessions)
+            let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
+            self.capabilitySessionsClient = capabilitySessionsClient
             let sessionsClient = SessionsClient.live(
                 llmFactory: llmCapabilityFactory,
                 sttFactory: sttCapabilityFactory,
