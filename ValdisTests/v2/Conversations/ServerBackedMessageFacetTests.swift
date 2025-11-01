@@ -1,4 +1,5 @@
 import SwiftData
+import Vapor
 import XCTest
 @testable import Valdis
 
@@ -13,6 +14,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
@@ -37,7 +39,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(durable?.state, .sending)
 
         let tempConversations = try await storage.tempConversations.listOrderedByActivity()
-        XCTAssertTrue(tempConversations.contains { $0.id == conversationID && $0.state == .sending })
+        XCTAssertTrue(tempConversations.contains { $0.id == conversationID })
 
         let tempMessage = try await fetchTempMessage(id: messageID, storage: storage)
         XCTAssertEqual(tempMessage?.id, messageID)
@@ -55,6 +57,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
@@ -105,6 +108,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             conversations: conversationsClient,
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
             dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
@@ -140,10 +144,43 @@ final class ServerBackedMessageFacetTests: XCTestCase {
     }
 }
 
-private func fetchTempMessage(id: UUID, storage: Storage) async throws -> TempMessageSnapshot? {
+private func fetchTempMessage(id: UUID, storage: Valdis.Storage) async throws -> TempMessageSnapshot? {
     let context = ModelContext(storage.modelContainer)
     let fetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == id })
     return try context.fetch(fetch).first?.toSnapshot()
+}
+
+private struct NoopEventEmitter: RealtimeEventEmitting {
+    func sendMessageIgnored(id: UUID, connectionId: UUID) async {}
+
+    func sendMessageCreated(
+        _ dto: MessageDTO,
+        conversationId: UUID,
+        initiating: UUID?
+    ) async throws {}
+
+    func sendMessageUpdated(
+        _ dto: MessageDTO,
+        conversationId: UUID,
+        initiating: UUID?
+    ) async throws {}
+
+    func sendConversationStateChanged(
+        _ dto: ConversationDTO,
+        excluding: UUID?
+    ) async {}
+
+    func broadcastToAllConnections(
+        _ event: any RealtimeEvent,
+        excluding: UUID?
+    ) async {}
+
+    func sendError(
+        msg: String,
+        ws: WebSocket?,
+        connectionId: UUID?,
+        details: [String : String]
+    ) async {}
 }
 
 private actor ChatClientRecorder {

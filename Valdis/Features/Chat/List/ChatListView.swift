@@ -98,17 +98,8 @@ private struct ChatListTCARenderer: View {
     private func loadingView(
         listStore: StoreOf<ChatListFeature>
     ) -> some View {
-        let status = listStore.withState(\.status)
-
         VStack(alignment: .center, spacing: 8) {
-            switch status {
-            case .loading:
-                loadingState
-            case let .error(message):
-                errorState(message: message, listStore: listStore)
-            case .idle:
-                emptyState
-            }
+            emptyState(listStore: listStore)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 24)
@@ -120,8 +111,6 @@ private struct ChatListTCARenderer: View {
         listStore: StoreOf<ChatListFeature>,
         conversationStore: StoreOf<ChatConversationFeature>
     ) -> some View {
-        let status = listStore.withState(\.status)
-
         List(selection: $selection) {
             ForEach(conversations, id: \.id) { conversation in
                 ChatListRow(
@@ -172,60 +161,22 @@ private struct ChatListTCARenderer: View {
                     selection = newValue
                 }
             }
-            .overlay(alignment: .top) {
-                if shouldShowLoadingOverlay(status: status) {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .padding(.top, 8)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.ultraThinMaterial)
-                }
-            }
     }
 
-    private func shouldShowLoadingOverlay(
-        status: ChatListFeature.State.Status
-    ) -> Bool {
-        if case .loading = status, conversations.isEmpty == false {
-            return true
-        }
-        return false
-    }
-
-    private var emptyState: some View {
-        Group {
+    private func emptyState(
+        listStore: StoreOf<ChatListFeature>
+    ) -> some View {
+        VStack(spacing: 12) {
             Text("No chats yet")
                 .font(.subheadline)
                 .foregroundStyle(Color.secondary)
 
-            Text("Start a conversation to see it here")
+            Text("Start a conversation or refresh the list to sync existing chats.")
                 .multilineTextAlignment(.center)
                 .font(.footnote)
                 .foregroundStyle(Color.secondary.opacity(0.8))
-        }
-    }
 
-    private var loadingState: some View {
-        Group {
-            ProgressView()
-                .progressViewStyle(.circular)
-            Text("Loading conversations…")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func errorState(
-        message: String,
-        listStore: StoreOf<ChatListFeature>
-    ) -> some View {
-        Group {
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.center)
-
-            Button("Retry") {
+            Button("Refresh") {
                 listStore.send(.reload)
             }
             .buttonStyle(.borderedProminent)

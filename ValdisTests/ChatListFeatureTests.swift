@@ -44,10 +44,10 @@ final class ChatListFeatureTests: XCTestCase {
 
         await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: false)) { state in
             state.pendingRequestId = expectedRequestId
-            state.status = .loading
             state.hasLoadedConversationList = false
             state.shouldRequestOnConnect = true
             state.isAgentConnected = false
+            state.status = .loading
         }
 
         XCTAssertEqual(store.state.pendingRequestId, expectedRequestId)
@@ -74,10 +74,10 @@ final class ChatListFeatureTests: XCTestCase {
         await store.receive(.listResponse(expectedResponse)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = true
-            state.status = .idle
             state.conversations = IdentifiedArray(uniqueElements: expectedSummaries)
             state.shouldRequestOnConnect = true
             state.isAgentConnected = false
+            state.status = .idle
         }
     }
 
@@ -104,10 +104,10 @@ final class ChatListFeatureTests: XCTestCase {
 
         await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: false)) { state in
             state.pendingRequestId = expectedRequestId
-            state.status = .loading
             state.hasLoadedConversationList = false
             state.shouldRequestOnConnect = true
             state.isAgentConnected = false
+            state.status = .loading
         }
 
         XCTAssertEqual(store.state.pendingRequestId, expectedRequestId)
@@ -123,9 +123,9 @@ final class ChatListFeatureTests: XCTestCase {
         await store.receive(.listError(expectedError)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = false
-            state.status = .error("Failed to load chats. Please try again.")
             state.shouldRequestOnConnect = true
             state.isAgentConnected = false
+            state.status = .error("Failed to load chats. Please try again.")
         }
     }
 
@@ -153,10 +153,10 @@ final class ChatListFeatureTests: XCTestCase {
 
         await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: true)) { state in
             state.pendingRequestId = expectedRequestId
-            state.status = .loading
             state.hasLoadedConversationList = false
             state.shouldRequestOnConnect = false
             state.isAgentConnected = true
+            state.status = .loading
         }
 
         let expectedResponse = ChatListFeature.ConversationListResponse(
@@ -168,8 +168,8 @@ final class ChatListFeatureTests: XCTestCase {
             state.pendingRequestId = nil
             state.hasLoadedConversationList = true
             state.shouldRequestOnConnect = false
-            state.status = .idle
             state.conversations = []
+            state.status = .idle
         }
 
         XCTAssertEqual(capturedEvent?.request_id, expectedRequestId)

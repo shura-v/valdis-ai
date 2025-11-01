@@ -248,10 +248,10 @@ struct ChatListFeature {
                 state.shouldRequestOnConnect = isAgentConnected == false
                 let requestId = uuid.next()
                 state.pendingRequestId = requestId
+                state.hasLoadedConversationList = false
                 if forceLoadingState || state.status == .idle {
                     state.status = .loading
                 }
-                state.hasLoadedConversationList = false
 
                 var effects: [Effect<Action>] = []
 

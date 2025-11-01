@@ -278,7 +278,15 @@ private extension StorageConversationsClient {
         }
 
         for temp in temps {
-            merge(temp.toConversationSnapshot())
+            let snapshot = ConversationSnapshot(
+                id: temp.id,
+                title: temp.title,
+                createdAt: temp.createdAt,
+                lastActivityAt: temp.lastActivityAt,
+                state: .idle,
+                isDeleted: false
+            )
+            merge(snapshot)
         }
 
         var combined = Array(merged.values)
