@@ -32,8 +32,7 @@ final class TempStoragePromotionTests: XCTestCase {
             id: conversationId,
             title: "Temp",
             createdAt: createdAt,
-            lastActivityAt: createdAt,
-            state: .sending
+            lastActivityAt: createdAt
         )
         try await client.tempHistory.createConversation(temp)
 
@@ -66,8 +65,7 @@ final class TempStoragePromotionTests: XCTestCase {
             id: UUID(),
             title: nil,
             createdAt: Date(),
-            lastActivityAt: Date(),
-            state: .idle
+            lastActivityAt: Date()
         )
         let durable = ConversationSnapshot(
             id: UUID(),
@@ -184,8 +182,7 @@ final class TempStoragePromotionTests: XCTestCase {
             id: conversationId,
             title: "Temp",
             createdAt: createdAt,
-            lastActivityAt: createdAt,
-            state: .idle
+            lastActivityAt: createdAt
         )
 
         try await client.tempHistory.createConversation(tempSnapshot)

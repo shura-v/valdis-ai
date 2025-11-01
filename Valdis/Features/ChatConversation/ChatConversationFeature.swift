@@ -102,7 +102,6 @@ struct ChatConversationFeature {
         var recovery: Recovery?
     }
 
-    @Dependency(\.conversations) var conversations
     @Dependency(\.chatSettings) var chatSettings
     @Dependency(\.chatSelection) var chatSelection
     @Dependency(\.chat) var chatClient
@@ -288,15 +287,6 @@ struct ChatConversationFeature {
                 if case .error = state.mode {
                     if state.isSessionConnected {
                         state.mode = .idle
-                        effects.append(
-                            .run { [conversations] _ in
-                                await updateConversationState(
-                                    conversations: conversations,
-                                    conversationId: conversationId,
-                                    state: .idle
-                                )
-                            }
-                        )
                     } else {
                         state.mode = .loading
                     }
@@ -524,17 +514,6 @@ struct ChatConversationFeature {
             if state.isFlushInFlight == false {
                 effects.append(.send(.flushBufferedMessages))
             }
-            if let active = state.activeConversationId {
-                effects.append(
-                    .run { [conversations] _ in
-                        await updateConversationState(
-                            conversations: conversations,
-                            conversationId: active,
-                            state: .idle
-                        )
-                    }
-                )
-            }
             return .merge(effects)
 
         case .disconnected:
@@ -546,7 +525,7 @@ struct ChatConversationFeature {
             return .none
 
         case let .error(payload):
-            guard let active = state.activeConversationId else { return .none }
+            guard state.activeConversationId != nil else { return .none }
             let normalizedErrorMessage = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
             if normalizedErrorMessage.caseInsensitiveCompare("Session cancelled") == .orderedSame {
                 state.isSessionConnected = false
@@ -554,26 +533,14 @@ struct ChatConversationFeature {
                 state.mode = .idle
                 state.isFlushInFlight = false
                 state.connectionState = .connecting
-                return .run { [conversations] _ in
-                    await updateConversationState(
-                        conversations: conversations,
-                        conversationId: active,
-                        state: .idle
-                    )
-                }
+                return .none
             }
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.mode = .error(errorMessage(payload))
             state.isFlushInFlight = false
             state.connectionState = .failed
-            return .run { [conversations] _ in
-                await updateConversationState(
-                    conversations: conversations,
-                    conversationId: active,
-                    state: .error(errorMessage(payload))
-                )
-            }
+            return .none
 
         case let .conversationCreated(event):
             if state.activeConversationId == event.conversationID {
@@ -617,13 +584,7 @@ struct ChatConversationFeature {
             if state.activeConversationId == response.conversationID {
                 state.mode = .idle
             }
-            return .run { [conversations] _ in
-                await updateConversationState(
-                    conversations: conversations,
-                    conversationId: response.conversationID,
-                    state: .streaming
-                )
-            }
+            return .none
 
         case let .responseCompleted(response):
             if state.activeConversationId == response.conversationID {
@@ -634,14 +595,7 @@ struct ChatConversationFeature {
                 registerTerminalEffect(
                     .responseCompleted(response),
                     chatClient: chatClient
-                ),
-                .run { [conversations] _ in
-                    await updateConversationState(
-                        conversations: conversations,
-                        conversationId: response.conversationID,
-                        state: .idle
-                    )
-                }
+                )
             ]
             if state.activeConversationId == response.conversationID,
                state.bufferedMessages
@@ -660,14 +614,7 @@ struct ChatConversationFeature {
                 registerTerminalEffect(
                     .responseFailed(response),
                     chatClient: chatClient
-                ),
-                .run { [conversations] _ in
-                    await updateConversationState(
-                        conversations: conversations,
-                        conversationId: response.conversationID,
-                        state: .error(errorMessage(response.error))
-                    )
-                }
+                )
             ]
             if state.activeConversationId == response.conversationID,
                state.bufferedMessages
@@ -686,14 +633,7 @@ struct ChatConversationFeature {
                 registerTerminalEffect(
                     .responseCancelled(response),
                     chatClient: chatClient
-                ),
-                .run { [conversations] _ in
-                    await updateConversationState(
-                        conversations: conversations,
-                        conversationId: response.conversationID,
-                        state: .idle
-                    )
-                }
+                )
             ]
             if state.activeConversationId == response.conversationID,
                state.bufferedMessages
@@ -799,24 +739,4 @@ private func errorMessage(_ payload: RealtimeErrorPayload) -> String {
         return head
     }
     return "\(head)."
-}
-
-private func markActivity(
-    conversations: ConversationsClient,
-    conversationId: UUID,
-    at date: Date
-) async {
-    do {
-        try await conversations.markActivity(conversationId, date)
-    } catch {}
-}
-
-private func updateConversationState(
-    conversations: ConversationsClient,
-    conversationId: UUID,
-    state: ConversationState
-) async {
-    do {
-        try await conversations.updateState(conversationId, state)
-    } catch {}
 }

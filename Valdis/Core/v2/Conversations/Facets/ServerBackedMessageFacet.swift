@@ -6,18 +6,21 @@ actor ServerBackedMessageFacet {
     private let tempHistory: StorageTempHistoryClient
     private let chatClient: ChatClient
     private let dateProvider: DateProvider
+    private let eventEmitter: any RealtimeEventEmitting
     private let logger: Logger
 
     init(
         conversations: ConversationsClient,
         tempHistory: StorageTempHistoryClient,
         chatClient: ChatClient,
+        eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider = .live,
         logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet")
     ) {
         self.conversations = conversations
         self.tempHistory = tempHistory
         self.chatClient = chatClient
+        self.eventEmitter = eventEmitter
         self.dateProvider = dateProvider
         self.logger = logger
     }
@@ -27,13 +30,21 @@ actor ServerBackedMessageFacet {
             throw ServerBackedMessageFacetError.unsupportedAuthority(request.descriptor.conversationAuthority)
         }
 
+        let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedText.isEmpty == false else {
+            logger.debug(
+                "Skipping stage: empty message",
+                metadata: ["conversationId": .string(request.conversationID.uuidString)]
+            )
+            return
+        }
+
         if request.isNewConversation {
             let tempConversation = TempConversationSnapshot(
                 id: request.conversationID,
                 title: nil,
                 createdAt: request.createdAt,
-                lastActivityAt: request.createdAt,
-                state: .sending
+                lastActivityAt: request.createdAt
             )
 
             do {
@@ -62,15 +73,6 @@ actor ServerBackedMessageFacet {
                     message: String(describing: error)
                 )
             }
-        }
-
-        let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedText.isEmpty == false else {
-            logger.debug(
-                "Skipping stage: empty message",
-                metadata: ["conversationId": .string(request.conversationID.uuidString)]
-            )
-            return
         }
 
         let tempMessage = TempMessageSnapshot(
@@ -116,6 +118,7 @@ actor ServerBackedMessageFacet {
                 request.conversationID,
                 .sending
             )
+            await broadcastStateChange(conversationId: request.conversationID)
         } catch {
             logger.error(
                 "Failed to update conversation state to sending",
@@ -140,37 +143,106 @@ actor ServerBackedMessageFacet {
             params: request.params
         )
 
-       do {
-           try await chatClient.submit(event, request.descriptor)
-        } catch {
-            logger.error(
-                "Failed to submit provider response",
-                metadata: [
-                    "conversationId": .string(request.conversationID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-            throw error
-        }
-
         do {
+            try await chatClient.submit(event, request.descriptor)
             try await conversations.updateState(
                 request.conversationID,
                 .streaming
             )
+            await broadcastStateChange(conversationId: request.conversationID)
+        } catch let error as CancellationError {
+            await handleSubmissionCancellation(conversationId: request.conversationID)
+            throw error
         } catch {
-            logger.error(
-                "Failed to update conversation state to streaming",
-                metadata: [
-                    "conversationId": .string(request.conversationID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
+            await handleSubmissionFailure(
+                conversationId: request.conversationID,
+                error: error
             )
+            throw error
         }
 
         return ServerBackedMessageSubmitResult(
             messageIDs: request.items.map(\.id)
         )
+    }
+
+    private func handleSubmissionFailure(
+        conversationId: UUID,
+        error: Error
+    ) async {
+        let message = submissionErrorMessage(from: error)
+        logger.error(
+            "Failed to submit provider response",
+            metadata: [
+                "conversationId": .string(conversationId.uuidString),
+                "error": .string(String(describing: error))
+            ]
+        )
+        do {
+            try await conversations.updateState(
+                conversationId,
+                .error(message)
+            )
+            await broadcastStateChange(conversationId: conversationId)
+        } catch {
+            logger.error(
+                "Failed to apply error state after submission failure",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
+    private func handleSubmissionCancellation(conversationId: UUID) async {
+        logger.debug(
+            "Submission cancelled",
+            metadata: ["conversationId": .string(conversationId.uuidString)]
+        )
+        do {
+            try await conversations.updateState(
+                conversationId,
+                .idle
+            )
+            await broadcastStateChange(conversationId: conversationId)
+        } catch {
+            logger.error(
+                "Failed to reset state after submission cancellation",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
+    private func submissionErrorMessage(from error: Error) -> String {
+        if let localized = (error as? LocalizedError)?.errorDescription?.trimmingCharacters(in: .whitespacesAndNewlines),
+           localized.isEmpty == false {
+            return localized
+        }
+        let fallback = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
+        return fallback.isEmpty ? "Provider request failed" : fallback
+    }
+
+    private func broadcastStateChange(conversationId: UUID) async {
+        do {
+            if let snapshot = try await conversations.snapshot(conversationId) {
+                await eventEmitter.sendConversationStateChanged(
+                    ConversationDTO(snapshot: snapshot),
+                    excluding: nil
+                )
+            }
+        } catch {
+            logger.error(
+                "Failed to broadcast conversation state",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
     }
 
     func handleMessageCreated(_ event: ConversationItemAddedEvent) async {
@@ -244,10 +316,16 @@ actor ServerBackedMessageFacet {
                 id: event.conversationID,
                 title: nil,
                 createdAt: now,
-                lastActivityAt: now,
-                state: .idle
+                lastActivityAt: now
             )
-            let durable = temp.toConversationSnapshot(isDeleted: false)
+            let durable = ConversationSnapshot(
+                id: temp.id,
+                title: temp.title,
+                createdAt: temp.createdAt,
+                lastActivityAt: temp.lastActivityAt,
+                state: .idle,
+                isDeleted: false
+            )
             await promoteConversation(temp: temp, durable: durable)
         }
     }
@@ -298,8 +376,7 @@ actor ServerBackedMessageFacet {
             id: durable.id,
             title: durable.title,
             createdAt: durable.createdAt,
-            lastActivityAt: durable.lastActivityAt,
-            state: durable.state
+            lastActivityAt: durable.lastActivityAt
         )
 
         return (temp, durable)

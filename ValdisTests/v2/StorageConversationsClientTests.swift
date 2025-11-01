@@ -23,8 +23,7 @@ final class StorageConversationsClientTests: XCTestCase {
             id: UUID(),
             title: "Temp",
             createdAt: later,
-            lastActivityAt: later,
-            state: .sending
+            lastActivityAt: later
         )
         try await storage.tempConversations.create(temp)
 
@@ -55,8 +54,7 @@ final class StorageConversationsClientTests: XCTestCase {
             id: identifier,
             title: "Temp",
             createdAt: timestamp,
-            lastActivityAt: timestamp,
-            state: .sending
+            lastActivityAt: timestamp
         )
         try await storage.tempConversations.create(temp)
 
@@ -88,8 +86,7 @@ final class StorageConversationsClientTests: XCTestCase {
             id: identifier,
             title: "Temp",
             createdAt: durableCreatedAt,
-            lastActivityAt: tempLastActivity,
-            state: .sending
+            lastActivityAt: tempLastActivity
         )
         try await storage.tempConversations.create(temp)
 

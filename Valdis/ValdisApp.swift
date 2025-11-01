@@ -232,6 +232,7 @@ struct ValdisApp: App {
                 conversations: conversationsClient,
                 tempHistory: storageClient.tempHistory,
                 chatClient: chatClient,
+                eventEmitter: eventEmitter,
                 dateProvider: .live
             )
 
