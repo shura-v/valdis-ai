@@ -110,6 +110,11 @@ HistorySyncRequest {
     conversationId: UUID
     lastSyncAt: <из HistoryState>
     messages: [MessageSnapshot]  // локальные изменения, можно пусто
+    // Под «локальными» понимаем не только TempMessage, но и durable-сообщения
+    // клиента, которые по какой-либо причине ещё не известны текущему
+    // server-backed endpoint (например, были созданы при работе с другим
+    // сервером или в офлайне). Клиент обязан сериализовать их в `MessageSnapshot`
+    // и передать в HistorySyncRequest, чтобы сервер смог выполнить upsert.
 }
 ```
 Если на сервере этой беседы ещё нет, сервер делает upsert по тем же правилам (по updatedAt).
