@@ -59,7 +59,8 @@
   - `observe(_:)` / `current(_:)` — чтение и подписка на `SessionState` по capability;
   - `withLlmSession` / `withSttSession` / `withTtsSession` — доступ к уже поднятой сессии без `ProviderDescriptor`, используя актуальный `ConnectionEntry`.
   - `addBeforeDisconnectHook` / `removeBeforeDisconnectHook` — awaitable хуки, привязанные к `(capability, connectionId)`; registry ждёт их завершения только для контролируемых disconnect'ов и не блокируется на внешних сбоях.
-- [ ] Подключить новый клиент в `SelectionContextProvider`: использовать `observe` для стримов и `current` для onAppear, при этом не хранить `SessionState` внутри selection-слоя и не вводить вспомогательные сторы.
+- [x] Подключить новый клиент в `SelectionContextProvider`: использовать `observe` для стримов, `current` для onAppear, при этом не хранить `SessionState` внутри selection-слоя и не вводить вспомогательные сторы.
+- [ ] **History capability branch:** работы вынесены в `docs/tasks/history-migration.md`; приоритизируем этот документ, затем возвращаемся к чеклисту ниже.
 - [ ] Документировать контракт: *Selection = намерение (выбранный provider)*, *SessionState = факт (runtime-состояние подключения)*; хранить `SessionState` в `SelectionContext` запрещено.
 - [ ] При реализации ссылаться на `docs/tasks/client-and-disconnects.md` (канонический контракт); никаких дополнительных capability-клиентов создавать нельзя.
 - [ ] Поверх нового клиента вычислить необходимые для setup derived-значения (phase, requiresConnection и т. д.) прямо в редьюсерах/видах, не вводя дополнительное DTO-хранилище в Selection-слое.

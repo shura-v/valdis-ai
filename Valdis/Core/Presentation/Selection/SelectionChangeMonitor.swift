@@ -23,7 +23,11 @@ final class SelectionChangeMonitor: ObservableObject {
     private var lastAuthority: ConversationAuthority?
     private var hasCapturedInitialSelection = false
     private var pendingTask: Task<Void, Never>?
-    private var capabilityEventsTask: Task<Void, Never>?
+    private var sessionStateTask: Task<Void, Never>?
+    private var sessionPipelineGate: (@Sendable () async -> Bool)?
+    private var capabilitySessionsClient: CapabilitySessionsClient?
+    private var llmDisconnectHookToken: DisconnectHookToken?
+    private var lastObservedConnectionId: UUID?
     private let logger = Logger(label: "SelectionChangeMonitor")
 
     func configure(
@@ -36,21 +40,30 @@ final class SelectionChangeMonitor: ObservableObject {
         self.appSettingsStore = appSettingsStore
     }
 
-    func bindCapabilityEvents(
-        events: @escaping @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>,
+    func applyInitialSessionState(
+        _ state: SessionState?,
+        using client: CapabilitySessionsClient
+    ) async {
+        guard let state else { return }
+        await updateDisconnectHook(for: state.connectionId, using: client)
+    }
+
+    func observeSessionStates(
+        using client: CapabilitySessionsClient,
         isEnabled: @escaping @Sendable () async -> Bool
     ) {
-        guard capabilityEventsTask == nil else { return }
+        guard sessionStateTask == nil else { return }
 
-        capabilityEventsTask = Task { [weak self] in
-            let stream = await events()
+        sessionPipelineGate = isEnabled
+        capabilitySessionsClient = client
+
+        sessionStateTask = Task { [weak self] in
+            let stream = client.observe(.llm)
             var iterator = stream.makeAsyncIterator()
-            while Task.isCancelled == false, let event = await iterator.next() {
+            while Task.isCancelled == false, let state = await iterator.next() {
                 guard let self else { break }
                 guard await isEnabled() else { continue }
-                await MainActor.run { [weak self] in
-                    self?.handleCapabilityEvent(event)
-                }
+                await self.handleSessionState(state, using: client)
             }
         }
     }
@@ -133,32 +146,14 @@ final class SelectionChangeMonitor: ObservableObject {
 
     deinit {
         pendingTask?.cancel()
-        capabilityEventsTask?.cancel()
+        sessionStateTask?.cancel()
+        if let token = llmDisconnectHookToken, let client = capabilitySessionsClient {
+            Task { await client.removeBeforeDisconnectHook(token) }
+        }
     }
 }
 
 private extension SelectionChangeMonitor {
-    func handleCapabilityEvent(_ event: CapabilitySessionRegistryEvent) {
-        guard let historyClient, let dispatcher else { return }
-
-        switch event {
-        case let .willDisconnect(capability, _, reason):
-            guard capability == .llm else { return }
-            switch reason {
-            case .selectionChanged, .explicitReset:
-                scheduleSync(
-                    historyClient: historyClient,
-                    dispatcher: dispatcher,
-                    resetState: true
-                )
-            case .idleEviction, .networkLost:
-                break
-            }
-        case .activeProviderChanged:
-            break
-        }
-    }
-
     var isServerBackedAllowed: Bool {
         guard let appSettingsStore else { return true }
         return appSettingsStore.isLocalRealtimeServerEnabled == false
@@ -197,6 +192,58 @@ private extension SelectionChangeMonitor {
                 dispatcher.send(.conversation(.requestHistory(shouldFlush: false)))
             }
         }
+    }
+
+    func handleSessionState(
+        _ state: SessionState,
+        using client: CapabilitySessionsClient
+    ) async {
+        await updateDisconnectHook(for: state.connectionId, using: client)
+    }
+
+    func updateDisconnectHook(
+        for connectionId: UUID?,
+        using client: CapabilitySessionsClient
+    ) async {
+        guard connectionId != lastObservedConnectionId else { return }
+
+        if let token = llmDisconnectHookToken {
+            await client.removeBeforeDisconnectHook(token)
+            llmDisconnectHookToken = nil
+        }
+
+        lastObservedConnectionId = connectionId
+
+        guard connectionId != nil else { return }
+
+        guard let token = await client.addBeforeDisconnectHook(.llm, { [weak self] in
+            guard let self else { return }
+            guard await self.isSessionPipelineEnabled() else { return }
+            guard let reason = CapabilitySessionDisconnectContext.current?.reason else { return }
+            switch reason {
+            case .selectionChanged, .explicitReset:
+                await self.handleControlledDisconnect()
+            case .idleEviction, .networkLost:
+                break
+            }
+        }) else { return }
+
+        llmDisconnectHookToken = token
+    }
+
+    func isSessionPipelineEnabled() async -> Bool {
+        guard let gate = sessionPipelineGate else { return true }
+        return await gate()
+    }
+
+    @MainActor
+    func handleControlledDisconnect() {
+        guard let historyClient, let dispatcher else { return }
+        scheduleSync(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            resetState: true
+        )
     }
 }
 
