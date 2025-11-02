@@ -19,17 +19,16 @@ fileprivate let __historyRaw = Capability.history.rawValue
 
 struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
-    @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @Environment(\.modelContext) private var modelContext
     @State private var isReady = false
     @State private var didRunInitialization = false
-    @EnvironmentObject private var selectionMonitor: SelectionChangeMonitor
     @EnvironmentObject private var selectionLifecycle: SelectionWindowLifecycle
     @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
-    @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
     @Dependency(\.legacyCapabilitySessions) private var legacyCapabilitySessions: CapabilitySessionRegistryClient
     @Dependency(\.capabilitySessions) private var capabilitySessionsClient: CapabilitySessionsClient
+    @Dependency(\.chat) private var chatClient: ChatClient
+    @Dependency(\.sessionKeepAlive) private var sessionKeepAlive: SessionKeepAliveClient
     private let capabilitySessionsLogger = Logger(label: "Selection.CapabilitySessions")
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
@@ -94,18 +93,8 @@ struct SelectionContextProvider<Content: View>: View {
 
     private func applyLifecycleObservers<V: View>(to view: V) -> some View {
         view
-            .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
-                selectionMonitor.handleLocalServerEnabledChanged(newValue)
-            }
             .onAppear {
-                selectionLifecycle.retain(
-                    chatRealtime: chatRealtime,
-                    selectionMonitor: selectionMonitor
-                )
-                Task {
-                    let state = await capabilitySessionsClient.current(.llm)
-                    await selectionMonitor.applyInitialSessionState(state, using: capabilitySessionsClient)
-                }
+                selectionLifecycle.retain()
             }
             .onDisappear {
                 selectionLifecycle.release()
@@ -122,16 +111,6 @@ struct SelectionContextProvider<Content: View>: View {
 
     @MainActor
     private func sync() {
-        selectionMonitor.configure(
-            historyClient: historySyncStateClient,
-            dispatcher: ChatRootStoreDispatcher(store: chatRootStore),
-            appSettingsStore: appSettingsStore
-        )
-        selectionMonitor.observeSessionStates(
-            using: capabilitySessionsClient,
-            isEnabled: { true }
-        )
-
         store.llm = llmSel.first.flatMap { rs in
             RoleSelectionSnapshot(
                 instanceId: rs.instanceId,
@@ -187,15 +166,13 @@ struct SelectionContextProvider<Content: View>: View {
             logger: capabilitySessionsLogger
         )
 
-        selectionLifecycle.notifyProviderSelectionChange(
-            instanceId: store.llm?.instanceId,
-            chatRootStore: chatRootStore
-        )
-
-        selectionMonitor.update(
-            llm: store.llm,
-            authority: llmProvider?.conversationAuthority
-        )
+        if selectionLifecycle.providerSelectionDidChange(to: store.llm?.instanceId) {
+            Task {
+                await legacyCapabilitySessions.reset(.llm)
+                await chatClient.reset()
+                await sessionKeepAlive.reset()
+            }
+        }
     }
 
     @MainActor

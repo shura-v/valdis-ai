@@ -27,7 +27,6 @@ struct ValdisApp: App {
     @StateObject private var realtimeAgent: RealtimeAgentStub
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selection: SelectionContext
-    @StateObject private var selectionMonitor = SelectionChangeMonitor()
     @StateObject private var selectionLifecycle = SelectionWindowLifecycle()
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var featureFlags: FeatureFlags
@@ -298,6 +297,7 @@ struct ValdisApp: App {
                 $0.conversations = conversationsClient
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
+                $0.appSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(selection: selection)
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
@@ -500,7 +500,6 @@ struct ValdisApp: App {
         .environmentObject(chatRootStore)
         .environmentObject(composerStore)
         .environmentObject(selection)
-        .environmentObject(selectionMonitor)
         .environmentObject(selectionLifecycle)
         .environmentObject(capabilitySetupStores)
         .environmentObject(initialSetupStore)
