@@ -104,6 +104,10 @@ struct SelectionContextProvider<Content: View>: View {
             dispatcher: ChatRootStoreDispatcher(store: chatRootStore),
             appSettingsStore: appSettingsStore
         )
+        selectionMonitor.bindCapabilityEvents(
+            events: capabilitySessions.events,
+            isEnabled: { true }
+        )
 
         store.llm = llmSel.first.flatMap { rs in
             RoleSelectionSnapshot(

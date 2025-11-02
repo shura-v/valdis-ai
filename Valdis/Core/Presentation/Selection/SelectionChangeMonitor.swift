@@ -23,6 +23,7 @@ final class SelectionChangeMonitor: ObservableObject {
     private var lastAuthority: ConversationAuthority?
     private var hasCapturedInitialSelection = false
     private var pendingTask: Task<Void, Never>?
+    private var capabilityEventsTask: Task<Void, Never>?
     private let logger = Logger(label: "SelectionChangeMonitor")
 
     func configure(
@@ -33,6 +34,25 @@ final class SelectionChangeMonitor: ObservableObject {
         self.historyClient = historyClient
         self.dispatcher = dispatcher
         self.appSettingsStore = appSettingsStore
+    }
+
+    func bindCapabilityEvents(
+        events: @escaping @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>,
+        isEnabled: @escaping @Sendable () async -> Bool
+    ) {
+        guard capabilityEventsTask == nil else { return }
+
+        capabilityEventsTask = Task { [weak self] in
+            let stream = await events()
+            var iterator = stream.makeAsyncIterator()
+            while Task.isCancelled == false, let event = await iterator.next() {
+                guard let self else { break }
+                guard await isEnabled() else { continue }
+                await MainActor.run { [weak self] in
+                    self?.handleCapabilityEvent(event)
+                }
+            }
+        }
     }
 
     func update(
@@ -113,10 +133,32 @@ final class SelectionChangeMonitor: ObservableObject {
 
     deinit {
         pendingTask?.cancel()
+        capabilityEventsTask?.cancel()
     }
 }
 
 private extension SelectionChangeMonitor {
+    func handleCapabilityEvent(_ event: CapabilitySessionRegistryEvent) {
+        guard let historyClient, let dispatcher else { return }
+
+        switch event {
+        case let .willDisconnect(capability, _, reason):
+            guard capability == .llm else { return }
+            switch reason {
+            case .selectionChanged, .explicitReset:
+                scheduleSync(
+                    historyClient: historyClient,
+                    dispatcher: dispatcher,
+                    resetState: true
+                )
+            case .idleEviction:
+                break
+            }
+        default:
+            break
+        }
+    }
+
     var isServerBackedAllowed: Bool {
         guard let appSettingsStore else { return true }
         return appSettingsStore.isLocalRealtimeServerEnabled == false

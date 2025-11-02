@@ -72,13 +72,15 @@ extension ChatClient {
         registry: SessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
-        uuid: IdGenerator
+        uuid: IdGenerator,
+        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)? = nil
     ) -> Self {
         let coordinator = ChatCoordinator(
             registry: registry,
             capabilityFactory: capabilityFactory,
             policy: policy,
-            uuid: uuid
+            uuid: uuid,
+            sessionEvents: sessionEvents
         )
 
         return Self(
@@ -118,6 +120,8 @@ private actor ChatCoordinator {
     private let capabilityFactory: LlmCapabilityFactory
     private let policy: SessionPolicy
     private let uuid: IdGenerator
+    private let sessionEventsProvider: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?
+    private var capabilityEventsTask: Task<Void, Never>?
 
     private struct ActiveResponse: Sendable {
         var responseID: UUID
@@ -140,12 +144,22 @@ private actor ChatCoordinator {
         registry: SessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
-        uuid: IdGenerator
+        uuid: IdGenerator,
+        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?
     ) {
         self.registry = registry
         self.capabilityFactory = capabilityFactory
         self.policy = policy
         self.uuid = uuid
+        self.sessionEventsProvider = sessionEvents
+        self.capabilityEventsTask = nil
+        Task { [weak self] in
+            await self?.startCapabilityEventsListenerIfNeeded()
+        }
+    }
+
+    deinit {
+        capabilityEventsTask?.cancel()
     }
 
     func setDescriptor(_ descriptor: ProviderDescriptor, for conversationID: UUID) {
@@ -289,6 +303,33 @@ private actor ChatCoordinator {
 }
 
 private extension ChatCoordinator {
+    func startCapabilityEventsListenerIfNeeded() async {
+        guard capabilityEventsTask == nil, let sessionEventsProvider else { return }
+        capabilityEventsTask = Task { [weak self] in
+            let stream = await sessionEventsProvider()
+            var iterator = stream.makeAsyncIterator()
+            while Task.isCancelled == false, let event = await iterator.next() {
+                guard let self else { break }
+                await self.handleCapabilityEvent(event)
+            }
+        }
+    }
+
+    func handleCapabilityEvent(_ event: CapabilitySessionRegistryEvent) async {
+        switch event {
+        case let .willDisconnect(capability, _, reason):
+            guard capability == .llm else { return }
+            switch reason {
+            case .selectionChanged, .explicitReset:
+                reset()
+            case .idleEviction:
+                break
+            }
+        default:
+            break
+        }
+    }
+
     func composePrompt(from items: [ConversationItemsCreateEvent.Item]) -> String {
         items
             .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }

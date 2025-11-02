@@ -34,13 +34,15 @@ extension SessionKeepAliveClient {
         registry: SessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
-        logger: Logger = Logger(label: "SessionKeepAlive")
+        logger: Logger = Logger(label: "SessionKeepAlive"),
+        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)? = nil
     ) -> Self {
         let manager = SessionKeepAliveManager(
             registry: registry,
             capabilityFactory: capabilityFactory,
             policy: policy,
-            logger: logger
+            logger: logger,
+            sessionEvents: sessionEvents
         )
         return Self(
             retain: { descriptor in
@@ -71,19 +73,27 @@ private actor SessionKeepAliveManager {
     private let capabilityFactory: LlmCapabilityFactory
     private let policy: SessionPolicy
     private let logger: Logger
+    private let sessionEventsProvider: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?
 
     private var leases: [SessionKey: Lease] = [:]
+    private var capabilityEventsTask: Task<Void, Never>?
 
     init(
         registry: SessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
-        logger: Logger
+        logger: Logger,
+        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?
     ) {
         self.registry = registry
         self.capabilityFactory = capabilityFactory
         self.policy = policy
         self.logger = logger
+        self.sessionEventsProvider = sessionEvents
+        self.capabilityEventsTask = nil
+        Task { [weak self] in
+            await self?.startCapabilityEventsListenerIfNeeded()
+        }
     }
 
     func retain(descriptor: ProviderDescriptor) async throws {
@@ -219,9 +229,41 @@ private actor SessionKeepAliveManager {
             }
         }
     }
+
+    deinit {
+        capabilityEventsTask?.cancel()
+    }
 }
 
 private extension SessionKeepAliveManager {
+    func startCapabilityEventsListenerIfNeeded() async {
+        guard capabilityEventsTask == nil, let sessionEventsProvider else { return }
+        capabilityEventsTask = Task { [weak self] in
+            let stream = await sessionEventsProvider()
+            var iterator = stream.makeAsyncIterator()
+            while Task.isCancelled == false, let event = await iterator.next() {
+                guard let self else { break }
+                await self.handleCapabilityEvent(event)
+            }
+        }
+    }
+
+    func handleCapabilityEvent(_ event: CapabilitySessionRegistryEvent) async {
+        switch event {
+        case let .willDisconnect(capability, descriptor, reason):
+            guard capability == .llm else { return }
+            switch reason {
+            case .selectionChanged, .explicitReset:
+                await release(descriptor: descriptor)
+            case .idleEviction:
+                await release(descriptor: descriptor)
+            }
+        case let .activeDescriptorChanged(capability, descriptor):
+            guard capability == .llm, descriptor == nil else { return }
+            await reset()
+        }
+    }
+
     func promoteLease(key: SessionKey, session: LlmSession, refCount: Int) async {
         let existing = leases[key]
 

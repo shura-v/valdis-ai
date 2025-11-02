@@ -185,6 +185,83 @@ final class SelectionChangeMonitorTests: XCTestCase {
         XCTAssertEqual(resetCallCount, 0)
         XCTAssertEqual(dispatcher.recordedActions.count, 0)
     }
+
+    func testCapabilityEventsTriggerResetWhenPipelineEnabled() async {
+        let historyClient = SpyHistorySyncStateClient()
+        let dispatcher = SpyChatRootDispatcher()
+        let monitor = SelectionChangeMonitor()
+        let settingsStore = makeSettingsStore()
+        monitor.configure(
+            historyClient: historyClient,
+            dispatcher: dispatcher,
+            appSettingsStore: settingsStore
+        )
+
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model",
+            params: nil,
+            updatedAt: .now
+        )
+        monitor.update(llm: selection, authority: .remote)
+        await monitor.drain()
+
+        let registry = SessionRegistry()
+        let factory = LlmCapabilityFactory { _ in StubCapability() }
+        let policy = SessionPolicy()
+        let capabilitySessions = CapabilitySessionRegistry(
+            sessionRegistry: registry,
+            llmFactory: factory,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy
+        )
+        let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
+        let pipelineFlag = LockedValue(true)
+
+        monitor.bindCapabilityEvents(
+            events: capabilitySessionsClient.events,
+            isEnabled: { pipelineFlag.get() }
+        )
+
+        await Task.yield()
+
+        let descriptor = ProviderDescriptor(
+            id: selection.instanceId,
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        do {
+            try await capabilitySessionsClient.updateSelection(
+                CapabilitySessionSelection(llm: descriptor)
+            )
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        await monitor.drain()
+
+        do {
+            try await capabilitySessionsClient.updateSelection(
+                CapabilitySessionSelection(llm: nil)
+            )
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        await monitor.drain()
+
+        let resetCallCount = await historyClient.resetCallCount
+        XCTAssertEqual(resetCallCount, 1)
+        XCTAssertEqual(dispatcher.recordedActions.count, 2)
+        let tailActions = Array(dispatcher.recordedActions.suffix(2))
+        XCTAssertEqual(tailActions.first, .list(.reload))
+        XCTAssertEqual(
+            tailActions.last,
+            .conversation(.requestHistory(shouldFlush: false))
+        )
+    }
 }
 
 @MainActor
@@ -214,6 +291,29 @@ private actor SpyHistorySyncStateClient: HistorySyncStateClientType {
 
     func resetState() async throws {
         resetCallCount += 1
+    }
+}
+
+private struct StubCapability: LlmCapability {
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws {
+        _ = request
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws {
+        _ = request
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+
+    func events() -> AsyncStream<LlmSessionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
     }
 }
 
