@@ -6,15 +6,18 @@ struct CapabilitySessionSelection: Equatable, Sendable {
     var llm: ProviderSnapshot?
     var stt: ProviderSnapshot?
     var tts: ProviderSnapshot?
+    var history: ProviderSnapshot?
 
     init(
         llm: ProviderSnapshot? = nil,
         stt: ProviderSnapshot? = nil,
-        tts: ProviderSnapshot? = nil
+        tts: ProviderSnapshot? = nil,
+        history: ProviderSnapshot? = nil
     ) {
         self.llm = llm
         self.stt = stt
         self.tts = tts
+        self.history = history
     }
 
     func snapshot(for capability: Capability) -> ProviderSnapshot? {
@@ -25,6 +28,8 @@ struct CapabilitySessionSelection: Equatable, Sendable {
             return stt
         case .tts:
             return tts
+        case .history:
+            return history
         }
     }
 }
@@ -153,9 +158,34 @@ actor CapabilitySessionRegistry {
         var session: Session?
     }
 
+    private struct HistoryConfiguration {
+        var snapshot: ProviderSnapshot
+        var shareWithLlm: Bool
+        var isNoop: Bool
+    }
+
+    private struct HistoryConnectionPlan {
+        var snapshot: ProviderSnapshot
+        var descriptor: ProviderDescriptor
+        var connectionId: UUID
+        var stateConnectionId: UUID?
+        var usesSharedConnection: Bool
+        var requiresConnection: Bool
+    }
+
+    private struct HistoryConnectionEntry: Sendable {
+        var descriptor: ProviderDescriptor
+        var snapshot: ProviderSnapshot
+        var connectionId: UUID
+        var requiresConnection: Bool
+        var sessionTask: Task<HistorySession, Error>
+        var session: HistorySession?
+    }
+
     private let llmFactory: LlmCapabilityFactory
     private let sttFactory: SttCapabilityFactory
     private let ttsFactory: TtsCapabilityFactory
+    private let historyFactory: HistoryCapabilityFactory
     private let policy: SessionPolicy
     private let logger: Logger
 
@@ -165,21 +195,26 @@ actor CapabilitySessionRegistry {
     private var llmConnection: ConnectionEntry<LlmSession>?
     private var sttConnection: ConnectionEntry<SttSession>?
     private var ttsConnection: ConnectionEntry<TtsSession>?
+    private var historyConnection: HistoryConnectionEntry?
     private var disconnectingLlmConnections: [UUID: ConnectionEntry<LlmSession>] = [:]
     private var disconnectingSttConnections: [UUID: ConnectionEntry<SttSession>] = [:]
     private var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
+    private var disconnectingHistoryConnections: [UUID: HistoryConnectionEntry] = [:]
+    private var historySelectionSnapshot: ProviderSnapshot?
 
     init(
         sessionRegistry: CapabilitySessionStateRegistry = CapabilitySessionStateRegistry(),
         llmFactory: LlmCapabilityFactory,
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
+        historyFactory: HistoryCapabilityFactory,
         policy: SessionPolicy,
         logger: Logger = Logger(label: "CapabilitySessions")
     ) {
         self.llmFactory = llmFactory
         self.sttFactory = sttFactory
         self.ttsFactory = ttsFactory
+        self.historyFactory = historyFactory
         self.policy = policy
         self.sessionStateRegistry = sessionRegistry
         self.logger = logger
@@ -195,6 +230,7 @@ actor CapabilitySessionRegistry {
         try await ensureSession(for: .llm)
         try await ensureSession(for: .stt)
         try await ensureSession(for: .tts)
+        try await ensureSession(for: .history)
     }
 
     func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
@@ -260,6 +296,8 @@ actor CapabilitySessionRegistry {
             await teardownSttConnection(reason: .explicitReset)
         case .tts:
             await teardownTtsConnection(reason: .explicitReset)
+        case .history:
+            await teardownHistoryConnection(reason: .explicitReset)
         }
     }
 
@@ -298,6 +336,11 @@ actor CapabilitySessionRegistry {
         guard let session = await sessionForTts(connectionId: connectionId) else { return }
         await body(session)
     }
+
+    func withHistorySession(connectionId: UUID?, _ body: @Sendable (HistorySession) async -> Void) async {
+        guard let session = await sessionForHistory(connectionId: connectionId) else { return }
+        await body(session)
+    }
 }
 
 private extension CapabilitySessionRegistry {
@@ -328,6 +371,102 @@ private extension CapabilitySessionRegistry {
     func publish(_ event: CapabilitySessionRegistryEvent) {
         for continuation in observers.values {
             continuation.yield(event)
+        }
+    }
+
+    private func resolveHistoryConfiguration(selectionSnapshot: ProviderSnapshot?) -> HistoryConfiguration? {
+        if let snapshot = selectionSnapshot {
+            let normalized = normalizeHistorySnapshot(snapshot)
+            return HistoryConfiguration(
+                snapshot: normalized,
+                shareWithLlm: shouldShareHistoryWithLlm(snapshot: normalized),
+                isNoop: false
+            )
+        }
+
+        guard let llmSnapshot = selection.llm else { return nil }
+        let derived = deriveHistorySnapshot(from: llmSnapshot)
+        return HistoryConfiguration(
+            snapshot: derived,
+            shareWithLlm: llmSnapshot.requiresRealtime,
+            isNoop: llmSnapshot.requiresRealtime == false
+        )
+    }
+
+    private func makeHistoryConnectionPlan(configuration: HistoryConfiguration) -> HistoryConnectionPlan {
+        let descriptor = ProviderDescriptor(snapshot: configuration.snapshot)
+        var usesSharedConnection = false
+        var connectionId: UUID
+
+        let requiresConnection = configuration.isNoop ? false : configuration.snapshot.requiresConnection
+
+        if requiresConnection {
+            if configuration.shareWithLlm, let llmConnection {
+                connectionId = llmConnection.connectionId
+                usesSharedConnection = true
+            } else if let current = historyConnection, current.descriptor == descriptor {
+                connectionId = current.connectionId
+            } else {
+                connectionId = UUID()
+            }
+        } else if let current = historyConnection, current.descriptor == descriptor {
+            connectionId = current.connectionId
+        } else {
+            connectionId = UUID()
+        }
+
+        let stateConnectionId = requiresConnection ? connectionId : nil
+
+        return HistoryConnectionPlan(
+            snapshot: configuration.snapshot,
+            descriptor: descriptor,
+            connectionId: connectionId,
+            stateConnectionId: stateConnectionId,
+            usesSharedConnection: usesSharedConnection,
+            requiresConnection: requiresConnection
+        )
+    }
+
+    private func normalizeHistorySnapshot(_ snapshot: ProviderSnapshot) -> ProviderSnapshot {
+        guard snapshot.capability != .history else { return snapshot }
+        return ProviderSnapshot(
+            id: snapshot.id,
+            capability: .history,
+            kind: snapshot.kind,
+            label: snapshot.label,
+            baseURL: snapshot.baseURL,
+            authKind: snapshot.authKind,
+            keychainRef: snapshot.keychainRef,
+            updatedAt: snapshot.updatedAt
+        )
+    }
+
+    private func deriveHistorySnapshot(from llmSnapshot: ProviderSnapshot) -> ProviderSnapshot {
+        ProviderSnapshot(
+            id: llmSnapshot.id,
+            capability: .history,
+            kind: llmSnapshot.kind,
+            label: llmSnapshot.label,
+            baseURL: llmSnapshot.baseURL,
+            authKind: llmSnapshot.authKind,
+            keychainRef: llmSnapshot.keychainRef,
+            updatedAt: llmSnapshot.updatedAt
+        )
+    }
+
+    private func shouldShareHistoryWithLlm(snapshot: ProviderSnapshot) -> Bool {
+        guard snapshot.requiresConnection else { return false }
+        guard let llmSnapshot = selection.llm else { return false }
+        guard llmSnapshot.requiresRealtime else { return false }
+        return llmSnapshot.id == snapshot.id
+    }
+
+    private func publishHistoryProviderChanged(_ snapshot: ProviderSnapshot?) {
+        if historySelectionSnapshot != snapshot {
+            historySelectionSnapshot = snapshot
+            publish(.activeProviderChanged(capability: .history, provider: snapshot))
+        } else {
+            historySelectionSnapshot = snapshot
         }
     }
 
@@ -367,6 +506,24 @@ private extension CapabilitySessionRegistry {
         return await resolveSession(from: entry)
     }
 
+    func sessionForHistory(connectionId: UUID?) async -> HistorySession? {
+        if let connectionId {
+            if let entry = disconnectingHistoryConnections[connectionId] {
+                return await resolveHistorySession(from: entry)
+            }
+            if let entry = historyConnection, entry.connectionId == connectionId {
+                return await resolveHistorySession(from: entry)
+            }
+            return nil
+        }
+
+        if let entry = historyConnection {
+            return await resolveHistorySession(from: entry)
+        }
+
+        return nil
+    }
+
     func markConnectionReady(capability: Capability, connectionId: UUID) async {
         await updateState(for: capability) { state in
             guard state.connectionId == connectionId else { return }
@@ -384,6 +541,8 @@ private extension CapabilitySessionRegistry {
             try await ensureSttConnection(snapshot: selection.stt)
         case .tts:
             try await ensureTtsConnection(snapshot: selection.tts)
+        case .history:
+            await ensureHistoryConnection(selection.history)
         }
     }
 
@@ -450,6 +609,101 @@ private extension CapabilitySessionRegistry {
             await startTtsConnection(snapshot: snapshot, descriptor: descriptor)
         } else {
             await teardownTtsConnection(reason: .selectionChanged)
+        }
+    }
+
+    private func ensureHistoryConnection(_ selectionSnapshot: ProviderSnapshot?) async {
+        guard let configuration = resolveHistoryConfiguration(selectionSnapshot: selectionSnapshot) else {
+            await teardownHistoryConnection(reason: .selectionChanged)
+            return
+        }
+
+        let plan = makeHistoryConnectionPlan(configuration: configuration)
+
+        if var current = historyConnection, current.descriptor == plan.descriptor {
+            if current.connectionId != plan.connectionId {
+                await teardownHistoryConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+                await startHistoryConnection(plan: plan)
+                return
+            }
+
+            if current.requiresConnection != plan.requiresConnection {
+                await teardownHistoryConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+                await startHistoryConnection(plan: plan)
+                return
+            }
+
+            if current.snapshot != plan.snapshot {
+                current.snapshot = plan.snapshot
+                historyConnection = current
+            }
+
+            publishHistoryProviderChanged(plan.snapshot)
+
+            await updateState(for: .history) { state in
+                state.provider = plan.snapshot
+                state.connectionId = plan.stateConnectionId
+                if plan.requiresConnection == false {
+                    state.phase = .connected
+                }
+                state.failure = nil
+            }
+            return
+        }
+
+        if historyConnection != nil {
+            await teardownHistoryConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+        }
+
+        await startHistoryConnection(plan: plan)
+    }
+
+    private func startHistoryConnection(plan: HistoryConnectionPlan) async {
+        publishHistoryProviderChanged(plan.snapshot)
+
+        await updateState(for: .history) { state in
+            state.provider = plan.snapshot
+            state.connectionId = plan.stateConnectionId
+            state.phase = plan.requiresConnection ? .connecting : .connected
+            state.failure = nil
+        }
+
+        let historyFactory = self.historyFactory
+        let task = Task<HistorySession, Error> {
+            try await historyFactory.make(plan.descriptor)
+        }
+
+        historyConnection = HistoryConnectionEntry(
+            descriptor: plan.descriptor,
+            snapshot: plan.snapshot,
+            connectionId: plan.connectionId,
+            requiresConnection: plan.requiresConnection,
+            sessionTask: task,
+            session: nil
+        )
+
+        Task {
+            do {
+                let session = try await task.value
+                let mode: HistorySession.Mode = {
+                    if plan.requiresConnection {
+                        return plan.usesSharedConnection ? .sharedWithLlm : .dedicated
+                    }
+                    return .noop
+                }()
+                let configuredSession = session.withMode(mode)
+                await self.finishHistoryConnectionSuccess(
+                    connectionId: plan.connectionId,
+                    plan: plan,
+                    session: configuredSession
+                )
+            } catch {
+                await self.finishHistoryConnectionFailure(
+                    connectionId: plan.connectionId,
+                    snapshot: plan.snapshot,
+                    error: error
+                )
+            }
         }
     }
 
@@ -532,6 +786,13 @@ private extension CapabilitySessionRegistry {
     }
 
     private func resolveSession<Session>(from entry: ConnectionEntry<Session>) async -> Session? {
+        if let session = entry.session {
+            return session
+        }
+        return try? await entry.sessionTask.value
+    }
+
+    private func resolveHistorySession(from entry: HistoryConnectionEntry) async -> HistorySession? {
         if let session = entry.session {
             return session
         }
@@ -640,6 +901,31 @@ private extension CapabilitySessionRegistry {
         await performTtsHandshake(connectionId: connectionId, session: session, snapshot: entry.snapshot)
     }
 
+    private func finishHistoryConnectionSuccess(
+        connectionId: UUID,
+        plan: HistoryConnectionPlan,
+        session: HistorySession
+    ) async {
+        guard var entry = historyConnection, entry.connectionId == connectionId else {
+            await session.teardown()
+            return
+        }
+        entry.session = session
+        entry.sessionTask = Task { session }
+        historyConnection = entry
+
+        if plan.requiresConnection {
+            await markConnectionReady(capability: .history, connectionId: connectionId)
+        } else {
+            await updateState(for: .history) { state in
+                state.provider = plan.snapshot
+                state.connectionId = plan.stateConnectionId
+                state.phase = .connected
+                state.failure = nil
+            }
+        }
+    }
+
     func finishLlmConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
         guard let entry = llmConnection, entry.connectionId == connectionId else { return }
         llmConnection = nil
@@ -687,6 +973,27 @@ private extension CapabilitySessionRegistry {
             )
         }
         logger.error("Failed to start TTS session", metadata: [
+            "providerID": .string(snapshot.id.uuidString)
+        ])
+    }
+
+    private func finishHistoryConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
+        guard let entry = historyConnection, entry.connectionId == connectionId else { return }
+        historyConnection = nil
+
+        await updateState(for: .history) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: nil,
+                message: error.localizedDescription,
+                occurredAt: .now
+            )
+        }
+
+        publishHistoryProviderChanged(nil)
+
+        logger.error("Failed to start History session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
     }
@@ -771,6 +1078,9 @@ private extension CapabilitySessionRegistry {
 
     func teardownLlmConnection(reason: SessionDisconnectReason, transitioningToNewProvider: Bool = false) async {
         guard let entry = llmConnection else { return }
+        if let historyEntry = historyConnection, historyEntry.connectionId == entry.connectionId {
+            await teardownHistoryConnection(reason: reason, transitioningToNewProvider: transitioningToNewProvider)
+        }
         llmConnection = nil
         let connectionId = entry.connectionId
         let shouldAwaitHooks = reason != .networkLost
@@ -904,6 +1214,83 @@ private extension CapabilitySessionRegistry {
                 state.failure = nil
             }
             publish(.activeProviderChanged(capability: .tts, provider: nil))
+        }
+    }
+
+    private func teardownHistoryConnection(reason: SessionDisconnectReason, transitioningToNewProvider: Bool = false) async {
+        guard let entry = historyConnection else {
+            if transitioningToNewProvider == false, historySelectionSnapshot != nil {
+                publishHistoryProviderChanged(nil)
+                await updateState(for: .history) { state in
+                    state.connectionId = nil
+                    state.provider = nil
+                    state.phase = .idle
+                    state.failure = nil
+                }
+            }
+            return
+        }
+
+        historyConnection = nil
+        let connectionId = entry.connectionId
+        let requiresConnection = entry.requiresConnection
+        let shouldAwaitHooks = requiresConnection && reason != .networkLost
+
+        if shouldAwaitHooks {
+            disconnectingHistoryConnections[connectionId] = entry
+        }
+
+        if requiresConnection {
+            await updateState(for: .history) { state in
+                if state.connectionId == connectionId {
+                    state.phase = .disconnecting
+                    state.failure = nil
+                }
+            }
+        }
+
+        if shouldAwaitHooks {
+            await sessionStateRegistry.runBeforeDisconnectHooks(
+                capability: .history,
+                connectionId: connectionId,
+                reason: reason
+            )
+            disconnectingHistoryConnections.removeValue(forKey: connectionId)
+        } else if requiresConnection {
+            await sessionStateRegistry.clearDisconnectHooks(capability: .history, connectionId: connectionId)
+        }
+
+        if requiresConnection {
+            publish(.willDisconnect(
+                capability: .history,
+                provider: entry.snapshot,
+                reason: reason
+            ))
+        }
+
+        entry.sessionTask.cancel()
+        if let session = entry.session {
+            await session.teardown()
+        } else if let session = try? await entry.sessionTask.value {
+            await session.teardown()
+        }
+
+        if transitioningToNewProvider == false {
+            publishHistoryProviderChanged(nil)
+            await updateState(for: .history) { state in
+                if state.connectionId == connectionId {
+                    state.connectionId = nil
+                }
+                state.phase = .idle
+                state.provider = nil
+                state.failure = nil
+            }
+        } else if requiresConnection {
+            await updateState(for: .history) { state in
+                if state.connectionId == connectionId {
+                    state.connectionId = nil
+                }
+            }
         }
     }
 

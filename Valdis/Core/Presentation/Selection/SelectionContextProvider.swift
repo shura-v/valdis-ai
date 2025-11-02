@@ -15,6 +15,7 @@ import SwiftUI
 fileprivate let __llmRaw = Capability.llm.rawValue
 fileprivate let __sttRaw = Capability.stt.rawValue
 fileprivate let __ttsRaw = Capability.tts.rawValue
+fileprivate let __historyRaw = Capability.history.rawValue
 
 struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var store: SelectionContext
@@ -43,6 +44,10 @@ struct SelectionContextProvider<Content: View>: View {
            sort: [SortDescriptor(\.updatedAt, order: .reverse)])
     private var ttsSel: [RoleSelection]
 
+    @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __historyRaw },
+           sort: [SortDescriptor(\.updatedAt, order: .reverse)])
+    private var historySel: [RoleSelection]
+
     let content: Content
     private let runInitEnvironment: @Sendable () async -> Void
 
@@ -52,6 +57,10 @@ struct SelectionContextProvider<Content: View>: View {
     }
 
     var body: some View {
+        applyLifecycleObservers(to: applySelectionObservers(to: baseContent))
+    }
+
+    private var baseContent: some View {
         ZStack {
             if isReady {
                 content
@@ -69,29 +78,38 @@ struct SelectionContextProvider<Content: View>: View {
             // 2) Then perform bootstrap; changes will retrigger sync via onChange
             await runInitEnvironmentIfNeeded()
         }
-        // React both to insertion (count change) and updates (updatedAt change)
-        .onChange(of: llmSel.count) { sync() }
-        .onChange(of: sttSel.count) { sync() }
-        .onChange(of: ttsSel.count) { sync() }
-        .onChange(of: llmSel.first?.updatedAt) { sync() }
-        .onChange(of: sttSel.first?.updatedAt) { sync() }
-        .onChange(of: ttsSel.first?.updatedAt) { sync() }
-        .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
-            selectionMonitor.handleLocalServerEnabledChanged(newValue)
-        }
-        .onAppear {
-            selectionLifecycle.retain(
-                chatRealtime: chatRealtime,
-                selectionMonitor: selectionMonitor
-            )
-            Task {
-                let state = await capabilitySessionsClient.current(.llm)
-                await selectionMonitor.applyInitialSessionState(state, using: capabilitySessionsClient)
+    }
+
+    private func applySelectionObservers<V: View>(to view: V) -> some View {
+        view
+            .onChange(of: llmSel.count) { sync() }
+            .onChange(of: sttSel.count) { sync() }
+            .onChange(of: ttsSel.count) { sync() }
+            .onChange(of: historySel.count) { sync() }
+            .onChange(of: llmSel.first?.updatedAt) { sync() }
+            .onChange(of: sttSel.first?.updatedAt) { sync() }
+            .onChange(of: ttsSel.first?.updatedAt) { sync() }
+            .onChange(of: historySel.first?.updatedAt) { sync() }
+    }
+
+    private func applyLifecycleObservers<V: View>(to view: V) -> some View {
+        view
+            .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, newValue in
+                selectionMonitor.handleLocalServerEnabledChanged(newValue)
             }
-        }
-        .onDisappear {
-            selectionLifecycle.release()
-        }
+            .onAppear {
+                selectionLifecycle.retain(
+                    chatRealtime: chatRealtime,
+                    selectionMonitor: selectionMonitor
+                )
+                Task {
+                    let state = await capabilitySessionsClient.current(.llm)
+                    await selectionMonitor.applyInitialSessionState(state, using: capabilitySessionsClient)
+                }
+            }
+            .onDisappear {
+                selectionLifecycle.release()
+            }
     }
 
     @MainActor
@@ -148,14 +166,19 @@ struct SelectionContextProvider<Content: View>: View {
         let ttsProvider = ttsSel.first.flatMap { rs in
             fetchProvider(rs.instanceId)
         }
+        let historyProvider = historySel.first.flatMap { rs in
+            fetchProvider(rs.instanceId)
+        }
         store.llmProvider = llmProvider
         store.sttProvider = sttProvider
         store.ttsProvider = ttsProvider
+        store.historyProvider = historyProvider
 
         let capabilitySelection = CapabilitySessionSelection(
             llm: llmProvider,
             stt: sttProvider,
-            tts: ttsProvider
+            tts: ttsProvider,
+            history: historyProvider
         )
 
         selectionLifecycle.applyCapabilitySelection(

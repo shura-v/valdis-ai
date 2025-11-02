@@ -8,6 +8,7 @@ struct CapabilitySessionsClient: Sendable {
     var withLlmSession: @Sendable (_ body: @Sendable (LlmSession) async -> Void) async -> Void
     var withSttSession: @Sendable (_ body: @Sendable (SttSession) async -> Void) async -> Void
     var withTtsSession: @Sendable (_ body: @Sendable (TtsSession) async -> Void) async -> Void
+    var withHistorySession: @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void
     var addBeforeDisconnectHook:
         @Sendable (
             _ capability: Capability,
@@ -36,6 +37,9 @@ extension CapabilitySessionsClient {
         },
         withTtsSession: { _ in
             XCTFail("CapabilitySessionsClient.withTtsSession is unimplemented")
+        },
+        withHistorySession: { _ in
+            XCTFail("CapabilitySessionsClient.withHistorySession is unimplemented")
         },
         addBeforeDisconnectHook: { capability, _ in
             XCTFail("CapabilitySessionsClient.addBeforeDisconnectHook(\(capability)) is unimplemented")
@@ -68,6 +72,10 @@ extension CapabilitySessionsClient {
             withTtsSession: { body in
                 let connectionId = connectionIdFromContext(for: .tts)
                 await registry.withTtsSession(connectionId: connectionId, body)
+            },
+            withHistorySession: { body in
+                let connectionId = connectionIdFromContext(for: .history)
+                await registry.withHistorySession(connectionId: connectionId, body)
             },
             addBeforeDisconnectHook: { capability, action in
                 await stateRegistry.addBeforeDisconnectHook(capability: capability, action: action)
