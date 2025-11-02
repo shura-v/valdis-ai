@@ -22,6 +22,26 @@ final class CapabilitySessionStateRegistryTests: XCTestCase {
         XCTAssertEqual(updated?.connectionId, connectionId)
     }
 
+    func testObserveHistoryYieldsInitialAndUpdates() async {
+        let registry = CapabilitySessionStateRegistry()
+        let stream = await registry.observe(capability: .history)
+        var iterator = stream.makeAsyncIterator()
+
+        let initial = await iterator.next()
+        XCTAssertEqual(initial?.phase, .idle)
+        XCTAssertNil(initial?.connectionId)
+
+        let connectionId = UUID()
+        await registry.updateState(for: .history) { state in
+            state.connectionId = connectionId
+            state.phase = .connected
+        }
+
+        let updated = await iterator.next()
+        XCTAssertEqual(updated?.phase, .connected)
+        XCTAssertEqual(updated?.connectionId, connectionId)
+    }
+
     func testAddBeforeDisconnectHookRequiresActiveConnection() async {
         let registry = CapabilitySessionStateRegistry()
 
