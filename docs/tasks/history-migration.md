@@ -26,6 +26,7 @@
 4. **Feature rewiring**
    - Move history reset logic into the history/root reducers by subscribing to `sessions.observe(.history)` and registering per-connection hooks.
    - Replace direct calls to `SelectionChangeMonitor` with reducer-driven effects; delete the monitor implementation and tests once parity is confirmed.
+   - History reducers do **NOT** read selection anymore — they consume only history `SessionState`.
    - Rework history bootstrap so session selection occurs via the new capability pipeline instead of manual sync triggers.
 5. **Validation**
    - Add integration coverage that exercises server-backed swaps, reconnection, and local/noop modes.
