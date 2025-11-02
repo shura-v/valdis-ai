@@ -5,7 +5,7 @@
 - В том же эффекте (или при подписке UI) включается поток `history.observeConversation(conversationID)`, чтобы экран строился по готовым снапшотам без локального `ChatShell`.
 
 ## Что делает HistoryClient
-- Держит `activeConversations: Set<UUID>` и `pendingAcks: [UUID: Set<UUID>]` (conversation → messageIDs), чтобы понимать, кого пересинхронизировать и какие temp надо дослать после ack.
+- Держит `activeConversations: Set<UUID>`, чтобы знать, кого пересинхронизировать после reconnect.
 - При вызове `syncConversation(id)`:
   - Проверяет, доступна ли server-backed история (`ConversationAuthority.isServerBacked` у активной сессии); если нет — возвращается сразу.
   - Вызывает `sessions.withHistorySession(id)` (awaiter даёт историческую capability).
@@ -30,4 +30,4 @@
 ## Зачем эти дополнения
 - `activeConversations` гарантирует автоматический повтор синка после reconnect.
 - `observeConversation` избавляет UI от ручной проекции истории.
-- Инкапсулированные pending/ack убирают temp-менеджмент из UI и снижают вероятность гонок.
+- Разделение durable history и темпов убирает temp-менеджмент из UI и снижает вероятность гонок.
