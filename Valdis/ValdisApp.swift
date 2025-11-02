@@ -152,7 +152,6 @@ struct ValdisApp: App {
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
             let capabilitySessions = CapabilitySessionRegistry(
-                sessionRegistry: sessionRegistry,
                 llmFactory: llmCapabilityFactory,
                 sttFactory: sttCapabilityFactory,
                 ttsFactory: ttsCapabilityFactory,

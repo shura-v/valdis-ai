@@ -2,6 +2,40 @@ import Foundation
 import Logging
 import XCTestDynamicOverlay
 
+struct SessionState: Equatable, Sendable {
+    var capability: Capability
+    var connectionId: UUID?
+    var provider: ProviderSnapshot?
+    var phase: SessionPhase
+    var revision: UInt64
+    var lastTransitionAt: Date
+    var failure: SessionFailure?
+
+    var requiresConnection: Bool { provider?.requiresConnection ?? false }
+    var requiresRealtime: Bool { provider?.requiresRealtime ?? false }
+    var providerKind: ProviderKind? { provider?.providerKind }
+    var conversationAuthority: ConversationAuthority? { provider?.conversationAuthority }
+}
+
+enum SessionPhase: String, Equatable, Sendable {
+    case idle
+    case connecting
+    case connected
+    case disconnecting
+    case failed
+}
+
+struct SessionFailure: Equatable, Sendable {
+    var reason: CapabilitySessionDisconnectReason?
+    var message: String?
+    var occurredAt: Date
+}
+
+enum CapabilitySessionEvent: Equatable, Sendable {
+    case stateChanged(SessionState)
+    case willDisconnect(capability: Capability, connectionId: UUID, reason: CapabilitySessionDisconnectReason)
+}
+
 @available(*, deprecated, message: "Legacy descriptor-based selection. Will be replaced by ConnectionEntry-driven selection state.")
 struct CapabilitySessionSelection: Equatable, Sendable {
     var llm: ProviderDescriptor? // TODO: remove after ProviderDescriptor migration
@@ -54,6 +88,7 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
 struct CapabilitySessionRegistryClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
+    var sessionEvents: @Sendable () async -> AsyncStream<CapabilitySessionEvent>
     @available(*, deprecated, message: "Consumers will transition to SessionState stream; direct session access will be removed.")
     var llmSession: @Sendable () async throws -> LlmSession
     @available(*, deprecated, message: "Consumers will transition to SessionState stream; direct session access will be removed.")
@@ -77,6 +112,12 @@ extension CapabilitySessionRegistryClient {
         events: {
             XCTFail("CapabilitySessionRegistryClient.events is unimplemented")
             return AsyncStream<CapabilitySessionRegistryEvent> { continuation in
+                continuation.finish()
+            }
+        },
+        sessionEvents: {
+            XCTFail("CapabilitySessionRegistryClient.sessionEvents is unimplemented")
+            return AsyncStream<CapabilitySessionEvent> { continuation in
                 continuation.finish()
             }
         },
@@ -112,11 +153,14 @@ extension CapabilitySessionRegistryClient {
     static func live(registry: CapabilitySessionRegistry) -> Self {
         Self(
             updateSelection: { selection in
-                try await registry.updateSelection(selection)
-            },
-            events: {
-                await registry.events()
-            },
+            try await registry.updateSelection(selection)
+        },
+        events: {
+            await registry.events()
+        },
+        sessionEvents: {
+            await registry.sessionEvents()
+        },
             llmSession: {
                 try await registry.llmSession()
             },
@@ -143,13 +187,13 @@ extension CapabilitySessionRegistryClient {
 }
 
 actor CapabilitySessionRegistry {
-    @available(*, deprecated, message: "Legacy descriptor-based entry. Will be replaced by ConnectionEntry with ProviderSnapshot.")
-    private struct SessionEntry: Equatable, Sendable {
-        var descriptor: ProviderDescriptor // TODO: drop descriptor once snapshots in place
-        var key: SessionKey
+    private struct ConnectionEntry<Session: Sendable>: Sendable {
+        var descriptor: ProviderDescriptor
+        var connectionId: UUID
+        var sessionTask: Task<Session, Error>
+        var session: Session?
     }
 
-    private let sessionRegistry: SessionRegistry
     private let llmFactory: LlmCapabilityFactory
     private let sttFactory: SttCapabilityFactory
     private let ttsFactory: TtsCapabilityFactory
@@ -157,18 +201,30 @@ actor CapabilitySessionRegistry {
     private let logger: Logger
 
     private var selection = CapabilitySessionSelection()
-    private var entries: [Capability: SessionEntry] = [:]
     private var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
+    private var sessionObservers: [UUID: AsyncStream<CapabilitySessionEvent>.Continuation] = [:]
+    private var sessionStates: [Capability: SessionState] = Capability.allCases.reduce(into: [:]) { result, capability in
+        result[capability] = SessionState(
+            capability: capability,
+            connectionId: nil,
+            provider: nil,
+            phase: .idle,
+            revision: 0,
+            lastTransitionAt: .now,
+            failure: nil
+        )
+    }
+    private var llmConnection: ConnectionEntry<LlmSession>?
+    private var sttConnection: ConnectionEntry<SttSession>?
+    private var ttsConnection: ConnectionEntry<TtsSession>?
 
     init(
-        sessionRegistry: SessionRegistry,
         llmFactory: LlmCapabilityFactory,
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
         policy: SessionPolicy,
         logger: Logger = Logger(label: "CapabilitySessions")
     ) {
-        self.sessionRegistry = sessionRegistry
         self.llmFactory = llmFactory
         self.sttFactory = sttFactory
         self.ttsFactory = ttsFactory
@@ -201,11 +257,14 @@ actor CapabilitySessionRegistry {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         }
         try await ensureSession(for: .llm)
-        guard let entry = entries[.llm] else {
+        guard let entry = llmConnection else {
             logger.error("LLM session missing after ensureSession")
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         }
-        return try await acquireLlmSession(key: entry.key, descriptor: entry.descriptor)
+        if let session = entry.session {
+            return session
+        }
+        return try await entry.sessionTask.value
     }
 
     @available(*, deprecated, message: "Direct session acquisition will be removed in favour of SessionState stream.")
@@ -214,11 +273,14 @@ actor CapabilitySessionRegistry {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
         }
         try await ensureSession(for: .stt)
-        guard let entry = entries[.stt] else {
+        guard let entry = sttConnection else {
             logger.error("STT session missing after ensureSession")
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
         }
-        return try await acquireSttSession(key: entry.key, descriptor: entry.descriptor)
+        if let session = entry.session {
+            return session
+        }
+        return try await entry.sessionTask.value
     }
 
     @available(*, deprecated, message: "Direct session acquisition will be removed in favour of SessionState stream.")
@@ -227,44 +289,46 @@ actor CapabilitySessionRegistry {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
         }
         try await ensureSession(for: .tts)
-        guard let entry = entries[.tts] else {
+        guard let entry = ttsConnection else {
             logger.error("TTS session missing after ensureSession")
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
         }
-        return try await acquireTtsSession(key: entry.key, descriptor: entry.descriptor)
+        if let session = entry.session {
+            return session
+        }
+        return try await entry.sessionTask.value
     }
 
     func reset(capability: Capability) async {
-        guard let entry = entries.removeValue(forKey: capability) else {
-            await sessionRegistry.reset(capability: capability)
-            return
+        switch capability {
+        case .llm:
+            await teardownLlmConnection(reason: .explicitReset)
+        case .stt:
+            await teardownSttConnection(reason: .explicitReset)
+        case .tts:
+            await teardownTtsConnection(reason: .explicitReset)
         }
-
-        publish(.willDisconnect(
-            capability: capability,
-            descriptor: entry.descriptor,
-            reason: .explicitReset
-        ))
-
-        await sessionRegistry.reset(capability: capability)
     }
 
     @available(*, deprecated, message: "Will be removed once health checks consume SessionState.")
     func existingLLMSession() async -> LlmSession? {
-        guard let entry = entries[.llm] else { return nil }
-        return await sessionRegistry.existingSession(key: entry.key, as: LlmSession.self)
+        guard let entry = llmConnection else { return nil }
+        if let session = entry.session { return session }
+        return try? await entry.sessionTask.value
     }
 
     @available(*, deprecated, message: "Will be removed once health checks consume SessionState.")
     func existingSTTSession() async -> SttSession? {
-        guard let entry = entries[.stt] else { return nil }
-        return await sessionRegistry.existingSession(key: entry.key, as: SttSession.self)
+        guard let entry = sttConnection else { return nil }
+        if let session = entry.session { return session }
+        return try? await entry.sessionTask.value
     }
 
     @available(*, deprecated, message: "Will be removed once health checks consume SessionState.")
     func existingTTSSession() async -> TtsSession? {
-        guard let entry = entries[.tts] else { return nil }
-        return await sessionRegistry.existingSession(key: entry.key, as: TtsSession.self)
+        guard let entry = ttsConnection else { return nil }
+        if let session = entry.session { return session }
+        return try? await entry.sessionTask.value
     }
 }
 
@@ -285,6 +349,16 @@ private extension CapabilitySessionRegistry {
         }
     }
 
+    func sessionEvents() -> AsyncStream<CapabilitySessionEvent> {
+        AsyncStream { continuation in
+            let id = UUID()
+            continuation.onTermination = { _ in
+                Task { await self.removeSessionObserver(id: id) }
+            }
+            Task { self.addSessionObserver(id: id, continuation: continuation) }
+        }
+    }
+
     func removeObserver(id: UUID) {
         observers.removeValue(forKey: id)
     }
@@ -295,116 +369,388 @@ private extension CapabilitySessionRegistry {
         }
     }
 
+    private func addSessionObserver(
+        id: UUID,
+        continuation: AsyncStream<CapabilitySessionEvent>.Continuation
+    ) {
+        sessionObservers[id] = continuation
+
+        for capability in Capability.allCases {
+            if let state = sessionStates[capability] {
+                continuation.yield(.stateChanged(state))
+            }
+        }
+    }
+
+    private func removeSessionObserver(id: UUID) {
+        sessionObservers.removeValue(forKey: id)
+    }
+
+    private func publish(_ event: CapabilitySessionEvent) {
+        for continuation in sessionObservers.values {
+            continuation.yield(event)
+        }
+    }
+
     @available(*, deprecated, message: "Legacy descriptor-based ensure. Will be replaced by ConnectionEntry orchestration.")
     func ensureSession(for capability: Capability) async throws {
-        let descriptor = selection.descriptor(for: capability)
-        let existing = entries[capability]
-
-        switch (descriptor, existing) {
-        case (nil, nil):
-            return
-
-        case let (nil, .some(entry)):
-            publish(.willDisconnect(
-                capability: capability,
-                descriptor: entry.descriptor,
-                reason: .selectionChanged
-            ))
-            entries.removeValue(forKey: capability)
-            await sessionRegistry.reset(capability: capability)
-            publish(.activeDescriptorChanged(capability: capability, descriptor: nil))
-
-        case let (.some(descriptor), .none):
-            publish(.activeDescriptorChanged(capability: capability, descriptor: descriptor))
-            entries[capability] = try await createSessionEntry(for: capability, descriptor: descriptor)
-
-        case let (.some(descriptor), .some(entry)):
-            if entry.descriptor == descriptor {
-                return
-            }
-            publish(.willDisconnect(
-                capability: capability,
-                descriptor: entry.descriptor,
-                reason: .selectionChanged
-            ))
-            entries.removeValue(forKey: capability)
-            await sessionRegistry.reset(capability: capability)
-            publish(.activeDescriptorChanged(capability: capability, descriptor: descriptor))
-            entries[capability] = try await createSessionEntry(for: capability, descriptor: descriptor)
-        }
-    }
-
-    @available(*, deprecated, message: "Legacy descriptor-based session construction.")
-    private func createSessionEntry(
-        for capability: Capability,
-        descriptor: ProviderDescriptor
-    ) async throws -> SessionEntry {
-        let key = SessionKey(
-            capability: capability,
-            providerID: descriptor.id,
-            descriptor: descriptor
-        )
-
         switch capability {
         case .llm:
-            _ = try await acquireLlmSession(key: key, descriptor: descriptor)
+            try await ensureLlmConnection(descriptor: selection.llm)
         case .stt:
-            _ = try await acquireSttSession(key: key, descriptor: descriptor)
+            try await ensureSttConnection(descriptor: selection.stt)
         case .tts:
-            _ = try await acquireTtsSession(key: key, descriptor: descriptor)
+            try await ensureTtsConnection(descriptor: selection.tts)
+        }
+    }
+
+    func ensureLlmConnection(descriptor: ProviderDescriptor?) async throws {
+        if let descriptor {
+            if let current = llmConnection, current.descriptor == descriptor {
+                return
+            }
+            await teardownLlmConnection(reason: .selectionChanged, transitioningToNewDescriptor: true)
+            startLlmConnection(descriptor: descriptor)
+        } else {
+            await teardownLlmConnection(reason: .selectionChanged)
+        }
+    }
+
+    func ensureSttConnection(descriptor: ProviderDescriptor?) async throws {
+        if let descriptor {
+            if let current = sttConnection, current.descriptor == descriptor {
+                return
+            }
+            await teardownSttConnection(reason: .selectionChanged, transitioningToNewDescriptor: true)
+            startSttConnection(descriptor: descriptor)
+        } else {
+            await teardownSttConnection(reason: .selectionChanged)
+        }
+    }
+
+    func ensureTtsConnection(descriptor: ProviderDescriptor?) async throws {
+        if let descriptor {
+            if let current = ttsConnection, current.descriptor == descriptor {
+                return
+            }
+            await teardownTtsConnection(reason: .selectionChanged, transitioningToNewDescriptor: true)
+            startTtsConnection(descriptor: descriptor)
+        } else {
+            await teardownTtsConnection(reason: .selectionChanged)
+        }
+    }
+
+    func startLlmConnection(descriptor: ProviderDescriptor) {
+        let connectionId = UUID()
+        publish(.activeDescriptorChanged(capability: .llm, descriptor: descriptor))
+        let snapshot = makeSnapshot(capability: .llm, descriptor: descriptor)
+        updateState(for: .llm) { state in
+            state.connectionId = connectionId
+            state.provider = snapshot
+            state.phase = .connecting
+            state.failure = nil
         }
 
-        return SessionEntry(descriptor: descriptor, key: key)
+        let llmFactory = self.llmFactory
+        let policy = self.policy
+        let task = Task<LlmSession, Error> {
+            let capability = try await llmFactory.make(descriptor)
+            return LlmSession(
+                descriptor: descriptor,
+                capability: capability,
+                policy: policy
+            )
+        }
+
+        llmConnection = ConnectionEntry(descriptor: descriptor, connectionId: connectionId, sessionTask: task, session: nil)
+
+        Task {
+            do {
+                let session = try await task.value
+                await self.finishLlmConnectionSuccess(connectionId: connectionId, session: session)
+            } catch {
+                await self.finishLlmConnectionFailure(connectionId: connectionId, descriptor: descriptor, error: error)
+            }
+        }
     }
 
-    func acquireLlmSession(key: SessionKey, descriptor: ProviderDescriptor) async throws -> LlmSession {
-        try await sessionRegistry.acquire(
-            key: key,
-            create: {
-                let capability = try await self.llmFactory.make(descriptor)
-                return LlmSession(
-                    descriptor: descriptor,
-                    capability: capability,
-                    policy: self.policy
-                )
-            },
-            onTeardown: { (session: LlmSession) async in
-                await session.teardown()
+    func startSttConnection(descriptor: ProviderDescriptor) {
+        let connectionId = UUID()
+        publish(.activeDescriptorChanged(capability: .stt, descriptor: descriptor))
+        let snapshot = makeSnapshot(capability: .stt, descriptor: descriptor)
+        updateState(for: .stt) { state in
+            state.connectionId = connectionId
+            state.provider = snapshot
+            state.phase = .connecting
+            state.failure = nil
+        }
+
+        let sttFactory = self.sttFactory
+        let policy = self.policy
+        let task = Task<SttSession, Error> {
+            let capability = try await sttFactory.make(descriptor)
+            return SttSession(
+                descriptor: descriptor,
+                capability: capability,
+                policy: policy
+            )
+        }
+
+        sttConnection = ConnectionEntry(descriptor: descriptor, connectionId: connectionId, sessionTask: task, session: nil)
+
+        Task {
+            do {
+                let session = try await task.value
+                await self.finishSttConnectionSuccess(connectionId: connectionId, session: session)
+            } catch {
+                await self.finishSttConnectionFailure(connectionId: connectionId, descriptor: descriptor, error: error)
             }
+        }
+    }
+
+    func startTtsConnection(descriptor: ProviderDescriptor) {
+        let connectionId = UUID()
+        publish(.activeDescriptorChanged(capability: .tts, descriptor: descriptor))
+        let snapshot = makeSnapshot(capability: .tts, descriptor: descriptor)
+        updateState(for: .tts) { state in
+            state.connectionId = connectionId
+            state.provider = snapshot
+            state.phase = .connecting
+            state.failure = nil
+        }
+
+        let ttsFactory = self.ttsFactory
+        let policy = self.policy
+        let task = Task<TtsSession, Error> {
+            let capability = try await ttsFactory.make(descriptor)
+            return TtsSession(
+                descriptor: descriptor,
+                capability: capability,
+                policy: policy
+            )
+        }
+
+        ttsConnection = ConnectionEntry(descriptor: descriptor, connectionId: connectionId, sessionTask: task, session: nil)
+
+        Task {
+            do {
+                let session = try await task.value
+                await self.finishTtsConnectionSuccess(connectionId: connectionId, session: session)
+            } catch {
+                await self.finishTtsConnectionFailure(connectionId: connectionId, descriptor: descriptor, error: error)
+            }
+        }
+    }
+
+    func finishLlmConnectionSuccess(connectionId: UUID, session: LlmSession) async {
+        guard var entry = llmConnection, entry.connectionId == connectionId else {
+            await session.teardown()
+            return
+        }
+        entry.session = session
+        entry.sessionTask = Task { session }
+        llmConnection = entry
+        updateState(for: .llm) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .connected
+            state.failure = nil
+        }
+    }
+
+    func finishSttConnectionSuccess(connectionId: UUID, session: SttSession) async {
+        guard var entry = sttConnection, entry.connectionId == connectionId else {
+            await session.teardown()
+            return
+        }
+        entry.session = session
+        entry.sessionTask = Task { session }
+        sttConnection = entry
+        updateState(for: .stt) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .connected
+            state.failure = nil
+        }
+    }
+
+    func finishTtsConnectionSuccess(connectionId: UUID, session: TtsSession) async {
+        guard var entry = ttsConnection, entry.connectionId == connectionId else {
+            await session.teardown()
+            return
+        }
+        entry.session = session
+        entry.sessionTask = Task { session }
+        ttsConnection = entry
+        updateState(for: .tts) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .connected
+            state.failure = nil
+        }
+    }
+
+    func finishLlmConnectionFailure(connectionId: UUID, descriptor: ProviderDescriptor, error: Error) async {
+        guard let entry = llmConnection, entry.connectionId == connectionId else { return }
+        llmConnection = nil
+        updateState(for: .llm) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: nil,
+                message: error.localizedDescription,
+                occurredAt: .now
+            )
+        }
+        logger.error("Failed to start LLM session", metadata: [
+            "providerID": .string(descriptor.id.uuidString)
+        ])
+    }
+
+    func finishSttConnectionFailure(connectionId: UUID, descriptor: ProviderDescriptor, error: Error) async {
+        guard let entry = sttConnection, entry.connectionId == connectionId else { return }
+        sttConnection = nil
+        updateState(for: .stt) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: nil,
+                message: error.localizedDescription,
+                occurredAt: .now
+            )
+        }
+        logger.error("Failed to start STT session", metadata: [
+            "providerID": .string(descriptor.id.uuidString)
+        ])
+    }
+
+    func finishTtsConnectionFailure(connectionId: UUID, descriptor: ProviderDescriptor, error: Error) async {
+        guard let entry = ttsConnection, entry.connectionId == connectionId else { return }
+        ttsConnection = nil
+        updateState(for: .tts) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: nil,
+                message: error.localizedDescription,
+                occurredAt: .now
+            )
+        }
+        logger.error("Failed to start TTS session", metadata: [
+            "providerID": .string(descriptor.id.uuidString)
+        ])
+    }
+
+    func teardownLlmConnection(reason: CapabilitySessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
+        guard let entry = llmConnection else { return }
+        llmConnection = nil
+        let connectionId = entry.connectionId
+        updateState(for: .llm) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .disconnecting
+            state.failure = nil
+        }
+        publish(.willDisconnect(capability: .llm, connectionId: connectionId, reason: reason))
+        entry.sessionTask.cancel()
+        if let session = entry.session {
+            await session.teardown()
+        } else if let session = try? await entry.sessionTask.value {
+            await session.teardown()
+        }
+        if transitioningToNewDescriptor == false {
+            updateState(for: .llm) { state in
+                guard state.connectionId == connectionId else { return }
+                state.phase = .idle
+                state.connectionId = nil
+                state.provider = nil
+                state.failure = nil
+            }
+            publish(.activeDescriptorChanged(capability: .llm, descriptor: nil))
+        }
+    }
+
+    func teardownSttConnection(reason: CapabilitySessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
+        guard let entry = sttConnection else { return }
+        sttConnection = nil
+        let connectionId = entry.connectionId
+        updateState(for: .stt) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .disconnecting
+            state.failure = nil
+        }
+        publish(.willDisconnect(capability: .stt, connectionId: connectionId, reason: reason))
+        entry.sessionTask.cancel()
+        if let session = entry.session {
+            await session.teardown()
+        } else if let session = try? await entry.sessionTask.value {
+            await session.teardown()
+        }
+        if transitioningToNewDescriptor == false {
+            updateState(for: .stt) { state in
+                guard state.connectionId == connectionId else { return }
+                state.phase = .idle
+                state.connectionId = nil
+                state.provider = nil
+                state.failure = nil
+            }
+            publish(.activeDescriptorChanged(capability: .stt, descriptor: nil))
+        }
+    }
+
+    func teardownTtsConnection(reason: CapabilitySessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
+        guard let entry = ttsConnection else { return }
+        ttsConnection = nil
+        let connectionId = entry.connectionId
+        updateState(for: .tts) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .disconnecting
+            state.failure = nil
+        }
+        publish(.willDisconnect(capability: .tts, connectionId: connectionId, reason: reason))
+        entry.sessionTask.cancel()
+        if let session = entry.session {
+            await session.teardown()
+        } else if let session = try? await entry.sessionTask.value {
+            await session.teardown()
+        }
+        if transitioningToNewDescriptor == false {
+            updateState(for: .tts) { state in
+                guard state.connectionId == connectionId else { return }
+                state.phase = .idle
+                state.connectionId = nil
+                state.provider = nil
+                state.failure = nil
+            }
+            publish(.activeDescriptorChanged(capability: .tts, descriptor: nil))
+        }
+    }
+
+    @discardableResult
+    func updateState(for capability: Capability, _ mutation: (inout SessionState) -> Void) -> SessionState {
+        var state = sessionStates[capability] ?? SessionState(
+            capability: capability,
+            connectionId: nil,
+            provider: nil,
+            phase: .idle,
+            revision: 0,
+            lastTransitionAt: .now,
+            failure: nil
         )
+        mutation(&state)
+        state.revision &+= 1
+        state.lastTransitionAt = .now
+        sessionStates[capability] = state
+        publish(.stateChanged(state))
+        return state
     }
 
-    func acquireSttSession(key: SessionKey, descriptor: ProviderDescriptor) async throws -> SttSession {
-        try await sessionRegistry.acquire(
-            key: key,
-            create: {
-                let capability = try await self.sttFactory.make(descriptor)
-                return SttSession(
-                    descriptor: descriptor,
-                    capability: capability,
-                    policy: self.policy
-                )
-            },
-            onTeardown: { (session: SttSession) async in
-                await session.teardown()
-            }
-        )
-    }
-
-    func acquireTtsSession(key: SessionKey, descriptor: ProviderDescriptor) async throws -> TtsSession {
-        try await sessionRegistry.acquire(
-            key: key,
-            create: {
-                let capability = try await self.ttsFactory.make(descriptor)
-                return TtsSession(
-                    descriptor: descriptor,
-                    capability: capability,
-                    policy: self.policy
-                )
-            },
-            onTeardown: { (session: TtsSession) async in
-                await session.teardown()
-            }
+    func makeSnapshot(capability: Capability, descriptor: ProviderDescriptor) -> ProviderSnapshot {
+        ProviderSnapshot(
+            id: descriptor.id,
+            capability: capability,
+            kind: descriptor.kind,
+            label: descriptor.kind.label,
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            updatedAt: .now
         )
     }
 }
