@@ -32,9 +32,10 @@
 
 ### Phase 1 – Descriptor push, no UI constructors
 - [ ] Провести ревизию зависимостей и заменить в фичах прямые `ProviderDescriptor` конструкции на чтение снапшота из нового события/сервиса.
+- [ ] Перевести подписчиков (`ChatClient`, keep-alive, UI/setup) на `sessionEvents`/`SessionState`, прекратить слушать legacy `CapabilitySessionRegistryEvent`.
 - [ ] Запретить создание descriptor в UI (lint/checks в ревью): допускается только получение из selection feed или registry.
 - [ ] Запретить добавление новых публичных API с параметром `ProviderDescriptor`.
-- [ ] Обновить фичи на использование `ProviderSnapshot` и его безопасных свойств (`connectionType`, `requiresConnection`, `authority`) вместо прямого доступа к descriptor.
+- [ ] Обновить фичи на использование `ProviderSnapshot` и его безопасных свойств (`connectionType`, `requiresConnection`, `authority`) вместо прямого доступа к descriptor; переключить `CapabilitySessionRegistryClient` и сервисы на поток `SessionState`.
 - [ ] Поднять `mode` и родственные признаки в `DependencyValues`, чтобы UI не обращался к сессиям напрямую.
 
 ### Phase 2 – Setup via selection only
