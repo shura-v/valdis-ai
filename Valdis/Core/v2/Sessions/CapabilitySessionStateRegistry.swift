@@ -65,23 +65,6 @@ actor CapabilitySessionStateRegistry {
         return state
     }
 
-    @available(*, deprecated, message: "Only transitioning call sites should use awaitBeforeDisconnectHooks; publishWillDisconnect will be removed once legacy paths migrate.")
-    func publishWillDisconnect(
-        capability: Capability,
-        connectionId: UUID,
-        reason: SessionDisconnectReason
-    ) async {
-        await runBeforeDisconnectHooks(capability: capability, connectionId: connectionId)
-    }
-
-    func awaitBeforeDisconnectHooks(
-        capability: Capability,
-        connectionId: UUID,
-        _ reason: SessionDisconnectReason
-    ) async {
-        await publishWillDisconnect(capability: capability, connectionId: connectionId, reason: reason)
-    }
-
     func clear(capability: Capability) {
         _ = updateState(for: capability) { state in
             state.connectionId = nil
@@ -115,6 +98,30 @@ actor CapabilitySessionStateRegistry {
 
     func clearDisconnectHooks(capability: Capability, connectionId: UUID) {
         _ = takeHooks(capability: capability, connectionId: connectionId)
+    }
+}
+
+extension CapabilitySessionStateRegistry {
+    func runBeforeDisconnectHooks(
+        capability: Capability,
+        connectionId: UUID,
+        reason: SessionDisconnectReason
+    ) async {
+        let hooks = takeHooks(capability: capability, connectionId: connectionId)
+        guard hooks.isEmpty == false else { return }
+
+        let tasks = hooks.map { hook in
+            Task {
+                let context = DisconnectContext(token: hook.token, reason: reason)
+                await CapabilitySessionDisconnectContext.$current.withValue(context) {
+                    await hook.action()
+                }
+            }
+        }
+
+        for task in tasks {
+            await task.value
+        }
     }
 }
 
@@ -213,18 +220,4 @@ private extension CapabilitySessionStateRegistry {
         return Array(connectionHooks.values)
     }
 
-    func runBeforeDisconnectHooks(capability: Capability, connectionId: UUID) async {
-        let hooks = takeHooks(capability: capability, connectionId: connectionId)
-        guard hooks.isEmpty == false else { return }
-
-        let tasks = hooks.map { hook in
-            Task {
-                await hook.action()
-            }
-        }
-
-        for task in tasks {
-            await task.value
-        }
-    }
 }

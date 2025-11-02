@@ -41,7 +41,9 @@ struct ValdisApp: App {
     private let selectionBootstrapper: SelectionBootstrapper
     private let setupHealthRunner: SetupHealthRunner
     private let capabilitySessions: CapabilitySessionRegistry
-    private let capabilitySessionsClient: CapabilitySessionRegistryClient
+    private let capabilitySessionStateRegistry: CapabilitySessionStateRegistry
+    private let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
+    private let capabilitySessionsClient: CapabilitySessionsClient
     private let historySyncStateClient: HistorySyncStateClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
@@ -151,14 +153,22 @@ struct ValdisApp: App {
             let ttsCapabilityFactory = TtsCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
+            let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
             let capabilitySessions = CapabilitySessionRegistry(
+                sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,
                 sttFactory: sttCapabilityFactory,
                 ttsFactory: ttsCapabilityFactory,
                 policy: sessionPolicy
             )
             self.capabilitySessions = capabilitySessions
-            let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
+            self.capabilitySessionStateRegistry = capabilitySessionStateRegistry
+            let capabilitySessionRegistryClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
+            self.capabilitySessionRegistryClient = capabilitySessionRegistryClient
+            let capabilitySessionsClient = CapabilitySessionsClient.live(
+                registry: capabilitySessions,
+                stateRegistry: capabilitySessionStateRegistry
+            )
             self.capabilitySessionsClient = capabilitySessionsClient
             let sessionsClient = SessionsClient.live(
                 llmFactory: llmCapabilityFactory,
@@ -172,7 +182,7 @@ struct ValdisApp: App {
                 selection: selection,
                 sessions: sessionsClient,
                 storage: storageClient,
-                capabilitySessions: capabilitySessionsClient,
+                capabilitySessions: capabilitySessionRegistryClient,
                 sessionPolicy: sessionPolicy
             )
             self.setupHealthRunner = healthRunner
@@ -233,7 +243,7 @@ struct ValdisApp: App {
                 capabilityFactory: llmCapabilityFactory,
                 policy: sessionPolicy,
                 uuid: .live,
-                sessionEvents: capabilitySessionsClient.events
+                sessionEvents: capabilitySessionRegistryClient.events
             )
 
             let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
@@ -287,12 +297,13 @@ struct ValdisApp: App {
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(selection: selection)
+                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.sessionKeepAlive = .live(
                     registry: sessionRegistry,
                     capabilityFactory: llmCapabilityFactory,
                     policy: sessionPolicy,
-                    sessionEvents: capabilitySessionsClient.events
+                    sessionEvents: capabilitySessionRegistryClient.events
                 )
                 $0.chat = chatClient
                 $0.storageClient = storageClient
@@ -336,6 +347,7 @@ struct ValdisApp: App {
                 $0.sessions = sessionsClient
                 $0.storageClient = storageClient
                 $0.appleTTSVoices = appleTTSVoicesClient
+                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
@@ -356,6 +368,7 @@ struct ValdisApp: App {
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient
+                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
@@ -367,6 +380,7 @@ struct ValdisApp: App {
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient
+                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
@@ -378,6 +392,7 @@ struct ValdisApp: App {
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient
+                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
@@ -459,6 +474,7 @@ struct ValdisApp: App {
     private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
         withDependencies {
             $0.chatRealtime = .live(agent: realtimeAgent)
+            $0.legacyCapabilitySessions = capabilitySessionRegistryClient
             $0.capabilitySessions = capabilitySessionsClient
             $0.historySyncStateClient = historySyncStateClient
         } operation: {

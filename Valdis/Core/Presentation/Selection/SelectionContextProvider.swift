@@ -27,7 +27,7 @@ struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var selectionLifecycle: SelectionWindowLifecycle
     @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
-    @Dependency(\.capabilitySessions) private var capabilitySessions: CapabilitySessionRegistryClient
+    @Dependency(\.legacyCapabilitySessions) private var capabilitySessions: CapabilitySessionRegistryClient
     private let capabilitySessionsLogger = Logger(label: "Selection.CapabilitySessions")
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
