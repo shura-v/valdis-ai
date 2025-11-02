@@ -14,8 +14,9 @@
 ## Guiding principles
 1. Параллельная реализация допускается только на время миграции и скрывается флагом/инъекцией.
 2. Все события смены selection/эвикшены/ручные перезапуски проходят через единый `beforeDisconnect` в registry.
-3. Любая логика «ensure/recreate» живёт внутри registry/keep-alive, а не в фичах.
+3. Никаких `ensure*`/`recreate*` API в публичных сервисах: lifecycle целиком в registry/ConnectionEntry, наружу торчат только события и снапшоты.
 4. После завершения работ старый pipeline удаляется целиком.
+5. Новый pipeline не использует `ProviderDescriptor`; убедиться, что он остаётся только в легаси-адаптерах на время перехода.
 
 ## Rollout plan
 
@@ -23,13 +24,15 @@
 - [x] Добавить в `CapabilitySessionRegistry` публичные уведомления:
   - [x] событие «активный descriptor по capability изменился» (даже если descriptor — временный API);
   - [x] `beforeDisconnect` hook, вызываемый перед клиентским teardown (reset, смена selection, idle eviction).
+- [ ] Ввести `ConnectionEntry` в registry (по capability, под активным `currentConnectionId`): статус (`connecting/connected/failed`), `revision`, атомарные переключения `currentConnectionId` без промежуточного `idle`, публикация `SessionStateChanged` после заполнения метаданных.
+- [ ] Перевести registry и клиентов на единый `ProviderSnapshot` (без промежуточных DTO) и убедиться, что `ProviderDescriptor` остаётся только в легаси адаптерах.
 - [x] Обновить `ChatClient`, `SessionKeepAliveManager`, history/runtime сервисы, чтобы они слушали эти уведомления, сохранив существующие ручные вызовы до завершения миграции (временный guard вместо фича-флага).
 
 ### Phase 1 – Descriptor push, no UI constructors
 - [ ] Провести ревизию зависимостей и заменить в фичах прямые `ProviderDescriptor` конструкции на чтение снапшота из нового события/сервиса.
 - [ ] Запретить создание descriptor в UI (lint/checks в ревью): допускается только получение из selection feed или registry.
 - [ ] Запретить добавление новых публичных API с параметром `ProviderDescriptor`.
-- [ ] Ввести адаптер (`SessionProviderSnapshot`) с безопасными свойствами (`mode`, `requiresRealtime`, `authority`).
+- [ ] Обновить фичи на использование `ProviderSnapshot` и его безопасных свойств (`connectionType`, `requiresConnection`, `authority`) вместо прямого доступа к descriptor.
 - [ ] Поднять `mode` и родственные признаки в `DependencyValues`, чтобы UI не обращался к сессиям напрямую.
 
 ### Phase 2 – Setup via selection only

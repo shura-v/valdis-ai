@@ -6,6 +6,7 @@
 
 ## Global (applies to all agents)
 - **Prefer simpler solutions.** If the user suggests a complex approach, look for a simpler, more elegant variant and propose it. Avoid speculative "for the future" abstractions; the project is pre-MVP and breaking changes without migrations are acceptable.
+- Do NOT create new entities if you can reuse the old ones.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
 - **Review stale code.** During review, look for APIs, fields, reducers, or helpers that are no longer referenced after the change. Call them out explicitly in the review comment (e.g. "this looks unused now — can we remove it or mark it deprecated?"). Prefer removal over keeping dead code.
