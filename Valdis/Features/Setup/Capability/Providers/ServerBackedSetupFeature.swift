@@ -406,30 +406,8 @@ private extension ServerBackedSetupFeature {
             )
         }
 
-        do {
-            let snapshots = try await storageClient.conversations.listOrderedByActivity()
-            guard snapshots.isEmpty == false else { return }
-            let ids = snapshots.map(\.id)
-            await resetDurableConversations(ids: ids)
-        } catch {
-            logger.error(
-                "conversation_list_reset_failed",
-                metadata: ["error": .string(String(describing: error))]
-            )
-        }
     }
 
-    func resetDurableConversations(ids: [UUID]) async {
-        guard ids.isEmpty == false else { return }
-        do {
-            try await storageClient.conversations.setDeletionState(true, ids)
-        } catch {
-            logger.error(
-                "durable_conversation_reset_failed",
-                metadata: ["error": .string(String(describing: error))]
-            )
-        }
-    }
 
 }
 
