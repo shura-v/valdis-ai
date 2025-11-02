@@ -117,6 +117,62 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testHistoryHydrationTransitionsToIdle() async {
+        let conversationID = UUID()
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .idle,
+                activeConversationId: conversationID
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = .noop
+            $0.chatSettings = .testValue
+            $0.chatSelection = .testValue
+            $0.chat = .testValue
+            $0.localMessageFacet = .testValue
+            $0.serverBackedMessageFacet = .testValue
+        }
+
+        await store.send(.history(conversationID, .willHydrate)) { state in
+            state.mode = .loading
+        }
+
+        await store.send(.history(conversationID, .didHydrate)) { state in
+            state.mode = .idle
+        }
+
+        await store.finish()
+    }
+
+    func testHistoryFailureSetsError() async {
+        let conversationID = UUID()
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .loading,
+                activeConversationId: conversationID
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = .noop
+            $0.chatSettings = .testValue
+            $0.chatSelection = .testValue
+            $0.chat = .testValue
+            $0.localMessageFacet = .testValue
+            $0.serverBackedMessageFacet = .testValue
+        }
+
+        let error = HistorySyncError(message: "history sync failed")
+
+        await store.send(.history(conversationID, .failed(error))) { state in
+            state.mode = .error("history sync failed")
+        }
+
+        await store.finish()
+    }
+
     func testConnectedEventClearsLoadingAndRequestsSync() async {
         let conversationID = UUID()
 

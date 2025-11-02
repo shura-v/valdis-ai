@@ -82,6 +82,7 @@ struct ChatConversationFeature {
         case flushBufferedMessages
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
+        case history(UUID, HistoryObservationEvent)
         case _startSession(
             conversationId: UUID,
             descriptor: ProviderDescriptor,
@@ -111,10 +112,12 @@ struct ChatConversationFeature {
     @Dependency(\.legacyCapabilitySessions) var capabilitySessions
     @Dependency(\.localMessageFacet) var localMessageFacet
     @Dependency(\.serverBackedMessageFacet) var serverBackedMessageFacet
+    @Dependency(\.history) var history
 
     private enum CancelID: Hashable {
         case sessionStream
         case flush(UUID)
+        case history(UUID)
     }
 
 
@@ -160,11 +163,13 @@ struct ChatConversationFeature {
 
                 if let previousConversationId {
                     effects.append(.cancel(id: CancelID.flush(previousConversationId)))
+                    effects.append(.cancel(id: CancelID.history(previousConversationId)))
                 }
 
                 effects.append(.cancel(id: CancelID.sessionStream))
 
                 if let id, shouldBootstrap {
+                    effects.append(historyObservationEffect(conversationId: id))
                     effects.append(bootstrapSessionEffect(conversationId: id))
                 }
 
@@ -334,6 +339,42 @@ struct ChatConversationFeature {
             case .delegate:
                 return .none
 
+            case let .history(conversationId, event):
+                guard state.activeConversationId == conversationId else { return .none }
+                switch event {
+                case .willHydrate:
+                    state.mode = .loading
+                    return .none
+
+                case .didHydrate:
+                    if case .error = state.mode {
+                        // Preserve error state until an explicit retry.
+                    } else {
+                        state.mode = .idle
+                    }
+                    return .none
+
+                case let .event(historyEvent):
+                    if case .error = state.mode {
+                        // Keep displaying the error unless a new hydrate occurs.
+                        return .none
+                    }
+                    switch historyEvent {
+                    case .failure(let error):
+                        state.mode = .error(error.message)
+                    case .mutation, .cursorAdvanced, .completed:
+                        break
+                    }
+                    return .none
+
+                case let .failed(error):
+                    state.mode = .error(error.message)
+                    return .none
+
+                case .completed:
+                    return .none
+                }
+
             case let .sessionEvent(event):
                 return handleSessionEvent(event, state: &state)
 
@@ -428,6 +469,25 @@ struct ChatConversationFeature {
                 await send(.sessionEvent(.error(payload)))
             }
         }
+    }
+
+    private func historyObservationEffect(conversationId: UUID) -> Effect<Action> {
+        .run { [history] send in
+            let events = history.observeConversation(conversationId)
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    for await event in events {
+                        guard Task.isCancelled == false else { break }
+                        await send(.history(conversationId, event))
+                    }
+                }
+                group.addTask {
+                    await history.syncConversation(conversationId)
+                }
+                await group.waitForAll()
+            }
+        }
+        .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
     }
 
     private func sessionSubscriptionEffect(
