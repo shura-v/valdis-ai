@@ -43,6 +43,7 @@
 - [ ] Развернуть `HistoryPipeline` (актор/сервис), который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет before-disconnect hook'ами и отдаёт команды в `ChatRoot`/исторические фичи.
 - [ ] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; удалить оставшиеся зависимости от SwiftUI lifecycle.
 - [ ] Обновить тесты и документацию (архитектура, changelog) по новому history-пайплайну.
+- [ ] Реализовать разделение durable history и командного канала по плану `docs/tasks/history-durable-sync.md`.
 
 ### Stage C – Setup слой (анализ → план → реализация)
 - [ ] **Stage C завершён:** setup UI/health/selection работают только через snapshots/`SessionState`, legacy доступ остаётся внутри временных адаптеров (см. раздел C3).

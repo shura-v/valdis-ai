@@ -71,6 +71,7 @@ catch:
 ## History Sync
 
 > **Контекст**: см. [Modes](##modes) — синхронизация работает только в server-backed режиме.
+> **Инвариант**: HistorySync оперирует только durable-сообщениями. Temp-сообщения и любые неподтверждённые операции идут только через командный канал (`conversation.items.create`). Смешивать нельзя.
 
 ### Подключение
 Открыли WS → сразу получаем **все** live-события:
@@ -109,21 +110,18 @@ HistorySyncRequest {
     requestID: UUID()
     conversationId: UUID
     lastSyncAt: <из HistoryState>
-    messages: [MessageSnapshot]  // локальные изменения, можно пусто
-    // Под «локальными» понимаем не только TempMessage, но и durable-сообщения
-    // клиента, которые по какой-либо причине ещё не известны текущему
-    // server-backed endpoint (например, были созданы при работе с другим
-    // сервером или в офлайне). Клиент обязан сериализовать их в `MessageSnapshot`
-    // и передать в HistorySyncRequest, чтобы сервер смог выполнить upsert.
+    messages: [MessageSnapshot]  // устойчивые изменения, можно пусто
+    // Сериализуем durable-сообщения, которые новее `lastSyncAt` и ещё не
+    // подтверждены текущим сервером. TempMessage здесь не участвуют.
 }
 ```
 Если на сервере этой беседы ещё нет, сервер делает upsert по тем же правилам (по updatedAt).
 3. Ставим флаг: `historySyncInProgress[conversationId] = true`
 
 **Во время синка:**
-- Юзер пишет → создаём `TempMessage` (финальный id, UI показывает, **НЕ** отправляем на основной сервер, **НЕ** durable)
-  > См. [Inference](##inference) — в server-backed режиме TempMessage используется до получения live event
-- Сервер шлёт live → **сразу** upsert в durable (сравниваем `updatedAt`, не перезаписываем свежие) → раздаём через локальный сервер, не меняем lastSyncAt
+- Юзер пишет → создаём `TempMessage` (финальный id). Он остаётся в temp-хранилище и не уходит на сервер, пока history-sync не завершится.
+  > См. [Inference](##inference) — в server-backed режиме TempMessage используется до получения live event.
+- Сервер шлёт live → **сразу** upsert в durable (сравниваем `updatedAt`, не перезаписываем свежие) → раздаём через локальный сервер, не меняем lastSyncAt.
 
 **Когда пришёл ответ:**
 ```
@@ -134,9 +132,12 @@ HistorySyncResponse {
 }
 ```
 1. Upsert всех messages (батчем, "пишем только если `incoming.updatedAt` новее")
-2. Отправляем все `TempMessage` по этой беседе на основной сервер
-3. Обновляем `HistoryState.lastSyncAt = response.lastSyncAt`
-4. Сбрасываем: `historySyncInProgress[conversationId] = false`
+2. Обновляем `HistoryState.lastSyncAt = response.lastSyncAt`
+3. Сбрасываем: `historySyncInProgress[conversationId] = false`
+
+**После завершения history-синка:**
+- Для каждого `TempMessage` по беседе отправляем `conversation.items.create` (командный канал). Если сервер не отвечает, темпы остаются в pending для повторной попытки.
+- На успешных live-событиях (`conversation.item.*`) temp промоутятся в durable и удаляются из temp-хранилища.
 
 **Обновление lastSyncAt:**
 - Происходит только по активной беседе
