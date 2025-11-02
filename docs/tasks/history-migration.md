@@ -11,7 +11,7 @@
 - При вызове `syncConversation(id)`:
   - Проверяет, доступна ли server-backed история (`ConversationAuthority.isServerBacked` у активной сессии); если нет — возвращается сразу.
   - Вызывает `sessions.withHistorySession(id)` (awaiter даёт историческую capability).
-  - Собирает локальный durable-дифф (если записей нет, формирует запрос с пустым `lastSyncAt`, запуская полный sync) и формирует `HistorySyncRequestEvent` с `request_id/conversation_id/cursor`.
+  - Собирает локальный durable-дифф (если записей нет, формирует запрос с пустым `lastSyncAt`, запуская полный sync) и формирует `HistorySyncRequestEvent` с `request_id/conversation_id/cursor` (поле `messages` — только durable).
   - Отправляет `emitWithAck` с таймаутом из `SessionPolicy`. Ошибки `connectionUnavailable`/`timeout` добавляют беседу в `activeConversations` (ждём reconnect).
   - Получив `HistorySyncResponseEvent`, батчит upsert в durable storage и сохраняет курсор через `historyState.saveCursor(response.cursor)`. Темпы не трогаем.
   - Возвращает управление, UI не вмешивается.
