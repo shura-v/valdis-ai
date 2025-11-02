@@ -42,6 +42,7 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
     )
 }
 
+@available(*, deprecated, message: "Legacy session registry client; new pipeline consumes session state directly without this facade.")
 struct CapabilitySessionRegistryClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
@@ -143,6 +144,7 @@ extension CapabilitySessionRegistryClient {
     }
 }
 
+@available(*, deprecated, message: "Legacy descriptor-based registry; new migration consumes SessionRegistry directly without this actor.")
 actor CapabilitySessionRegistry {
     private struct ConnectionEntry<Session: Sendable>: Sendable {
         var descriptor: ProviderDescriptor
