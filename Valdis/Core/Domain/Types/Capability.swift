@@ -10,6 +10,6 @@ public enum Capability: String, Codable, Hashable, Sendable, CaseIterable {
     case llm
     case stt
     case tts
+    case history
 }
-
 

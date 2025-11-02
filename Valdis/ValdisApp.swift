@@ -153,12 +153,14 @@ struct ValdisApp: App {
             let ttsCapabilityFactory = TtsCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
+            let historyCapabilityFactory = HistoryCapabilityFactory.live()
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,
                 sttFactory: sttCapabilityFactory,
                 ttsFactory: ttsCapabilityFactory,
+                historyFactory: historyCapabilityFactory,
                 policy: sessionPolicy
             )
             self.capabilitySessions = capabilitySessions

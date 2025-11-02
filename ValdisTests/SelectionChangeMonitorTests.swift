@@ -214,6 +214,9 @@ final class SelectionChangeMonitorTests: XCTestCase {
             llmFactory: factory,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { descriptor in
+                HistorySession(descriptor: descriptor, mode: .noop)
+            },
             policy: policy
         )
         let legacySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
