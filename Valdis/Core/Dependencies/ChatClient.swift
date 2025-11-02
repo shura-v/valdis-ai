@@ -290,15 +290,12 @@ private actor ChatCoordinator {
         descriptor.connectionType == .serverBacked
     }
 
-    func reset() {
-        let retained = responses.values
+    func reset() async {
+        await registry.reset(capability: .llm)
         activeResponses.removeAll()
         responses.removeAll()
         responsesByConnection.removeAll()
         conversationDescriptors.removeAll()
-        for response in retained {
-            Task { await registry.release(key: response.sessionKey) }
-        }
     }
 }
 
@@ -321,11 +318,11 @@ private extension ChatCoordinator {
             guard capability == .llm else { return }
             switch reason {
             case .selectionChanged, .explicitReset:
-                reset()
+                await reset()
             case .idleEviction:
                 break
             }
-        default:
+        case .activeProviderChanged:
             break
         }
     }

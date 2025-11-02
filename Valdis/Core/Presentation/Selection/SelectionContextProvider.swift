@@ -148,9 +148,9 @@ struct SelectionContextProvider<Content: View>: View {
         store.ttsProvider = ttsProvider
 
         let capabilitySelection = CapabilitySessionSelection(
-            llm: llmProvider.map(ProviderDescriptor.init(snapshot:)),
-            stt: sttProvider.map(ProviderDescriptor.init(snapshot:)),
-            tts: ttsProvider.map(ProviderDescriptor.init(snapshot:))
+            llm: llmProvider,
+            stt: sttProvider,
+            tts: ttsProvider
         )
 
         selectionLifecycle.applyCapabilitySelection(

@@ -183,11 +183,12 @@ final class ChatClientTests: XCTestCase {
     func testWillDisconnectEventResetsActiveSessionsWhenPipelineEnabled() async throws {
         let capability = TestCapability()
         let registry = LegacySessionRegistry()
+        let sessionRegistry = SessionRegistry()
         let factory = LlmCapabilityFactory { _ in capability }
         let policy = SessionPolicy(eventBufferLimit: 4)
         let uuid = IdGenerator { UUID() }
         let capabilitySessions = CapabilitySessionRegistry(
-            sessionRegistry: registry,
+            sessionRegistry: sessionRegistry,
             llmFactory: factory,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
@@ -203,10 +204,22 @@ final class ChatClientTests: XCTestCase {
             sessionEvents: capabilitySessionsClient.events
         )
 
+        await Task.yield()
+
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com"
+        )
+        let snapshot = ProviderSnapshot(
+            id: descriptor.id,
+            capability: .llm,
+            kind: descriptor.kind,
+            label: descriptor.kind.label,
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            updatedAt: Date(timeIntervalSince1970: 0)
         )
 
         let conversationID = UUID()
@@ -222,7 +235,7 @@ final class ChatClientTests: XCTestCase {
         )
 
         try await capabilitySessionsClient.updateSelection(
-            CapabilitySessionSelection(llm: descriptor)
+            CapabilitySessionSelection(llm: snapshot)
         )
         let connectionID: UUID? = nil
         try await client.submit(request, connectionID)

@@ -187,6 +187,7 @@ private actor SessionKeepAliveManager {
                 do {
                     _ = try await task.value
                     await registry.release(key: key)
+                    await registry.reset(capability: .llm)
                     cancelListener(task: lease.listener)
                 } catch {
                     task.cancel()
@@ -202,6 +203,7 @@ private actor SessionKeepAliveManager {
                 leases.removeValue(forKey: key)
                 cancelListener(task: lease.listener)
                 await registry.release(key: key)
+                await registry.reset(capability: .llm)
             } else {
                 lease.state = .ready(session: session, refCount: remaining)
                 leases[key] = lease
@@ -212,6 +214,7 @@ private actor SessionKeepAliveManager {
     func reset() async {
         let entries = leases
         leases.removeAll()
+        await registry.reset(capability: .llm)
         for (key, lease) in entries {
             switch lease.state {
             case let .acquiring(task, _):
@@ -250,16 +253,17 @@ private extension SessionKeepAliveManager {
 
     func handleCapabilityEvent(_ event: CapabilitySessionRegistryEvent) async {
         switch event {
-        case let .willDisconnect(capability, descriptor, reason):
+        case let .willDisconnect(capability, provider, reason):
             guard capability == .llm else { return }
+            let descriptor = ProviderDescriptor(snapshot: provider)
             switch reason {
             case .selectionChanged, .explicitReset:
                 await release(descriptor: descriptor)
             case .idleEviction:
                 await release(descriptor: descriptor)
             }
-        case let .activeDescriptorChanged(capability, descriptor):
-            guard capability == .llm, descriptor == nil else { return }
+        case let .activeProviderChanged(capability, provider):
+            guard capability == .llm, provider == nil else { return }
             await reset()
         }
     }
