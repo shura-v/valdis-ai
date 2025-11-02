@@ -7,6 +7,7 @@
 
 import Foundation
 
+@available(*, deprecated, message: "Legacy provider descriptor; prefer ProviderSnapshot/ConnectionEntry.")
 struct ProviderDescriptor: Equatable, Sendable {
     var id: UUID
     var kind: ProviderKind
