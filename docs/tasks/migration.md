@@ -40,6 +40,7 @@
   - **Chat & KeepAlive** – `Features/ChatRoot`, `Features/ChatConversation`, `SessionKeepAliveClient`, чатовые координации, keep-alive. Заключительный этап: reducers и клиенты используют snapshot/SessionState, legacy пути закрыты; после этого Stage G снимает адаптеры и удаляет `ProviderDescriptor` из фич.
 
 ### Stage B – History слой *(должен быть завершён до старта Stage C/D)*
+- [ ] Достичь целевого флоу, описанного в `docs/tasks/history-migration.md` (Phase 1–5) — HistoryClient и UI должны работать по новой схеме синка.
 - [ ] Развернуть `HistoryPipeline` (актор/сервис), который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет before-disconnect hook'ами и отдаёт команды в `ChatRoot`/исторические фичи.
 - [ ] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; удалить оставшиеся зависимости от SwiftUI lifecycle.
 - [ ] Обновить тесты и документацию (архитектура, changelog) по новому history-пайплайну.
