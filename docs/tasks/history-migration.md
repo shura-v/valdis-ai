@@ -9,7 +9,7 @@
 - При вызове `syncConversation(id)`:
   - Проверяет, доступна ли server-backed история (`ConversationAuthority.isServerBacked` у активной сессии); если нет — возвращается сразу.
   - Вызывает `sessions.withHistorySession(id)` (awaiter даёт историческую capability).
-  - Собирает локальный durable-дифф, формирует `HistorySyncRequestEvent` с `request_id/conversation_id/cursor`.
+  - Собирает локальный durable-дифф (если записей нет, формирует запрос с пустым `lastSyncAt`, запуская полный sync) и формирует `HistorySyncRequestEvent` с `request_id/conversation_id/cursor`.
   - Отправляет `emitWithAck` с таймаутом из `SessionPolicy`. Ошибки `connectionUnavailable`/`timeout` добавляют беседу в `activeConversations` (ждём reconnect).
   - Получив `HistorySyncResponseEvent`, батчит upsert в durable storage и сохраняет курсор через `historyState.saveCursor(response.cursor)`. Темпы не трогаем.
   - Возвращает управление, UI не вмешивается.
@@ -23,6 +23,7 @@
 
 ## Дополнительные детали
 - `HistoryClient` следит за сменой провайдера через `sessions.observe(.history)` или внешний хук: если capability перестала быть server-backed, чистим `activeConversations` и прекращаем запросы.
+- При смене server-backed endpoint локальные durable-беседы не удаляются: при следующем открытии сработает history-sync и приведёт их к новому серверу.
 - `ChatRoot.SessionCoordinator` после успешного server-backed lifecycle вызывает только `history.syncConversation(id)`; никаких `.history(.attach/.detach)`.
 - `HistorySyncRequestDispatcher` растворяется внутри `HistoryClient`; логика ack/waiter остаётся акторной, но скрытой.
 - Документация (`docs/new.md`) описывает новый API: `HistoryClient.syncConversation`, `HistoryClient.observeConversation`, `HistoryClient.handleRealtimeEvent`, `sessions.observe(.history)`.
