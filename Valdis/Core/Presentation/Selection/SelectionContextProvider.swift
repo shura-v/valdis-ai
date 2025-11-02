@@ -27,7 +27,8 @@ struct SelectionContextProvider<Content: View>: View {
     @EnvironmentObject private var selectionLifecycle: SelectionWindowLifecycle
     @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.chatRealtime) private var chatRealtime: ChatRealtimeClient
-    @Dependency(\.legacyCapabilitySessions) private var capabilitySessions: CapabilitySessionRegistryClient
+    @Dependency(\.legacyCapabilitySessions) private var legacyCapabilitySessions: CapabilitySessionRegistryClient
+    @Dependency(\.capabilitySessions) private var capabilitySessionsClient: CapabilitySessionsClient
     private let capabilitySessionsLogger = Logger(label: "Selection.CapabilitySessions")
 
     @Query(filter: #Predicate<RoleSelection> { $0.capabilityRaw == __llmRaw },
@@ -83,6 +84,10 @@ struct SelectionContextProvider<Content: View>: View {
                 chatRealtime: chatRealtime,
                 selectionMonitor: selectionMonitor
             )
+            Task {
+                let state = await capabilitySessionsClient.current(.llm)
+                await selectionMonitor.applyInitialSessionState(state, using: capabilitySessionsClient)
+            }
         }
         .onDisappear {
             selectionLifecycle.release()
@@ -104,8 +109,8 @@ struct SelectionContextProvider<Content: View>: View {
             dispatcher: ChatRootStoreDispatcher(store: chatRootStore),
             appSettingsStore: appSettingsStore
         )
-        selectionMonitor.bindCapabilityEvents(
-            events: capabilitySessions.events,
+        selectionMonitor.observeSessionStates(
+            using: capabilitySessionsClient,
             isEnabled: { true }
         )
 
@@ -155,7 +160,7 @@ struct SelectionContextProvider<Content: View>: View {
 
         selectionLifecycle.applyCapabilitySelection(
             capabilitySelection,
-            using: capabilitySessions,
+            using: legacyCapabilitySessions,
             logger: capabilitySessionsLogger
         )
 

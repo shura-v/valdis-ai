@@ -216,11 +216,18 @@ final class SelectionChangeMonitorTests: XCTestCase {
             ttsFactory: .unsupported,
             policy: policy
         )
-        let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
+        let legacySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
+        let sessionsClient = CapabilitySessionsClient.live(
+            registry: capabilitySessions,
+            stateRegistry: sessionRegistry
+        )
         let pipelineFlag = LockedValue(true)
 
-        monitor.bindCapabilityEvents(
-            events: capabilitySessionsClient.events,
+        if let current = await sessionsClient.current(.llm) {
+            await monitor.applyInitialSessionState(current, using: sessionsClient)
+        }
+        monitor.observeSessionStates(
+            using: sessionsClient,
             isEnabled: { pipelineFlag.get() }
         )
 
@@ -243,7 +250,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         )
 
         do {
-            try await capabilitySessionsClient.updateSelection(
+            try await legacySessionsClient.updateSelection(
                 CapabilitySessionSelection(llm: snapshot)
             )
         } catch {
@@ -252,7 +259,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         await monitor.drain()
 
         do {
-            try await capabilitySessionsClient.updateSelection(
+            try await legacySessionsClient.updateSelection(
                 CapabilitySessionSelection(llm: nil)
             )
         } catch {

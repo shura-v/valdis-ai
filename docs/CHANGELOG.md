@@ -1,3 +1,6 @@
+## 2025-11-02 12:45 – Selection context session client
+- Routed `SelectionContextProvider` through `CapabilitySessionsClient` using `current` on appear and streamed `observe`, updated `SelectionChangeMonitor` to register before-disconnect hooks for LLM resets, and refreshed unit coverage.
+
 ## 2025-11-02 11:20 – CapabilitySessionStateRegistry disconnect hooks
 - Extended `CapabilitySessionStateRegistry` with capability-scoped state streams and before-disconnect hook orchestration (без публикации `.willDisconnect`), добавили `networkLost` в `SessionDisconnectReason`, и покрыли новые сценарии в `CapabilitySessionStateRegistryTests`.
 
