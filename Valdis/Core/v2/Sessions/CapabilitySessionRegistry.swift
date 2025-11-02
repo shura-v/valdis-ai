@@ -33,8 +33,24 @@ enum CapabilitySessionRegistryError: Error, Equatable {
     case capabilityNotConfigured(Capability)
 }
 
+enum CapabilitySessionDisconnectReason: Sendable, Equatable {
+    case selectionChanged
+    case explicitReset
+    case idleEviction
+}
+
+enum CapabilitySessionRegistryEvent: Equatable, Sendable {
+    case activeDescriptorChanged(capability: Capability, descriptor: ProviderDescriptor?)
+    case willDisconnect(
+        capability: Capability,
+        descriptor: ProviderDescriptor,
+        reason: CapabilitySessionDisconnectReason
+    )
+}
+
 struct CapabilitySessionRegistryClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
+    var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
     var llmSession: @Sendable () async throws -> LlmSession
     var sttSession: @Sendable () async throws -> SttSession
     var ttsSession: @Sendable () async throws -> TtsSession
@@ -48,6 +64,12 @@ extension CapabilitySessionRegistryClient {
     static let unimplemented = Self(
         updateSelection: { _ in
             XCTFail("CapabilitySessionRegistryClient.updateSelection is unimplemented")
+        },
+        events: {
+            XCTFail("CapabilitySessionRegistryClient.events is unimplemented")
+            return AsyncStream<CapabilitySessionRegistryEvent> { continuation in
+                continuation.finish()
+            }
         },
         llmSession: {
             XCTFail("CapabilitySessionRegistryClient.llmSession is unimplemented")
@@ -82,6 +104,9 @@ extension CapabilitySessionRegistryClient {
         Self(
             updateSelection: { selection in
                 try await registry.updateSelection(selection)
+            },
+            events: {
+                await registry.events()
             },
             llmSession: {
                 try await registry.llmSession()
@@ -123,6 +148,7 @@ actor CapabilitySessionRegistry {
 
     private var selection = CapabilitySessionSelection()
     private var entries: [Capability: SessionEntry] = [:]
+    private var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
 
     init(
         sessionRegistry: SessionRegistry,
@@ -140,11 +166,23 @@ actor CapabilitySessionRegistry {
         self.logger = logger
     }
 
+    deinit {
+        observers.values.forEach { $0.finish() }
+        observers.removeAll()
+    }
+
     func updateSelection(_ selection: CapabilitySessionSelection) async throws {
         self.selection = selection
         try await ensureSession(for: .llm)
         try await ensureSession(for: .stt)
         try await ensureSession(for: .tts)
+    }
+
+    func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
+        AsyncStream { continuation in
+            let id = UUID()
+            Task { await self.addObserver(id: id, continuation: continuation) }
+        }
     }
 
     func llmSession() async throws -> LlmSession {
@@ -184,7 +222,17 @@ actor CapabilitySessionRegistry {
     }
 
     func reset(capability: Capability) async {
-        entries.removeValue(forKey: capability)
+        guard let entry = entries.removeValue(forKey: capability) else {
+            await sessionRegistry.reset(capability: capability)
+            return
+        }
+
+        publish(.willDisconnect(
+            capability: capability,
+            descriptor: entry.descriptor,
+            reason: .explicitReset
+        ))
+
         await sessionRegistry.reset(capability: capability)
     }
 
@@ -205,6 +253,32 @@ actor CapabilitySessionRegistry {
 }
 
 private extension CapabilitySessionRegistry {
+    func addObserver(
+        id: UUID,
+        continuation: AsyncStream<CapabilitySessionRegistryEvent>.Continuation
+    ) {
+        continuation.onTermination = { @Sendable _ in
+            Task { await self.removeObserver(id: id) }
+        }
+
+        observers[id] = continuation
+
+        for capability in Capability.allCases {
+            let descriptor = selection.descriptor(for: capability)
+            continuation.yield(.activeDescriptorChanged(capability: capability, descriptor: descriptor))
+        }
+    }
+
+    func removeObserver(id: UUID) {
+        observers.removeValue(forKey: id)
+    }
+
+    func publish(_ event: CapabilitySessionRegistryEvent) {
+        for continuation in observers.values {
+            continuation.yield(event)
+        }
+    }
+
     func ensureSession(for capability: Capability) async throws {
         let descriptor = selection.descriptor(for: capability)
         let existing = entries[capability]
@@ -213,19 +287,32 @@ private extension CapabilitySessionRegistry {
         case (nil, nil):
             return
 
-        case (nil, .some):
+        case let (nil, .some(entry)):
+            publish(.willDisconnect(
+                capability: capability,
+                descriptor: entry.descriptor,
+                reason: .selectionChanged
+            ))
             entries.removeValue(forKey: capability)
             await sessionRegistry.reset(capability: capability)
+            publish(.activeDescriptorChanged(capability: capability, descriptor: nil))
 
         case let (.some(descriptor), .none):
+            publish(.activeDescriptorChanged(capability: capability, descriptor: descriptor))
             entries[capability] = try await createSessionEntry(for: capability, descriptor: descriptor)
 
         case let (.some(descriptor), .some(entry)):
             if entry.descriptor == descriptor {
                 return
             }
+            publish(.willDisconnect(
+                capability: capability,
+                descriptor: entry.descriptor,
+                reason: .selectionChanged
+            ))
             entries.removeValue(forKey: capability)
             await sessionRegistry.reset(capability: capability)
+            publish(.activeDescriptorChanged(capability: capability, descriptor: descriptor))
             entries[capability] = try await createSessionEntry(for: capability, descriptor: descriptor)
         }
     }

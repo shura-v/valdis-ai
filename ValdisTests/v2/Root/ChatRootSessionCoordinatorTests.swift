@@ -303,6 +303,11 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
             dependencies.chatSettings = .testValue
             dependencies.capabilitySessions = CapabilitySessionRegistryClient(
                 updateSelection: { _ in },
+                events: {
+                    AsyncStream { continuation in
+                        continuation.finish()
+                    }
+                },
                 llmSession: {
                     XCTFail("llmSession should not be called")
                     throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
@@ -555,6 +560,11 @@ private func makeCapabilitySessions(for descriptor: ProviderDescriptor) -> Capab
 
     return CapabilitySessionRegistryClient(
         updateSelection: { _ in },
+        events: {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
         llmSession: { session },
         sttSession: {
             XCTFail("Unexpected STT session access")
