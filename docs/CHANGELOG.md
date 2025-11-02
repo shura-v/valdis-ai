@@ -1,0 +1,8 @@
+## 2025-11-02 02:21 – Cancel running inference on new message
+- When a new user message arrives over websocket, issue a backend cancellation for the active inference before promoting the payload; added regression coverage.
+
+## 2025-11-02 02:10 – History Sync dependency wiring
+- Share the `HistorySyncStateClient` instance with SwiftUI dependencies so the first launch no longer crashes when SelectionContextProvider configures history sync.
+
+## 2025-11-02 00:05 – History Sync guard for local server
+- Prevent server-backed history sync when the local realtime server is active and share the guard with message submission, plus unit coverage.

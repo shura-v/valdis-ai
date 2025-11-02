@@ -321,7 +321,7 @@ struct ServerBackedSetupFeature {
                         .response(
                             .failed(
                                 instanceId,
-                                .init(message: error.localizedDescription)
+                                .init(message: Self.shortFailureMessage(from: error))
                             )
                         )
                     )
@@ -355,6 +355,29 @@ struct ServerBackedSetupFeature {
                 return .none
             }
         }
+    }
+
+    private static func shortFailureMessage(from error: Error) -> String {
+        if let localized = (error as? LocalizedError)?.errorDescription?.trimmingCharacters(in: .whitespacesAndNewlines),
+           localized.isEmpty == false {
+            return firstLine(from: localized)
+        }
+
+        let nsDescription = (error as NSError).localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        if nsDescription.isEmpty == false {
+            return firstLine(from: nsDescription)
+        }
+
+        let fallback = String(describing: error).trimmingCharacters(in: .whitespacesAndNewlines)
+        return firstLine(from: fallback.isEmpty ? "Failed to connect" : fallback)
+    }
+
+    private static func firstLine(from string: String) -> String {
+        string
+            .components(separatedBy: CharacterSet.newlines)
+            .first?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            ?? string.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

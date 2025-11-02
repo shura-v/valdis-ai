@@ -93,6 +93,10 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.event.conversation_id, conversationID)
         XCTAssertEqual(recorded.first?.event.items.first?.id, messageID)
         XCTAssertEqual(recorded.first?.event.request_id, messageID)
+        XCTAssertNil(recorded.first?.connectionID)
+
+        let recordedDescriptors = await recorder.recordedDescriptors
+        XCTAssertEqual(recordedDescriptors[conversationID], descriptor)
 
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .streaming)
@@ -150,8 +154,10 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
 
         let chatClient = ChatClient(
+            setConversationDescriptor: { _, _ in },
             submit: { _, _ in throw CancellationError() },
             cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
             registerTerminalEvent: { _ in },
             requiresConnection: { _ in false },
             reset: {}
@@ -243,26 +249,39 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
 }
 
 private actor ChatClientRecorder {
-    private var values: [(event: ConversationItemsCreateEvent, descriptor: ProviderDescriptor)] = []
+    private var submissions: [(event: ConversationItemsCreateEvent, connectionID: UUID?)] = []
+    private var descriptors: [UUID: ProviderDescriptor] = [:]
 
     nonisolated func makeClient() -> ChatClient {
         let recorder = self
         return ChatClient(
-            submit: { event, descriptor in
-                await recorder.record(event: event, descriptor: descriptor)
+            setConversationDescriptor: { descriptor, conversationID in
+                await recorder.store(descriptor: descriptor, for: conversationID)
+            },
+            submit: { event, connectionID in
+                await recorder.record(event: event, connectionID: connectionID)
             },
             cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
             registerTerminalEvent: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
     }
 
-    func record(event: ConversationItemsCreateEvent, descriptor: ProviderDescriptor) {
-        values.append((event, descriptor))
+    func store(descriptor: ProviderDescriptor, for conversationID: UUID) {
+        descriptors[conversationID] = descriptor
     }
 
-    var recorded: [(event: ConversationItemsCreateEvent, descriptor: ProviderDescriptor)] {
-        get async { values }
+    func record(event: ConversationItemsCreateEvent, connectionID: UUID?) {
+        submissions.append((event, connectionID))
+    }
+
+    var recorded: [(event: ConversationItemsCreateEvent, connectionID: UUID?)] {
+        get async { submissions }
+    }
+
+    var recordedDescriptors: [UUID: ProviderDescriptor] {
+        get async { descriptors }
     }
 }

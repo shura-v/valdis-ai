@@ -33,6 +33,8 @@ actor ServerBackedMessageFacet {
             throw ServerBackedMessageFacetError.unsupportedAuthority(request.descriptor.conversationAuthority)
         }
 
+        await chatClient.setConversationDescriptor(request.descriptor, request.conversationID)
+
         let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedText.isEmpty == false else {
             logger.debug(
@@ -139,6 +141,8 @@ actor ServerBackedMessageFacet {
             return ServerBackedMessageSubmitResult(messageIDs: [])
         }
 
+        await chatClient.setConversationDescriptor(request.descriptor, request.conversationID)
+
         let event = ConversationItemsCreateEvent(
             request_id: request.requestID,
             conversation_id: request.conversationID,
@@ -149,7 +153,10 @@ actor ServerBackedMessageFacet {
 
         do {
             await historyBarrier.waitUntilSyncFinished(for: request.conversationID)
-            try await chatClient.submit(event, request.descriptor)
+            try await chatClient.submit(
+                event,
+                request.currentConnectionID
+            )
             try await conversations.updateState(
                 request.conversationID,
                 .streaming
