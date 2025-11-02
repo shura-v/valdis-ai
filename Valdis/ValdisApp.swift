@@ -233,7 +233,8 @@ struct ValdisApp: App {
                 registry: sessionRegistry,
                 capabilityFactory: llmCapabilityFactory,
                 policy: sessionPolicy,
-                uuid: .live
+                uuid: .live,
+                sessionEvents: capabilitySessionsClient.events
             )
 
             let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
@@ -291,7 +292,8 @@ struct ValdisApp: App {
                 $0.sessionKeepAlive = .live(
                     registry: sessionRegistry,
                     capabilityFactory: llmCapabilityFactory,
-                    policy: sessionPolicy
+                    policy: sessionPolicy,
+                    sessionEvents: capabilitySessionsClient.events
                 )
                 $0.chat = chatClient
                 $0.storageClient = storageClient

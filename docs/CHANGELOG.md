@@ -1,3 +1,6 @@
+## 2025-11-02 05:07 – Session pipeline observers
+- Hooked `ChatClient`, `SessionKeepAliveManager`, and `SelectionChangeMonitor` into `CapabilitySessionRegistry.events()` с сохранением существующих fallbackов; добавлены тесты для chat, keep-alive и history.
+
 ## 2025-11-02 04:46 – Capability session registry events
 - Added `CapabilitySessionRegistry.events()` with descriptor change and `willDisconnect` notifications, exposing them through `CapabilitySessionRegistryClient` and covering with unit tests.
 

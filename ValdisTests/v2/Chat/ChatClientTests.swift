@@ -179,6 +179,81 @@ final class ChatClientTests: XCTestCase {
         XCTAssertEqual(allRequests.last?.prompt, "Second")
         XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
     }
+
+    func testWillDisconnectEventResetsActiveSessionsWhenPipelineEnabled() async throws {
+        let capability = TestCapability()
+        let registry = SessionRegistry()
+        let factory = LlmCapabilityFactory { _ in capability }
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let uuid = IdGenerator { UUID() }
+        let capabilitySessions = CapabilitySessionRegistry(
+            sessionRegistry: registry,
+            llmFactory: factory,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy
+        )
+        let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
+
+        let client = ChatClient.live(
+            registry: registry,
+            capabilityFactory: factory,
+            policy: policy,
+            uuid: uuid,
+            sessionEvents: capabilitySessionsClient.events
+        )
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        let conversationID = UUID()
+        await client.setConversationDescriptor(descriptor, conversationID)
+
+        let item = ConversationItemsCreateEvent.Item(text: "hello", id: UUID())
+        let request = ConversationItemsCreateEvent(
+            request_id: item.id,
+            conversation_id: conversationID,
+            items: [item],
+            model: "model-a",
+            params: nil
+        )
+
+        try await capabilitySessionsClient.updateSelection(
+            CapabilitySessionSelection(llm: descriptor)
+        )
+        let connectionID: UUID? = nil
+        try await client.submit(request, connectionID)
+
+        let key = SessionKey(
+            capability: .llm,
+            providerID: descriptor.id,
+            descriptor: descriptor
+        )
+
+        var existing = await registry.existingSession(key: key, as: LlmSession.self)
+        XCTAssertNotNil(existing)
+
+        try await capabilitySessionsClient.updateSelection(
+            CapabilitySessionSelection(llm: nil)
+        )
+
+        try await waitForSessionRelease(registry: registry, key: key)
+
+        existing = await registry.existingSession(key: key, as: LlmSession.self)
+        XCTAssertNil(existing)
+    }
+}
+
+private func waitForSessionRelease(registry: SessionRegistry, key: SessionKey) async throws {
+    for _ in 0..<10 {
+        if await registry.existingSession(key: key, as: LlmSession.self) == nil {
+            return
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+    }
 }
 
 private final class TestCapability: LlmCapability, @unchecked Sendable {
