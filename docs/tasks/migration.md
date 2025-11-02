@@ -31,14 +31,16 @@
 - [x] Пометить легаси API (`ProviderDescriptor`, `SessionRegistry`, `llm/stt/ttsSession`, `existing*`, `ensureSession`) как deprecated.
 - [x] Обновить `ChatClient`, `SessionKeepAliveManager`, history/runtime сервисы, чтобы они слушали эти уведомления, сохранив существующие ручные вызовы до завершения миграции (временный guard вместо фича-флага).
 
-### Phase 1 – Descriptor push, no UI constructors
-- [ ] Провести ревизию зависимостей и заменить в фичах прямые `ProviderDescriptor` конструкции на чтение снапшота из нового события/сервиса.
-- [ ] Перевести подписчиков (`ChatClient`, keep-alive, UI/setup) на поток `SessionState` с `sessionEvents`, отказавшись от подписки на legacy `CapabilitySessionRegistryEvent` и ручной сборки `ProviderDescriptor`.
-- [ ] Запретить создание descriptor в UI (lint/checks в ревью): допускается только получение из selection feed или registry.
-- [ ] Запретить добавление новых публичных API с параметром `ProviderDescriptor`.
-- [ ] Добавить проверку (lint/скрипт) на использование `ProviderDescriptor` вне selection/legacy адаптеров.
-- [ ] Обновить фичи на использование `ProviderSnapshot` и его безопасных свойств (`connectionType`, `requiresConnection`, `authority`); переключить `CapabilitySessionRegistryClient` и сервисы на поток `SessionState`.
-- [ ] Поднять `mode` и родственные признаки в `DependencyValues`, чтобы UI не обращался к сессиям напрямую.
+### Phase 1 – Snapshot bridges & layer-by-layer rollout
+- [ ] Подготовить мосты: фабрику `ProviderDescriptor` из снапшота, локальные адаптеры для legacy API, плагины для тестов. Не трогать существующие фичи.
+- [ ] Уточнить карту слоёв (Setup, Inference, History, Chat/KeepAlive) и критерии завершения для каждого.
+- [ ] **Setup слой:** перевести setup UI/health/selection на snapshot/SessionState, оставив legacy клиентов через мосты. Зафиксировать результат в changelog и чекбоксе.
+- [ ] **Inference слой:** обновить LocalMessage/Inference runner и серверный pipeline на snapshot API, сохранив адаптеры для legacy путей.
+- [ ] **History слой:** ChatShell/History provider переходят на SessionState; временные коннекторы поддерживают legacy.
+- [ ] **Chat & KeepAlive слой:** reducers и клиенты используют snapshot; legacy вызовы из UI закрыты адаптерами.
+- [ ] Для каждого слоя документировать оставшиеся адаптеры и планы на Phase 3.
+- [ ] После того, как все слои имеют snapshot-путь, подготовить линт/ревью-правила, запрещающие новые публичные API с `ProviderDescriptor`.
+- [ ] Поднять `mode` и связанные признаки в зависимости, чтобы UI не обращался напрямую к сессиям.
 
 ### Phase 2 – Setup via selection only
 - [ ] Переписать Setup шаги: `Poke/Test` меняют selection, registry пересоздаёт сессии (запускать после полного перевода клиентов на `SessionState`).
@@ -46,8 +48,8 @@
 - [ ] Переключить Setup на новый pipeline, убедиться, что основной чат продолжает работать, и убрать временные fallback-вызовы (старые reset'ы, двойные code paths).
 
 ### Phase 3 – Switch consumers & remove flag
-- [ ] Перевести Chat, history, keep-alive на новую реализацию (перестают использовать временные API).
-- [ ] Удалить остаточные вызовы `ProviderDescriptor` вне selection/registry.
+- [ ] Для каждого слоя снять legacy адаптеры, удалить оставшиеся вызовы `ProviderDescriptor` вне selection/registry.
+- [ ] Перевести Chat, history, keep-alive на новую реализацию без временных API и двойных путей.
 - [ ] Удалить старый pipeline и дев-конфиги, убедившись что временные guard'ы сняты.
 - [ ] Свести `CapabilitySessionRegistryClient` к инфраструктурному API (фичи работают только через клиентов/снапшоты, без прямых `*_Session()` геттеров).
 

@@ -126,4 +126,5 @@ final class SessionOrchestrator {
 ## Notes
 - Document additional migration findings here to prevent regressions.
 - Current work targets the in-flight MVP only; assume a closed system with no legacy clients or phased deployments. Plan migrations accordingly (no mixed-client rollout phase).
+- **Incremental guardrail:** перед началом миграции проговаривай с пользователем границы шага. Не выполняй широкие рефакторинги “по цепочке”, если чеклист требует поэтапного включения. Сначала зафиксируй минимальный инкремент (scope, затрагиваемые подпункты), затем действуй в его рамках и синхронизируй дальнейшие шаги отдельно.
 - For full detail and rationale, see `docs/codestyle.md`.
