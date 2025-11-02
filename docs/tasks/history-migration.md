@@ -1,10 +1,10 @@
 # History Capability Migration
 
-## Когда пользователь открывает беседу
+## Phase 1 – Вход в беседу
 - `ChatConversationFeature` получает `conversationID` от навигации и сразу вызывает `history.syncConversation(conversationID)`.
 - В том же эффекте (или при подписке UI) включается поток `history.observeConversation(conversationID)`, чтобы экран строился по готовым снапшотам без локального `ChatShell`.
 
-## Что делает HistoryClient
+## Phase 2 – HistoryClient: синк
 - Держит `activeConversations: Set<UUID>`, чтобы знать, кого пересинхронизировать после reconnect. Отдельный список pending ack'ов удалён — история больше не отправляет temp-сообщения, поэтому ожидание подтверждений на этом уровне не требуется (см. также `docs/tasks/history-durable-sync.md`).
 - При вызове `syncConversation(id)`:
   - Проверяет, доступна ли server-backed история (`ConversationAuthority.isServerBacked` у активной сессии); если нет — возвращается сразу.
@@ -14,21 +14,21 @@
   - Получив `HistorySyncResponseEvent`, батчит upsert в durable storage и сохраняет курсор через `historyState.saveCursor(response.cursor)`. Темпы не трогаем.
   - Возвращает управление, UI не вмешивается.
 
-## Live events
+## Phase 3 – Live events
 - `HistoryClient` подписан на `sessions.observe(.history)` и обрабатывает события:
   - `.connected`: пробегаем по `activeConversations` и повторяем `syncConversation`.
   - `.disconnected`: оставляем set без изменений.
   - `.message(event)`: сразу применяем в storage (conversation/message mutations); при `.cursor_advanced` двигаем курсор.
 - Для UI предоставляем `history.observeConversation(id) -> AsyncStream<HistoryEvent)`: актор читает storage (`StorageClient.historyStream(conversationID)`) и ретранслирует события. `ChatShellPrototype` больше не нужен.
 
-## Дополнительные детали
+## Phase 4 – Дополнительные детали
 - `HistoryClient` следит за сменой провайдера через `sessions.observe(.history)` или внешний хук: если capability перестала быть server-backed, чистим `activeConversations` и прекращаем запросы.
 - При смене server-backed endpoint локальные durable-беседы не удаляются: при следующем открытии сработает history-sync и приведёт их к новому серверу.
 - `ChatRoot.SessionCoordinator` после успешного server-backed lifecycle вызывает только `history.syncConversation(id)`; никаких `.history(.attach/.detach)`.
 - `HistorySyncRequestDispatcher` растворяется внутри `HistoryClient`; логика ack/waiter остаётся акторной, но скрытой.
 - Документация (`docs/new.md`) описывает новый API: `HistoryClient.syncConversation`, `HistoryClient.observeConversation`, `HistoryClient.handleRealtimeEvent`, `sessions.observe(.history)`.
 
-## Зачем эти дополнения
+## Phase 5 – Результат
 - `activeConversations` гарантирует автоматический повтор синка после reconnect.
 - `observeConversation` избавляет UI от ручной проекции истории.
 - Разделение durable history и темпов убирает temp-менеджмент из UI и снижает вероятность гонок.
