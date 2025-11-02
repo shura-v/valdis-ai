@@ -32,15 +32,16 @@
 - [x] Обновить `ChatClient`, `SessionKeepAliveManager`, history/runtime сервисы, чтобы они слушали эти уведомления, сохранив существующие ручные вызовы до завершения миграции (временный guard вместо фича-флага).
 
 ### Phase 1 – Snapshot bridges & layer-by-layer rollout
-- [ ] Подготовить мосты: фабрику `ProviderDescriptor` из снапшота, локальные адаптеры для legacy API, плагины для тестов. Не трогать существующие фичи.
-- [ ] Уточнить карту слоёв (Setup, Inference, History, Chat/KeepAlive) и критерии завершения для каждого.
-- [ ] **Setup слой:** перевести setup UI/health/selection на snapshot/SessionState, оставив legacy клиентов через мосты. Зафиксировать результат в changelog и чекбоксе.
-- [ ] **Inference слой:** обновить LocalMessage/Inference runner и серверный pipeline на snapshot API, сохранив адаптеры для legacy путей.
-- [ ] **History слой:** ChatShell/History provider переходят на SessionState; временные коннекторы поддерживают legacy.
-- [ ] **Chat & KeepAlive слой:** reducers и клиенты используют snapshot; legacy вызовы из UI закрыты адаптерами.
-- [ ] Для каждого слоя документировать оставшиеся адаптеры и планы на Phase 3.
-- [ ] После того, как все слои имеют snapshot-путь, подготовить линт/ревью-правила, запрещающие новые публичные API с `ProviderDescriptor`.
-- [ ] Поднять `mode` и связанные признаки в зависимости, чтобы UI не обращался напрямую к сессиям.
+- [x] Зафиксировать карту слоёв и критерии «готово», согласовать адаптеры на время миграции:
+  - **Setup** – `Valdis/Features/Setup/**`, `SetupHealthRunner`, `SelectionContextProvider`, `SelectionBootstrapper`, `AppSettings`, клиенты `SessionsClient`, selection/storage. Особенность: много прямых `ProviderDescriptor`; переводим первым, вводим snapshots/SessionState, legacy (`SessionsClient`, health) оставляем через адаптеры. После завершения подготавливаем lint/ревью-правила, но не включаем до финала слоя.
+  - **Inference** – `Core/v2/Conversations/LocalMessageFacet`, `Core/v2/Inference/InferenceRunner`, `Core/Dependencies/ChatClient`, `ServerBackedMessageFacet`, `ServerRuntime/RealtimeRoutes`, realtime bridges, TCA эффекты отправки. После Setup переводим на `ProviderSnapshot`/SessionState, `LegacySessionRegistry`/legacy `ChatClient` получают дескриптор через адаптер.
+  - **History** – `Core/v2/ChatShell`, `HistoryProviderFactory`, `HistorySyncRequestDispatcher`, `SelectionChangeMonitor`, связанные SwiftUI. Миграция: потребление snapshot/SessionState; адаптеры держат старый вариант до перевода Chat слоя.
+  - **Chat & KeepAlive** – `Features/ChatRoot`, `Features/ChatConversation`, `SessionKeepAliveClient`, чатовые координации, keep-alive. Заключительный этап: reducers и клиенты используют snapshot/SessionState, legacy пути закрыты; после этого Phase 3 снимает адаптеры и удаляет `ProviderDescriptor` из фич.
+- [ ] **Setup слой:** перевести setup UI/health/selection на snapshot/SessionState. Legacy клиенты (SessionsClient, health checks) используют локальные адаптеры. Результат задокументирован (чеклист + changelog) и указаны оставшиеся мосты.
+- [ ] **Inference слой:** LocalMessageFacet, InferenceRunner, серверный pipeline работают через snapshot API. Legacy `ChatClient`/registry временно получают дескриптор через адаптер. Зафиксированы оставшиеся точки пересечения.
+- [ ] **History слой:** ChatShell, history providers и связанные клиенты читают SessionState. Поддержка legacy оставлена через адаптеры до перевода Chat слоя. Чеклист и changelog обновлены.
+- [ ] **Chat & KeepAlive слой:** Chat reducers, keep-alive клиенты и realtime мосты потребляют snapshot/SessionState. Legacy варианты закрыты и задокументированы.
+- [ ] После миграции всех слоёв — включить ревью/линт правила, запрещающие новые публичные API с `ProviderDescriptor`, и поднять `mode`/родственные признаки в зависимости, чтобы UI не ходил к сессиям напрямую.
 
 ### Phase 2 – Setup via selection only
 - [ ] Переписать Setup шаги: `Poke/Test` меняют selection, registry пересоздаёт сессии (запускать после полного перевода клиентов на `SessionState`).
