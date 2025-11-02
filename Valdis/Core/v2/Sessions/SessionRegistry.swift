@@ -1,6 +1,7 @@
 import Foundation
 import Logging
 
+@available(*, deprecated, message: "Legacy descriptor-based session key; replace with ConnectionEntry identifiers.")
 struct SessionKey: Hashable, Sendable {
     var capability: Capability
     var providerID: UUID?
@@ -21,6 +22,7 @@ struct SessionKey: Hashable, Sendable {
 }
 
 extension SessionKey {
+    @available(*, deprecated, message: "Legacy descriptor-based initialiser; switch to ProviderSnapshot/ConnectionEntry.")
     init(capability: Capability, providerID: UUID?, descriptor: ProviderDescriptor) {
         self.init(
             capability: capability,
@@ -35,6 +37,7 @@ enum SessionRegistryError: Error, Equatable {
     case typeMismatch(expected: String, actual: String)
 }
 
+@available(*, deprecated, message: "Legacy session manager — use CapabilitySessionRegistry with ConnectionEntry.")
 actor SessionRegistry {
     private struct ManagedSession: Sendable {
         let session: any Sendable

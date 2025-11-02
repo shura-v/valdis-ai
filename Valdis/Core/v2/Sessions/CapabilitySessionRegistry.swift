@@ -2,10 +2,11 @@ import Foundation
 import Logging
 import XCTestDynamicOverlay
 
+@available(*, deprecated, message: "Legacy descriptor-based selection. Will be replaced by ConnectionEntry-driven selection state.")
 struct CapabilitySessionSelection: Equatable, Sendable {
-    var llm: ProviderDescriptor?
-    var stt: ProviderDescriptor?
-    var tts: ProviderDescriptor?
+    var llm: ProviderDescriptor? // TODO: remove after ProviderDescriptor migration
+    var stt: ProviderDescriptor? // TODO: remove after ProviderDescriptor migration
+    var tts: ProviderDescriptor? // TODO: remove after ProviderDescriptor migration
 
     init(
         llm: ProviderDescriptor? = nil,
@@ -17,6 +18,7 @@ struct CapabilitySessionSelection: Equatable, Sendable {
         self.tts = tts
     }
 
+    @available(*, deprecated, message: "Legacy descriptor lookup; selection will expose connection identifiers instead.")
     func descriptor(for capability: Capability) -> ProviderDescriptor? {
         switch capability {
         case .llm:
@@ -39,11 +41,12 @@ enum CapabilitySessionDisconnectReason: Sendable, Equatable {
     case idleEviction
 }
 
+@available(*, deprecated, message: "Will be replaced by SessionState-based events emitted from ConnectionEntry.")
 enum CapabilitySessionRegistryEvent: Equatable, Sendable {
-    case activeDescriptorChanged(capability: Capability, descriptor: ProviderDescriptor?)
-    case willDisconnect(
+    case activeDescriptorChanged(capability: Capability, descriptor: ProviderDescriptor?) // TODO: replace with ProviderSnapshot/SessionState event
+    case willDisconnect( // TODO: switch to connectionId-based event
         capability: Capability,
-        descriptor: ProviderDescriptor,
+        descriptor: ProviderDescriptor, // TODO: drop descriptor once snapshots in place
         reason: CapabilitySessionDisconnectReason
     )
 }
@@ -51,12 +54,18 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
 struct CapabilitySessionRegistryClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
+    @available(*, deprecated, message: "Consumers will transition to SessionState stream; direct session access will be removed.")
     var llmSession: @Sendable () async throws -> LlmSession
+    @available(*, deprecated, message: "Consumers will transition to SessionState stream; direct session access will be removed.")
     var sttSession: @Sendable () async throws -> SttSession
+    @available(*, deprecated, message: "Consumers will transition to SessionState stream; direct session access will be removed.")
     var ttsSession: @Sendable () async throws -> TtsSession
     var reset: @Sendable (Capability) async -> Void
+    @available(*, deprecated, message: "Legacy health checks; will be removed once SessionState covers readiness.")
     var existingLLMSession: @Sendable () async -> LlmSession?
+    @available(*, deprecated, message: "Legacy health checks; will be removed once SessionState covers readiness.")
     var existingSTTSession: @Sendable () async -> SttSession?
+    @available(*, deprecated, message: "Legacy health checks; will be removed once SessionState covers readiness.")
     var existingTTSSession: @Sendable () async -> TtsSession?
 }
 
@@ -134,8 +143,9 @@ extension CapabilitySessionRegistryClient {
 }
 
 actor CapabilitySessionRegistry {
+    @available(*, deprecated, message: "Legacy descriptor-based entry. Will be replaced by ConnectionEntry with ProviderSnapshot.")
     private struct SessionEntry: Equatable, Sendable {
-        var descriptor: ProviderDescriptor
+        var descriptor: ProviderDescriptor // TODO: drop descriptor once snapshots in place
         var key: SessionKey
     }
 
@@ -185,6 +195,7 @@ actor CapabilitySessionRegistry {
         }
     }
 
+    @available(*, deprecated, message: "Direct session acquisition will be removed in favour of SessionState stream.")
     func llmSession() async throws -> LlmSession {
         guard selection.llm != nil else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
@@ -197,6 +208,7 @@ actor CapabilitySessionRegistry {
         return try await acquireLlmSession(key: entry.key, descriptor: entry.descriptor)
     }
 
+    @available(*, deprecated, message: "Direct session acquisition will be removed in favour of SessionState stream.")
     func sttSession() async throws -> SttSession {
         guard selection.stt != nil else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
@@ -209,6 +221,7 @@ actor CapabilitySessionRegistry {
         return try await acquireSttSession(key: entry.key, descriptor: entry.descriptor)
     }
 
+    @available(*, deprecated, message: "Direct session acquisition will be removed in favour of SessionState stream.")
     func ttsSession() async throws -> TtsSession {
         guard selection.tts != nil else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
@@ -236,16 +249,19 @@ actor CapabilitySessionRegistry {
         await sessionRegistry.reset(capability: capability)
     }
 
+    @available(*, deprecated, message: "Will be removed once health checks consume SessionState.")
     func existingLLMSession() async -> LlmSession? {
         guard let entry = entries[.llm] else { return nil }
         return await sessionRegistry.existingSession(key: entry.key, as: LlmSession.self)
     }
 
+    @available(*, deprecated, message: "Will be removed once health checks consume SessionState.")
     func existingSTTSession() async -> SttSession? {
         guard let entry = entries[.stt] else { return nil }
         return await sessionRegistry.existingSession(key: entry.key, as: SttSession.self)
     }
 
+    @available(*, deprecated, message: "Will be removed once health checks consume SessionState.")
     func existingTTSSession() async -> TtsSession? {
         guard let entry = entries[.tts] else { return nil }
         return await sessionRegistry.existingSession(key: entry.key, as: TtsSession.self)
@@ -279,6 +295,7 @@ private extension CapabilitySessionRegistry {
         }
     }
 
+    @available(*, deprecated, message: "Legacy descriptor-based ensure. Will be replaced by ConnectionEntry orchestration.")
     func ensureSession(for capability: Capability) async throws {
         let descriptor = selection.descriptor(for: capability)
         let existing = entries[capability]
@@ -317,6 +334,7 @@ private extension CapabilitySessionRegistry {
         }
     }
 
+    @available(*, deprecated, message: "Legacy descriptor-based session construction.")
     private func createSessionEntry(
         for capability: Capability,
         descriptor: ProviderDescriptor
