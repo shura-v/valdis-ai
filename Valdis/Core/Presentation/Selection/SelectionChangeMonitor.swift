@@ -151,7 +151,7 @@ private extension SelectionChangeMonitor {
                     dispatcher: dispatcher,
                     resetState: true
                 )
-            case .idleEviction:
+            case .idleEviction, .networkLost:
                 break
             }
         case .activeProviderChanged:

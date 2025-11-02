@@ -259,7 +259,7 @@ private extension SessionKeepAliveManager {
             switch reason {
             case .selectionChanged, .explicitReset:
                 await release(descriptor: descriptor)
-            case .idleEviction:
+            case .idleEviction, .networkLost:
                 await release(descriptor: descriptor)
             }
         case let .activeProviderChanged(capability, provider):

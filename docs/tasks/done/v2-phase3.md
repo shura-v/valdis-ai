@@ -3,16 +3,16 @@
 ## Phase 3 — Параллельный стек сессий (Резюме и как это работает)
 
 ### Кратко для команды
-- Реестр сессий живёт в отдельном акторе `SessionRegistry`: он шарит экземпляры по ключу `(capability, providerID, baseURL, connectionType)`, ведёт ref-count, делает типобезопасный downcast и вызывает teardown, когда последний подписчик ушёл. Тесты проверяют хеши `SessionKey`, совместное создание, освобождение после ошибок и переиспользование `CancelID`.
-  【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L4-L197】【F:ValdisTests/v2/SessionRegistryTests.swift†L6-L204】
+- Реестр сессий живёт в отдельном акторе `CapabilitySessionStateRegistry`: он шарит экземпляры по ключу `(capability, providerID, baseURL, connectionType)`, ведёт ref-count, делает типобезопасный downcast и вызывает teardown, когда последний подписчик ушёл. Тесты проверяют хеши `SessionKey`, совместное создание, освобождение после ошибок и переиспользование `CancelID`.
+  【F:Valdis/Core/v2/Sessions/CapabilitySessionStateRegistry.swift†L4-L197】【F:ValdisTests/v2/CapabilitySessionStateRegistryTests.swift†L6-L204】
 - Capability-протоколы для LLM/STT/TTS описывают «чистые» команды и события без легаси DTO. Роутер модели (`ModelProvisioningRouter`) разводит стореджи (`download/ensure/pull`), а фабрики capability возвращают адаптеры или кидают `.unsupportedCombination`/`.capabilityUnavailable`. Это покрыто юнит-тестами маршрутизации и логирования.
   【F:Valdis/Core/v2/Capabilities/LlmCapability.swift†L3-L50】【F:Valdis/Core/v2/Capabilities/ModelProvisioning.swift†L3-L19】【F:Valdis/Core/v2/Capabilities/ModelProvisioningRouter.swift†L4-L43】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L3-L40】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L5-L127】
 - Акторы `LlmSession`/`SttSession`/`TtsSession` принимают фабрику capability и `SessionPolicy`, транслируют события через `AsyncStream` с буфером, и на серверных провайдерах держат `ConversationOperationQueue` с дисциплиной `attach → hydrate → flush`. Покрытие доказывает, что события передаются один раз, ошибки завершают поток, очередь идемпотентна и логирует выработку.
   【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L4-L200】【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L4-L146】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】
 
 ### Как всё стыкуется
-1. `SessionRegistry` находится в `DependencyValues` и переиспользует сессии для любых capability, так что повторные подписки идут через один живой канал и корректно освобождают ресурсы после `release` или исключения.
-   【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L85-L183】【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L4-L58】【F:ValdisTests/v2/SessionRegistryTests.swift†L47-L205】
+1. `CapabilitySessionStateRegistry` находится в `DependencyValues` и переиспользует сессии для любых capability, так что повторные подписки идут через один живой канал и корректно освобождают ресурсы после `release` или исключения.
+   【F:Valdis/Core/v2/Sessions/CapabilitySessionStateRegistry.swift†L85-L183】【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L4-L58】【F:ValdisTests/v2/CapabilitySessionStateRegistryTests.swift†L47-L205】
 2. `LlmCapabilityFactory.liveValue` возвращает нативные реализации: HTTP-дескрипторы `ollama` попадают в `OllamaLlmCapability`, а серверные — в `ServerBackedLlmCapability`. Тесты подтверждают, что ветки поднимают нужные транспорты и выдают ожидаемую последовательность событий без fallback к легаси.
    【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L88】【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 3. `ProviderDescriptor.conversationAuthority` сообщает, кто хранит историю; LLM-сессия смотрит на это поле, чтобы решить, подключать ли очередь операций. Очередь выстраивает команды, повторяет их до подтверждения и логирует warn при исчерпании попыток.
@@ -32,9 +32,9 @@
 
 ### Чек-лист готовности
 - [x] Мини-префлайт: `SessionKey` — отдельный тип с тестами хешей/равенства; `ProviderError.unsupportedCombination` логируется через роутер/фабрики; потоки завершаются одной `.error` с буфером `droppingOldest` и уважают отмену `CancelID`.
-  【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L4-L197】【F:ValdisTests/v2/SessionRegistryTests.swift†L6-L204】【F:Valdis/Core/v2/Capabilities/ModelProvisioningRouter.swift†L4-L43】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L45-L73】【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L110-L171】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L56】
+  【F:Valdis/Core/v2/Sessions/CapabilitySessionStateRegistry.swift†L4-L197】【F:ValdisTests/v2/CapabilitySessionStateRegistryTests.swift†L6-L204】【F:Valdis/Core/v2/Capabilities/ModelProvisioningRouter.swift†L4-L43】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L45-L73】【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L110-L171】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L56】
 - [x] Реестр сессий: actor реализован, использует `SessionKey`, ведёт ref-count и teardown, юнит-тесты покрывают совместное создание, освобождение и ошибки типов.
-  【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L38-L197】【F:ValdisTests/v2/SessionRegistryTests.swift†L47-L169】
+  【F:Valdis/Core/v2/Sessions/CapabilitySessionStateRegistry.swift†L38-L197】【F:ValdisTests/v2/CapabilitySessionStateRegistryTests.swift†L47-L169】
 - [x] Capability-протоколы и фасеты: определены `LlmCapability`/`SttCapability`/`TtsCapability`, `ModelProvisioning`, `LlmConversationsFacet`; роутер хранит `StorageKind`-специфику и бросает `.unsupportedCombination`, что проверяется тестами.
   【F:Valdis/Core/v2/Capabilities/LlmCapability.swift†L3-L50】【F:Valdis/Core/v2/Capabilities/SttCapability.swift†L3-L35】【F:Valdis/Core/v2/Capabilities/TtsCapability.swift†L3-L34】【F:Valdis/Core/v2/Capabilities/ModelProvisioning.swift†L3-L19】【F:Valdis/Core/v2/Conversations/Facets/LlmConversationsFacet.swift†L4-L68】【F:Valdis/Core/v2/Capabilities/ModelProvisioningRouter.swift†L4-L43】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L5-L73】
 - [x] Сессионные акторы: LLM/STT/TTS принимают фабрики, транслируют команды, соблюдают буфер `droppingOldest`, завершают поток одной ошибкой и поддерживают teardown.
@@ -46,7 +46,7 @@
 - [x] Capability и DI: зависимости регистрируют реестр, фабрики capability и `SessionPolicy`; фабрика выдаёт нативные реализации, а тесты проверяют HTTP и серверные сценарии.
   【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L1-L58】【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L88】【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 - [x] Acceptance: проект собирается с новыми зависимостями, а тесты охватывают ref-count, CancelID reuse, очередь разговоров, завершение стрима и provisioning-маршруты.
-  【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L4-L58】【F:ValdisTests/v2/SessionRegistryTests.swift†L47-L205】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】【F:ValdisTests/v2/Transports/TransportFactoryTests.swift†L5-L170】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L5-L73】
+  【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L4-L58】【F:ValdisTests/v2/CapabilitySessionStateRegistryTests.swift†L47-L205】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】【F:ValdisTests/v2/LlmSessionTests.swift†L5-L87】【F:ValdisTests/v2/Transports/TransportFactoryTests.swift†L5-L170】【F:ValdisTests/v2/Capabilities/ModelProvisioningRouterTests.swift†L5-L73】
 
 ### Что остаётся за кадром
 - UI ещё не переключён на новый стек: редьюсеры используют легаси клиентов, пока не закроем миграцию событий и историю.

@@ -144,7 +144,6 @@ extension CapabilitySessionRegistryClient {
     }
 }
 
-@available(*, deprecated, message: "Legacy descriptor-based registry; new migration consumes SessionRegistry directly without this actor.")
 actor CapabilitySessionRegistry {
     private struct ConnectionEntry<Session: Sendable>: Sendable {
         var descriptor: ProviderDescriptor
@@ -162,13 +161,13 @@ actor CapabilitySessionRegistry {
 
     private var selection = CapabilitySessionSelection()
     private var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
-    private let sessionStateRegistry: SessionRegistry
+    private let sessionStateRegistry: CapabilitySessionStateRegistry
     private var llmConnection: ConnectionEntry<LlmSession>?
     private var sttConnection: ConnectionEntry<SttSession>?
     private var ttsConnection: ConnectionEntry<TtsSession>?
 
     init(
-        sessionRegistry: SessionRegistry = SessionRegistry(),
+        sessionRegistry: CapabilitySessionStateRegistry = CapabilitySessionStateRegistry(),
         llmFactory: LlmCapabilityFactory,
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
@@ -311,6 +310,14 @@ private extension CapabilitySessionRegistry {
     func publish(_ event: CapabilitySessionRegistryEvent) {
         for continuation in observers.values {
             continuation.yield(event)
+        }
+    }
+
+    func markConnectionReady(capability: Capability, connectionId: UUID) async {
+        await updateState(for: capability) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .connected
+            state.failure = nil
         }
     }
 
@@ -509,6 +516,36 @@ private extension CapabilitySessionRegistry {
         }
     }
 
+    func performLlmHandshake(connectionId: UUID, session: LlmSession, snapshot: ProviderSnapshot) async {
+        do {
+            try await session.listModels(LlmModelListRequest(requestID: UUID()))
+            guard let current = llmConnection, current.connectionId == connectionId else { return }
+            await markConnectionReady(capability: .llm, connectionId: connectionId)
+        } catch {
+            await handleLlmHandshakeFailure(connectionId: connectionId, session: session, snapshot: snapshot, error: error)
+        }
+    }
+
+    func performSttHandshake(connectionId: UUID, session: SttSession, snapshot: ProviderSnapshot) async {
+        do {
+            try await session.listModels(SttModelListRequest(requestID: UUID()))
+            guard let current = sttConnection, current.connectionId == connectionId else { return }
+            await markConnectionReady(capability: .stt, connectionId: connectionId)
+        } catch {
+            await handleSttHandshakeFailure(connectionId: connectionId, session: session, snapshot: snapshot, error: error)
+        }
+    }
+
+    func performTtsHandshake(connectionId: UUID, session: TtsSession, snapshot: ProviderSnapshot) async {
+        do {
+            try await session.listModels(TtsModelListRequest(requestID: UUID()))
+            guard let current = ttsConnection, current.connectionId == connectionId else { return }
+            await markConnectionReady(capability: .tts, connectionId: connectionId)
+        } catch {
+            await handleTtsHandshakeFailure(connectionId: connectionId, session: session, snapshot: snapshot, error: error)
+        }
+    }
+
     func finishLlmConnectionSuccess(connectionId: UUID, session: LlmSession) async {
         guard var entry = llmConnection, entry.connectionId == connectionId else {
             await session.teardown()
@@ -517,11 +554,7 @@ private extension CapabilitySessionRegistry {
         entry.session = session
         entry.sessionTask = Task { session }
         llmConnection = entry
-        await updateState(for: .llm) { state in
-            guard state.connectionId == connectionId else { return }
-            state.phase = .connected
-            state.failure = nil
-        }
+        await performLlmHandshake(connectionId: connectionId, session: session, snapshot: entry.snapshot)
     }
 
     func finishSttConnectionSuccess(connectionId: UUID, session: SttSession) async {
@@ -532,11 +565,7 @@ private extension CapabilitySessionRegistry {
         entry.session = session
         entry.sessionTask = Task { session }
         sttConnection = entry
-        await updateState(for: .stt) { state in
-            guard state.connectionId == connectionId else { return }
-            state.phase = .connected
-            state.failure = nil
-        }
+        await performSttHandshake(connectionId: connectionId, session: session, snapshot: entry.snapshot)
     }
 
     func finishTtsConnectionSuccess(connectionId: UUID, session: TtsSession) async {
@@ -547,11 +576,7 @@ private extension CapabilitySessionRegistry {
         entry.session = session
         entry.sessionTask = Task { session }
         ttsConnection = entry
-        await updateState(for: .tts) { state in
-            guard state.connectionId == connectionId else { return }
-            state.phase = .connected
-            state.failure = nil
-        }
+        await performTtsHandshake(connectionId: connectionId, session: session, snapshot: entry.snapshot)
     }
 
     func finishLlmConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
@@ -601,6 +626,84 @@ private extension CapabilitySessionRegistry {
             )
         }
         logger.error("Failed to start TTS session", metadata: [
+            "providerID": .string(snapshot.id.uuidString)
+        ])
+    }
+
+    func handleLlmHandshakeFailure(
+        connectionId: UUID,
+        session: LlmSession,
+        snapshot: ProviderSnapshot,
+        error: Error
+    ) async {
+        guard llmConnection?.connectionId == connectionId else {
+            await session.teardown()
+            return
+        }
+        llmConnection = nil
+        await session.teardown()
+        await updateState(for: .llm) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: .networkLost,
+                message: error.localizedDescription,
+                occurredAt: .now
+            )
+        }
+        logger.error("Failed to establish LLM session handshake", metadata: [
+            "providerID": .string(snapshot.id.uuidString)
+        ])
+    }
+
+    func handleSttHandshakeFailure(
+        connectionId: UUID,
+        session: SttSession,
+        snapshot: ProviderSnapshot,
+        error: Error
+    ) async {
+        guard sttConnection?.connectionId == connectionId else {
+            await session.teardown()
+            return
+        }
+        sttConnection = nil
+        await session.teardown()
+        await updateState(for: .stt) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: .networkLost,
+                message: error.localizedDescription,
+                occurredAt: .now
+            )
+        }
+        logger.error("Failed to establish STT session handshake", metadata: [
+            "providerID": .string(snapshot.id.uuidString)
+        ])
+    }
+
+    func handleTtsHandshakeFailure(
+        connectionId: UUID,
+        session: TtsSession,
+        snapshot: ProviderSnapshot,
+        error: Error
+    ) async {
+        guard ttsConnection?.connectionId == connectionId else {
+            await session.teardown()
+            return
+        }
+        ttsConnection = nil
+        await session.teardown()
+        await updateState(for: .tts) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: .networkLost,
+                message: error.localizedDescription,
+                occurredAt: .now
+            )
+        }
+        logger.error("Failed to establish TTS session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
     }

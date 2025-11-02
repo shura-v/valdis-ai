@@ -5,8 +5,9 @@
 Единственный `CapabilitySessionsClient` обслуживает все capability (LLM / STT / TTS). Дополнительные «подклиенты» запрещены: любые фичи и слои используют только этот контракт. Документ фиксирует окончательную архитектуру чтения `SessionState` и регистрации awaitable disconnect-хуков.
 
 ## Disconnect flow (optimistic)
-- SessionRegistry receives a provider/selection change for a capability.
-- It IMMEDIATELY creates a new connection entry for that capability (new `connectionId`) with `phase = .connecting` and publishes this state, so UI does not fall back to `idle`.
+- CapabilitySessionStateRegistry получает событие смены провайдера/selection для capability.
+- It updates the OLD connection entry to `phase = .disconnecting` and publishes it first — this already prevents the UI from jumping back to `idle`.
+- Then it creates a new connection entry for that capability (new `connectionId`) with `phase = .connecting` and publishes it, so the UI sees a smooth `disconnecting → connecting` transition without intermediate `idle`.
 - In parallel, it takes the OLD connection entry, reads its registered before-disconnect hooks, and **awaits all of them** (each hook is `async -> Void`).
 - Only **after** all hooks for the old `connectionId` are awaited, the registry performs the physical teardown/close for that old connection.
 - Because hooks are bound to `(capability, connectionId)`, they do not leak to the new connection; the new connection should register its own hooks if needed.

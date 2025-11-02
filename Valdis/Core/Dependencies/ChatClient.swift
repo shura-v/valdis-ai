@@ -319,7 +319,7 @@ private extension ChatCoordinator {
             switch reason {
             case .selectionChanged, .explicitReset:
                 await reset()
-            case .idleEviction:
+            case .idleEviction, .networkLost:
                 break
             }
         case .activeProviderChanged:

@@ -1,3 +1,6 @@
+## 2025-11-02 11:20 – CapabilitySessionStateRegistry disconnect hooks
+- Extended `CapabilitySessionStateRegistry` with capability-scoped state streams and before-disconnect hook orchestration (без публикации `.willDisconnect`), добавили `networkLost` в `SessionDisconnectReason`, и покрыли новые сценарии в `CapabilitySessionStateRegistryTests`.
+
 ## 2025-11-02 08:50 – Provider snapshot registry bridge
 - Switched `CapabilitySessionRegistry` selection/events to `ProviderSnapshot` and adapted chat/keep-alive clients plus tests to consume snapshots while ensuring legacy session releases continue to work.
 

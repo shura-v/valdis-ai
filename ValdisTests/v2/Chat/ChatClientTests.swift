@@ -183,7 +183,7 @@ final class ChatClientTests: XCTestCase {
     func testWillDisconnectEventResetsActiveSessionsWhenPipelineEnabled() async throws {
         let capability = TestCapability()
         let registry = LegacySessionRegistry()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let factory = LlmCapabilityFactory { _ in capability }
         let policy = SessionPolicy(eventBufferLimit: 4)
         let uuid = IdGenerator { UUID() }

@@ -9,7 +9,7 @@
 
 ### Как всё стыкуется
 1. Файлы для фазы лежат под `Valdis/Core/v2/...`, поэтому параллельный стек не конфликтует с текущими реализациями.
-2. Через `DependencyValues` регистрируем новый `SessionRegistry`, фабрики capability и `SessionPolicy`, чтобы реальные сессии собирались одинаково в тестах и в рантайме.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L1-L43】
+2. Через `DependencyValues` регистрируем новый `CapabilitySessionStateRegistry`, фабрики capability и `SessionPolicy`, чтобы реальные сессии собирались одинаково в тестах и в рантайме.【F:Valdis/Core/v2/Dependencies/LlmSessionDependencies.swift†L1-L43】
 3. Редьюсер подписывается на `LlmSession.events()`, хранит `CancelID` и при необходимости повторно использует его для остановки — поток гарантированно завершится без утечек.【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L111-L143】【F:ValdisTests/v2/ServerBackedPhase1Tests.swift†L45-L91】
 
 ### Что получили

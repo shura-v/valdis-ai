@@ -11,14 +11,14 @@
 
 ## 2. Переключение фабрики
 - Обновить `LlmCapabilityFactory.liveValue`, чтобы для HTTP-дескрипторов возвращались новые реализации вместо `legacyBridged`.
-- Убедиться, что `SessionRegistry` и тесты используют только новые капакабилити, а fallback к `LegacyLlmCapabilityAdapter` больше не происходит.
+- Убедиться, что `CapabilitySessionStateRegistry` и тесты используют только новые капакабилити, а fallback к `LegacyLlmCapabilityAdapter` больше не происходит.
 
 ## 3. Удаление адаптера ✅
 - `LegacyLlmCapabilityAdapter` удалён вместе с путями создания и вспомогательными структурами — фабрика теперь возвращает только нативные capability.【F:Valdis/Core/v2/Capabilities/LlmCapabilityFactory.swift†L1-L88】
 - Тесты переписаны на нативные реализации: HTTP-ветка использует `OllamaLlmCapability`, а интеграция чата замещена тестовой capability, чтобы подтверждать события без легаси-моста.【F:ValdisTests/v2/OllamaLlmCapabilityTests.swift†L1-L376】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L820-L1112】
 
 ## 4. Очистка workflow-клиента ✅
-- `ChatClient.live` больше не обращается к провайдерам v1: координация выполняется через `SessionRegistry` и `LlmCapabilityFactory`, создавая и освобождая только v2-сессии `LlmSession` по терминальным событиям.【F:Valdis/Core/Dependencies/ChatClient.swift†L55-L200】
+- `ChatClient.live` больше не обращается к провайдерам v1: координация выполняется через `CapabilitySessionStateRegistry` и `LlmCapabilityFactory`, создавая и освобождая только v2-сессии `LlmSession` по терминальным событиям.【F:Valdis/Core/Dependencies/ChatClient.swift†L55-L200】
 - Интеграционные тесты `ChatConversationFeature`, `ChatShellPrototype` и `ChatClient` проверяют v2-последовательности событий и работают с capability-фабриками вместо старой провайдерской фабрики.【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L19-L146】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L10-L130】【F:ValdisTests/v2/Chat/ChatClientTests.swift†L5-L174】
 
 ## 5. Демонтаж провайдерских интерфейсов v1 ✅
@@ -29,7 +29,7 @@
 
 ## Контрольный список приёмки
 - [x] Ни одна ветка `LlmCapabilityFactory` не возвращает переходный мост.
-- [x] `SessionRegistry` обслуживает только нативные капакабилити.
+- [x] `CapabilitySessionStateRegistry` обслуживает только нативные капакабилити.
 - [x] Интеграционные тесты `ChatClient`/`Root` проходят без `LLMProvider`.
 - [x] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter`, `LLMProvider`, `SttProvider` и `TtsProvider`.
 - [x] Документация обновлена: `docs/inference.md` и roadmap указывают на завершённую миграцию.

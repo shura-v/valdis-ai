@@ -128,14 +128,14 @@
 
 > **Marching order**
 >
-> 1. Implement `SessionRegistry` and its tests (reference counting, teardown,
+> 1. Implement `CapabilitySessionStateRegistry` and its tests (reference counting, teardown,
 >    `SessionKey` stability).
 > 2. Define capability protocols plus the small routing switches.
 > 3. Bring up `LlmSession` with `AsyncStream<LlmSessionEvent>` honouring the
 >    termination contract above.
 
-1. **Session registry prototype** (✅ implemented in `Valdis/Core/v2/Sessions/SessionRegistry.swift`)
-   - Build `SessionRegistry` actor keyed by
+1. **Session registry prototype** (✅ implemented in `Valdis/Core/v2/Sessions/CapabilitySessionStateRegistry.swift`)
+   - Build `CapabilitySessionStateRegistry` actor keyed by
      `(capability, providerID, baseURL, connectionType)`.
    - Maintain reference counts and perform teardown once the last subscriber
      releases a session.
@@ -235,7 +235,7 @@
        session replays history before live events resume.
      - Maintain idempotency across reconnects by tagging every operation with a
        client-generated `UUIDv4`. Servers echo the identifier, and
-       `SessionRegistry` rejects any attempt to re-key queued work.
+       `CapabilitySessionStateRegistry` rejects any attempt to re-key queued work.
 
 5. **Transport adapters**
     - **Common protocol shape**
@@ -523,7 +523,7 @@ phases.
 
 ### 2. Root (Session bootstrapping)
 
-- Connect `RootFeature` to `SessionRegistry` so attach/detach flows run entirely
+- Connect `RootFeature` to `CapabilitySessionStateRegistry` so attach/detach flows run entirely
   through the `v2` factories.
 - Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`). Phase 5 связывает flush и subscribe интеграционным тестом и подтверждает повторное использование `CancelID.history`.
 - Шаг `reconcile(up)` между `hydrate` и `flush`, поднимающий локальные create/edit/delete перед подпиской, зафиксирован в разделе Stage E temp-first плана инференса ([`docs/inference.md`](../../inference.md#этапы-внедрения)). Phase 5 подтверждает существующую дисциплину без upstream sync и не расширяет Root.
@@ -584,7 +584,7 @@ phases.
 
 - [x] Selection flow uses only `v2` clients, powers Settings via reuse, and
       drops the v1 services.
-- [x] Root reducer creates/destroys sessions through `SessionRegistry` and
+- [x] Root reducer creates/destroys sessions through `CapabilitySessionStateRegistry` and
       honours `attach → hydrate → flush → subscribe` with `CancelID.history`,
       добавляя покрытие, которое связывает flush очереди и подписку истории.
 - [x] List feature reads merged history projections, preserves `(createdAt, id)`

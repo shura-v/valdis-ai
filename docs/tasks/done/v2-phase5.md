@@ -35,10 +35,10 @@
 - Чекпойнт: Selection повторно используется в Settings без форков логики; выбор модели и прогрессы в онбординге/настройках/health check опираются только на `v2` клиентов. История синхронизируется позже (Root/List), поэтому Selection не читает и не пишет курсоры.
 
 ### 2. Root (Session bootstrapping)
-- Подключить `RootFeature` к `SessionRegistry` (`docs/done/session-migration-plan.md`, Phase 3), гарантируя, что создание и уничтожение корневой сессии проходит через `v2` фабрики.
+- Подключить `RootFeature` к `CapabilitySessionStateRegistry` (`docs/done/session-migration-plan.md`, Phase 3), гарантируя, что создание и уничтожение корневой сессии проходит через `v2` фабрики.
 - Перенести запуск гидратации/подписок на строгую последовательность `attach → hydrate → flush → subscribe`, не трогая UI. Root отвечает за корректную настройку `HistorySyncStateClient` и покрывается тестами, которые проверяют использование `CancelID.history`.
 - Вставка шага `reconcile(up)` между `hydrate` и `flush`, поднимающая локальные `create/edit/delete`, перенесена в Bidirectional phase (см. `docs/tasks/sync-and-inference.md`). Phase 5 ограничивается подтверждением последовательности `attach → hydrate → flush → subscribe` и повторным использованием `CancelID.history`.
-- Чекпойнт: Root-редьюсер инициирует attach/hydrate/flush/subscribe без обращения к сервисам слоя v1; отмена Root-скоупа завершает `SessionRegistry` подписки.
+- Чекпойнт: Root-редьюсер инициирует attach/hydrate/flush/subscribe без обращения к сервисам слоя v1; отмена Root-скоупа завершает `CapabilitySessionStateRegistry` подписки.
 
 ### 3. List (History surface)
 - Обновить редьюсер списка разговоров так, чтобы чтение шло через объединённые выборки `Temp + Durable`, подготовленные Phase 4. Вью продолжает читать `ViewState`, поэтому изменения ограничиваются хранилищем и зависимостями.
@@ -55,10 +55,10 @@
 ### 5. Inference flow (сквозной контроль)
 
 #### Кратко для команды
-- Инференс-оркестрация переехала в `ChatClient`: клиент получает доступ к `LlmSession` через `SessionRegistry`, отменяет активные ответы, дожидается терминальных событий и перезапускает инференс уже с новыми `responseID`.【F:Valdis/Core/Dependencies/ChatClient.swift†L50-L283】【F:ValdisTests/v2/Chat/ChatClientTests.swift†L5-L139】
+- Инференс-оркестрация переехала в `ChatClient`: клиент получает доступ к `LlmSession` через `CapabilitySessionStateRegistry`, отменяет активные ответы, дожидается терминальных событий и перезапускает инференс уже с новыми `responseID`.【F:Valdis/Core/Dependencies/ChatClient.swift†L50-L283】【F:ValdisTests/v2/Chat/ChatClientTests.swift†L5-L139】
 - `LlmSession` вещает события через `AsyncStream(bufferingOldest:)`, а серверные провайдеры обрабатываются очередью `ConversationOperationQueue`, которая гарантирует идемпотентность и бэкофф при повторных попытках.【F:Valdis/Core/v2/Sessions/Llm/LlmSession.swift†L92-L193】【F:Valdis/Core/v2/Conversations/ConversationOperationQueue.swift†L4-L161】【F:ValdisTests/v2/LlmSessionServerBackedQueueTests.swift†L5-L180】
 - Temp-first confirmation держит очередь отправок до завершения snapshot-а: редьюсер буферизует сообщения, подтверждает temps → durable и только после этого снимает барьер на `response.create` (см. [docs/architecture.md](../../architecture.md#llm-inference-high-level) и [docs/inference.md](../inference.md#temp-first-confirmation-flow)).
-- Selection хранит профиль модели и параметры инференса в `StorageClient`, синхронизирует `SelectionContext`, и при смене провайдера сбрасывает LLM-сессии через `SessionRegistry`.【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L246-L271】【F:ValdisTests/Setup/LLMSelectionFeatureTests.swift†L100-L188】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L106-L169】【F:Valdis/Core/v2/Sessions/SessionRegistry.swift†L162-L202】
+- Selection хранит профиль модели и параметры инференса в `StorageClient`, синхронизирует `SelectionContext`, и при смене провайдера сбрасывает LLM-сессии через `CapabilitySessionStateRegistry`.【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L246-L271】【F:ValdisTests/Setup/LLMSelectionFeatureTests.swift†L100-L188】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L106-L169】【F:Valdis/Core/v2/Sessions/CapabilitySessionStateRegistry.swift†L162-L202】
 - Root выполняет дисциплину `attach → hydrate → flush → subscribe`, повторяет её после ошибок и только после успешного `flush` подключает историю к `ChatShellPrototype`.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L360-L479】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L10-L596】
 - Conversation читает единый поток `LlmSessionEvent`, обновляет состояние разговоров и регистрирует терминальные события, чтобы координация отмен оставалась внутри клиента, а временная история промоутится транзакционно в Durable-слой.【F:Valdis/Features/ChatConversation/ChatConversationFeature.swift†L520-L616】【F:Valdis/Core/v2/History/ServerBackedHistoryProvider.swift†L226-L265】【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L341-L491】
 
@@ -81,7 +81,7 @@
 ## Чек-лист готовности
 - [x] Для каждой изменённой фичи (Selection, Root, List, Conversation, SetupHealthCheck) обновлены или добавлены тесты, покрывающие happy-path и негативные сценарии на новых зависимостях.
 - [x] Selection-флоу использует только `v2` клиентов, переиспользуется в Settings и не тянет сервисы слоя v1.
-- [x] Root-редьюсер создаёт и уничтожает сессии через `SessionRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Bidirectional phase.
+- [x] Root-редьюсер создаёт и уничтожает сессии через `CapabilitySessionStateRegistry`, выполняя последовательность `attach → hydrate → flush → subscribe`; шаг `reconcile(up)` реализуется в Bidirectional phase.
 - [x] List-фича читает историю через объединённое хранилище и держит порядок `(createdAt, id)` без дублей; `StorageClient` остаётся single-writer.
 - [x] Conversation-фича потребляет `AsyncStream<LlmSessionEvent>`, выполняет промоушены и обновляет курсоры в соответствии с Phase 4/History sync; fallback реализован локальным адаптером без фичфлагов.
 - [x] Инференс-поток документирован и покрыт интеграционными тестами, подтверждён порядок событий и дисциплина отмен.
@@ -92,7 +92,7 @@
 - [x] Single active response: новый `message.created` отменяет прежний инференс `CancelID.llmStream(conversationID)`; отменённый поток завершается `response.cancelled → finish()` без вторичных событий.
 - [x] Storage дисциплина при отмене: временные сообщения ассистента не промоутятся; очистка темпов выполняется транзакционно.
 - [x] Никогда не два стрима одновременно для одного conversation (гарантия на уровне акторов/сессии).
-- [x] SelectionContext передаёт профиль модели и параметры инференса в `SessionRegistry → LlmSession` без потери значений; тесты фиксируют сериализацию и восстановление.
+- [x] SelectionContext передаёт профиль модели и параметры инференса в `CapabilitySessionStateRegistry → LlmSession` без потери значений; тесты фиксируют сериализацию и восстановление.
 - [x] `AsyncStream<LlmSessionEvent>` конфигурирован с `bufferingOldest` и покрыт тестами на быстрый стрим, чтобы исключить потерю токенов и рассинхронизацию порядка.
 - [x] При `response.failed`/сетевых ошибках `SessionPolicy` инициирует повторный запуск инференса и повторную гидратацию без вмешательства UI; сценарий покрыт тестами на retry.
 - [x] Проекции вместо кэшей: ни одна фича не хранит массивы сообщений в TCA-сторах; только `@Query` merge + DTO/VM.

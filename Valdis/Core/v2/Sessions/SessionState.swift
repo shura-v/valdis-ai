@@ -31,11 +31,11 @@ struct SessionFailure: Equatable, Sendable {
 
 enum SessionEvent: Equatable, Sendable {
     case stateChanged(SessionState)
-    case willDisconnect(capability: Capability, connectionId: UUID, reason: SessionDisconnectReason)
 }
 
 enum SessionDisconnectReason: Sendable, Equatable {
-    case selectionChanged
-    case explicitReset
-    case idleEviction
+    case selectionChanged // пользователь сменил selection → запускаем новый провайдер
+    case explicitReset // явный reset по запросу клиента или сервиса
+    case idleEviction // реестр погасил сессию по таймауту бездействия
+    case networkLost // связь оборвалась извне — провайдер отключился или потерян транспорт
 }
