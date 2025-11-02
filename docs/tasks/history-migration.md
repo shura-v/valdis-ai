@@ -5,7 +5,7 @@
 - В том же эффекте (или при подписке UI) включается поток `history.observeConversation(conversationID)`, чтобы экран строился по готовым снапшотам без локального `ChatShell`.
 
 ## Что делает HistoryClient
-- Держит `activeConversations: Set<UUID>`, чтобы знать, кого пересинхронизировать после reconnect. Отдельный список pending ack'ов удалён — история больше не отправляет temp-сообщения, поэтому ожидание подтверждений на этом уровне не требуется.
+- Держит `activeConversations: Set<UUID>`, чтобы знать, кого пересинхронизировать после reconnect. Отдельный список pending ack'ов удалён — история больше не отправляет temp-сообщения, поэтому ожидание подтверждений на этом уровне не требуется (см. также `docs/tasks/history-durable-sync.md`).
 - При вызове `syncConversation(id)`:
   - Проверяет, доступна ли server-backed история (`ConversationAuthority.isServerBacked` у активной сессии); если нет — возвращается сразу.
   - Вызывает `sessions.withHistorySession(id)` (awaiter даёт историческую capability).
