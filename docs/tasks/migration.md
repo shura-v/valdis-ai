@@ -25,6 +25,7 @@
   - [x] событие «активный descriptor по capability изменился» (даже если descriptor — временный API);
   - [x] `beforeDisconnect` hook, вызываемый перед клиентским teardown (reset, смена selection, idle eviction).
 - [x] Ввести `ConnectionEntry` в registry (по capability, под активным `currentConnectionId`): статус (`connecting/connected/failed`), `revision`, атомарные переключения `currentConnectionId` без промежуточного `idle`, публикация `SessionStateChanged` после заполнения метаданных.
+- [x] Добавить `SessionState` поток (новый `SessionRegistry` в акторе) и хранить lifecycle через `ConnectionEntry`; события `CapabilitySessionEvent` доступны клиентам.
 - [ ] Перевести registry и клиентов на единый `ProviderSnapshot` (без промежуточных DTO) и убедиться, что `ProviderDescriptor` остаётся только в легаси адаптерах.
 - [x] Пометить легаси API (`ProviderDescriptor`, `SessionRegistry`, `llm/stt/ttsSession`, `existing*`, `ensureSession`) как deprecated.
 - [x] Обновить `ChatClient`, `SessionKeepAliveManager`, history/runtime сервисы, чтобы они слушали эти уведомления, сохранив существующие ручные вызовы до завершения миграции (временный guard вместо фича-флага).

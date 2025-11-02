@@ -2,9 +2,9 @@ import Dependencies
 import Foundation
 
 private enum SessionRegistryKey: DependencyKey {
-    static let liveValue = SessionRegistry()
-    static let testValue = SessionRegistry()
-    static let previewValue = SessionRegistry()
+    static let liveValue = LegacySessionRegistry()
+    static let testValue = LegacySessionRegistry()
+    static let previewValue = LegacySessionRegistry()
 }
 
 private enum LlmCapabilityFactoryKey: DependencyKey {
@@ -32,7 +32,7 @@ private enum SessionPolicyKey: DependencyKey {
 }
 
 extension DependencyValues {
-    var sessionRegistry: SessionRegistry {
+    var sessionRegistry: LegacySessionRegistry {
         get { self[SessionRegistryKey.self] }
         set { self[SessionRegistryKey.self] = newValue }
     }

@@ -124,7 +124,7 @@ struct ValdisApp: App {
             _selection = StateObject(wrappedValue: selection)
 
             let sessionPolicy = SessionPolicy()
-            let sessionRegistry = SessionRegistry()
+            let sessionRegistry = LegacySessionRegistry()
             let transportFactory = TransportFactory(
                 serverBackedRemote: { descriptor in
                     try ServerBackedWebSocketConnection(
