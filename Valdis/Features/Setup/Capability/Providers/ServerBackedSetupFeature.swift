@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 private enum ServerBackedSetupError: LocalizedError, Sendable {
     case missingEndpoint
@@ -158,6 +159,9 @@ struct ServerBackedSetupFeature {
 
     @Dependency(\.sessions) var sessions
     @Dependency(\.storageClient) var storageClient
+    @Dependency(\.historySyncStateClient) var historySyncStateClient
+
+    private let logger = Logger(label: "ServerBackedSetupFeature")
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -270,6 +274,12 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
+                    let didChangeBaseURL = previousSnapshot.map { previous in
+                        previous.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                            .caseInsensitiveCompare(snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))
+                            != .orderedSame
+                    } ?? false
+
                     let descriptor = ProviderDescriptor(
                         id: snapshot.id,
                         kind: snapshot.providerKind,
@@ -295,6 +305,10 @@ struct ServerBackedSetupFeature {
                             clearParams: true
                         )
                     )
+
+                    if didChangeBaseURL {
+                        await resetHistoryArtifacts()
+                    }
 
                     await send(
                         .response(
@@ -378,6 +392,71 @@ struct ServerBackedSetupFeature {
             .first?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             ?? string.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+private extension ServerBackedSetupFeature {
+    func resetHistoryArtifacts() async {
+        do {
+            try await historySyncStateClient.resetState()
+        } catch {
+            logger.error(
+                "history_reset_failed",
+                metadata: ["error": .string(String(describing: error))]
+            )
+        }
+
+        do {
+            let snapshots = try await storageClient.conversations.listOrderedByActivity()
+            guard snapshots.isEmpty == false else { return }
+            let ids = snapshots.map(\.id)
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    await resetDurableConversations(ids: ids)
+                }
+                group.addTask {
+                    await resetTempHistory(ids: ids)
+                }
+            }
+        } catch {
+            logger.error(
+                "conversation_list_reset_failed",
+                metadata: ["error": .string(String(describing: error))]
+            )
+        }
+    }
+
+    func resetDurableConversations(ids: [UUID]) async {
+        guard ids.isEmpty == false else { return }
+        do {
+            try await storageClient.conversations.setDeletionState(true, ids)
+        } catch {
+            logger.error(
+                "durable_conversation_reset_failed",
+                metadata: ["error": .string(String(describing: error))]
+            )
+        }
+    }
+
+    func resetTempHistory(ids: [UUID]) async {
+        guard ids.isEmpty == false else { return }
+        for id in ids {
+            do {
+                let pending = try await storageClient.tempHistory.pendingMessages(id)
+                for message in pending {
+                    try await storageClient.tempHistory.deleteMessage(message.id)
+                }
+                try await storageClient.tempHistory.deleteConversation(id)
+            } catch {
+                logger.error(
+                    "temp_history_reset_failed",
+                    metadata: [
+                        "conversationID": .string(id.uuidString.lowercased()),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
     }
 }
 

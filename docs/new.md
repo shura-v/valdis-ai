@@ -107,6 +107,7 @@ final class HistoryState {
 ```
 HistorySyncRequest {
     requestID: UUID()
+    conversationId: UUID
     lastSyncAt: <из HistoryState>
     messages: [MessageSnapshot]  // локальные изменения, можно пусто
 }
