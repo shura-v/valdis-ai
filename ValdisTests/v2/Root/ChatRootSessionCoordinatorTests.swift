@@ -325,8 +325,10 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 existingTTSSession: { nil }
             )
             dependencies.chat = ChatClient(
+                setConversationDescriptor: { _, _ in },
                 submit: { _, _ in },
                 cancelActive: { _, _ in },
+                cancelAllForConnection: { _ in },
                 registerTerminalEvent: { _ in },
                 requiresConnection: { _ in false },
                 reset: {

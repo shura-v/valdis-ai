@@ -476,7 +476,7 @@ struct ChatConversationFeature {
                         await send(
                             ._conversationCreationFailed(
                                 recovery.conversationId,
-                                String(describing: error)
+                                "No response from server"
                             )
                         )
                     } else {
@@ -490,11 +490,11 @@ struct ChatConversationFeature {
                     await send(
                         ._conversationCreationFailed(
                             recovery.conversationId,
-                            String(describing: error)
+                            "No response from server"
                         )
                     )
                 } else {
-                    let payload = RealtimeErrorPayload(message: String(describing: error))
+                    let payload = RealtimeErrorPayload(message: "No response from server")
                     await send(.sessionEvent(.error(payload)))
                 }
             }
@@ -575,17 +575,35 @@ struct ChatConversationFeature {
                 await serverBackedMessageFacet.handleConversationDeleted(event)
             }
 
-        case let .conversationItemAdded(item):
-            state.bufferedMessages = state.bufferedMessages.filter { _, buffered in
-                buffered.conversationId != item.conversationID
+       case let .conversationItemAdded(item):
+           state.bufferedMessages = state.bufferedMessages.filter { _, buffered in
+               buffered.conversationId != item.conversationID
+           }
+           if state.activeConversationId == item.conversationID,
+              state.mode != .idle {
+               state.mode = .idle
+           }
+            var effects: [Effect<Action>] = []
+            if item.role == .user,
+               let descriptor = state.activeDescriptor,
+               descriptor.conversationAuthority.isServerBacked {
+                effects.append(
+                    .run { [chatClient] _ in
+                        await chatClient.cancelActive(
+                            item.conversationID,
+                            nil
+                        )
+                    }
+                )
             }
-            if state.activeConversationId == item.conversationID,
-               state.mode != .idle {
-                state.mode = .idle
-            }
-            return .run { [serverBackedMessageFacet] _ in
-                await serverBackedMessageFacet.handleMessageCreated(item)
-            }
+
+            effects.append(
+                .run { [serverBackedMessageFacet] _ in
+                    await serverBackedMessageFacet.handleMessageCreated(item)
+                }
+            )
+
+            return .merge(effects)
 
         case let .responseCreated(response):
             if state.activeConversationId == response.conversationID {

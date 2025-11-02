@@ -13,6 +13,7 @@ struct MainView: View {
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var healthCheckStore: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
+    @EnvironmentObject private var selection: SelectionContext
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isSidebarPresented: Bool = false
@@ -181,17 +182,12 @@ struct MainView: View {
     }
 
     private var isServerBackedReconnectActive: Bool {
-        chatRootStore.withState { state in
-            let descriptor = state.session.activeDescriptor ?? state.session.keepAliveDescriptor
-            guard let descriptor, descriptor.connectionType == .serverBacked else {
-                return false
-            }
-            switch state.conversation.connectionState {
-            case .connecting, .failed:
-                return true
-            case .idle, .connected:
-                return false
-            }
+        guard selection.llmProvider?.conversationAuthority.isServerBacked == true else {
+            return false
+        }
+
+        return chatRootStore.withState { state in
+            return state.conversation.connectionState != .connected
         }
     }
 

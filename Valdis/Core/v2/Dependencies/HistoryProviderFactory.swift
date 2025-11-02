@@ -19,7 +19,8 @@ extension HistoryProviderFactory {
         chatRealtime: ChatRealtimeClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator,
-        dispatcher: HistorySyncRequestDispatcher? = nil
+        dispatcher: HistorySyncRequestDispatcher? = nil,
+        isLocalRealtimeServerEnabled: @escaping @Sendable () async -> Bool = { false }
     ) -> Self {
         let requestDispatcher = dispatcher ?? HistorySyncRequestDispatcher.live(
             realtime: chatRealtime,
@@ -31,6 +32,9 @@ extension HistoryProviderFactory {
 
         return Self { conversationID, descriptor in
             if descriptor.conversationAuthority.isServerBacked {
+                if await isLocalRealtimeServerEnabled() {
+                    throw HistoryProviderFactoryError.localRealtimeServerActive
+                }
                 return ServerBackedHistoryProvider(
                     storageClient: storageClient,
                     hydrate: { cursor in
@@ -54,8 +58,18 @@ extension HistoryProviderFactory {
     }
 }
 
-enum HistoryProviderFactoryError: Error, Sendable {
+enum HistoryProviderFactoryError: Error, Sendable, LocalizedError {
     case unimplemented
+    case localRealtimeServerActive
+
+    var errorDescription: String? {
+        switch self {
+        case .unimplemented:
+            return "History provider factory is unimplemented"
+        case .localRealtimeServerActive:
+            return "Disable the local realtime server to use server-backed history."
+        }
+    }
 }
 
 private enum HistoryProviderFactoryKey: DependencyKey {

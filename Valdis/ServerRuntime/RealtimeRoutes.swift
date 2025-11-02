@@ -15,6 +15,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private var socketStore: SocketStore { realtime.socketStore }
     private let logger = Logger(label: "RealtimeRoutes")
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
+    private let beforeDisconnectRegistry = BeforeDisconnectRegistry()
 
 
     init(
@@ -58,6 +59,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     func unregisterConnection(connectionId: UUID) async {
+        await beforeDisconnectRegistry.notify(connectionId: connectionId)
         await socketStore.remove(id: connectionId)
         _ = await clientHub.unregister(connectionId: connectionId)
         let activeConnections = await clientHub.connectionCount()
@@ -68,6 +70,21 @@ final class RealtimeRoutes: @unchecked Sendable {
                 "activeConnections": .stringConvertible(activeConnections)
             ]
         )
+    }
+
+    @discardableResult
+    func addBeforeDisconnectHandler(
+        _ handler: @escaping @Sendable (UUID) async -> Void
+    ) async -> UUID {
+        await beforeDisconnectRegistry.add(handler)
+    }
+
+    func removeBeforeDisconnectHandler(_ token: UUID) async {
+        await beforeDisconnectRegistry.remove(token)
+    }
+
+    func notifyBeforeDisconnect(connectionId: UUID) async {
+        await beforeDisconnectRegistry.notify(connectionId: connectionId)
     }
 
     func handleInbound(text: String, ws: WebSocket, connectionId: UUID) async {
@@ -622,6 +639,27 @@ final class RealtimeRoutes: @unchecked Sendable {
                 connectionId: nil,
                 details: ["error": String(describing: error)]
             )
+        }
+    }
+}
+
+private actor BeforeDisconnectRegistry {
+    private var handlers: [UUID: @Sendable (UUID) async -> Void] = [:]
+
+    func add(_ handler: @escaping @Sendable (UUID) async -> Void) -> UUID {
+        let token = UUID()
+        handlers[token] = handler
+        return token
+    }
+
+    func remove(_ token: UUID) {
+        handlers.removeValue(forKey: token)
+    }
+
+    func notify(connectionId: UUID) async {
+        guard handlers.isEmpty == false else { return }
+        for handler in handlers.values {
+            await handler(connectionId)
         }
     }
 }

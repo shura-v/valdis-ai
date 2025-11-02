@@ -34,6 +34,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
     var items: [ConversationItemsCreateEvent.Item]
     var model: String
     var params: LLMParams?
+    var currentConnectionID: UUID?
 
     init(
         descriptor: ProviderDescriptor,
@@ -41,7 +42,8 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         requestID: UUID,
         items: [ConversationItemsCreateEvent.Item],
         model: String,
-        params: LLMParams?
+        params: LLMParams?,
+        currentConnectionID: UUID? = nil
     ) {
         self.descriptor = descriptor
         self.conversationID = conversationID
@@ -49,6 +51,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         self.items = items
         self.model = model
         self.params = params
+        self.currentConnectionID = currentConnectionID
     }
 }
 

@@ -42,6 +42,7 @@ struct ValdisApp: App {
     private let setupHealthRunner: SetupHealthRunner
     private let capabilitySessions: CapabilitySessionRegistry
     private let capabilitySessionsClient: CapabilitySessionRegistryClient
+    private let historySyncStateClient: HistorySyncStateClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
             Self.initializeLogging(level: .trace)
@@ -98,6 +99,10 @@ struct ValdisApp: App {
 
             let storage = Storage(container: modelContainer)
             _storage = StateObject(wrappedValue: storage)
+            let historySyncStateClient = HistorySyncStateClient(
+                historyStateRepo: storage.historyState
+            )
+            self.historySyncStateClient = historySyncStateClient
 
             let realtimeAgent = RealtimeAgentStub()
             _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
@@ -256,6 +261,11 @@ struct ValdisApp: App {
                 sessions: sessionsClient,
                 localMessageFacet: .live(facet: localMessageFacetActor)
             )
+            Task {
+                await realtimeRoutes.addBeforeDisconnectHandler { connectionId in
+                    await chatClient.cancelAllForConnection(connectionId)
+                }
+            }
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(
                 serverManager: realtimeServerManager,
@@ -285,15 +295,18 @@ struct ValdisApp: App {
                 )
                 $0.chat = chatClient
                 $0.storageClient = storageClient
-                $0.historySyncStateClient = HistorySyncStateClient(
-                    historyStateRepo: storage.historyState
-                )
+                $0.historySyncStateClient = historySyncStateClient
                 $0.historyProviderFactory = .live(
                     storageClient: storageClient,
                     chatRealtime: chatRealtimeClient,
                     sessionPolicy: sessionPolicy,
                     uuid: .live,
-                    dispatcher: historySyncDispatcher
+                    dispatcher: historySyncDispatcher,
+                    isLocalRealtimeServerEnabled: {
+                        await MainActor.run {
+                            appSettingsStore.isLocalRealtimeServerEnabled
+                        }
+                    }
                 )
                 $0.localMessageFacet = .live(facet: localMessageFacetActor)
                 $0.serverBackedMessageFacet = .live(facet: serverBackedMessageFacetActor)
@@ -446,6 +459,7 @@ struct ValdisApp: App {
         withDependencies {
             $0.chatRealtime = .live(agent: realtimeAgent)
             $0.capabilitySessions = capabilitySessionsClient
+            $0.historySyncStateClient = historySyncStateClient
         } operation: {
             SelectionContextProvider(runInitEnvironment: {
                 await selectionBootstrapper.bootstrapSelectionsIfNeeded()

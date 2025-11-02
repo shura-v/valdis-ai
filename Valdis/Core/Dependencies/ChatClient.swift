@@ -4,15 +4,22 @@ import Foundation
 import XCTestDynamicOverlay
 
 struct ChatClient: Sendable {
+    var setConversationDescriptor: @Sendable (
+        _ descriptor: ProviderDescriptor,
+        _ conversationID: UUID
+    ) async -> Void
+
     var submit: @Sendable (
         _ event: ConversationItemsCreateEvent,
-        _ descriptor: ProviderDescriptor
+        _ currentConnectionId: UUID?
     ) async throws -> Void
 
     var cancelActive: @Sendable (
-        _ conversationID: UUID,
-        _ descriptor: ProviderDescriptor
+        _ conversationID: UUID?,
+        _ currentConnectionId: UUID?
     ) async -> Void
+
+    var cancelAllForConnection: @Sendable (_ currentConnectionId: UUID) async -> Void
 
     var registerTerminalEvent: @Sendable (_ event: LlmSessionEvent) async -> Void
 
@@ -23,11 +30,17 @@ struct ChatClient: Sendable {
 
 extension ChatClient {
     static let unimplemented = Self(
+        setConversationDescriptor: { _, _ in
+            XCTFail("ChatClient.setConversationDescriptor is unimplemented")
+        },
         submit: { _, _ in
             XCTFail("ChatClient.submit is unimplemented")
         },
         cancelActive: { _, _ in
             XCTFail("ChatClient.cancelActive is unimplemented")
+        },
+        cancelAllForConnection: { _ in
+            XCTFail("ChatClient.cancelAllForConnection is unimplemented")
         },
         registerTerminalEvent: { event in
             XCTFail("ChatClient.registerTerminalEvent is unimplemented: \(event)")
@@ -44,8 +57,10 @@ extension ChatClient {
 
 extension ChatClient {
     static let testValue = Self(
+        setConversationDescriptor: { _, _ in },
         submit: { _, _ in },
         cancelActive: { _, _ in },
+        cancelAllForConnection: { _ in },
         registerTerminalEvent: { _ in },
         requiresConnection: { _ in false },
         reset: {}
@@ -67,11 +82,23 @@ extension ChatClient {
         )
 
         return Self(
-            submit: { event, descriptor in
-                try await coordinator.submit(event: event, descriptor: descriptor)
+            setConversationDescriptor: { descriptor, conversationID in
+                await coordinator.setDescriptor(descriptor, for: conversationID)
             },
-            cancelActive: { conversationID, descriptor in
-                await coordinator.cancel(conversationID: conversationID, descriptor: descriptor)
+            submit: { event, currentConnectionId in
+                try await coordinator.submit(
+                    event: event,
+                    currentConnectionId: currentConnectionId
+                )
+            },
+            cancelActive: { conversationID, currentConnectionId in
+                await coordinator.cancel(
+                    conversationID: conversationID,
+                    currentConnectionId: currentConnectionId
+                )
+            },
+            cancelAllForConnection: { currentConnectionId in
+                await coordinator.cancelAll(currentConnectionId: currentConnectionId)
             },
             registerTerminalEvent: { event in
                 await coordinator.register(event: event)
@@ -95,10 +122,19 @@ private actor ChatCoordinator {
     private struct ActiveResponse: Sendable {
         var responseID: UUID
         var sessionKey: SessionKey
+        var descriptor: ProviderDescriptor
+        var conversationID: UUID
+        var connectionID: UUID?
+    }
+
+    private enum ChatCoordinatorError: Error, Equatable {
+        case missingDescriptor(conversationID: UUID)
     }
 
     private var activeResponses: [UUID: UUID] = [:]
     private var responses: [UUID: ActiveResponse] = [:]
+    private var responsesByConnection: [UUID: Set<UUID>] = [:]
+    private var conversationDescriptors: [UUID: ProviderDescriptor] = [:]
 
     init(
         registry: SessionRegistry,
@@ -112,9 +148,13 @@ private actor ChatCoordinator {
         self.uuid = uuid
     }
 
+    func setDescriptor(_ descriptor: ProviderDescriptor, for conversationID: UUID) {
+        conversationDescriptors[conversationID] = descriptor
+    }
+
     func submit(
         event: ConversationItemsCreateEvent,
-        descriptor: ProviderDescriptor
+        currentConnectionId: UUID?
     ) async throws {
         try Task.checkCancellation()
 
@@ -125,6 +165,10 @@ private actor ChatCoordinator {
         let prompt = composePrompt(from: event.items)
         guard prompt.isEmpty == false else {
             return
+        }
+
+        guard let descriptor = conversationDescriptors[event.conversation_id] else {
+            throw ChatCoordinatorError.missingDescriptor(conversationID: event.conversation_id)
         }
 
         let responseID = uuid.next()
@@ -158,10 +202,9 @@ private actor ChatCoordinator {
         }
 
         do {
-            await cancelIfNeeded(
-                conversationID: event.conversation_id,
-                session: session
-            )
+            if let existing = activeResponse(for: event.conversation_id) {
+                await cancel(response: existing, using: session)
+            }
 
             let request = LlmInferenceRequest(
                 conversationID: event.conversation_id,
@@ -178,7 +221,9 @@ private actor ChatCoordinator {
             storeActiveResponse(
                 conversationID: event.conversation_id,
                 responseID: responseID,
-                sessionKey: key
+                sessionKey: key,
+                descriptor: descriptor,
+                connectionID: currentConnectionId
             )
         } catch {
             Task { await registry.release(key: key) }
@@ -187,15 +232,31 @@ private actor ChatCoordinator {
     }
 
     func cancel(
-        conversationID: UUID,
-        descriptor: ProviderDescriptor
+        conversationID: UUID?,
+        currentConnectionId: UUID?
     ) async {
-        await withSessionIfPossible(conversationID: conversationID, descriptor: descriptor) { session in
-            await cancelIfNeeded(
-                conversationID: conversationID,
-                session: session
-            )
+        var responseIDs: Set<UUID> = []
+
+        if let conversationID,
+           let responseID = activeResponses[conversationID] {
+            responseIDs.insert(responseID)
         }
+
+        if let currentConnectionId,
+           let associated = responsesByConnection[currentConnectionId] {
+            responseIDs.formUnion(associated)
+        }
+
+        guard responseIDs.isEmpty == false else { return }
+
+        for responseID in responseIDs {
+            guard let response = responses[responseID] else { continue }
+            await cancel(response: response)
+        }
+    }
+
+    func cancelAll(currentConnectionId: UUID) async {
+        await cancel(conversationID: nil, currentConnectionId: currentConnectionId)
     }
 
     func register(event: LlmSessionEvent) {
@@ -219,6 +280,8 @@ private actor ChatCoordinator {
         let retained = responses.values
         activeResponses.removeAll()
         responses.removeAll()
+        responsesByConnection.removeAll()
+        conversationDescriptors.removeAll()
         for response in retained {
             Task { await registry.release(key: response.sessionKey) }
         }
@@ -243,22 +306,38 @@ private extension ChatCoordinator {
         if let stored = activeResponses[conversationID], stored == responseID {
             activeResponses.removeValue(forKey: conversationID)
         }
+        removeConnectionMapping(for: response)
         Task { await registry.release(key: response.sessionKey) }
     }
 
-    func cancelIfNeeded(
-        conversationID: UUID,
-        session: LlmSession
+    private func activeResponse(for conversationID: UUID) -> ActiveResponse? {
+        guard let responseID = activeResponses[conversationID] else { return nil }
+        return responses[responseID]
+    }
+
+    private func cancel(response: ActiveResponse) async {
+        do {
+            try await withSession(descriptor: response.descriptor) { session in
+                await cancel(response: response, using: session)
+                return ()
+            }
+        } catch {
+            return
+        }
+    }
+
+    private func cancel(
+        response: ActiveResponse,
+        using session: LlmSession
     ) async {
-        guard let responseID = activeResponses[conversationID],
-              let tracked = responses[responseID]
-        else {
+        let conversationID = response.conversationID
+        guard let trackedResponseID = activeResponses[conversationID], trackedResponseID == response.responseID else {
             return
         }
 
         let cancellation = LlmResponseCancellation(
             conversationID: conversationID,
-            responseID: tracked.responseID
+            responseID: response.responseID
         )
 
         do {
@@ -267,18 +346,31 @@ private extension ChatCoordinator {
             return
         } catch {
             activeResponses.removeValue(forKey: conversationID)
-            responses.removeValue(forKey: tracked.responseID)
+            if let removed = responses.removeValue(forKey: response.responseID) {
+                removeConnectionMapping(for: removed)
+                Task { await registry.release(key: removed.sessionKey) }
+            }
             return
         }
 
-        // Observe termination asynchronously to avoid blocking submit path
-        Task { [conversationID, trackedResponseID = tracked.responseID, session] in
+        Task { [conversationID, responseID = response.responseID, session] in
             let events = await session.events()
             await self.waitForTermination(
                 conversationID: conversationID,
-                responseID: trackedResponseID,
+                responseID: responseID,
                 events: events
             )
+        }
+    }
+
+    private func removeConnectionMapping(for response: ActiveResponse) {
+        guard let connectionID = response.connectionID else { return }
+        guard var set = responsesByConnection[connectionID] else { return }
+        set.remove(response.responseID)
+        if set.isEmpty {
+            responsesByConnection.removeValue(forKey: connectionID)
+        } else {
+            responsesByConnection[connectionID] = set
         }
     }
 
@@ -398,13 +490,24 @@ private extension ChatCoordinator {
     func storeActiveResponse(
         conversationID: UUID,
         responseID: UUID,
-        sessionKey: SessionKey
+        sessionKey: SessionKey,
+        descriptor: ProviderDescriptor,
+        connectionID: UUID?
     ) {
-        responses[responseID] = ActiveResponse(
+        let response = ActiveResponse(
             responseID: responseID,
-            sessionKey: sessionKey
+            sessionKey: sessionKey,
+            descriptor: descriptor,
+            conversationID: conversationID,
+            connectionID: connectionID
         )
+        responses[responseID] = response
         activeResponses[conversationID] = responseID
+        if let connectionID {
+            var set = responsesByConnection[connectionID] ?? []
+            set.insert(responseID)
+            responsesByConnection[connectionID] = set
+        }
     }
 
     func withSession<R: Sendable>(
@@ -437,20 +540,6 @@ private extension ChatCoordinator {
         )
     }
 
-    func withSessionIfPossible(
-        conversationID: UUID,
-        descriptor: ProviderDescriptor,
-        _ body: @Sendable (LlmSession) async -> Void
-    ) async {
-        do {
-            try await withSession(descriptor: descriptor) { session in
-                await body(session)
-                return ()
-            }
-        } catch {
-            return
-        }
-    }
 }
 
 private enum ChatClientKey: DependencyKey {

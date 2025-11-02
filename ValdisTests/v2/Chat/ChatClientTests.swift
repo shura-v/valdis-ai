@@ -34,6 +34,7 @@ final class ChatClientTests: XCTestCase {
         )
 
         let conversationID = UUID()
+        await client.setConversationDescriptor(descriptor, conversationID)
         let firstMessage = ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())
         let firstEvent = ConversationItemsCreateEvent(
             request_id: firstMessage.id,
@@ -43,7 +44,7 @@ final class ChatClientTests: XCTestCase {
             params: nil
         )
 
-        try await client.submit(firstEvent, descriptor)
+        try await client.submit(firstEvent, nil)
 
         let firstRequests = await capability.inferenceRequests
         XCTAssertEqual(firstRequests.count, 1)
@@ -60,7 +61,7 @@ final class ChatClientTests: XCTestCase {
         )
 
         let submitTask = Task<Void, Error> {
-            try await client.submit(secondEvent, descriptor)
+            try await client.submit(secondEvent, nil)
         }
 
         let cancellation = try await capability.awaitCancellation()
@@ -129,7 +130,8 @@ final class ChatClientTests: XCTestCase {
             params: nil
         )
 
-        try await client.submit(firstEvent, descriptor)
+        await client.setConversationDescriptor(descriptor, conversationID)
+        try await client.submit(firstEvent, nil)
 
         let firstRequests = await capability.inferenceRequests
         let firstResponseID = try XCTUnwrap(firstRequests.first?.responseID)
@@ -155,7 +157,7 @@ final class ChatClientTests: XCTestCase {
         )
 
         let submitTask = Task<Void, Error> {
-            try await client.submit(secondEvent, descriptor)
+            try await client.submit(secondEvent, nil)
         }
 
         try await Task.sleep(nanoseconds: 60_000_000)
