@@ -54,8 +54,8 @@
 - **Инфраструктура и адаптеры**
 - [ ] **НЕ ТРОГАЕМ ЛЕГАСИ.** Любые предложения по совместимости или правкам в легаси-пути обязательно сначала согласовываем с владельцем задачи.
 - [x] **Infrastructure task:** допилить `CapabilitySessionStateRegistry` по спецификации (`docs/tasks/client-and-disconnects.md`).
-- [ ] **Infrastructure task:** реализовать `CapabilitySessionsClient` по спецификации (`docs/tasks/client-and-disconnects.md`), включив `current/observe`, `with*Session`, регистрационные хуки и запрещая дополнительные клиентов.
-- [ ] Ввести единый `CapabilitySessionsClient`, работающий поверх `CapabilitySessionStateRegistry`, с API:
+- [x] **Infrastructure task:** реализовать `CapabilitySessionsClient` по спецификации (`docs/tasks/client-and-disconnects.md`), включив `current/observe`, `with*Session`, регистрационные хуки и запрещая дополнительные клиентов.
+- [x] Ввести единый `CapabilitySessionsClient`, работающий поверх `CapabilitySessionStateRegistry`, с API:
   - `observe(_:)` / `current(_:)` — чтение и подписка на `SessionState` по capability;
   - `withLlmSession` / `withSttSession` / `withTtsSession` — доступ к уже поднятой сессии без `ProviderDescriptor`, используя актуальный `ConnectionEntry`.
   - `addBeforeDisconnectHook` / `removeBeforeDisconnectHook` — awaitable хуки, привязанные к `(capability, connectionId)`; registry ждёт их завершения только для контролируемых disconnect'ов и не блокируется на внешних сбоях.

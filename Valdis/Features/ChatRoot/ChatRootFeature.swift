@@ -268,7 +268,7 @@ extension ChatRootFeature {
 
         @Dependency(\.chatSelection) private var selection
         @Dependency(\.chatSettings) private var settings
-        @Dependency(\.capabilitySessions) private var capabilitySessions
+        @Dependency(\.legacyCapabilitySessions) private var capabilitySessions
         @Dependency(\.chat) private var chatClient
         @Dependency(\.sessionKeepAlive) private var sessionKeepAlive
 

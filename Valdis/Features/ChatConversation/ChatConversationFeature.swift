@@ -108,7 +108,7 @@ struct ChatConversationFeature {
     @Dependency(\.chat) var chatClient
     @Dependency(\.date) var date
     @Dependency(\.uuid) var uuid
-    @Dependency(\.capabilitySessions) var capabilitySessions
+    @Dependency(\.legacyCapabilitySessions) var capabilitySessions
     @Dependency(\.localMessageFacet) var localMessageFacet
     @Dependency(\.serverBackedMessageFacet) var serverBackedMessageFacet
 

@@ -93,7 +93,7 @@ struct DisconnectHookBag: Sendable {
 
 ## Usage in a feature (example)
 ```swift
-@Dependency(\.capabilitySessions) var sessions
+@Dependency(\.legacyCapabilitySessions) var sessions
 
 struct LlmSetupFeature {
     struct State: Equatable {

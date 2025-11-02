@@ -165,6 +165,9 @@ actor CapabilitySessionRegistry {
     private var llmConnection: ConnectionEntry<LlmSession>?
     private var sttConnection: ConnectionEntry<SttSession>?
     private var ttsConnection: ConnectionEntry<TtsSession>?
+    private var disconnectingLlmConnections: [UUID: ConnectionEntry<LlmSession>] = [:]
+    private var disconnectingSttConnections: [UUID: ConnectionEntry<SttSession>] = [:]
+    private var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
 
     init(
         sessionRegistry: CapabilitySessionStateRegistry = CapabilitySessionStateRegistry(),
@@ -280,6 +283,21 @@ actor CapabilitySessionRegistry {
         if let session = entry.session { return session }
         return try? await entry.sessionTask.value
     }
+
+    func withLlmSession(connectionId: UUID?, _ body: @Sendable (LlmSession) async -> Void) async {
+        guard let session = await sessionForLlm(connectionId: connectionId) else { return }
+        await body(session)
+    }
+
+    func withSttSession(connectionId: UUID?, _ body: @Sendable (SttSession) async -> Void) async {
+        guard let session = await sessionForStt(connectionId: connectionId) else { return }
+        await body(session)
+    }
+
+    func withTtsSession(connectionId: UUID?, _ body: @Sendable (TtsSession) async -> Void) async {
+        guard let session = await sessionForTts(connectionId: connectionId) else { return }
+        await body(session)
+    }
 }
 
 private extension CapabilitySessionRegistry {
@@ -311,6 +329,42 @@ private extension CapabilitySessionRegistry {
         for continuation in observers.values {
             continuation.yield(event)
         }
+    }
+
+    func sessionForLlm(connectionId: UUID?) async -> LlmSession? {
+        if let connectionId {
+            if let entry = disconnectingLlmConnections[connectionId] {
+                return await resolveSession(from: entry)
+            }
+            guard let entry = llmConnection, entry.connectionId == connectionId else { return nil }
+            return await resolveSession(from: entry)
+        }
+        guard let entry = llmConnection else { return nil }
+        return await resolveSession(from: entry)
+    }
+
+    func sessionForStt(connectionId: UUID?) async -> SttSession? {
+        if let connectionId {
+            if let entry = disconnectingSttConnections[connectionId] {
+                return await resolveSession(from: entry)
+            }
+            guard let entry = sttConnection, entry.connectionId == connectionId else { return nil }
+            return await resolveSession(from: entry)
+        }
+        guard let entry = sttConnection else { return nil }
+        return await resolveSession(from: entry)
+    }
+
+    func sessionForTts(connectionId: UUID?) async -> TtsSession? {
+        if let connectionId {
+            if let entry = disconnectingTtsConnections[connectionId] {
+                return await resolveSession(from: entry)
+            }
+            guard let entry = ttsConnection, entry.connectionId == connectionId else { return nil }
+            return await resolveSession(from: entry)
+        }
+        guard let entry = ttsConnection else { return nil }
+        return await resolveSession(from: entry)
     }
 
     func markConnectionReady(capability: Capability, connectionId: UUID) async {
@@ -475,6 +529,13 @@ private extension CapabilitySessionRegistry {
                 await self.finishSttConnectionFailure(connectionId: connectionId, snapshot: snapshot, error: error)
             }
         }
+    }
+
+    private func resolveSession<Session>(from entry: ConnectionEntry<Session>) async -> Session? {
+        if let session = entry.session {
+            return session
+        }
+        return try? await entry.sessionTask.value
     }
 
     func startTtsConnection(snapshot: ProviderSnapshot, descriptor: ProviderDescriptor) async {
@@ -712,12 +773,25 @@ private extension CapabilitySessionRegistry {
         guard let entry = llmConnection else { return }
         llmConnection = nil
         let connectionId = entry.connectionId
+        let shouldAwaitHooks = reason != .networkLost
+        if shouldAwaitHooks {
+            disconnectingLlmConnections[connectionId] = entry
+        }
         await updateState(for: .llm) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .disconnecting
             state.failure = nil
         }
-        await sessionStateRegistry.publishWillDisconnect(capability: .llm, connectionId: connectionId, reason: reason)
+        if shouldAwaitHooks {
+            await sessionStateRegistry.runBeforeDisconnectHooks(
+                capability: .llm,
+                connectionId: connectionId,
+                reason: reason
+            )
+            disconnectingLlmConnections.removeValue(forKey: connectionId)
+        } else {
+            await sessionStateRegistry.clearDisconnectHooks(capability: .llm, connectionId: connectionId)
+        }
         publish(.willDisconnect(
             capability: .llm,
             provider: entry.snapshot,
@@ -745,12 +819,25 @@ private extension CapabilitySessionRegistry {
         guard let entry = sttConnection else { return }
         sttConnection = nil
         let connectionId = entry.connectionId
+        let shouldAwaitHooks = reason != .networkLost
+        if shouldAwaitHooks {
+            disconnectingSttConnections[connectionId] = entry
+        }
         await updateState(for: .stt) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .disconnecting
             state.failure = nil
         }
-        await sessionStateRegistry.publishWillDisconnect(capability: .stt, connectionId: connectionId, reason: reason)
+        if shouldAwaitHooks {
+            await sessionStateRegistry.runBeforeDisconnectHooks(
+                capability: .stt,
+                connectionId: connectionId,
+                reason: reason
+            )
+            disconnectingSttConnections.removeValue(forKey: connectionId)
+        } else {
+            await sessionStateRegistry.clearDisconnectHooks(capability: .stt, connectionId: connectionId)
+        }
         publish(.willDisconnect(
             capability: .stt,
             provider: entry.snapshot,
@@ -778,12 +865,25 @@ private extension CapabilitySessionRegistry {
         guard let entry = ttsConnection else { return }
         ttsConnection = nil
         let connectionId = entry.connectionId
+        let shouldAwaitHooks = reason != .networkLost
+        if shouldAwaitHooks {
+            disconnectingTtsConnections[connectionId] = entry
+        }
         await updateState(for: .tts) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .disconnecting
             state.failure = nil
         }
-        await sessionStateRegistry.publishWillDisconnect(capability: .tts, connectionId: connectionId, reason: reason)
+        if shouldAwaitHooks {
+            await sessionStateRegistry.runBeforeDisconnectHooks(
+                capability: .tts,
+                connectionId: connectionId,
+                reason: reason
+            )
+            disconnectingTtsConnections.removeValue(forKey: connectionId)
+        } else {
+            await sessionStateRegistry.clearDisconnectHooks(capability: .tts, connectionId: connectionId)
+        }
         publish(.willDisconnect(
             capability: .tts,
             provider: entry.snapshot,

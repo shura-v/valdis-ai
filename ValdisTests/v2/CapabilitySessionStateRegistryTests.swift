@@ -53,10 +53,10 @@ final class CapabilitySessionStateRegistryTests: XCTestCase {
             await recorder.increment()
         }
 
-        await registry.awaitBeforeDisconnectHooks(
+        await registry.runBeforeDisconnectHooks(
             capability: .llm,
             connectionId: connectionId,
-            .explicitReset
+            reason: .explicitReset
         )
 
         let count = await recorder.count()
@@ -81,10 +81,10 @@ final class CapabilitySessionStateRegistryTests: XCTestCase {
             await registry.removeBeforeDisconnectHook(token)
         }
 
-        await registry.awaitBeforeDisconnectHooks(
+        await registry.runBeforeDisconnectHooks(
             capability: .llm,
             connectionId: connectionId,
-            .explicitReset
+            reason: .explicitReset
         )
 
         let count = await recorder.count()
@@ -106,10 +106,10 @@ final class CapabilitySessionStateRegistryTests: XCTestCase {
         }
 
         await registry.clearDisconnectHooks(capability: .llm, connectionId: connectionId)
-        await registry.awaitBeforeDisconnectHooks(
+        await registry.runBeforeDisconnectHooks(
             capability: .llm,
             connectionId: connectionId,
-            .explicitReset
+            reason: .explicitReset
         )
 
         let count = await recorder.count()

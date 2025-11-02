@@ -24,7 +24,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 activeConversationId: { conversationID },
                 setActiveConversationId: { _ in }
             )
-            dependencies.capabilitySessions = makeCapabilitySessions(for: descriptor)
+            dependencies.legacyCapabilitySessions = makeCapabilitySessions(for: descriptor)
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in historyProvider }
             dependencies.historySyncStateClient = historyClient
             dependencies.sessionKeepAlive = .testValue
@@ -165,7 +165,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 activeConversationId: { fallbackConversationID },
                 setActiveConversationId: { _ in }
             )
-            dependencies.capabilitySessions = makeCapabilitySessions(for: descriptor)
+            dependencies.legacyCapabilitySessions = makeCapabilitySessions(for: descriptor)
             dependencies.historyProviderFactory = HistoryProviderFactory { _, _ in historyProvider }
             dependencies.historySyncStateClient = historyClient
             dependencies.sessionKeepAlive = .testValue
@@ -301,7 +301,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
         } withDependencies: { dependencies in
             dependencies.chatSelection = .testValue
             dependencies.chatSettings = .testValue
-            dependencies.capabilitySessions = CapabilitySessionRegistryClient(
+            dependencies.legacyCapabilitySessions = CapabilitySessionRegistryClient(
                 updateSelection: { _ in },
                 events: {
                     AsyncStream { continuation in
@@ -385,7 +385,7 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                 activeConversationId: { conversationID },
                 setActiveConversationId: { _ in }
             )
-            dependencies.capabilitySessions = makeCapabilitySessions(for: descriptor)
+            dependencies.legacyCapabilitySessions = makeCapabilitySessions(for: descriptor)
             dependencies.sessionKeepAlive = .testValue
         }
 
