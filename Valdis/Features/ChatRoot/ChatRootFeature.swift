@@ -9,18 +9,36 @@ struct ChatRootFeature {
         var list = ChatListFeature.State()
         var conversation = ChatConversationFeature.State()
         var isObservingRealtime = false
+        var isObservingHistorySession = false
         var session = SessionCoordinator.State()
+        var historySessionState: SessionState?
+        var historySessionProviderId: UUID?
+        var historySessionConnectionId: UUID?
+        var historySessionPhase: SessionPhase = .idle
+        var historyDisconnectHookToken: DisconnectHookToken?
 
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
             isObservingRealtime: Bool = false,
-            session: SessionCoordinator.State = .init()
+            isObservingHistorySession: Bool = false,
+            session: SessionCoordinator.State = .init(),
+            historySessionState: SessionState? = nil,
+            historySessionProviderId: UUID? = nil,
+            historySessionConnectionId: UUID? = nil,
+            historySessionPhase: SessionPhase = .idle,
+            historyDisconnectHookToken: DisconnectHookToken? = nil
         ) {
             self.list = list
             self.conversation = conversation
             self.isObservingRealtime = isObservingRealtime
+            self.isObservingHistorySession = isObservingHistorySession
             self.session = session
+            self.historySessionState = historySessionState
+            self.historySessionProviderId = historySessionProviderId
+            self.historySessionConnectionId = historySessionConnectionId
+            self.historySessionPhase = historySessionPhase
+            self.historyDisconnectHookToken = historyDisconnectHookToken
         }
     }
 
@@ -34,17 +52,28 @@ struct ChatRootFeature {
         case list(ChatListFeature.Action)
         case conversation(ChatConversationFeature.Action)
         case session(SessionCoordinator.Action)
+        case historySessionStateChanged(SessionState)
+        case historyBeforeDisconnect(SessionDisconnectReason)
+        case historyHookUpdated(DisconnectHookToken?)
+        case historySyncRequested(resetState: Bool)
     }
 
     @Dependency(\.chatRealtime) var chatRealtime
     @Dependency(\.chatSettings) var chatSettings
+    @Dependency(\.capabilitySessions) var capabilitySessions
+    @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
+    @Dependency(\.appSettings) var appSettings
 
     private enum CancelID: Hashable {
         case realtimeOpened
         case realtimeClosed
         case realtimeEvents
         case connectionProbe
+        case historySession
+        case historySync
     }
+
+    private let historyLogger = Logger(label: "ChatRoot.HistoryPipeline")
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
@@ -66,6 +95,22 @@ struct ChatRootFeature {
                 effects.append(
                     .send(.session(.bootstrap(conversationID: nil)))
                 )
+
+                if state.isObservingHistorySession == false {
+                    state.isObservingHistorySession = true
+
+                    effects.append(
+                        .run { [capabilitySessions] send in
+                            await withTaskCancellationHandler {
+                                let stream = capabilitySessions.observe(.history)
+                                for await sessionState in stream {
+                                    await send(.historySessionStateChanged(sessionState))
+                                }
+                            } onCancel: {}
+                        }
+                        .cancellable(id: CancelID.historySession)
+                    )
+                }
 
                 if state.isObservingRealtime == false {
                     state.isObservingRealtime = true
@@ -124,17 +169,38 @@ struct ChatRootFeature {
 
             case .onDisappear:
                 let detachEffect: Effect<Action> = .send(.session(.detach))
-                guard state.isObservingRealtime else {
-                    return detachEffect
+                var effects: [Effect<Action>] = [detachEffect]
+
+                if state.isObservingRealtime {
+                    state.isObservingRealtime = false
+                    effects.append(contentsOf: [
+                        .cancel(id: CancelID.realtimeOpened),
+                        .cancel(id: CancelID.realtimeClosed),
+                        .cancel(id: CancelID.realtimeEvents),
+                        .cancel(id: CancelID.connectionProbe)
+                    ])
                 }
-                state.isObservingRealtime = false
-                return .merge([
-                    .cancel(id: CancelID.realtimeOpened),
-                    .cancel(id: CancelID.realtimeClosed),
-                    .cancel(id: CancelID.realtimeEvents),
-                    .cancel(id: CancelID.connectionProbe),
-                    detachEffect
-                ])
+
+                if state.isObservingHistorySession {
+                    state.isObservingHistorySession = false
+                    effects.append(.cancel(id: CancelID.historySession))
+                }
+
+                if let token = state.historyDisconnectHookToken {
+                    effects.append(
+                        .run { [capabilitySessions] _ in
+                            await capabilitySessions.removeBeforeDisconnectHook(token)
+                        }
+                    )
+                    state.historyDisconnectHookToken = nil
+                }
+
+                state.historySessionState = nil
+                state.historySessionProviderId = nil
+                state.historySessionConnectionId = nil
+                state.historySessionPhase = .idle
+
+                return .merge(effects)
 
             case .realtimeOpened:
                 return .send(.list(.agent(.didOpen)))
@@ -172,6 +238,108 @@ struct ChatRootFeature {
 
             case let .conversation(.setActiveConversation(conversationID)):
                 return .send(.session(.conversationChanged(conversationID)))
+
+            case let .historySessionStateChanged(sessionState):
+                state.historySessionState = sessionState
+
+                var effects: [Effect<Action>] = []
+
+                let previousProviderId = state.historySessionProviderId
+                let previousConnectionId = state.historySessionConnectionId
+                let previousPhase = state.historySessionPhase
+
+                let newProviderId = sessionState.provider?.id
+                let newConnectionId = sessionState.connectionId
+                let newPhase = sessionState.phase
+                let isServerBacked = sessionState.provider?.conversationAuthority.isServerBacked == true
+
+                if let token = state.historyDisconnectHookToken,
+                   token.connectionId != newConnectionId {
+                    let tokenToRemove = token
+                    effects.append(
+                        .run { [capabilitySessions] _ in
+                            await capabilitySessions.removeBeforeDisconnectHook(tokenToRemove)
+                        }
+                    )
+                    state.historyDisconnectHookToken = nil
+                }
+
+                if let newConnectionId,
+                   newConnectionId != previousConnectionId {
+                    effects.append(
+                        .run { [capabilitySessions] send in
+                            guard let token = await capabilitySessions.addBeforeDisconnectHook(.history, {
+                                guard let reason = CapabilitySessionDisconnectContext.current?.reason else { return }
+                                await send(.historyBeforeDisconnect(reason))
+                            }) else { return }
+                            await send(.historyHookUpdated(token))
+                        }
+                    )
+                }
+
+                state.historySessionConnectionId = newConnectionId
+
+                if isServerBacked {
+                    let providerChanged = newProviderId != previousProviderId
+                    if providerChanged, let _ = newProviderId {
+                        effects.append(.send(.historySyncRequested(resetState: true)))
+                    } else if newPhase == .connected,
+                              previousPhase != .connected,
+                              newProviderId == previousProviderId,
+                              newProviderId != nil {
+                        effects.append(.send(.historySyncRequested(resetState: false)))
+                    }
+                }
+
+                state.historySessionProviderId = newProviderId
+                state.historySessionPhase = newPhase
+
+                return .merge(effects)
+
+            case let .historyBeforeDisconnect(reason):
+                state.historyDisconnectHookToken = nil
+
+                guard reason == .selectionChanged || reason == .explicitReset else {
+                    return .none
+                }
+
+                guard state.historySessionState?.provider?.conversationAuthority.isServerBacked == true else {
+                    return .none
+                }
+
+                return .send(.historySyncRequested(resetState: true))
+
+            case let .historyHookUpdated(token):
+                state.historyDisconnectHookToken = token
+                return .none
+
+            case let .historySyncRequested(resetState):
+                guard state.historySessionState?.provider?.conversationAuthority.isServerBacked == true else {
+                    return .none
+                }
+
+                return .run { [historySyncStateClient, appSettings, historyLogger] send in
+                    let isLocalServerEnabled = await MainActor.run {
+                        appSettings().withState(\.isLocalRealtimeServerEnabled)
+                    }
+
+                    guard isLocalServerEnabled == false else { return }
+
+                    if resetState {
+                        do {
+                            try await historySyncStateClient.resetState()
+                        } catch {
+                            historyLogger.error(
+                                "Failed to reset history sync state",
+                                metadata: ["error": .string(String(describing: error))]
+                            )
+                        }
+                    }
+
+                    await send(.list(.reload))
+                    await send(.conversation(.requestHistory(shouldFlush: false)))
+                }
+                .cancellable(id: CancelID.historySync, cancelInFlight: true)
 
             case .list, .conversation:
                 return .none
@@ -236,7 +404,6 @@ extension ChatRootFeature {
             case lifecycleStep(SessionLifecycleStep)
             case lifecycleResponse(TaskResult<LifecycleCompletion>)
             case detach
-            case providerSelectionChanged
             case history(ChatShellPrototype.Action)
             case establishKeepAlive(ProviderDescriptor)
             case releaseKeepAlive(ProviderDescriptor)
@@ -456,18 +623,6 @@ extension ChatRootFeature {
                         effects.append(.send(.releaseKeepAlive(existing)))
                     }
                     return .merge(effects)
-
-                case .providerSelectionChanged:
-                    let capabilitySessions = self.capabilitySessions
-                    let chatClient = self.chatClient
-                    let sessionKeepAlive = self.sessionKeepAlive
-                    state.keepAliveDescriptor = nil
-                    state.pendingKeepAliveDescriptor = nil
-                    return .run { _ in
-                        await capabilitySessions.reset(.llm)
-                        await chatClient.reset()
-                        await sessionKeepAlive.reset()
-                    }
 
                 case let .establishKeepAlive(descriptor):
                     return .run { [sessionKeepAlive] send in
