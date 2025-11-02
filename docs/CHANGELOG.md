@@ -1,3 +1,6 @@
+## 2025-11-02 04:46 – Capability session registry events
+- Added `CapabilitySessionRegistry.events()` with descriptor change and `willDisconnect` notifications, exposing them through `CapabilitySessionRegistryClient` and covering with unit tests.
+
 ## 2025-11-02 02:21 – Cancel running inference on new message
 - When a new user message arrives over websocket, issue a backend cancellation for the active inference before promoting the payload; added regression coverage.
 

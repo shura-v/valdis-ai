@@ -180,6 +180,101 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(descriptors.allSatisfy { $0 == descriptor })
     }
 
+    func testEventsEmitDescriptorChangesAndDisconnects() async throws {
+        let policy = SessionPolicy()
+        let sessionRegistry = SessionRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy
+        )
+
+        var iterator = await registry.events().makeAsyncIterator()
+
+        let initialLLM = await iterator.next()
+        let initialSTT = await iterator.next()
+        let initialTTS = await iterator.next()
+
+        XCTAssertEqual(initialLLM, .activeDescriptorChanged(capability: .llm, descriptor: nil))
+        XCTAssertEqual(initialSTT, .activeDescriptorChanged(capability: .stt, descriptor: nil))
+        XCTAssertEqual(initialTTS, .activeDescriptorChanged(capability: .tts, descriptor: nil))
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .ollama,
+            baseURL: "http://ollama.local"
+        )
+        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+
+        let activated = await iterator.next()
+        XCTAssertEqual(activated, .activeDescriptorChanged(capability: .llm, descriptor: descriptor))
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
+
+        let willDisconnect = await iterator.next()
+        let cleared = await iterator.next()
+
+        XCTAssertEqual(
+            willDisconnect,
+            .willDisconnect(
+                capability: .llm,
+                descriptor: descriptor,
+                reason: .selectionChanged
+            )
+        )
+        XCTAssertEqual(cleared, .activeDescriptorChanged(capability: .llm, descriptor: nil))
+    }
+
+    func testResetPublishesBeforeDisconnectEvent() async throws {
+        let policy = SessionPolicy()
+        let sessionRegistry = SessionRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy
+        )
+
+        var iterator = await registry.events().makeAsyncIterator()
+        _ = await iterator.next()
+        _ = await iterator.next()
+        _ = await iterator.next()
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .ollama,
+            baseURL: "https://ollama.local"
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+
+        let activated = await iterator.next()
+        XCTAssertEqual(activated, .activeDescriptorChanged(capability: .llm, descriptor: descriptor))
+
+        await registry.reset(capability: .llm)
+
+        let willDisconnect = await iterator.next()
+        XCTAssertEqual(
+            willDisconnect,
+            .willDisconnect(
+                capability: .llm,
+                descriptor: descriptor,
+                reason: .explicitReset
+            )
+        )
+
+        _ = try await registry.llmSession()
+
+        let reactivated = await iterator.next()
+        XCTAssertEqual(
+            reactivated,
+            .activeDescriptorChanged(capability: .llm, descriptor: descriptor)
+        )
+    }
+
     private func assertRecorderCount<Value: Sendable>(
         _ recorder: InvocationRecorder<Value>,
         equals expected: Int,

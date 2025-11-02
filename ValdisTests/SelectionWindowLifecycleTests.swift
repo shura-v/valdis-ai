@@ -12,6 +12,11 @@ final class SelectionWindowLifecycleTests: XCTestCase {
             updateSelection: { selection in
                 await recorder.record(selection)
             },
+            events: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
             llmSession: {
                 XCTFail("llmSession should not be called")
                 throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
@@ -94,6 +99,11 @@ final class SelectionWindowLifecycleTests: XCTestCase {
                     }
                 } onCancel: {
                     cancellations.withValue { $0 += 1 }
+                }
+            },
+            events: {
+                AsyncStream { continuation in
+                    continuation.finish()
                 }
             },
             llmSession: {
