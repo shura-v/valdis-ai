@@ -410,14 +410,7 @@ private extension ServerBackedSetupFeature {
             let snapshots = try await storageClient.conversations.listOrderedByActivity()
             guard snapshots.isEmpty == false else { return }
             let ids = snapshots.map(\.id)
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    await resetDurableConversations(ids: ids)
-                }
-                group.addTask {
-                    await resetTempHistory(ids: ids)
-                }
-            }
+            await resetDurableConversations(ids: ids)
         } catch {
             logger.error(
                 "conversation_list_reset_failed",
@@ -438,26 +431,6 @@ private extension ServerBackedSetupFeature {
         }
     }
 
-    func resetTempHistory(ids: [UUID]) async {
-        guard ids.isEmpty == false else { return }
-        for id in ids {
-            do {
-                let pending = try await storageClient.tempHistory.pendingMessages(id)
-                for message in pending {
-                    try await storageClient.tempHistory.deleteMessage(message.id)
-                }
-                try await storageClient.tempHistory.deleteConversation(id)
-            } catch {
-                logger.error(
-                    "temp_history_reset_failed",
-                    metadata: [
-                        "conversationID": .string(id.uuidString.lowercased()),
-                        "error": .string(String(describing: error))
-                    ]
-                )
-            }
-        }
-    }
 }
 
 extension ServerBackedSetupFeature.Action {
