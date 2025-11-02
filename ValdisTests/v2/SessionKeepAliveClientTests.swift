@@ -23,7 +23,7 @@ final class SessionKeepAliveClientTests: XCTestCase {
         let factory = LlmCapabilityFactory { _ in StubCapability() }
         let policy = SessionPolicy()
         let capabilitySessions = CapabilitySessionRegistry(
-            sessionRegistry: SessionRegistry(),
+            sessionRegistry: CapabilitySessionStateRegistry(),
             llmFactory: factory,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,

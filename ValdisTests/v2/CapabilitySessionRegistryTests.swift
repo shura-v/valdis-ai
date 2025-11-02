@@ -8,7 +8,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let ttsRecorder = InvocationRecorder<ProviderDescriptor>()
 
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -60,7 +60,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testClearingSelectionResetsCapability() async throws {
         let recorder = InvocationRecorder<ProviderDescriptor>()
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -94,7 +94,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testChangingDescriptorRecreatesSession() async throws {
         let recorder = InvocationRecorder<ProviderDescriptor>()
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -125,7 +125,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testResetAfterFailureRecreatesSession() async throws {
         let recorder = InvocationRecorder<ProviderDescriptor>()
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -157,7 +157,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testMultipleResetsRecreateSessionEachTime() async throws {
         let recorder = InvocationRecorder<ProviderDescriptor>()
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -191,7 +191,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
     func testEventsEmitDescriptorChangesAndDisconnects() async throws {
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
@@ -239,7 +239,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
     func testResetPublishesBeforeDisconnectEvent() async throws {
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },

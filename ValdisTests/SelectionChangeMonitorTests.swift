@@ -206,7 +206,7 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.update(llm: selection, authority: .remote)
         await monitor.drain()
 
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let factory = LlmCapabilityFactory { _ in StubCapability() }
         let policy = SessionPolicy()
         let capabilitySessions = CapabilitySessionRegistry(
