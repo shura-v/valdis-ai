@@ -1,5 +1,7 @@
 # History Capability Migration
 
+> Цель: перевести history на поток, описанный ниже (Phase 1–5), чтобы HistoryClient и UI работали по новой схеме синка. Все последующие задачи истории должны сверяться с этим документом как с эталоном целевого поведения.
+
 ## Phase 1 – Вход в беседу
 - `ChatConversationFeature` получает `conversationID` от навигации и сразу вызывает `history.syncConversation(conversationID)`.
 - В том же эффекте (или при подписке UI) включается поток `history.observeConversation(conversationID)`, чтобы экран строился по готовым снапшотам без локального `ChatShell`.
