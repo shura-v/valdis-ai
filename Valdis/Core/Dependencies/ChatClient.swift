@@ -69,7 +69,7 @@ extension ChatClient {
 
 extension ChatClient {
     static func live(
-        registry: SessionRegistry,
+        registry: LegacySessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
         uuid: IdGenerator,
@@ -116,7 +116,7 @@ extension ChatClient {
 }
 
 private actor ChatCoordinator {
-    private let registry: SessionRegistry
+    private let registry: LegacySessionRegistry
     private let capabilityFactory: LlmCapabilityFactory
     private let policy: SessionPolicy
     private let uuid: IdGenerator
@@ -141,7 +141,7 @@ private actor ChatCoordinator {
     private var conversationDescriptors: [UUID: ProviderDescriptor] = [:]
 
     init(
-        registry: SessionRegistry,
+        registry: LegacySessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
         uuid: IdGenerator,

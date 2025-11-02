@@ -2,40 +2,6 @@ import Foundation
 import Logging
 import XCTestDynamicOverlay
 
-struct SessionState: Equatable, Sendable {
-    var capability: Capability
-    var connectionId: UUID?
-    var provider: ProviderSnapshot?
-    var phase: SessionPhase
-    var revision: UInt64
-    var lastTransitionAt: Date
-    var failure: SessionFailure?
-
-    var requiresConnection: Bool { provider?.requiresConnection ?? false }
-    var requiresRealtime: Bool { provider?.requiresRealtime ?? false }
-    var providerKind: ProviderKind? { provider?.providerKind }
-    var conversationAuthority: ConversationAuthority? { provider?.conversationAuthority }
-}
-
-enum SessionPhase: String, Equatable, Sendable {
-    case idle
-    case connecting
-    case connected
-    case disconnecting
-    case failed
-}
-
-struct SessionFailure: Equatable, Sendable {
-    var reason: CapabilitySessionDisconnectReason?
-    var message: String?
-    var occurredAt: Date
-}
-
-enum CapabilitySessionEvent: Equatable, Sendable {
-    case stateChanged(SessionState)
-    case willDisconnect(capability: Capability, connectionId: UUID, reason: CapabilitySessionDisconnectReason)
-}
-
 @available(*, deprecated, message: "Legacy descriptor-based selection. Will be replaced by ConnectionEntry-driven selection state.")
 struct CapabilitySessionSelection: Equatable, Sendable {
     var llm: ProviderDescriptor? // TODO: remove after ProviderDescriptor migration
@@ -69,26 +35,20 @@ enum CapabilitySessionRegistryError: Error, Equatable {
     case capabilityNotConfigured(Capability)
 }
 
-enum CapabilitySessionDisconnectReason: Sendable, Equatable {
-    case selectionChanged
-    case explicitReset
-    case idleEviction
-}
-
 @available(*, deprecated, message: "Will be replaced by SessionState-based events emitted from ConnectionEntry.")
 enum CapabilitySessionRegistryEvent: Equatable, Sendable {
     case activeDescriptorChanged(capability: Capability, descriptor: ProviderDescriptor?) // TODO: replace with ProviderSnapshot/SessionState event
     case willDisconnect( // TODO: switch to connectionId-based event
         capability: Capability,
         descriptor: ProviderDescriptor, // TODO: drop descriptor once snapshots in place
-        reason: CapabilitySessionDisconnectReason
+        reason: SessionDisconnectReason
     )
 }
 
 struct CapabilitySessionRegistryClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
-    var sessionEvents: @Sendable () async -> AsyncStream<CapabilitySessionEvent>
+    var sessionEvents: @Sendable () async -> AsyncStream<SessionEvent>
     @available(*, deprecated, message: "Consumers will transition to SessionState stream; direct session access will be removed.")
     var llmSession: @Sendable () async throws -> LlmSession
     @available(*, deprecated, message: "Consumers will transition to SessionState stream; direct session access will be removed.")
@@ -117,7 +77,7 @@ extension CapabilitySessionRegistryClient {
         },
         sessionEvents: {
             XCTFail("CapabilitySessionRegistryClient.sessionEvents is unimplemented")
-            return AsyncStream<CapabilitySessionEvent> { continuation in
+            return AsyncStream<SessionEvent> { continuation in
                 continuation.finish()
             }
         },
@@ -202,18 +162,7 @@ actor CapabilitySessionRegistry {
 
     private var selection = CapabilitySessionSelection()
     private var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
-    private var sessionObservers: [UUID: AsyncStream<CapabilitySessionEvent>.Continuation] = [:]
-    private var sessionStates: [Capability: SessionState] = Capability.allCases.reduce(into: [:]) { result, capability in
-        result[capability] = SessionState(
-            capability: capability,
-            connectionId: nil,
-            provider: nil,
-            phase: .idle,
-            revision: 0,
-            lastTransitionAt: .now,
-            failure: nil
-        )
-    }
+    private let sessionStateRegistry = SessionRegistry()
     private var llmConnection: ConnectionEntry<LlmSession>?
     private var sttConnection: ConnectionEntry<SttSession>?
     private var ttsConnection: ConnectionEntry<TtsSession>?
@@ -349,14 +298,8 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    func sessionEvents() -> AsyncStream<CapabilitySessionEvent> {
-        AsyncStream { continuation in
-            let id = UUID()
-            continuation.onTermination = { _ in
-                Task { await self.removeSessionObserver(id: id) }
-            }
-            Task { self.addSessionObserver(id: id, continuation: continuation) }
-        }
+    func sessionEvents() async -> AsyncStream<SessionEvent> {
+        await sessionStateRegistry.observe()
     }
 
     func removeObserver(id: UUID) {
@@ -365,29 +308,6 @@ private extension CapabilitySessionRegistry {
 
     func publish(_ event: CapabilitySessionRegistryEvent) {
         for continuation in observers.values {
-            continuation.yield(event)
-        }
-    }
-
-    private func addSessionObserver(
-        id: UUID,
-        continuation: AsyncStream<CapabilitySessionEvent>.Continuation
-    ) {
-        sessionObservers[id] = continuation
-
-        for capability in Capability.allCases {
-            if let state = sessionStates[capability] {
-                continuation.yield(.stateChanged(state))
-            }
-        }
-    }
-
-    private func removeSessionObserver(id: UUID) {
-        sessionObservers.removeValue(forKey: id)
-    }
-
-    private func publish(_ event: CapabilitySessionEvent) {
-        for continuation in sessionObservers.values {
             continuation.yield(event)
         }
     }
@@ -410,7 +330,7 @@ private extension CapabilitySessionRegistry {
                 return
             }
             await teardownLlmConnection(reason: .selectionChanged, transitioningToNewDescriptor: true)
-            startLlmConnection(descriptor: descriptor)
+            await startLlmConnection(descriptor: descriptor)
         } else {
             await teardownLlmConnection(reason: .selectionChanged)
         }
@@ -422,7 +342,7 @@ private extension CapabilitySessionRegistry {
                 return
             }
             await teardownSttConnection(reason: .selectionChanged, transitioningToNewDescriptor: true)
-            startSttConnection(descriptor: descriptor)
+            await startSttConnection(descriptor: descriptor)
         } else {
             await teardownSttConnection(reason: .selectionChanged)
         }
@@ -434,17 +354,17 @@ private extension CapabilitySessionRegistry {
                 return
             }
             await teardownTtsConnection(reason: .selectionChanged, transitioningToNewDescriptor: true)
-            startTtsConnection(descriptor: descriptor)
+            await startTtsConnection(descriptor: descriptor)
         } else {
             await teardownTtsConnection(reason: .selectionChanged)
         }
     }
 
-    func startLlmConnection(descriptor: ProviderDescriptor) {
+    func startLlmConnection(descriptor: ProviderDescriptor) async {
         let connectionId = UUID()
         publish(.activeDescriptorChanged(capability: .llm, descriptor: descriptor))
         let snapshot = makeSnapshot(capability: .llm, descriptor: descriptor)
-        updateState(for: .llm) { state in
+        await updateState(for: .llm) { state in
             state.connectionId = connectionId
             state.provider = snapshot
             state.phase = .connecting
@@ -474,11 +394,11 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    func startSttConnection(descriptor: ProviderDescriptor) {
+    func startSttConnection(descriptor: ProviderDescriptor) async {
         let connectionId = UUID()
         publish(.activeDescriptorChanged(capability: .stt, descriptor: descriptor))
         let snapshot = makeSnapshot(capability: .stt, descriptor: descriptor)
-        updateState(for: .stt) { state in
+        await updateState(for: .stt) { state in
             state.connectionId = connectionId
             state.provider = snapshot
             state.phase = .connecting
@@ -508,11 +428,11 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    func startTtsConnection(descriptor: ProviderDescriptor) {
+    func startTtsConnection(descriptor: ProviderDescriptor) async {
         let connectionId = UUID()
         publish(.activeDescriptorChanged(capability: .tts, descriptor: descriptor))
         let snapshot = makeSnapshot(capability: .tts, descriptor: descriptor)
-        updateState(for: .tts) { state in
+        await updateState(for: .tts) { state in
             state.connectionId = connectionId
             state.provider = snapshot
             state.phase = .connecting
@@ -550,7 +470,7 @@ private extension CapabilitySessionRegistry {
         entry.session = session
         entry.sessionTask = Task { session }
         llmConnection = entry
-        updateState(for: .llm) { state in
+        await updateState(for: .llm) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .connected
             state.failure = nil
@@ -565,7 +485,7 @@ private extension CapabilitySessionRegistry {
         entry.session = session
         entry.sessionTask = Task { session }
         sttConnection = entry
-        updateState(for: .stt) { state in
+        await updateState(for: .stt) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .connected
             state.failure = nil
@@ -580,7 +500,7 @@ private extension CapabilitySessionRegistry {
         entry.session = session
         entry.sessionTask = Task { session }
         ttsConnection = entry
-        updateState(for: .tts) { state in
+        await updateState(for: .tts) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .connected
             state.failure = nil
@@ -590,7 +510,7 @@ private extension CapabilitySessionRegistry {
     func finishLlmConnectionFailure(connectionId: UUID, descriptor: ProviderDescriptor, error: Error) async {
         guard let entry = llmConnection, entry.connectionId == connectionId else { return }
         llmConnection = nil
-        updateState(for: .llm) { state in
+        await updateState(for: .llm) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .failed
             state.failure = SessionFailure(
@@ -607,7 +527,7 @@ private extension CapabilitySessionRegistry {
     func finishSttConnectionFailure(connectionId: UUID, descriptor: ProviderDescriptor, error: Error) async {
         guard let entry = sttConnection, entry.connectionId == connectionId else { return }
         sttConnection = nil
-        updateState(for: .stt) { state in
+        await updateState(for: .stt) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .failed
             state.failure = SessionFailure(
@@ -624,7 +544,7 @@ private extension CapabilitySessionRegistry {
     func finishTtsConnectionFailure(connectionId: UUID, descriptor: ProviderDescriptor, error: Error) async {
         guard let entry = ttsConnection, entry.connectionId == connectionId else { return }
         ttsConnection = nil
-        updateState(for: .tts) { state in
+        await updateState(for: .tts) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .failed
             state.failure = SessionFailure(
@@ -638,16 +558,21 @@ private extension CapabilitySessionRegistry {
         ])
     }
 
-    func teardownLlmConnection(reason: CapabilitySessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
+    func teardownLlmConnection(reason: SessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
         guard let entry = llmConnection else { return }
         llmConnection = nil
         let connectionId = entry.connectionId
-        updateState(for: .llm) { state in
+        await updateState(for: .llm) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .disconnecting
             state.failure = nil
         }
-        publish(.willDisconnect(capability: .llm, connectionId: connectionId, reason: reason))
+        await sessionStateRegistry.publishWillDisconnect(capability: .llm, connectionId: connectionId, reason: reason)
+        publish(.willDisconnect(
+            capability: .llm,
+            descriptor: entry.descriptor,
+            reason: reason
+        ))
         entry.sessionTask.cancel()
         if let session = entry.session {
             await session.teardown()
@@ -655,7 +580,7 @@ private extension CapabilitySessionRegistry {
             await session.teardown()
         }
         if transitioningToNewDescriptor == false {
-            updateState(for: .llm) { state in
+            await updateState(for: .llm) { state in
                 guard state.connectionId == connectionId else { return }
                 state.phase = .idle
                 state.connectionId = nil
@@ -666,16 +591,21 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    func teardownSttConnection(reason: CapabilitySessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
+    func teardownSttConnection(reason: SessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
         guard let entry = sttConnection else { return }
         sttConnection = nil
         let connectionId = entry.connectionId
-        updateState(for: .stt) { state in
+        await updateState(for: .stt) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .disconnecting
             state.failure = nil
         }
-        publish(.willDisconnect(capability: .stt, connectionId: connectionId, reason: reason))
+        await sessionStateRegistry.publishWillDisconnect(capability: .stt, connectionId: connectionId, reason: reason)
+        publish(.willDisconnect(
+            capability: .stt,
+            descriptor: entry.descriptor,
+            reason: reason
+        ))
         entry.sessionTask.cancel()
         if let session = entry.session {
             await session.teardown()
@@ -683,7 +613,7 @@ private extension CapabilitySessionRegistry {
             await session.teardown()
         }
         if transitioningToNewDescriptor == false {
-            updateState(for: .stt) { state in
+            await updateState(for: .stt) { state in
                 guard state.connectionId == connectionId else { return }
                 state.phase = .idle
                 state.connectionId = nil
@@ -694,16 +624,21 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    func teardownTtsConnection(reason: CapabilitySessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
+    func teardownTtsConnection(reason: SessionDisconnectReason, transitioningToNewDescriptor: Bool = false) async {
         guard let entry = ttsConnection else { return }
         ttsConnection = nil
         let connectionId = entry.connectionId
-        updateState(for: .tts) { state in
+        await updateState(for: .tts) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .disconnecting
             state.failure = nil
         }
-        publish(.willDisconnect(capability: .tts, connectionId: connectionId, reason: reason))
+        await sessionStateRegistry.publishWillDisconnect(capability: .tts, connectionId: connectionId, reason: reason)
+        publish(.willDisconnect(
+            capability: .tts,
+            descriptor: entry.descriptor,
+            reason: reason
+        ))
         entry.sessionTask.cancel()
         if let session = entry.session {
             await session.teardown()
@@ -711,7 +646,7 @@ private extension CapabilitySessionRegistry {
             await session.teardown()
         }
         if transitioningToNewDescriptor == false {
-            updateState(for: .tts) { state in
+            await updateState(for: .tts) { state in
                 guard state.connectionId == connectionId else { return }
                 state.phase = .idle
                 state.connectionId = nil
@@ -723,22 +658,8 @@ private extension CapabilitySessionRegistry {
     }
 
     @discardableResult
-    func updateState(for capability: Capability, _ mutation: (inout SessionState) -> Void) -> SessionState {
-        var state = sessionStates[capability] ?? SessionState(
-            capability: capability,
-            connectionId: nil,
-            provider: nil,
-            phase: .idle,
-            revision: 0,
-            lastTransitionAt: .now,
-            failure: nil
-        )
-        mutation(&state)
-        state.revision &+= 1
-        state.lastTransitionAt = .now
-        sessionStates[capability] = state
-        publish(.stateChanged(state))
-        return state
+    func updateState(for capability: Capability, _ mutation: @Sendable (inout SessionState) -> Void) async -> SessionState {
+        await sessionStateRegistry.updateState(for: capability, mutation: mutation)
     }
 
     func makeSnapshot(capability: Capability, descriptor: ProviderDescriptor) -> ProviderSnapshot {

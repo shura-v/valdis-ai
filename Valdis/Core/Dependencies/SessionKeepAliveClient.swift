@@ -31,7 +31,7 @@ extension SessionKeepAliveClient {
 
 extension SessionKeepAliveClient {
     static func live(
-        registry: SessionRegistry,
+        registry: LegacySessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
         logger: Logger = Logger(label: "SessionKeepAlive"),
@@ -69,7 +69,7 @@ private actor SessionKeepAliveManager {
         case ready(session: LlmSession, refCount: Int)
     }
 
-    private let registry: SessionRegistry
+    private let registry: LegacySessionRegistry
     private let capabilityFactory: LlmCapabilityFactory
     private let policy: SessionPolicy
     private let logger: Logger
@@ -79,7 +79,7 @@ private actor SessionKeepAliveManager {
     private var capabilityEventsTask: Task<Void, Never>?
 
     init(
-        registry: SessionRegistry,
+        registry: LegacySessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
         logger: Logger,

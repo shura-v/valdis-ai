@@ -31,7 +31,7 @@ struct InferenceRequest: Equatable, Sendable {
 }
 
 actor InferenceRunner: InferenceRunning {
-    private let sessionRegistry: SessionRegistry
+    private let sessionRegistry: LegacySessionRegistry
     private let capabilityFactory: LlmCapabilityFactory
     private let sessionPolicy: SessionPolicy
     private let conversationRepo: ConversationRepo
@@ -43,7 +43,7 @@ actor InferenceRunner: InferenceRunning {
     private let logger: Logger
 
     init(
-        sessionRegistry: SessionRegistry,
+        sessionRegistry: LegacySessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         sessionPolicy: SessionPolicy,
         conversationRepo: ConversationRepo,

@@ -5,7 +5,7 @@ import XCTest
 final class ChatClientTests: XCTestCase {
     func testSubmitCancelsActiveInferenceBeforeStartingNext() async throws {
         let capability = TestCapability()
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let factory = LlmCapabilityFactory { _ in capability }
         let policy = SessionPolicy(eventBufferLimit: 4)
         let uuidSequence = LockedValue<[UUID]>([
@@ -88,7 +88,7 @@ final class ChatClientTests: XCTestCase {
 
     func testSubmitDoesNotHangWhenPreviousResponseAlreadyCompleted() async throws {
         let capability = TestCapability()
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let factory = LlmCapabilityFactory { _ in capability }
         let policy = SessionPolicy(
             eventBufferLimit: 4,
@@ -182,7 +182,7 @@ final class ChatClientTests: XCTestCase {
 
     func testWillDisconnectEventResetsActiveSessionsWhenPipelineEnabled() async throws {
         let capability = TestCapability()
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let factory = LlmCapabilityFactory { _ in capability }
         let policy = SessionPolicy(eventBufferLimit: 4)
         let uuid = IdGenerator { UUID() }
@@ -247,7 +247,7 @@ final class ChatClientTests: XCTestCase {
     }
 }
 
-private func waitForSessionRelease(registry: SessionRegistry, key: SessionKey) async throws {
+private func waitForSessionRelease(registry: LegacySessionRegistry, key: SessionKey) async throws {
     for _ in 0..<10 {
         if await registry.existingSession(key: key, as: LlmSession.self) == nil {
             return

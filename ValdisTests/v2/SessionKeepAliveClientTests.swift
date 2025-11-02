@@ -3,7 +3,7 @@ import XCTest
 
 final class SessionKeepAliveClientTests: XCTestCase {
     func testWillDisconnectReleasesLeaseWhenPipelineEnabled() async throws {
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
@@ -53,7 +53,7 @@ final class SessionKeepAliveClientTests: XCTestCase {
     }
 }
 
-private func waitForSessionRelease(registry: SessionRegistry, key: SessionKey) async throws {
+private func waitForSessionRelease(registry: LegacySessionRegistry, key: SessionKey) async throws {
     for _ in 0..<25 {
         if await registry.existingSession(key: key, as: LlmSession.self) == nil {
             return
