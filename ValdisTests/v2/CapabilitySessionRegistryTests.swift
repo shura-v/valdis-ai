@@ -26,10 +26,14 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
+        let llmDescriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
+        let sttDescriptor = ProviderDescriptor(id: UUID(), kind: .whisper)
+        let ttsDescriptor = ProviderDescriptor(id: UUID(), kind: .apple)
+
         let selection = CapabilitySessionSelection(
-            llm: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local"),
-            stt: ProviderDescriptor(id: UUID(), kind: .whisper),
-            tts: ProviderDescriptor(id: UUID(), kind: .apple)
+            llm: makeSnapshot(from: llmDescriptor, capability: .llm),
+            stt: makeSnapshot(from: sttDescriptor, capability: .stt),
+            tts: makeSnapshot(from: ttsDescriptor, capability: .tts)
         )
 
         try await registry.updateSelection(selection)
@@ -69,7 +73,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         )
 
         let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
         await assertRecorderCount(recorder, equals: 1)
 
         _ = try await registry.llmSession()
@@ -103,11 +108,13 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         let first = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
         let second = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.backup")
+        let firstSnapshot = makeSnapshot(from: first, capability: .llm)
+        let secondSnapshot = makeSnapshot(from: second, capability: .llm)
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: first))
+        try await registry.updateSelection(CapabilitySessionSelection(llm: firstSnapshot))
         await assertRecorderCount(recorder, equals: 1)
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: second))
+        try await registry.updateSelection(CapabilitySessionSelection(llm: secondSnapshot))
         await assertRecorderCount(recorder, equals: 2)
 
         let values = await recorder.values()
@@ -131,7 +138,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         )
 
         let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
         await assertRecorderCount(recorder, equals: 1)
 
@@ -162,7 +170,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         )
 
         let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
         _ = try await registry.llmSession()
         await assertRecorderCount(recorder, equals: 1)
@@ -197,19 +206,20 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let initialSTT = await iterator.next()
         let initialTTS = await iterator.next()
 
-        XCTAssertEqual(initialLLM, .activeDescriptorChanged(capability: .llm, descriptor: nil))
-        XCTAssertEqual(initialSTT, .activeDescriptorChanged(capability: .stt, descriptor: nil))
-        XCTAssertEqual(initialTTS, .activeDescriptorChanged(capability: .tts, descriptor: nil))
+        XCTAssertEqual(initialLLM, .activeProviderChanged(capability: .llm, provider: nil))
+        XCTAssertEqual(initialSTT, .activeProviderChanged(capability: .stt, provider: nil))
+        XCTAssertEqual(initialTTS, .activeProviderChanged(capability: .tts, provider: nil))
 
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .ollama,
             baseURL: "http://ollama.local"
         )
-        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
         let activated = await iterator.next()
-        XCTAssertEqual(activated, .activeDescriptorChanged(capability: .llm, descriptor: descriptor))
+        XCTAssertEqual(activated, .activeProviderChanged(capability: .llm, provider: snapshot))
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
 
@@ -220,11 +230,11 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             willDisconnect,
             .willDisconnect(
                 capability: .llm,
-                descriptor: descriptor,
+                provider: snapshot,
                 reason: .selectionChanged
             )
         )
-        XCTAssertEqual(cleared, .activeDescriptorChanged(capability: .llm, descriptor: nil))
+        XCTAssertEqual(cleared, .activeProviderChanged(capability: .llm, provider: nil))
     }
 
     func testResetPublishesBeforeDisconnectEvent() async throws {
@@ -248,11 +258,12 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             kind: .ollama,
             baseURL: "https://ollama.local"
         )
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
         let activated = await iterator.next()
-        XCTAssertEqual(activated, .activeDescriptorChanged(capability: .llm, descriptor: descriptor))
+        XCTAssertEqual(activated, .activeProviderChanged(capability: .llm, provider: snapshot))
 
         await registry.reset(capability: .llm)
 
@@ -261,17 +272,20 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             willDisconnect,
             .willDisconnect(
                 capability: .llm,
-                descriptor: descriptor,
+                provider: snapshot,
                 reason: .explicitReset
             )
         )
+
+        let cleared = await iterator.next()
+        XCTAssertEqual(cleared, .activeProviderChanged(capability: .llm, provider: nil))
 
         _ = try await registry.llmSession()
 
         let reactivated = await iterator.next()
         XCTAssertEqual(
             reactivated,
-            .activeDescriptorChanged(capability: .llm, descriptor: descriptor)
+            .activeProviderChanged(capability: .llm, provider: snapshot)
         )
     }
 
@@ -281,9 +295,28 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
+        await Task.yield()
         let count = await recorder.count()
         XCTAssertEqual(count, expected, file: file, line: line)
     }
+}
+
+private func makeSnapshot(
+    from descriptor: ProviderDescriptor,
+    capability: Capability,
+    label: String? = nil,
+    updatedAt: Date = Date(timeIntervalSince1970: 0)
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: descriptor.id,
+        capability: capability,
+        kind: descriptor.kind,
+        label: label ?? descriptor.kind.label,
+        baseURL: descriptor.baseURL,
+        authKind: descriptor.authKind,
+        keychainRef: descriptor.keychainRef,
+        updatedAt: updatedAt
+    )
 }
 
 private actor InvocationRecorder<Value: Sendable> {

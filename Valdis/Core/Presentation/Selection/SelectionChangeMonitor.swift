@@ -154,7 +154,7 @@ private extension SelectionChangeMonitor {
             case .idleEviction:
                 break
             }
-        default:
+        case .activeProviderChanged:
             break
         }
     }

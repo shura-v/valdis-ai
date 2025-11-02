@@ -1,3 +1,6 @@
+## 2025-11-02 08:50 – Provider snapshot registry bridge
+- Switched `CapabilitySessionRegistry` selection/events to `ProviderSnapshot` and adapted chat/keep-alive clients plus tests to consume snapshots while ensuring legacy session releases continue to work.
+
 ## 2025-11-02 05:07 – Session pipeline observers
 - Hooked `ChatClient`, `SessionKeepAliveManager`, and `SelectionChangeMonitor` into `CapabilitySessionRegistry.events()` с сохранением существующих fallbackов; добавлены тесты для chat, keep-alive и history.
 

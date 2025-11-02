@@ -206,11 +206,11 @@ final class SelectionChangeMonitorTests: XCTestCase {
         monitor.update(llm: selection, authority: .remote)
         await monitor.drain()
 
-        let registry = LegacySessionRegistry()
+        let sessionRegistry = SessionRegistry()
         let factory = LlmCapabilityFactory { _ in StubCapability() }
         let policy = SessionPolicy()
         let capabilitySessions = CapabilitySessionRegistry(
-            sessionRegistry: registry,
+            sessionRegistry: sessionRegistry,
             llmFactory: factory,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
@@ -231,10 +231,20 @@ final class SelectionChangeMonitorTests: XCTestCase {
             kind: .serverBacked,
             baseURL: "https://example.com"
         )
+        let snapshot = ProviderSnapshot(
+            id: descriptor.id,
+            capability: .llm,
+            kind: descriptor.kind,
+            label: descriptor.kind.label,
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            updatedAt: Date(timeIntervalSince1970: 0)
+        )
 
         do {
             try await capabilitySessionsClient.updateSelection(
-                CapabilitySessionSelection(llm: descriptor)
+                CapabilitySessionSelection(llm: snapshot)
             )
         } catch {
             XCTFail("Unexpected error: \(error)")

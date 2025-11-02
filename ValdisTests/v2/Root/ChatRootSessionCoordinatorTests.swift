@@ -308,6 +308,11 @@ final class ChatRootSessionCoordinatorTests: XCTestCase {
                         continuation.finish()
                     }
                 },
+                sessionEvents: {
+                    AsyncStream { continuation in
+                        continuation.finish()
+                    }
+                },
                 llmSession: {
                     XCTFail("llmSession should not be called")
                     throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
@@ -561,6 +566,11 @@ private func makeCapabilitySessions(for descriptor: ProviderDescriptor) -> Capab
     return CapabilitySessionRegistryClient(
         updateSelection: { _ in },
         events: {
+            AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
+        sessionEvents: {
             AsyncStream { continuation in
                 continuation.finish()
             }

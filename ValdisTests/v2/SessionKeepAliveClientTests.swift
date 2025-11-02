@@ -3,17 +3,27 @@ import XCTest
 
 final class SessionKeepAliveClientTests: XCTestCase {
     func testWillDisconnectReleasesLeaseWhenPipelineEnabled() async throws {
-        let registry = LegacySessionRegistry()
+        let legacyRegistry = LegacySessionRegistry()
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
             baseURL: "https://example.com"
         )
+        let snapshot = ProviderSnapshot(
+            id: descriptor.id,
+            capability: .llm,
+            kind: descriptor.kind,
+            label: descriptor.kind.label,
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            updatedAt: Date(timeIntervalSince1970: 0)
+        )
 
         let factory = LlmCapabilityFactory { _ in StubCapability() }
         let policy = SessionPolicy()
         let capabilitySessions = CapabilitySessionRegistry(
-            sessionRegistry: registry,
+            sessionRegistry: SessionRegistry(),
             llmFactory: factory,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
@@ -22,14 +32,16 @@ final class SessionKeepAliveClientTests: XCTestCase {
         let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
 
         let client = SessionKeepAliveClient.live(
-            registry: registry,
+            registry: legacyRegistry,
             capabilityFactory: factory,
             policy: policy,
             sessionEvents: capabilitySessionsClient.events
         )
 
+        await Task.yield()
+
         try await capabilitySessionsClient.updateSelection(
-            CapabilitySessionSelection(llm: descriptor)
+            CapabilitySessionSelection(llm: snapshot)
         )
         try await client.retain(descriptor)
 
@@ -39,16 +51,16 @@ final class SessionKeepAliveClientTests: XCTestCase {
             descriptor: descriptor
         )
 
-        var existing = await registry.existingSession(key: key, as: LlmSession.self)
+        var existing = await legacyRegistry.existingSession(key: key, as: LlmSession.self)
         XCTAssertNotNil(existing)
 
         try await capabilitySessionsClient.updateSelection(
             CapabilitySessionSelection(llm: nil)
         )
 
-        try await waitForSessionRelease(registry: registry, key: key)
+        try await waitForSessionRelease(registry: legacyRegistry, key: key)
 
-        existing = await registry.existingSession(key: key, as: LlmSession.self)
+        existing = await legacyRegistry.existingSession(key: key, as: LlmSession.self)
         XCTAssertNil(existing)
     }
 }

@@ -26,20 +26,22 @@
   - [x] `beforeDisconnect` hook, вызываемый перед клиентским teardown (reset, смена selection, idle eviction).
 - [x] Ввести `ConnectionEntry` в registry (по capability, под активным `currentConnectionId`): статус (`connecting/connected/failed`), `revision`, атомарные переключения `currentConnectionId` без промежуточного `idle`, публикация `SessionStateChanged` после заполнения метаданных.
 - [x] Добавить `SessionState` поток (новый `SessionRegistry` в акторе) и хранить lifecycle через `ConnectionEntry`; события `CapabilitySessionEvent` доступны клиентам.
-- [ ] Перевести registry и клиентов на единый `ProviderSnapshot` (без промежуточных DTO) и убедиться, что `ProviderDescriptor` остаётся только в легаси адаптерах.
+- [x] Перевести registry и клиентов на единый `ProviderSnapshot` (без промежуточных DTO) и убедиться, что `ProviderDescriptor` остаётся только в легаси адаптерах.
+- [x] Зафиксировать требования к мостам в legacy (`ChatClient`, keep-alive): при любом релизе они вызывают `LegacySessionRegistry.reset` для capability, чтобы не оставлять фоновые сессии.
 - [x] Пометить легаси API (`ProviderDescriptor`, `SessionRegistry`, `llm/stt/ttsSession`, `existing*`, `ensureSession`) как deprecated.
 - [x] Обновить `ChatClient`, `SessionKeepAliveManager`, history/runtime сервисы, чтобы они слушали эти уведомления, сохранив существующие ручные вызовы до завершения миграции (временный guard вместо фича-флага).
 
 ### Phase 1 – Descriptor push, no UI constructors
 - [ ] Провести ревизию зависимостей и заменить в фичах прямые `ProviderDescriptor` конструкции на чтение снапшота из нового события/сервиса.
-- [ ] Перевести подписчиков (`ChatClient`, keep-alive, UI/setup) на `sessionEvents`/`SessionState`, прекратить слушать legacy `CapabilitySessionRegistryEvent`.
+- [ ] Перевести подписчиков (`ChatClient`, keep-alive, UI/setup) на поток `SessionState` с `sessionEvents`, отказавшись от подписки на legacy `CapabilitySessionRegistryEvent` и ручной сборки `ProviderDescriptor`.
 - [ ] Запретить создание descriptor в UI (lint/checks в ревью): допускается только получение из selection feed или registry.
 - [ ] Запретить добавление новых публичных API с параметром `ProviderDescriptor`.
-- [ ] Обновить фичи на использование `ProviderSnapshot` и его безопасных свойств (`connectionType`, `requiresConnection`, `authority`) вместо прямого доступа к descriptor; переключить `CapabilitySessionRegistryClient` и сервисы на поток `SessionState`.
+- [ ] Добавить проверку (lint/скрипт) на использование `ProviderDescriptor` вне selection/legacy адаптеров.
+- [ ] Обновить фичи на использование `ProviderSnapshot` и его безопасных свойств (`connectionType`, `requiresConnection`, `authority`); переключить `CapabilitySessionRegistryClient` и сервисы на поток `SessionState`.
 - [ ] Поднять `mode` и родственные признаки в `DependencyValues`, чтобы UI не обращался к сессиям напрямую.
 
 ### Phase 2 – Setup via selection only
-- [ ] Переписать Setup шаги: `Poke/Test` меняют selection, registry пересоздаёт сессии.
+- [ ] Переписать Setup шаги: `Poke/Test` меняют selection, registry пересоздаёт сессии (запускать после полного перевода клиентов на `SessionState`).
 - [ ] Удалить/засупрессить `SessionsClient` и любые «временные» сессии, перевести health-checks на чтение состояния из registry/keep-alive.
 - [ ] Переключить Setup на новый pipeline, убедиться, что основной чат продолжает работать, и убрать временные fallback-вызовы (старые reset'ы, двойные code paths).
 
