@@ -24,7 +24,6 @@ struct SelectionContextProvider<Content: View>: View {
     @State private var isReady = false
     @State private var didRunInitialization = false
     @EnvironmentObject private var selectionLifecycle: SelectionWindowLifecycle
-    @Dependency(\.historySyncStateClient) private var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.legacyCapabilitySessions) private var legacyCapabilitySessions: CapabilitySessionRegistryClient
     @Dependency(\.capabilitySessions) private var capabilitySessionsClient: CapabilitySessionsClient
     @Dependency(\.chat) private var chatClient: ChatClient
