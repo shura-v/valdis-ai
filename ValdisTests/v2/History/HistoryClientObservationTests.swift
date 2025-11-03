@@ -50,19 +50,12 @@ final class HistoryClientObservationTests: XCTestCase {
             removeBeforeDisconnectHook: { _ in }
         )
 
-        let historySyncDispatcher = TestHistorySyncDispatcher(
-            syncHandler: { _, _ in
-                XCTFail("sync should not be invoked during hydration test")
-                throw CancellationError()
-            }
-        )
-
         let historyClient = withDependencies {
             $0.capabilitySessions = capabilitySessions
             $0.historySyncStateClient = historyStateClient
             $0.storageClient = StorageClient.live(storage: storage)
             $0.messages = MessagesClient.live(repo: storage.messages)
-            $0.historySyncDispatcher = historySyncDispatcher
+            $0.chatRealtime = .testValue
         } operation: {
             HistoryClient.live(logger: Logger(label: "Test.HistoryClient"))
         }
@@ -171,14 +164,23 @@ final class HistoryClientObservationTests: XCTestCase {
             updatedAt: now.addingTimeInterval(1)
         )
 
-        let historySyncDispatcher = TestHistorySyncDispatcher { conversation, _ in
-            XCTAssertEqual(conversation, conversationID)
-            return HistorySyncResponseEvent(
-                request_id: UUID(),
+        var realtime = ChatRealtimeClient.testValue
+        realtime.connectionState = { @MainActor in .connected }
+        realtime.waitUntilConnected = { _ in true }
+        realtime.emitWithAck = { request, _, _, _ in
+            guard let syncRequest = request as? HistorySyncRequestEvent else {
+                XCTFail("Unexpected event type: \(type(of: request))")
+                return request
+            }
+            XCTAssertEqual(syncRequest.conversation_id, conversationID)
+            XCTAssertTrue(syncRequest.messages.isEmpty)
+            let response = HistorySyncResponseEvent(
+                request_id: syncRequest.request_id,
                 conversation_id: conversationID,
                 cursor: responseCursor,
                 messages: [responseMessage]
             )
+            return response
         }
 
         let historyClient = withDependencies {
@@ -186,7 +188,8 @@ final class HistoryClientObservationTests: XCTestCase {
             $0.historySyncStateClient = historyStateClient
             $0.storageClient = StorageClient.live(storage: storage)
             $0.messages = MessagesClient.live(repo: storage.messages)
-            $0.historySyncDispatcher = historySyncDispatcher
+            $0.chatRealtime = realtime
+            $0.sessionPolicy = SessionPolicy(requestTimeout: .milliseconds(100))
         } operation: {
             HistoryClient.live(logger: Logger(label: "Test.HistoryClient"))
         }
@@ -227,6 +230,226 @@ final class HistoryClientObservationTests: XCTestCase {
         let storedCursor = await historyStateClient.loadCursor(for: conversationID)
         XCTAssertEqual(storedCursor, responseCursor)
     }
+
+    func testSyncRequestIncludesDurableMessagesSinceCursor() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let historyStateClient = HistorySyncStateClient(historyStateRepo: storage.historyState)
+        let conversationID = UUID()
+        let providerID = UUID()
+        let now = Date()
+
+        let provider = ProviderSnapshot(
+            id: providerID,
+            capability: .history,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://history.example"
+        )
+        let sessionState = SessionState(
+            capability: .history,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            revision: 1,
+            lastTransitionAt: now,
+            failure: nil
+        )
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                capability == .history ? sessionState : nil
+            },
+            observe: { _ in AsyncStream { $0.finish() } },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                await body(HistorySession(mode: .dedicated))
+            },
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in }
+        )
+
+        let earlierMessage = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "Earlier",
+            createdAt: now.addingTimeInterval(-20),
+            updatedAt: now.addingTimeInterval(-20)
+        )
+        let latestMessage = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 2,
+            isDeleted: false,
+            role: .assistant,
+            text: "Latest",
+            createdAt: now.addingTimeInterval(-5),
+            updatedAt: now.addingTimeInterval(-5)
+        )
+
+        try await storage.messages.upsert(earlierMessage)
+        try await storage.messages.upsert(latestMessage)
+
+        let cursor = HistorySyncCursor(
+            lastUpdatedAt: now.addingTimeInterval(-10),
+            lastMessageID: nil
+        )
+        try await historyStateClient.saveCursor(cursor, for: conversationID)
+
+        let recorder = HistorySyncRequestRecorder()
+        let storageClient = StorageClient.live(storage: storage)
+
+        var realtime = ChatRealtimeClient.testValue
+        realtime.connectionState = { @MainActor in .connected }
+        realtime.waitUntilConnected = { _ in true }
+        realtime.emitWithAck = { request, _, _, _ in
+            guard let syncRequest = request as? HistorySyncRequestEvent else {
+                XCTFail("Unexpected event type: \(type(of: request))")
+                return request
+            }
+            await recorder.capture(syncRequest)
+            return HistorySyncResponseEvent(
+                request_id: syncRequest.request_id,
+                conversation_id: conversationID,
+                cursor: HistorySyncCursor(lastUpdatedAt: now, lastMessageID: nil),
+                messages: []
+            )
+        }
+
+        let historyClient = withDependencies {
+            $0.capabilitySessions = capabilitySessions
+            $0.historySyncStateClient = historyStateClient
+            $0.storageClient = storageClient
+            $0.messages = MessagesClient.live(repo: storage.messages)
+            $0.chatRealtime = realtime
+            $0.sessionPolicy = SessionPolicy(requestTimeout: .milliseconds(100))
+        } operation: {
+            HistoryClient.live(logger: Logger(label: "Test.HistoryClient"))
+        }
+
+        await historyClient.syncConversation(conversationID)
+
+        let capturedRequests = await recorder.requests()
+        XCTAssertEqual(capturedRequests.count, 1)
+        let capturedMessages = capturedRequests.first?.messages ?? []
+        XCTAssertEqual(capturedMessages.count, 1)
+        XCTAssertEqual(capturedMessages.first, latestMessage)
+
+        try await historyStateClient.saveCursor(
+            HistorySyncCursor(
+                lastUpdatedAt: latestMessage.updatedAt,
+                lastMessageID: latestMessage.id
+            ),
+            for: conversationID
+        )
+
+        await historyClient.syncConversation(conversationID)
+
+        let allCaptured = await recorder.requests()
+        XCTAssertEqual(allCaptured.count, 2)
+        XCTAssertEqual(allCaptured.last?.messages.count, 0)
+    }
+
+    func testSyncResponseAcknowledgesMatchingPendingTemps() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let historyStateClient = HistorySyncStateClient(historyStateRepo: storage.historyState)
+        let conversationID = UUID()
+        let providerID = UUID()
+        let now = Date()
+
+        let provider = ProviderSnapshot(
+            id: providerID,
+            capability: .history,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://history.example"
+        )
+        let sessionState = SessionState(
+            capability: .history,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            revision: 1,
+            lastTransitionAt: now,
+            failure: nil
+        )
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                capability == .history ? sessionState : nil
+            },
+            observe: { _ in AsyncStream { $0.finish() } },
+            withLlmSession: { _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+            withHistorySession: { body in
+                await body(HistorySession(mode: .dedicated))
+            },
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in }
+        )
+
+        let storageClient = StorageClient.live(storage: storage)
+
+        let tempMessageID = UUID()
+        let tempMessage = TempMessageSnapshot(
+            id: tempMessageID,
+            conversationId: conversationID,
+            role: .user,
+            text: "Pending",
+            createdAt: now.addingTimeInterval(-2),
+            updatedAt: now.addingTimeInterval(-2),
+            isAcknowledged: false
+        )
+        try await storageClient.tempHistory.createMessage(tempMessage)
+
+        let responseMessage = MessageSnapshot(
+            id: tempMessageID,
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "Durable",
+            createdAt: now,
+            updatedAt: now
+        )
+
+        var realtime = ChatRealtimeClient.testValue
+        realtime.connectionState = { @MainActor in .connected }
+        realtime.waitUntilConnected = { _ in true }
+        realtime.emitWithAck = { request, _, _, _ in
+            guard let syncRequest = request as? HistorySyncRequestEvent else {
+                XCTFail("Unexpected event type: \(type(of: request))")
+                return request
+            }
+            return HistorySyncResponseEvent(
+                request_id: syncRequest.request_id,
+                conversation_id: conversationID,
+                cursor: HistorySyncCursor(lastUpdatedAt: now, lastMessageID: responseMessage.id),
+                messages: [responseMessage]
+            )
+        }
+
+        let historyClient = withDependencies {
+            $0.capabilitySessions = capabilitySessions
+            $0.historySyncStateClient = historyStateClient
+            $0.storageClient = storageClient
+            $0.messages = MessagesClient.live(repo: storage.messages)
+            $0.chatRealtime = realtime
+            $0.sessionPolicy = SessionPolicy(requestTimeout: .milliseconds(100))
+        } operation: {
+            HistoryClient.live(logger: Logger(label: "Test.HistoryClient"))
+        }
+
+        await historyClient.syncConversation(conversationID)
+
+        let pendingAfterSync = try await storageClient.tempHistory.pendingMessages(conversationID)
+        XCTAssertTrue(pendingAfterSync.isEmpty)
+    }
 }
 
 private actor HistoryEventRecorder {
@@ -241,29 +464,16 @@ private actor HistoryEventRecorder {
     }
 }
 
-private struct TestHistorySyncDispatcher: HistorySyncDispatching {
-    var syncHandler: @Sendable (UUID, HistorySyncCursor) async throws -> HistorySyncResponseEvent
-    var waitHandler: @Sendable (UUID) async -> Void = { _ in }
-    var cancelHandler: @Sendable (UUID) async -> Void = { _ in }
+private actor HistorySyncRequestRecorder {
+    private var storage: [HistorySyncRequestEvent] = []
 
-    init(
-        syncHandler: @escaping @Sendable (UUID, HistorySyncCursor) async throws -> HistorySyncResponseEvent
-    ) {
-        self.syncHandler = syncHandler
+    func capture(_ request: HistorySyncRequestEvent) {
+        storage.append(request)
     }
 
-    func sync(
-        conversationID: UUID,
-        cursor: HistorySyncCursor
-    ) async throws -> HistorySyncResponseEvent {
-        try await syncHandler(conversationID, cursor)
-    }
-
-    func waitUntilSyncFinished(for conversationID: UUID) async {
-        await waitHandler(conversationID)
-    }
-
-    func cancelSync(for conversationID: UUID) async {
-        await cancelHandler(conversationID)
+    func requests() -> [HistorySyncRequestEvent] {
+        storage
     }
 }
+
+// History sync dispatcher has been inlined into HistoryClient; no explicit test double required.

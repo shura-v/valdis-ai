@@ -15,7 +15,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
+            history: .noop
         )
 
         let conversationID = UUID()
@@ -58,7 +59,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
+            history: .noop
         )
 
         let conversationID = UUID()
@@ -113,7 +115,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
+            history: .noop
         )
 
         let conversationID = UUID()
@@ -168,7 +171,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) })
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) }),
+            history: .noop
         )
 
         let conversationID = UUID()

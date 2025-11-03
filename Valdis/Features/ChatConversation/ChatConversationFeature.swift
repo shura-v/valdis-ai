@@ -352,6 +352,11 @@ struct ChatConversationFeature {
                     } else {
                         state.mode = .idle
                     }
+                    // We intentionally do not replay temp messages on hydrate.
+                    // Normal flush effects resume after the history barrier drops.
+                    // Pending temps are submitted exactly once if the flush is still active;
+                    // if the effect was cancelled or the user left, temps remain pending
+                    // and will be retried on the next flush.
                     return .none
 
                 case let .event(historyEvent):
@@ -807,6 +812,7 @@ struct ChatConversationFeature {
         }
         .cancellable(id: CancelID.flush(conversationId), cancelInFlight: true)
     }
+
 }
 
 private func registerTerminalEffect(

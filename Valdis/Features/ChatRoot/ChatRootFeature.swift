@@ -366,7 +366,6 @@ extension ChatRootFeature {
     struct SessionCoordinator {
         @ObservableState
         struct State: Equatable {
-            var shell = ChatShellPrototype.State()
             var activeConversationID: UUID?
             var activeDescriptor: ProviderDescriptor?
             var conversationAuthority: ConversationAuthority?
@@ -376,7 +375,6 @@ extension ChatRootFeature {
             var pendingKeepAliveDescriptor: ProviderDescriptor?
 
             init(
-                shell: ChatShellPrototype.State = .init(),
                 activeConversationID: UUID? = nil,
                 activeDescriptor: ProviderDescriptor? = nil,
                 conversationAuthority: ConversationAuthority? = nil,
@@ -385,7 +383,6 @@ extension ChatRootFeature {
                 keepAliveDescriptor: ProviderDescriptor? = nil,
                 pendingKeepAliveDescriptor: ProviderDescriptor? = nil
             ) {
-                self.shell = shell
                 self.activeConversationID = activeConversationID
                 self.activeDescriptor = activeDescriptor
                 self.conversationAuthority = conversationAuthority
@@ -404,7 +401,6 @@ extension ChatRootFeature {
             case lifecycleStep(SessionLifecycleStep)
             case lifecycleResponse(TaskResult<LifecycleCompletion>)
             case detach
-            case history(ChatShellPrototype.Action)
             case establishKeepAlive(ProviderDescriptor)
             case releaseKeepAlive(ProviderDescriptor)
             case keepAliveEstablished(ProviderDescriptor)
@@ -442,10 +438,6 @@ extension ChatRootFeature {
         private let logger = Logger(label: "ChatRoot.SessionCoordinator")
 
         var body: some ReducerOf<Self> {
-            Scope(state: \.shell, action: \.history) {
-                ChatShellPrototype()
-            }
-
             Reduce { state, action in
                 switch action {
                 case let .conversationChanged(conversationID):
@@ -455,23 +447,13 @@ extension ChatRootFeature {
                     return bootstrapEffect(conversationID: conversationID)
 
                 case let .attach(conversationID, descriptor, authority):
-                    let isSameTarget = state.activeConversationID == conversationID &&
-                        state.activeDescriptor == descriptor &&
-                        state.conversationAuthority == authority
-
                     state.activeConversationID = conversationID
                     state.activeDescriptor = descriptor
                     state.conversationAuthority = authority
                     state.isBootstrapping = true
                     state.lifecycleSteps.removeAll()
 
-                    if isSameTarget, state.shell.conversationID == conversationID {
-                        // Reattach to enforce lifecycle discipline even if target matches.
-                    }
-
-                    var effects: [Effect<Action>] = [
-                        .send(.history(.detach))
-                    ]
+                    var effects: [Effect<Action>] = []
 
                     let shouldKeepAlive = descriptor.connectionType != .onDevice
 
@@ -518,7 +500,6 @@ extension ChatRootFeature {
                         state.pendingKeepAliveDescriptor = nil
                         state.isBootstrapping = false
                         state.lifecycleSteps.removeAll()
-                        effects.append(.send(.history(.detach)))
                         return .merge(effects)
                     }
 
@@ -528,9 +509,7 @@ extension ChatRootFeature {
                     state.isBootstrapping = false
                     state.lifecycleSteps.removeAll()
 
-                    var effects: [Effect<Action>] = [
-                        .send(.history(.detach))
-                    ]
+                    var effects: [Effect<Action>] = []
 
                     let shouldKeepAlive = descriptor.connectionType != .onDevice
 
@@ -579,14 +558,7 @@ extension ChatRootFeature {
                         return .none
                     }
 
-                    return .send(
-                        .history(
-                            .attach(
-                                conversationID: completion.conversationID,
-                                descriptor: completion.descriptor
-                            )
-                        )
-                    )
+                    return .none
 
                 case let .lifecycleResponse(.failure(error)):
                     state.isBootstrapping = false
@@ -616,9 +588,7 @@ extension ChatRootFeature {
                     state.isBootstrapping = false
                     state.lifecycleSteps.removeAll()
                     state.pendingKeepAliveDescriptor = nil
-                    var effects: [Effect<Action>] = [
-                        .send(.history(.detach))
-                    ]
+                    var effects: [Effect<Action>] = []
                     if let existing = state.keepAliveDescriptor {
                         effects.append(.send(.releaseKeepAlive(existing)))
                     }
@@ -695,8 +665,6 @@ extension ChatRootFeature {
                     )
                     return .none
 
-                case .history:
-                    return .none
                 }
             }
         }
