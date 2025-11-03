@@ -1,6 +1,7 @@
 import ComposableArchitecture
 import Dependencies
 import Foundation
+import Logging
 import XCTestDynamicOverlay
 
 struct ChatClient: Sendable {
@@ -118,6 +119,7 @@ extension ChatClient {
 }
 
 private actor ChatCoordinator {
+    private let logger = Logger(label: "ChatClientCoordinator")
     private let registry: LegacySessionRegistry
     private let capabilityFactory: LlmCapabilityFactory
     private let policy: SessionPolicy
@@ -233,6 +235,15 @@ private actor ChatCoordinator {
                 await cancel(response: existing, using: session)
             }
 
+            logger.debug(
+                "response.create.dispatch",
+                metadata: [
+                    "conversationId": .string(itemsEvent.conversation_id.uuidString),
+                    "responseId": .string(responseEvent.response_id.uuidString),
+                    "requestId": .string(itemsEvent.request_id.uuidString)
+                ]
+            )
+
             let request = LlmInferenceRequest(
                 conversationID: itemsEvent.conversation_id,
                 responseID: responseEvent.response_id,
@@ -252,6 +263,14 @@ private actor ChatCoordinator {
                 sessionKey: key,
                 descriptor: descriptor,
                 connectionID: currentConnectionId
+            )
+
+            logger.debug(
+                "response.create.dispatched",
+                metadata: [
+                    "conversationId": .string(itemsEvent.conversation_id.uuidString),
+                    "responseId": .string(responseEvent.response_id.uuidString)
+                ]
             )
         } catch {
             Task { await registry.release(key: key) }
@@ -290,11 +309,40 @@ private actor ChatCoordinator {
     func register(event: LlmSessionEvent) {
         switch event {
         case let .responseCompleted(payload):
+            logger.debug(
+                "response.completed",
+                metadata: [
+                    "conversationId": .string(payload.conversationID.uuidString),
+                    "responseId": .string(payload.responseID.uuidString)
+                ]
+            )
             clear(conversationID: payload.conversationID, responseID: payload.responseID)
         case let .responseFailed(payload):
+            logger.debug(
+                "response.failed",
+                metadata: [
+                    "conversationId": .string(payload.conversationID.uuidString),
+                    "responseId": .string(payload.responseID.uuidString)
+                ]
+            )
             clear(conversationID: payload.conversationID, responseID: payload.responseID)
         case let .responseCancelled(payload):
+            logger.debug(
+                "response.cancelled",
+                metadata: [
+                    "conversationId": .string(payload.conversationID.uuidString),
+                    "responseId": .string(payload.responseID.uuidString)
+                ]
+            )
             clear(conversationID: payload.conversationID, responseID: payload.responseID)
+        case let .responseCreated(payload):
+            logger.debug(
+                "response.created",
+                metadata: [
+                    "conversationId": .string(payload.conversationID.uuidString),
+                    "responseId": .string(payload.responseID.uuidString)
+                ]
+            )
         default:
             break
         }
