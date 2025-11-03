@@ -37,7 +37,15 @@ extension HistoryClient {
     static func live(
         logger: Logger = Logger(label: "HistoryClient")
     ) -> Self {
-        let actor = HistoryClientActor(logger: logger)
+        let dependencies = LiveDependencies()
+        let actor = HistoryClientActor(
+            logger: logger,
+            capabilitySessions: dependencies.capabilitySessions,
+            historyState: dependencies.historySyncStateClient,
+            conversations: dependencies.storageClient.conversations,
+            messages: dependencies.messages,
+            dispatcher: dependencies.historySyncDispatcher
+        )
         return Self(
             syncConversation: { conversationID in
                 await actor.syncConversation(conversationID)
@@ -52,7 +60,7 @@ extension HistoryClient {
 }
 
 private enum HistoryClientKey: DependencyKey {
-    static let liveValue: HistoryClient = .live()
+    static var liveValue: HistoryClient { .live() }
     static let testValue: HistoryClient = .noop
     static let previewValue: HistoryClient = .live()
 }
@@ -64,22 +72,97 @@ extension DependencyValues {
     }
 }
 
+private struct LiveDependencies {
+    @Dependency(\.capabilitySessions) var capabilitySessions
+    @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
+    @Dependency(\.storageClient) var storageClient: StorageClient
+    @Dependency(\.messages) var messages: MessagesClient
+    @Dependency(\.historySyncDispatcher) var historySyncDispatcher: any HistorySyncDispatching
+}
+
 private actor HistoryClientActor {
     private struct Observation {
         var continuation: AsyncStream<HistoryObservationEvent>.Continuation
         var task: Task<Void, Never>?
     }
 
-    private let logger: Logger
-    private var observations: [UUID: Observation] = [:]
+    private struct ProviderFingerprint: Equatable {
+        var providerID: UUID
+        var baseURL: String
 
-    init(logger: Logger) {
+        init(snapshot: ProviderSnapshot) {
+            providerID = snapshot.id
+            baseURL = Self.normalize(snapshot.baseURL)
+        }
+
+        private static func normalize(_ raw: String) -> String {
+            var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            while value.hasSuffix("/") {
+                value.removeLast()
+            }
+            return value
+        }
+    }
+
+    private let logger: Logger
+    private let capabilitySessions: CapabilitySessionsClient
+    private let historyState: any HistorySyncStateClientType
+    private let conversations: StorageConversationsClient
+    private let messages: MessagesClient
+    private let dispatcher: any HistorySyncDispatching
+    private var observations: [UUID: Observation] = [:]
+    private var inflightConversations: Set<UUID> = []
+    private var lastProviderFingerprint: ProviderFingerprint?
+
+    init(
+        logger: Logger,
+        capabilitySessions: CapabilitySessionsClient,
+        historyState: any HistorySyncStateClientType,
+        conversations: StorageConversationsClient,
+        messages: MessagesClient,
+        dispatcher: any HistorySyncDispatching
+    ) {
         self.logger = logger
+        self.capabilitySessions = capabilitySessions
+        self.historyState = historyState
+        self.conversations = conversations
+        self.messages = messages
+        self.dispatcher = dispatcher
     }
 
     func syncConversation(_ conversationID: UUID) async {
-        logger.debug("history_sync_requested", metadata: ["conversation_id": .string(conversationID.uuidString.lowercased())])
-        // Phase 1 – синк откладываем до реализации Phase 2.
+        guard Task.isCancelled == false else { return }
+
+        let metadata = baseMetadata(conversationID: conversationID)
+        logger.debug("history_sync_requested", metadata: metadata)
+
+        guard inflightConversations.insert(conversationID).inserted else {
+            logger.debug("history_sync_ignored_inflight", metadata: metadata)
+            return
+        }
+        defer { inflightConversations.remove(conversationID) }
+
+        guard let state = await resolveActiveHistoryState(conversationID: conversationID) else {
+            return
+        }
+
+        await ensureFingerprint(for: state.provider, conversationID: conversationID)
+
+        await capabilitySessions.withHistorySession { session in
+            guard Task.isCancelled == false else { return }
+            guard session.mode != .noop else {
+                self.logger.debug(
+                    "history_sync_skipped_session_noop",
+                    metadata: self.providerMetadata(conversationID: conversationID, provider: state.provider)
+                )
+                return
+            }
+
+            await self.performSync(
+                conversationID: conversationID,
+                provider: state.provider
+            )
+        }
     }
 
 }
@@ -93,6 +176,7 @@ private extension HistoryClientActor {
 
         var observation = Observation(continuation: continuation, task: nil)
         observation.task = Task { [weakContinuation = continuation] in
+            // Phase 1 stub: emit hydration markers only until live storage stream is wired in Phase 3.
             weakContinuation.yield(.willHydrate)
             try? await Task.sleep(nanoseconds: 10_000_000) // Позволяем UI отреагировать асинхронно.
             weakContinuation.yield(.didHydrate)
@@ -109,5 +193,211 @@ private extension HistoryClientActor {
     func stopObservation(conversationID: UUID) {
         guard let observation = observations.removeValue(forKey: conversationID) else { return }
         observation.task?.cancel()
+    }
+
+    func resolveActiveHistoryState(conversationID: UUID) async -> SessionState? {
+        guard Task.isCancelled == false else { return nil }
+
+        guard let state = await capabilitySessions.current(.history) else {
+            logger.debug(
+                "history_sync_skipped_missing_state",
+                metadata: baseMetadata(conversationID: conversationID)
+            )
+            await clearFingerprintIfNeeded(reason: "missing_state", conversationID: conversationID)
+            return nil
+        }
+
+        if state.phase == .noop {
+            logger.debug(
+                "history_sync_skipped_phase_noop",
+                metadata: baseMetadata(conversationID: conversationID)
+            )
+            await clearFingerprintIfNeeded(reason: "phase_noop", conversationID: conversationID)
+            return nil
+        }
+
+        guard state.phase == .connected else {
+            var metadata = providerMetadata(conversationID: conversationID, provider: state.provider)
+            metadata["phase"] = .string(state.phase.rawValue)
+            logger.debug("history_sync_skipped_unready_session", metadata: metadata)
+            return nil
+        }
+
+        return state
+    }
+
+    func ensureFingerprint(for provider: ProviderSnapshot?, conversationID: UUID) async {
+        guard let provider else {
+            await clearFingerprintIfNeeded(reason: "missing_provider", conversationID: conversationID)
+            return
+        }
+        guard Task.isCancelled == false else { return }
+        let fingerprint = ProviderFingerprint(snapshot: provider)
+
+        if let currentFingerprint = lastProviderFingerprint {
+            guard currentFingerprint == fingerprint else {
+                do {
+                    try await historyState.resetState()
+                    logger.info(
+                        "history_sync_cursor_reset",
+                        metadata: providerMetadata(conversationID: conversationID, provider: provider)
+                    )
+                } catch {
+                    var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                    metadata["error"] = .string(String(describing: error))
+                    logger.error("history_sync_cursor_reset_failed", metadata: metadata)
+                }
+                self.lastProviderFingerprint = fingerprint
+                return
+            }
+        } else {
+            self.lastProviderFingerprint = fingerprint
+        }
+    }
+
+    func clearFingerprintIfNeeded(reason: String, conversationID: UUID) async {
+        guard Task.isCancelled == false else { return }
+        guard lastProviderFingerprint != nil else { return }
+        lastProviderFingerprint = nil
+        do {
+            try await historyState.resetState()
+            var metadata = baseMetadata(conversationID: conversationID)
+            metadata["reason"] = .string(reason)
+            logger.info("history_sync_cursor_cleared", metadata: metadata)
+        } catch {
+            var metadata = baseMetadata(conversationID: conversationID)
+            metadata["reason"] = .string(reason)
+            metadata["error"] = .string(String(describing: error))
+            logger.error("history_sync_cursor_clear_failed", metadata: metadata)
+        }
+    }
+
+    func performSync(conversationID: UUID, provider: ProviderSnapshot?) async {
+        guard Task.isCancelled == false else { return }
+
+        let cursor = await historyState.loadCursor(for: conversationID)
+
+        do {
+            let response = try await withTaskCancellationHandler {
+                try await dispatcher.sync(
+                    conversationID: conversationID,
+                    cursor: cursor
+                )
+            } onCancel: {
+                Task { await self.dispatcher.cancelSync(for: conversationID) }
+            }
+
+            await apply(
+                response: response,
+                conversationID: conversationID,
+                provider: provider
+            )
+        } catch is CancellationError {
+            var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+            metadata["reason"] = .string("cancelled")
+            logger.debug("history_sync_cancelled", metadata: metadata)
+        } catch let error as HistorySyncRequestDispatcher.Error {
+            logDispatchError(
+                error,
+                conversationID: conversationID,
+                provider: provider
+            )
+        } catch {
+            var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+            metadata["error"] = .string(String(describing: error))
+            logger.error("history_sync_failed", metadata: metadata)
+        }
+    }
+
+    func apply(
+        response: HistorySyncResponseEvent,
+        conversationID: UUID,
+        provider: ProviderSnapshot?
+    ) async {
+        guard Task.isCancelled == false else { return }
+
+        var latestActivity: Date?
+        for message in response.messages {
+            guard Task.isCancelled == false else { return }
+            do {
+                try await messages.upsert(message)
+                if let current = latestActivity {
+                    if message.updatedAt > current {
+                        latestActivity = message.updatedAt
+                    }
+                } else {
+                    latestActivity = message.updatedAt
+                }
+            } catch {
+                var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                metadata["message_id"] = .string(message.id.uuidString.lowercased())
+                metadata["error"] = .string(String(describing: error))
+                logger.error("history_sync_message_upsert_failed", metadata: metadata)
+            }
+        }
+
+        if let latestActivity {
+            do {
+                try await conversations.markActivity(conversationID, latestActivity)
+            } catch {
+                var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                metadata["error"] = .string(String(describing: error))
+                logger.error("history_sync_mark_activity_failed", metadata: metadata)
+            }
+        }
+
+        do {
+            try await historyState.saveCursor(response.cursor, for: conversationID)
+        } catch {
+            var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+            metadata["error"] = .string(String(describing: error))
+            logger.error("history_sync_save_cursor_failed", metadata: metadata)
+            return
+        }
+
+        var completionMetadata = providerMetadata(conversationID: conversationID, provider: provider)
+        completionMetadata["messages"] = .stringConvertible(response.messages.count)
+        logger.info("history_sync_completed", metadata: completionMetadata)
+    }
+
+    func logDispatchError(
+        _ error: HistorySyncRequestDispatcher.Error,
+        conversationID: UUID,
+        provider: ProviderSnapshot?
+    ) {
+        var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+        switch error {
+        case .connectionUnavailable:
+            metadata["reason"] = .string("connection_unavailable")
+            logger.warning("history_sync_skipped_connection_unavailable", metadata: metadata)
+        case let .requestFailed(message, details):
+            metadata["reason"] = .string("request_failed")
+            metadata["message"] = .string(message)
+            if details.isEmpty == false {
+                metadata["details"] = .string(details.description)
+            }
+            logger.error("history_sync_request_failed", metadata: metadata)
+        case .unexpectedAcknowledgement:
+            metadata["reason"] = .string("unexpected_ack")
+            logger.error("history_sync_unexpected_ack", metadata: metadata)
+        }
+    }
+
+    nonisolated func baseMetadata(conversationID: UUID) -> Logger.Metadata {
+        [
+            "conversation_id": .string(conversationID.uuidString.lowercased())
+        ]
+    }
+
+    nonisolated func providerMetadata(
+        conversationID: UUID,
+        provider: ProviderSnapshot?
+    ) -> Logger.Metadata {
+        var metadata = baseMetadata(conversationID: conversationID)
+        if let provider {
+            metadata["provider_id"] = .string(provider.id.uuidString.lowercased())
+            metadata["base_url"] = .string(provider.baseURL)
+        }
+        return metadata
     }
 }

@@ -1,4 +1,15 @@
+import Dependencies
 import Foundation
+import XCTestDynamicOverlay
+
+protocol HistorySyncDispatching: Sendable {
+    func sync(
+        conversationID: UUID,
+        cursor: HistorySyncCursor
+    ) async throws -> HistorySyncResponseEvent
+    func waitUntilSyncFinished(for conversationID: UUID) async
+    func cancelSync(for conversationID: UUID) async
+}
 
 protocol HistorySyncBarrier: Sendable {
     func waitUntilSyncFinished(for conversationID: UUID) async
@@ -16,7 +27,6 @@ actor HistorySyncRequestDispatcher {
     private let tempHistory: StorageTempHistoryClient
     private let sessionPolicy: SessionPolicy
     private let uuid: IdGenerator
-    private var activeConversations: Set<UUID> = []
     private var waiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     private var inflightTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
 
@@ -35,15 +45,12 @@ actor HistorySyncRequestDispatcher {
     }
 
     func sync(
-        descriptor _: ProviderDescriptor,
         conversationID: UUID,
         cursor: HistorySyncCursor
     ) async throws -> HistorySyncResponseEvent {
         if let existing = inflightTasks[conversationID] {
             return try await existing.value
         }
-
-        activeConversations.insert(conversationID)
 
         let realtime = realtime
         let conversations = conversations
@@ -70,8 +77,15 @@ actor HistorySyncRequestDispatcher {
     }
 
     func waitUntilSyncFinished(for conversationID: UUID) async {
-        guard activeConversations.contains(conversationID) else { return }
+        guard inflightTasks[conversationID] != nil else { return }
         await wait(for: conversationID)
+    }
+
+    func cancelSync(for conversationID: UUID) async {
+        if let task = inflightTasks.removeValue(forKey: conversationID) {
+            task.cancel()
+        }
+        finishSync(for: conversationID)
     }
 }
 
@@ -190,10 +204,11 @@ private extension Duration {
 
 extension HistorySyncRequestDispatcher: HistorySyncBarrier {}
 
+extension HistorySyncRequestDispatcher: HistorySyncDispatching {}
+
 private extension HistorySyncRequestDispatcher {
     func finishSync(for conversationID: UUID) {
         inflightTasks.removeValue(forKey: conversationID)
-        activeConversations.remove(conversationID)
         guard let continuations = waiters.removeValue(forKey: conversationID) else { return }
         for continuation in continuations {
             continuation.resume()
@@ -208,5 +223,38 @@ private extension HistorySyncRequestDispatcher {
                 waiters[conversationID] = [continuation]
             }
         }
+    }
+}
+
+private struct HistorySyncDispatcherUnimplementedError: Error, Sendable {}
+
+private struct UnimplementedHistorySyncDispatcher: HistorySyncDispatching {
+    func sync(
+        conversationID _: UUID,
+        cursor _: HistorySyncCursor
+    ) async throws -> HistorySyncResponseEvent {
+        XCTFail("HistorySyncDispatcher.sync is unimplemented")
+        throw HistorySyncDispatcherUnimplementedError()
+    }
+
+    func waitUntilSyncFinished(for _: UUID) async {
+        XCTFail("HistorySyncDispatcher.waitUntilSyncFinished is unimplemented")
+    }
+
+    func cancelSync(for _: UUID) async {
+        XCTFail("HistorySyncDispatcher.cancelSync is unimplemented")
+    }
+}
+
+private enum HistorySyncDispatcherKey: DependencyKey {
+    static let liveValue: any HistorySyncDispatching = UnimplementedHistorySyncDispatcher()
+    static let testValue: any HistorySyncDispatching = UnimplementedHistorySyncDispatcher()
+    static let previewValue: any HistorySyncDispatching = UnimplementedHistorySyncDispatcher()
+}
+
+extension DependencyValues {
+    var historySyncDispatcher: any HistorySyncDispatching {
+        get { self[HistorySyncDispatcherKey.self] }
+        set { self[HistorySyncDispatcherKey.self] = newValue }
     }
 }

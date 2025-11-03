@@ -45,6 +45,7 @@ struct ValdisApp: App {
     private let capabilitySessionsClient: CapabilitySessionsClient
     private let historySyncStateClient: HistorySyncStateClient
     private let historyProviderFactory: HistoryProviderFactory
+    private let historySyncDispatcher: HistorySyncRequestDispatcher
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
             Self.initializeLogging(level: .trace)
@@ -270,6 +271,7 @@ struct ValdisApp: App {
                 }
             )
             self.historyProviderFactory = historyProviderFactory
+            self.historySyncDispatcher = historySyncDispatcher
 
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
@@ -326,6 +328,7 @@ struct ValdisApp: App {
                 $0.storageClient = storageClient
                 $0.historySyncStateClient = historySyncStateClient
                 $0.historyProviderFactory = historyProviderFactory
+                $0.historySyncDispatcher = historySyncDispatcher
                 $0.localMessageFacet = .live(facet: localMessageFacetActor)
                 $0.serverBackedMessageFacet = .live(facet: serverBackedMessageFacetActor)
             }
@@ -484,6 +487,7 @@ struct ValdisApp: App {
             $0.capabilitySessions = capabilitySessionsClient
             $0.historySyncStateClient = historySyncStateClient
             $0.historyProviderFactory = historyProviderFactory
+            $0.historySyncDispatcher = historySyncDispatcher
         } operation: {
             SelectionContextProvider(runInitEnvironment: {
                 await selectionBootstrapper.bootstrapSelectionsIfNeeded()

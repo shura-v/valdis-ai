@@ -94,7 +94,6 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
         )
 
         let response = try await dispatcher.sync(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .serverBacked),
             conversationID: expectedConversationID,
             cursor: expectedCursor
         )
@@ -152,7 +151,6 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
 
         await XCTAssertThrowsErrorAsync(
             try await dispatcher.sync(
-                descriptor: ProviderDescriptor(id: UUID(), kind: .serverBacked),
                 conversationID: UUID(),
                 cursor: HistorySyncCursor()
             )
@@ -228,7 +226,6 @@ final class HistorySyncRequestDispatcherTests: XCTestCase {
 
         let syncTask = Task {
             try await dispatcher.sync(
-                descriptor: ProviderDescriptor(id: UUID(), kind: .serverBacked),
                 conversationID: conversationID,
                 cursor: HistorySyncCursor()
             )
