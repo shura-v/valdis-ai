@@ -15,8 +15,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
-            history: .noop
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
         let conversationID = UUID()
@@ -59,8 +58,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
-            history: .noop
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
         let conversationID = UUID()
@@ -79,11 +77,13 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         )
 
         let messageID = UUID()
+        let responseID = UUID()
         _ = try await facet.submit(
             ServerBackedMessageSubmitRequest(
                 descriptor: descriptor,
                 conversationID: conversationID,
                 requestID: messageID,
+                responseID: responseID,
                 items: [.init(text: "Hello", id: messageID)],
                 model: "gpt",
                 params: nil
@@ -92,9 +92,12 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let recorded = await recorder.recorded
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.event.conversation_id, conversationID)
-        XCTAssertEqual(recorded.first?.event.items.first?.id, messageID)
-        XCTAssertEqual(recorded.first?.event.request_id, messageID)
+        XCTAssertEqual(recorded.first?.itemsEvent.conversation_id, conversationID)
+        XCTAssertEqual(recorded.first?.itemsEvent.items.first?.id, messageID)
+        XCTAssertEqual(recorded.first?.itemsEvent.request_id, messageID)
+        XCTAssertEqual(recorded.first?.responseEvent.reply_to, messageID)
+        XCTAssertEqual(recorded.first?.responseEvent.response_id, responseID)
+        XCTAssertEqual(recorded.first?.responseEvent.model, "gpt")
         XCTAssertNil(recorded.first?.connectionID)
 
         let recordedDescriptors = await recorder.recordedDescriptors
@@ -102,6 +105,72 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .streaming)
+    }
+
+    func testSubmitAnchorsResponseToNewestBufferedMessage() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let recorder = ChatClientRecorder()
+        let chatClient = recorder.makeClient()
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_500) })
+        )
+
+        let conversationID = UUID()
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+
+        let firstMessageID = UUID()
+        let secondMessageID = UUID()
+        let createdAt = Date(timeIntervalSince1970: 1_700_000_500)
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                descriptor: descriptor,
+                conversationID: conversationID,
+                messageID: firstMessageID,
+                text: "First",
+                createdAt: createdAt,
+                isNewConversation: true
+            )
+        )
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                descriptor: descriptor,
+                conversationID: conversationID,
+                messageID: secondMessageID,
+                text: "Second",
+                createdAt: createdAt.addingTimeInterval(1),
+                isNewConversation: false
+            )
+        )
+
+        let requestID = UUID()
+        let responseID = UUID()
+        _ = try await facet.submit(
+            ServerBackedMessageSubmitRequest(
+                descriptor: descriptor,
+                conversationID: conversationID,
+                requestID: requestID,
+                responseID: responseID,
+                items: [
+                    .init(text: "First", id: firstMessageID),
+                    .init(text: "Second", id: secondMessageID)
+                ],
+                model: "gpt",
+                params: nil
+            )
+        )
+
+        let recorded = await recorder.recorded
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.responseEvent.reply_to, secondMessageID)
+        XCTAssertEqual(recorded.first?.itemsEvent.items.map(\.id), [firstMessageID, secondMessageID])
     }
 
     func testHandleMessageCreatedPromotesRecords() async throws {
@@ -115,8 +184,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) }),
-            history: .noop
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
         )
 
         let conversationID = UUID()
@@ -158,7 +226,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationDescriptor: { _, _ in },
-            submit: { _, _ in throw CancellationError() },
+            submit: { _, _, _ in throw CancellationError() },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
             registerTerminalEvent: { _ in },
@@ -171,8 +239,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             tempHistory: storageClient.tempHistory,
             chatClient: chatClient,
             eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) }),
-            history: .noop
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_300) })
         )
 
         let conversationID = UUID()
@@ -196,6 +263,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                     descriptor: descriptor,
                     conversationID: conversationID,
                     requestID: UUID(),
+                    responseID: UUID(),
                     items: [.init(text: "Hello", id: messageID)],
                     model: "gpt",
                     params: nil
@@ -253,7 +321,13 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
 }
 
 private actor ChatClientRecorder {
-    private var submissions: [(event: ConversationItemsCreateEvent, connectionID: UUID?)] = []
+    struct Submission {
+        var itemsEvent: ConversationItemsCreateEvent
+        var responseEvent: ConversationResponseCreateEvent
+        var connectionID: UUID?
+    }
+
+    private var submissions: [Submission] = []
     private var descriptors: [UUID: ProviderDescriptor] = [:]
 
     nonisolated func makeClient() -> ChatClient {
@@ -262,8 +336,12 @@ private actor ChatClientRecorder {
             setConversationDescriptor: { descriptor, conversationID in
                 await recorder.store(descriptor: descriptor, for: conversationID)
             },
-            submit: { event, connectionID in
-                await recorder.record(event: event, connectionID: connectionID)
+            submit: { itemsEvent, responseEvent, connectionID in
+                await recorder.record(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent,
+                    connectionID: connectionID
+                )
             },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
@@ -277,11 +355,21 @@ private actor ChatClientRecorder {
         descriptors[conversationID] = descriptor
     }
 
-    func record(event: ConversationItemsCreateEvent, connectionID: UUID?) {
-        submissions.append((event, connectionID))
+    func record(
+        itemsEvent: ConversationItemsCreateEvent,
+        responseEvent: ConversationResponseCreateEvent,
+        connectionID: UUID?
+    ) {
+        submissions.append(
+            Submission(
+                itemsEvent: itemsEvent,
+                responseEvent: responseEvent,
+                connectionID: connectionID
+            )
+        )
     }
 
-    var recorded: [(event: ConversationItemsCreateEvent, connectionID: UUID?)] {
+    var recorded: [Submission] {
         get async { submissions }
     }
 

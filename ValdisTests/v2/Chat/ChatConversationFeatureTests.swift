@@ -35,7 +35,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationDescriptor: { _, _ in },
-            submit: { _, _ in },
+            submit: { _, _, _ in },
             cancelActive: { _, _ in
                 await cancellationProbe.mark()
             },
@@ -121,8 +121,9 @@ final class ChatConversationFeatureTests: XCTestCase {
         let conversationID = UUID()
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .idle,
-                activeConversationId: conversationID
+                mode: .loading,
+                activeConversationId: conversationID,
+                historyPhase: .syncing
             )
         ) {
             ChatConversationFeature()
@@ -135,12 +136,9 @@ final class ChatConversationFeatureTests: XCTestCase {
             $0.serverBackedMessageFacet = .testValue
         }
 
-        await store.send(.history(conversationID, .willHydrate)) { state in
-            state.mode = .loading
-        }
-
-        await store.send(.history(conversationID, .didHydrate)) { state in
+        await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.mode = .idle
+            state.historyPhase = .idle
         }
 
         await store.finish()
@@ -166,8 +164,9 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let error = HistorySyncError(message: "history sync failed")
 
-        await store.send(.history(conversationID, .failed(error))) { state in
+        await store.send(._historySyncFinished(conversationID, .failed(error))) { state in
             state.mode = .error("history sync failed")
+            state.historyPhase = .failed("history sync failed")
         }
 
         await store.finish()
@@ -199,10 +198,11 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.mode = .idle
             state.hasRequestedPrimarySync = true
             state.connectionState = .connected
+            state.historyPhase = .syncing
         }
 
         await store.receive(.delegate(.requestPrimarySync))
-        await store.receive(.flushBufferedMessages)
+        await store.receive(._historySyncFinished(conversationID, .skipped))
 
         await store.finish()
     }
@@ -251,7 +251,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationDescriptor: { _, _ in },
-            submit: { _, _ in },
+            submit: { _, _, _ in },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
             registerTerminalEvent: { _ in },

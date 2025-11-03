@@ -69,11 +69,13 @@ final class LlmSessionTests: XCTestCase {
 
         let conversationID = UUID()
         let responseID = UUID()
+        let messageID = UUID()
         let inference = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
             requestID: responseID,
-            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
+            replyToMessageID: messageID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)],
             prompt: "Hello",
             modelID: "gpt-test"
         )

@@ -37,14 +37,14 @@
   - **Setup** – `Valdis/Features/Setup/**`, `SetupHealthRunner`, `SelectionContextProvider`, `SelectionBootstrapper`, `AppSettings`, клиенты `SessionsClient`, selection/storage. Особенность: много прямых `ProviderDescriptor`; переводим первым, вводим snapshots/SessionState, legacy (`SessionsClient`, health) оставляем через адаптеры. После завершения подготавливаем lint/ревью-правила, но не включаем до финала слоя.
   - **Inference** – `Core/v2/Conversations/LocalMessageFacet`, `Core/v2/Inference/InferenceRunner`, `Core/Dependencies/ChatClient`, `ServerBackedMessageFacet`, `ServerRuntime/RealtimeRoutes`, realtime bridges, TCA эффекты отправки. После Setup переводим на `ProviderSnapshot`/SessionState, `LegacySessionRegistry`/legacy `ChatClient` получают дескриптор через адаптер.
   - **Capability selection pipeline** – цель: убрать зависимость `CapabilitySessionRegistry.updateSelection` от SwiftUI сцены. После переноса history reducers на SessionState: вытащить `SelectionContext` из SwiftUI-провайдера в актор/service, запускать `updateSelection` без `SelectionWindowLifecycle`, а UI оставить наблюдателем. Учесть health-checkи и legacy keep-alive при замене.
-  - **Chat & KeepAlive** – `Features/ChatRoot`, `Features/ChatConversation`, `SessionKeepAliveClient`, чатовые координации, keep-alive. Заключительный этап: reducers и клиенты используют snapshot/SessionState, legacy пути закрыты; после этого Stage G снимает адаптеры и удаляет `ProviderDescriptor` из фич.
+- **Chat & KeepAlive** – `Features/ChatRoot`, `Features/ChatConversation`, `Features/ChatRoot/RealtimeObserverFeature.swift`, `Features/ChatRoot/HistorySessionObserverFeature.swift`, `Features/ChatRoot/ChatRootFeature.SessionKeepAliveFeature`, `SessionKeepAliveClient`, чатовые координации, keep-alive. Заключительный этап: reducers и клиенты используют snapshot/SessionState, legacy пути закрыты; после этого Stage G снимает адаптеры и удаляет `ProviderDescriptor` из фич.
 
 ### Stage B – History слой *(должен быть завершён до старта Stage C/D)*
-- [ ] Достичь целевого флоу, описанного в `docs/tasks/history-migration.md` (Phase 1–5) — HistoryClient и UI должны работать по новой схеме синка.
-- [ ] Развернуть `HistoryPipeline` (актор/сервис), который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет before-disconnect hook'ами и отдаёт команды в `ChatRoot`/исторические фичи.
-- [ ] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; удалить оставшиеся зависимости от SwiftUI lifecycle.
+- [ ] Завершить оставшиеся работы по истории из `docs/tasks/history-replay-after-disconnect.md`, сохранив достигнутый пайплайн (Phase 1–5 см. `docs/tasks/done/history-migration.md`).
+- [ ] Развернуть `HistoryPipeline` (актор/сервис), который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет before-disconnect hook'ами и отдаёт команды в `ChatRoot`/исторические фичи (`HistorySessionObserverFeature` теперь подключает хуки, актор должен стать единой точкой orchestration).
+- [ ] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; текущий `HistorySessionObserverFeature` должен стать thin-делегатом, а все побочные эффекты переедут в сервис. Удалить оставшиеся зависимости от SwiftUI lifecycle.
 - [ ] Обновить тесты и документацию (архитектура, changelog) по новому history-пайплайну.
-- [ ] Реализовать разделение durable history и командного канала по плану `docs/tasks/history-durable-sync.md`.
+- [ ] Реализовать разделение durable history и командного канала по плану `docs/tasks/done/history-durable-sync.md`.
 
 ### Stage C – Setup слой (анализ → план → реализация)
 - [ ] **Stage C завершён:** setup UI/health/selection работают только через snapshots/`SessionState`, legacy доступ остаётся внутри временных адаптеров (см. раздел C3).
@@ -57,7 +57,7 @@
 - [x] Согласовать целевые адаптеры (`SetupSessionsClient`, расширение `SelectionContext`, обновлённый `SetupDisplayContext`) и задокументировать их обязанности.
 - [x] Зафиксировать критерии готовности слоя и структуру чеклиста реализации (раздел B3) вместе с требованиями к changelog.
 
-#### C3 – Реализация setup слоя
+#### C3 – Инфраструктура и история
 
 - **Инфраструктура и адаптеры**
 - [ ] **НЕ РАСШИРЯЕМ ЛЕГАСИ.** Любые предложения по совместимости или правкам в легаси-пути обязательно сначала согласовываем с владельцем задачи.
@@ -68,15 +68,15 @@
   - `withLlmSession` / `withSttSession` / `withTtsSession` — доступ к уже поднятой сессии без `ProviderDescriptor`, используя актуальный `ConnectionEntry`.
   - `addBeforeDisconnectHook` / `removeBeforeDisconnectHook` — awaitable хуки, привязанные к `(capability, connectionId)`; registry ждёт их завершения только для контролируемых disconnect'ов и не блокируется на внешних сбоях.
 - [x] Подключить новый клиент в `SelectionContextProvider`: использовать `observe` для стримов, `current` для onAppear, при этом не хранить `SessionState` внутри selection-слоя и не вводить вспомогательные сторы.
-- [ ] **History capability branch:** работы вынесены в `docs/tasks/history-migration.md`; приоритизируем этот документ, затем возвращаемся к чеклисту ниже.
+- [ ] **History capability branch:** работы вынесены в `docs/tasks/history-replay-after-disconnect.md`; приоритизируем этот документ, затем возвращаемся к чеклисту ниже.
 - [ ] Документировать контракт: *Selection = намерение (выбранный provider)*, *SessionState = факт (runtime-состояние подключения)*; хранить `SessionState` в `SelectionContext` запрещено.
-- [ ] При реализации ссылаться на `docs/tasks/client-and-disconnects.md` (канонический контракт); никаких дополнительных capability-клиентов создавать нельзя.
-- [ ] Подключить setup-фичи напрямую к `CapabilitySessionsClient` и последовательно переписать вызовы legacy API (`listModels`/`listVoices`/`probeConnection`/`download`) на новый контракт без ввода временного адаптера.
-- [ ] В setup-фичах использовать данные `SessionState` (phase, requiresConnection, requiresRealtime, failure) напрямую из `CapabilitySessionsClient`, не создавая отдельные промежуточные DTO/сторы в Selection-слое.
+- [ ] При реализации ссылаться на `docs/tasks/client-and-disconnects.md` (канонический контракт); единственный допустимый клиент — `CapabilitySessionsClient`, который получает текущие подключения из реестра и не конструирует провайдеры вручную.
 
 -**Миграция редьюсеров и UI**
 
 #### C4 – Setup via selection only *(старт после завершения Stage B)*
+- [ ] Подключить setup-фичи напрямую к `CapabilitySessionsClient` и последовательно переписать вызовы legacy API (`listModels`/`listVoices`/`probeConnection`/`download`) на новый контракт без ввода временного адаптера.
+- [ ] В setup-фичах использовать данные `SessionState` (phase, requiresConnection, requiresRealtime, failure) напрямую из `CapabilitySessionsClient`, не создавая отдельные промежуточные DTO/сторы в Selection-слое.
 - [ ] Переписать setup-экраны так, чтобы они только обновляли selection по capability (LLM, STT, TTS, History), без прямых обращений к legacy `SessionsClient`.
 - [ ] Убедиться, что `CapabilitySessionRegistry`/новый `SessionRegistry` поднимают/роняют сессии автоматически по изменению selection и публикуют `SessionState` для всех четырёх capability.
 - [ ] Обновить setup-редьюсеры, чтобы они читали `SessionState` через `sessions.observe(...)` и строили UI из `phase/requiresConnection/failure`, не храня сессии в состоянии фичи.
@@ -98,12 +98,14 @@
 - [ ] Провести анализ слоя и обновить карту зависимостей.
 - [ ] Подготовить план миграции и чеклист реализации.
 - [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
+- [ ] Перенести ответы ассистента на новый канал `response.create` по плану `docs/tasks/inference-response-channel.md`.
 
 ### Stage E – Chat & KeepAlive слой
 > Заполняется после завершения Stage D.
 - [ ] Провести анализ слоя и обновить карту зависимостей.
 - [ ] Подготовить план миграции и чеклист реализации.
 - [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
+- [ ] Свести `RealtimeObserverFeature`, `HistorySessionObserverFeature` и `SessionKeepAliveFeature` к тонким адаптерам над Session API (без legacy клиентов) и финализировать их использование в `ChatRootFeature`/`ChatConversationFeature`.
 
 
 ### Stage F – Switch consumers & remove flag

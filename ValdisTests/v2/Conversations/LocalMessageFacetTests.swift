@@ -49,11 +49,148 @@ final class LocalMessageFacetTests: XCTestCase {
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
         XCTAssertEqual(recorded.first?.prompt, "User: Hello")
+        XCTAssertEqual(recorded.first?.replyToMessageID, messageID)
 
         let emittedMessages = await eventEmitter.createdMessages
         XCTAssertEqual(emittedMessages.count, 1)
         XCTAssertEqual(emittedMessages.first?.id, messageID)
         XCTAssertGreaterThan(emittedMessages.first?.seq ?? 0, 0)
+
+        let states = await eventEmitter.stateChanges
+        XCTAssertTrue(states.contains { $0.state == .streaming })
+    }
+
+    func testIngestPersistsMessagesWithoutRunningInference() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            promptBuilder: LocalPromptBuilder(historyLimit: 40)
+        )
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .ollama,
+            baseURL: "http://localhost"
+        )
+        let conversationID = UUID()
+        let messageID = UUID()
+        let request = LocalMessageRequest(
+            descriptor: descriptor,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .ui
+        )
+
+        try await facet.ingest(request)
+
+        let snapshot = try await conversationRepo.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .sending)
+
+        let storedMessage = try await messageRepo.getSnapshot(messageID)
+        XCTAssertEqual(storedMessage?.text, "Hello")
+        XCTAssertEqual(storedMessage?.role, .user)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertTrue(recorded.isEmpty)
+
+        let states = await eventEmitter.stateChanges
+        XCTAssertEqual(states.last?.state, .sending)
+    }
+
+    func testStartResponseRequiresModel() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let facet = LocalMessageFacet(
+            conversationRepo: storage.conversations,
+            messageRepo: storage.messages,
+            inferenceRunner: InferenceRunnerStub(),
+            eventEmitter: TestEventEmitter(),
+            dateProvider: DateProvider(now: { localFacetFixedDate })
+        )
+
+        let request = LocalMessageRequest(
+            descriptor: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost"),
+            conversationID: UUID(),
+            items: [],
+            model: nil,
+            params: nil,
+            source: .ui
+        )
+
+        do {
+            try await facet.startResponse(request)
+            XCTFail("Expected missing model error")
+        } catch {
+            XCTAssertEqual(error as? LocalMessageFacetError, .missingModel)
+        }
+    }
+
+    func testStartResponseRunsInferenceAfterIngest() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            promptBuilder: LocalPromptBuilder(historyLimit: 40)
+        )
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .ollama,
+            baseURL: "http://localhost"
+        )
+        let conversationID = UUID()
+        let messageID = UUID()
+        let ingestRequest = LocalMessageRequest(
+            descriptor: descriptor,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .ui
+        )
+        try await facet.ingest(ingestRequest)
+
+        let responseParams = LLMParams(maxContextMessages: 8)
+        let startRequest = LocalMessageRequest(
+            descriptor: descriptor,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: responseParams,
+            source: .ui,
+            replyTo: messageID,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+
+        try await facet.startResponse(startRequest)
+
+        let snapshot = try await conversationRepo.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .streaming)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.model, "llama")
+        XCTAssertEqual(recorded.first?.params, responseParams)
+        XCTAssertEqual(recorded.first?.requestID, startRequest.requestID)
+        XCTAssertEqual(recorded.first?.responseID, startRequest.responseID)
+        XCTAssertEqual(recorded.first?.replyToMessageID, messageID)
 
         let states = await eventEmitter.stateChanges
         XCTAssertTrue(states.contains { $0.state == .streaming })

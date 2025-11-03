@@ -39,29 +39,43 @@ final class ChatClientTests: XCTestCase {
         let firstEvent = ConversationItemsCreateEvent(
             request_id: firstMessage.id,
             conversation_id: conversationID,
-            items: [firstMessage],
+            items: [firstMessage]
+        )
+        let firstResponse = ConversationResponseCreateEvent(
+            request_id: firstMessage.id,
+            conversation_id: conversationID,
+            reply_to: firstMessage.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
             model: "model-a",
             params: nil
         )
 
-        try await client.submit(firstEvent, nil)
+        try await client.submit(firstEvent, firstResponse, nil)
 
         let firstRequests = await capability.inferenceRequests
         XCTAssertEqual(firstRequests.count, 1)
         XCTAssertEqual(firstRequests.first?.prompt, "Hello")
         XCTAssertEqual(firstRequests.first?.requestID, firstMessage.id)
+        XCTAssertEqual(firstRequests.first?.replyToMessageID, firstMessage.id)
+        XCTAssertEqual(firstRequests.first?.responseID, firstResponse.response_id)
 
         let secondMessage = ConversationItemsCreateEvent.Item(text: "Second", id: UUID())
         let secondEvent = ConversationItemsCreateEvent(
             request_id: secondMessage.id,
             conversation_id: conversationID,
-            items: [secondMessage],
+            items: [secondMessage]
+        )
+        let secondResponse = ConversationResponseCreateEvent(
+            request_id: secondMessage.id,
+            conversation_id: conversationID,
+            reply_to: secondMessage.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
             model: "model-b",
             params: nil
         )
 
         let submitTask = Task<Void, Error> {
-            try await client.submit(secondEvent, nil)
+            try await client.submit(secondEvent, secondResponse, nil)
         }
 
         let cancellation = try await capability.awaitCancellation()
@@ -84,6 +98,8 @@ final class ChatClientTests: XCTestCase {
         XCTAssertEqual(allRequests.count, 2)
         XCTAssertEqual(allRequests.last?.prompt, "Second")
         XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
+        XCTAssertEqual(allRequests.last?.replyToMessageID, secondMessage.id)
+        XCTAssertEqual(allRequests.last?.responseID, secondResponse.response_id)
     }
 
     func testSubmitDoesNotHangWhenPreviousResponseAlreadyCompleted() async throws {
@@ -125,17 +141,25 @@ final class ChatClientTests: XCTestCase {
         let firstEvent = ConversationItemsCreateEvent(
             request_id: firstMessage.id,
             conversation_id: conversationID,
-            items: [firstMessage],
+            items: [firstMessage]
+        )
+        let firstResponse = ConversationResponseCreateEvent(
+            request_id: firstMessage.id,
+            conversation_id: conversationID,
+            reply_to: firstMessage.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
             model: "model-a",
             params: nil
         )
 
         await client.setConversationDescriptor(descriptor, conversationID)
-        try await client.submit(firstEvent, nil)
+        try await client.submit(firstEvent, firstResponse, nil)
 
         let firstRequests = await capability.inferenceRequests
         let firstResponseID = try XCTUnwrap(firstRequests.first?.responseID)
         XCTAssertEqual(firstRequests.first?.requestID, firstMessage.id)
+        XCTAssertEqual(firstRequests.first?.replyToMessageID, firstMessage.id)
+        XCTAssertEqual(firstResponseID, firstResponse.response_id)
 
         await capability.send(
             .responseCompleted(
@@ -151,13 +175,19 @@ final class ChatClientTests: XCTestCase {
         let secondEvent = ConversationItemsCreateEvent(
             request_id: secondMessage.id,
             conversation_id: conversationID,
-            items: [secondMessage],
+            items: [secondMessage]
+        )
+        let secondResponse = ConversationResponseCreateEvent(
+            request_id: secondMessage.id,
+            conversation_id: conversationID,
+            reply_to: secondMessage.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
             model: "model-b",
             params: nil
         )
 
         let submitTask = Task<Void, Error> {
-            try await client.submit(secondEvent, nil)
+            try await client.submit(secondEvent, secondResponse, nil)
         }
 
         try await Task.sleep(nanoseconds: 60_000_000)
@@ -178,6 +208,8 @@ final class ChatClientTests: XCTestCase {
         XCTAssertEqual(allRequests.count, 2)
         XCTAssertEqual(allRequests.last?.prompt, "Second")
         XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
+        XCTAssertEqual(allRequests.last?.replyToMessageID, secondMessage.id)
+        XCTAssertEqual(allRequests.last?.responseID, secondResponse.response_id)
     }
 
     func testWillDisconnectEventResetsActiveSessionsWhenPipelineEnabled() async throws {
@@ -232,7 +264,13 @@ final class ChatClientTests: XCTestCase {
         let request = ConversationItemsCreateEvent(
             request_id: item.id,
             conversation_id: conversationID,
-            items: [item],
+            items: [item]
+        )
+        let response = ConversationResponseCreateEvent(
+            request_id: item.id,
+            conversation_id: conversationID,
+            reply_to: item.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
             model: "model-a",
             params: nil
         )
@@ -241,7 +279,7 @@ final class ChatClientTests: XCTestCase {
             CapabilitySessionSelection(llm: snapshot)
         )
         let connectionID: UUID? = nil
-        try await client.submit(request, connectionID)
+        try await client.submit(request, response, connectionID)
 
         let key = SessionKey(
             capability: .llm,
