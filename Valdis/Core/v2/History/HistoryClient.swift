@@ -13,6 +13,7 @@ enum HistorySyncStatus: Equatable, Sendable {
 
 struct HistoryClient: Sendable {
     var syncConversation: @Sendable (_ conversationID: UUID) async -> HistorySyncStatus
+    var state: @Sendable (_ conversationID: UUID) async -> HistoryConversationPipelineState
 }
 
 extension HistoryClient {
@@ -22,11 +23,13 @@ extension HistoryClient {
             XCTFail("HistoryClient.syncConversation is unimplemented")
 #endif
             return .skipped
-        }
+        },
+        state: { _ in HistoryConversationPipelineState.initial }
     )
 
     static let noop = Self(
-        syncConversation: { _ in .skipped }
+        syncConversation: { _ in .skipped },
+        state: { _ in HistoryConversationPipelineState.initial }
     )
 
     static func live(
@@ -47,6 +50,9 @@ extension HistoryClient {
         return Self(
             syncConversation: { conversationID in
                 await actor.syncConversation(conversationID)
+            },
+            state: { conversationID in
+                await actor.state(for: conversationID)
             }
         )
     }
@@ -112,6 +118,9 @@ private actor HistoryClientActor {
     private var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
     private var lastProviderSnapshot: ProviderSnapshot?
     private var lastProviderFingerprint: ProviderFingerprint?
+    private var latestSessionState: SessionState?
+    private var conversationStates: [UUID: ConversationPipelineState] = [:]
+    private var pendingReplayConversations: Set<UUID> = []
 
     init(
         logger: Logger,
@@ -142,10 +151,13 @@ private actor HistoryClientActor {
         logger.debug("history_sync_requested", metadata: metadata)
 
         guard let state = await resolveActiveHistoryState(conversationID: conversationID) else {
+            setConversationPhase(conversationID, .waitingForSession)
             return .skipped
         }
 
         await ensureFingerprint(for: state.provider, conversationID: conversationID)
+
+        setConversationPhase(conversationID, .syncing)
 
         final class SyncStatusBox: @unchecked Sendable {
             var value: HistorySyncStatus
@@ -172,7 +184,9 @@ private actor HistoryClientActor {
                 provider: state.provider
             )
         }
-        return statusBox.value
+        let status = statusBox.value
+        await finalizeSync(conversationID: conversationID, status: status)
+        return status
     }
 
 }
@@ -181,7 +195,10 @@ private extension HistoryClientActor {
     func resolveActiveHistoryState(conversationID: UUID) async -> SessionState? {
         guard Task.isCancelled == false else { return nil }
 
-        guard let state = await capabilitySessions.current(.history) else {
+        let state = await capabilitySessions.current(.history)
+        await updateSessionState(state)
+
+        guard let state else {
             logger.debug(
                 "history_sync_skipped_missing_state",
                 metadata: baseMetadata(conversationID: conversationID)
@@ -226,6 +243,7 @@ private extension HistoryClientActor {
                         "history_sync_cursor_reset",
                         metadata: providerMetadata(conversationID: conversationID, provider: provider)
                     )
+                    await resetConversationState(conversationID)
                 } catch {
                     var metadata = providerMetadata(conversationID: conversationID, provider: provider)
                     metadata["error"] = .string(String(describing: error))
@@ -259,6 +277,7 @@ private extension HistoryClientActor {
             metadata["error"] = .string(String(describing: error))
             logger.error("history_sync_cursor_clear_failed", metadata: metadata)
         }
+        await resetAllConversationStates()
     }
 
     func performSync(conversationID: UUID, provider: ProviderSnapshot?) async -> HistorySyncStatus {
@@ -554,6 +573,85 @@ private extension HistoryClientActor {
         return response
     }
 
+}
+
+private extension HistoryClientActor {
+    struct ConversationPipelineState {
+        enum Phase {
+            case idle
+            case waitingForSession
+            case syncing
+            case failed(HistorySyncError)
+        }
+
+        var phase: Phase = .idle
+        var hasCompletedInitialSync = false
+    }
+
+    func setConversationPhase(_ conversationID: UUID, _ phase: ConversationPipelineState.Phase) {
+        conversationStates[conversationID, default: ConversationPipelineState()].phase = phase
+    }
+
+    func markInitialSyncCompleted(_ conversationID: UUID) {
+        conversationStates[conversationID, default: ConversationPipelineState()].hasCompletedInitialSync = true
+    }
+
+    func finalizeSync(conversationID: UUID, status: HistorySyncStatus) async {
+        switch status {
+        case .success:
+            markInitialSyncCompleted(conversationID)
+            setConversationPhase(conversationID, .idle)
+        case let .failed(error):
+            setConversationPhase(conversationID, .failed(error))
+        case .skipped:
+            let completed = conversationStates[conversationID]?.hasCompletedInitialSync ?? false
+            setConversationPhase(conversationID, completed ? .idle : .waitingForSession)
+        }
+    }
+
+    func updateSessionState(_ newState: SessionState?) async {
+        latestSessionState = newState
+    }
+
+    func resetConversationState(_ conversationID: UUID) async {
+        conversationStates[conversationID] = ConversationPipelineState()
+        pendingReplayConversations.remove(conversationID)
+    }
+
+    func resetAllConversationStates() async {
+        conversationStates.removeAll()
+        pendingReplayConversations.removeAll()
+    }
+
+    func state(for conversationID: UUID) async -> HistoryConversationPipelineState {
+        let conversation = conversationStates[conversationID] ?? ConversationPipelineState()
+        let sessionPhase = latestSessionState?.phase ?? .idle
+        let hasActiveSession = (latestSessionState?.provider != nil)
+        let pendingReplayCount = pendingReplayConversations.contains(conversationID) ? 1 : 0
+
+        return HistoryConversationPipelineState(
+            phase: conversation.phase.asPublicPhase,
+            hasCompletedInitialSync: conversation.hasCompletedInitialSync,
+            pendingReplayCount: pendingReplayCount,
+            sessionPhase: sessionPhase,
+            hasActiveSession: hasActiveSession
+        )
+    }
+}
+
+private extension HistoryClientActor.ConversationPipelineState.Phase {
+    var asPublicPhase: HistoryConversationPipelineState.Phase {
+        switch self {
+        case .idle:
+            return .idle
+        case .waitingForSession:
+            return .waitingForSession
+        case .syncing:
+            return .syncing
+        case let .failed(error):
+            return .failed(error)
+        }
+    }
 }
 
 private extension Duration {
