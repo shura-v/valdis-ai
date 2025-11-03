@@ -19,6 +19,7 @@ enum SessionPhase: String, Equatable, Sendable {
     case idle
     case connecting
     case connected
+    case noop
     case disconnecting
     case failed
 }

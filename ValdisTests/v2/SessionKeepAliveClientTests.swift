@@ -27,8 +27,8 @@ final class SessionKeepAliveClientTests: XCTestCase {
             llmFactory: factory,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: policy
         )
