@@ -15,6 +15,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private var socketStore: SocketStore { realtime.socketStore }
     private let logger = Logger(label: "RealtimeRoutes")
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
+    @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
     private let beforeDisconnectRegistry = BeforeDisconnectRegistry()
 
 
@@ -40,6 +41,87 @@ final class RealtimeRoutes: @unchecked Sendable {
                     metadata: ["error": .string(String(describing: error))]
                 )
             }
+        }
+    }
+
+    @MainActor
+    func handleConversationResponseCreate(_ event: ConversationResponseCreateEvent, connectionId: UUID) async {
+        let conversationId = event.conversation_id
+        logger.debug(
+            "Handling conversation.response.create",
+            metadata: [
+                "connectionId": .string(connectionId.uuidString),
+                "conversationId": .string(conversationId.uuidString),
+                "requestId": .string(event.request_id.uuidString),
+                "responseId": .string(event.response_id.uuidString)
+            ]
+        )
+
+        if processedResponseRequestIDs[conversationId, default: []].contains(event.request_id) {
+            logger.debug(
+                "Ignoring duplicate conversation.response.create",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString)
+                ]
+            )
+            return
+        }
+
+        var responseIds = processedResponseRequestIDs[conversationId, default: []]
+        responseIds.insert(event.request_id)
+        if responseIds.count > 32, let first = responseIds.first {
+            responseIds.remove(first)
+        }
+        processedResponseRequestIDs[conversationId] = responseIds
+
+        guard let provider = selection.llmProvider else {
+            await eventEmitter.sendError(
+                msg: "LLM provider not selected",
+                ws: nil,
+                connectionId: connectionId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationResponseCreate.rawValue
+                ]
+            )
+            return
+        }
+
+        let descriptor = ProviderDescriptor(snapshot: provider)
+        let request = LocalMessageRequest(
+            descriptor: descriptor,
+            conversationID: conversationId,
+            items: [],
+            model: event.model,
+            params: event.params,
+            source: .realtime(connectionId: connectionId),
+            replyTo: event.reply_to,
+            requestID: event.request_id,
+            responseID: event.response_id
+        )
+
+        do {
+            try await localMessageFacet.startResponse(request)
+        } catch {
+            logger.error(
+                "Failed to start local inference",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(event.response_id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await eventEmitter.sendError(
+                msg: error.localizedDescription,
+                ws: nil,
+                connectionId: connectionId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationResponseCreate.rawValue
+                ]
+            )
         }
     }
 
@@ -126,6 +208,9 @@ final class RealtimeRoutes: @unchecked Sendable {
         case .conversationItemsCreate:
             guard let ev = event as? ConversationItemsCreateEvent else { return }
             await handleConversationItemsCreate(ev, connectionId: connectionId)
+        case .conversationResponseCreate:
+            guard let ev = event as? ConversationResponseCreateEvent else { return }
+            await handleConversationResponseCreate(ev, connectionId: connectionId)
         case .conversationHistoryRequest:
             guard let ev = event as? ConversationHistoryRequestEvent else { return }
             try await handleHistoryRequest(ev, ws: ws)
@@ -210,13 +295,15 @@ final class RealtimeRoutes: @unchecked Sendable {
             descriptor: descriptor,
             conversationID: conversationId,
             items: event.items,
-            model: event.model,
-            params: event.params,
-            source: .realtime(connectionId: connectionId)
+            model: nil,
+            params: nil,
+            source: .realtime(connectionId: connectionId),
+            requestID: event.request_id,
+            responseID: nil
         )
 
         do {
-            try await localMessageFacet.submit(request)
+            try await localMessageFacet.ingest(request)
         } catch {
             logger.error(
                 "Local facet failed",

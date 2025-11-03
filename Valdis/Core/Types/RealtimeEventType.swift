@@ -17,6 +17,7 @@ enum RealtimeEventType: String, Codable {
     case conversationDeleteRequest = "conversation.delete.request"
     case providerProbeRequest = "provider.probe.request"
     case providerTagsRequest = "provider.tags.request"
+    case conversationResponseCreate = "conversation.response.create"
 
     // outbound (server → client)
     case error = "error"
@@ -153,6 +154,15 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
     let request_id: UUID
     let conversation_id: UUID
     let items: [Item]
+}
+
+struct ConversationResponseCreateEvent: RealtimeEvent {
+    static let eventType = RealtimeEventType.conversationResponseCreate
+
+    let request_id: UUID
+    let conversation_id: UUID
+    let reply_to: UUID
+    let response_id: UUID
     let model: String
     let params: LLMParams?
 }

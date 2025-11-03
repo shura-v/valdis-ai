@@ -18,6 +18,12 @@ struct ChatConversationFeature {
             case failed
         }
 
+        enum HistoryPhase: Equatable {
+            case idle
+            case syncing
+            case failed(String)
+        }
+
         struct BufferedMessage: Equatable {
             var id: UUID
             var conversationId: UUID
@@ -35,6 +41,7 @@ struct ChatConversationFeature {
         var hasRequestedPrimarySync: Bool
         var isFlushInFlight: Bool
         var connectionState: ConnectionState
+        var historyPhase: HistoryPhase
 
         init(
             mode: Mode = .idle,
@@ -45,7 +52,8 @@ struct ChatConversationFeature {
             isSessionConnected: Bool = false,
             hasRequestedPrimarySync: Bool = false,
             isFlushInFlight: Bool = false,
-            connectionState: ConnectionState? = nil
+            connectionState: ConnectionState? = nil,
+            historyPhase: HistoryPhase = .idle
         ) {
             self.mode = mode
             self.activeConversationId = activeConversationId
@@ -63,6 +71,7 @@ struct ChatConversationFeature {
             } else {
                 self.connectionState = isSessionConnected ? .connected : .idle
             }
+            self.historyPhase = historyPhase
         }
     }
 
@@ -82,7 +91,7 @@ struct ChatConversationFeature {
         case flushBufferedMessages
         case delegate(DelegateAction)
         case sessionEvent(LlmSessionEvent)
-        case history(UUID, HistoryObservationEvent)
+        case _historySyncFinished(UUID, HistorySyncStatus)
         case _startSession(
             conversationId: UUID,
             descriptor: ProviderDescriptor,
@@ -117,7 +126,7 @@ struct ChatConversationFeature {
     private enum CancelID: Hashable {
         case sessionStream
         case flush(UUID)
-        case history(UUID)
+        case historySync(UUID)
     }
 
 
@@ -149,6 +158,7 @@ struct ChatConversationFeature {
                 state.isSessionConnected = false
                 state.mode = id == nil ? .idle : .loading
                 state.isFlushInFlight = false
+                state.historyPhase = .idle
                 if id == nil {
                     state.connectionState = .idle
                 } else if shouldBootstrap {
@@ -163,13 +173,14 @@ struct ChatConversationFeature {
 
                 if let previousConversationId {
                     effects.append(.cancel(id: CancelID.flush(previousConversationId)))
-                    effects.append(.cancel(id: CancelID.history(previousConversationId)))
+                    effects.append(.cancel(id: CancelID.historySync(previousConversationId)))
                 }
 
                 effects.append(.cancel(id: CancelID.sessionStream))
 
                 if let id, shouldBootstrap {
-                    effects.append(historyObservationEffect(conversationId: id))
+                    state.historyPhase = .syncing
+                    effects.append(historySyncEffect(conversationId: id))
                     effects.append(bootstrapSessionEffect(conversationId: id))
                 }
 
@@ -211,6 +222,7 @@ struct ChatConversationFeature {
                 let resolvedConversationID = conversationId
                 let createdConversationID = createdConversationId
                 let timestamp = now
+                let shouldFlushImmediately = state.historyPhase == .idle
 
                 var effects: [Effect<Action>] = []
 
@@ -222,7 +234,8 @@ struct ChatConversationFeature {
                         serverBackedMessageFacet,
                         resolvedConversationID,
                         messageId,
-                        normalized
+                        normalized,
+                        shouldFlushImmediately
                     ] send in
                         if let createdConversationID {
                             await chatSettings.setActiveConversationId(createdConversationID)
@@ -279,7 +292,9 @@ struct ChatConversationFeature {
                             )
                         }
 
-                        await send(.flushBufferedMessages)
+                        if shouldFlushImmediately {
+                            await send(.flushBufferedMessages)
+                        }
                     }
                 )
 
@@ -323,60 +338,43 @@ struct ChatConversationFeature {
 
             case .flushBufferedMessages:
                 guard let activeConversationId = state.activeConversationId else { return .none }
-                let messages = state.bufferedMessages
-                    .values
-                    .filter { $0.conversationId == activeConversationId }
-                    .sorted(by: { $0.order < $1.order })
-                guard messages.isEmpty == false else { return .none }
-                guard state.isFlushInFlight == false else { return .none }
-                state.isFlushInFlight = true
-                return flushEffect(
-                    conversationId: activeConversationId,
-                    items: messages.map(\.payload),
-                    isConnected: state.isSessionConnected
-                )
+                guard state.historyPhase == .idle else { return .none }
+                return flushBufferedIfNeeded(state: &state, conversationId: activeConversationId)
 
             case .delegate:
                 return .none
 
-            case let .history(conversationId, event):
+            case let ._historySyncFinished(conversationId, status):
                 guard state.activeConversationId == conversationId else { return .none }
-                switch event {
-                case .willHydrate:
-                    state.mode = .loading
-                    return .none
-
-                case .didHydrate:
+                switch status {
+                case .success:
+                    state.historyPhase = .idle
                     if case .error = state.mode {
-                        // Preserve error state until an explicit retry.
+                        // Preserve existing error state until explicit retry.
                     } else {
                         state.mode = .idle
                     }
-                    // We intentionally do not replay temp messages on hydrate.
-                    // Normal flush effects resume after the history barrier drops.
-                    // Pending temps are submitted exactly once if the flush is still active;
-                    // if the effect was cancelled or the user left, temps remain pending
-                    // and will be retried on the next flush.
-                    return .none
-
-                case let .event(historyEvent):
-                    if case .error = state.mode {
-                        // Keep displaying the error unless a new hydrate occurs.
-                        return .none
-                    }
-                    switch historyEvent {
-                    case .failure(let error):
-                        state.mode = .error(error.message)
-                    case .mutation, .cursorAdvanced, .completed:
-                        break
-                    }
-                    return .none
+                    return flushBufferedIfNeeded(state: &state, conversationId: conversationId)
 
                 case let .failed(error):
+                    state.historyPhase = .failed(error.message)
                     state.mode = .error(error.message)
+                    state.isFlushInFlight = false
                     return .none
 
-                case .completed:
+                case .skipped:
+                    if let descriptor = state.activeDescriptor,
+                       descriptor.conversationAuthority.isServerBacked == false {
+                        state.historyPhase = .idle
+                        if case .error = state.mode {
+                            // Preserve existing error state until explicit retry.
+                        } else {
+                            state.mode = .idle
+                        }
+                        return flushBufferedIfNeeded(state: &state, conversationId: conversationId)
+                    }
+                    state.historyPhase = .syncing
+                    state.isFlushInFlight = false
                     return .none
                 }
 
@@ -390,11 +388,20 @@ struct ChatConversationFeature {
                 }
                 state.activeDescriptor = descriptor
                 state.connectionState = .connecting
-                return sessionSubscriptionEffect(
+                var effects: [Effect<Action>] = []
+                if descriptor.conversationAuthority.isServerBacked == false {
+                    state.historyPhase = .idle
+                    effects.append(.cancel(id: CancelID.historySync(conversationId)))
+                    effects.append(flushBufferedIfNeeded(state: &state, conversationId: conversationId))
+                }
+                effects.append(
+                    sessionSubscriptionEffect(
                     conversationId: conversationId,
                     descriptor: descriptor,
                     startup: startup
                 )
+                )
+                return .merge(effects)
 
             case let ._localSubmissionFinished(conversationId, messageIds):
                 state.isFlushInFlight = false
@@ -404,7 +411,8 @@ struct ChatConversationFeature {
                 guard state.activeConversationId == conversationId else { return .none }
                 if state.bufferedMessages
                     .values
-                    .contains(where: { $0.conversationId == conversationId }) {
+                    .contains(where: { $0.conversationId == conversationId }),
+                   state.historyPhase == .idle {
                     return .send(.flushBufferedMessages)
                 }
                 return .none
@@ -417,7 +425,8 @@ struct ChatConversationFeature {
                 guard state.activeConversationId == conversationId else { return .none }
                 if state.bufferedMessages
                     .values
-                    .contains(where: { $0.conversationId == conversationId }) {
+                    .contains(where: { $0.conversationId == conversationId }),
+                   state.historyPhase == .idle {
                     return .send(.flushBufferedMessages)
                 }
                 return .none
@@ -476,23 +485,12 @@ struct ChatConversationFeature {
         }
     }
 
-    private func historyObservationEffect(conversationId: UUID) -> Effect<Action> {
+    private func historySyncEffect(conversationId: UUID) -> Effect<Action> {
         .run { [history] send in
-            let events = history.observeConversation(conversationId)
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask {
-                    for await event in events {
-                        guard Task.isCancelled == false else { break }
-                        await send(.history(conversationId, event))
-                    }
-                }
-                group.addTask {
-                    await history.syncConversation(conversationId)
-                }
-                await group.waitForAll()
-            }
+            let status = await history.syncConversation(conversationId)
+            await send(._historySyncFinished(conversationId, status))
         }
-        .cancellable(id: CancelID.history(conversationId), cancelInFlight: true)
+        .cancellable(id: CancelID.historySync(conversationId), cancelInFlight: true)
     }
 
     private func sessionSubscriptionEffect(
@@ -583,7 +581,15 @@ struct ChatConversationFeature {
                 state.hasRequestedPrimarySync = true
                 effects.append(.send(.delegate(.requestPrimarySync)))
             }
-            if state.isFlushInFlight == false {
+            if let conversationId = state.activeConversationId {
+                let shouldSyncHistory = state.activeDescriptor?.conversationAuthority.isServerBacked ?? true
+                if shouldSyncHistory {
+                    state.historyPhase = .syncing
+                    effects.append(historySyncEffect(conversationId: conversationId))
+                } else if state.historyPhase == .idle {
+                    effects.append(flushBufferedIfNeeded(state: &state, conversationId: conversationId))
+                }
+            } else if state.historyPhase == .idle, state.isFlushInFlight == false {
                 effects.append(.send(.flushBufferedMessages))
             }
             return .merge(effects)
@@ -688,6 +694,7 @@ struct ChatConversationFeature {
                 )
             ]
             if state.activeConversationId == response.conversationID,
+               state.historyPhase == .idle,
                state.bufferedMessages
                .values
                .contains(where: { $0.conversationId == response.conversationID }) {
@@ -707,6 +714,7 @@ struct ChatConversationFeature {
                 )
             ]
             if state.activeConversationId == response.conversationID,
+               state.historyPhase == .idle,
                state.bufferedMessages
                .values
                .contains(where: { $0.conversationId == response.conversationID }) {
@@ -726,6 +734,7 @@ struct ChatConversationFeature {
                 )
             ]
             if state.activeConversationId == response.conversationID,
+               state.historyPhase == .idle,
                state.bufferedMessages
                .values
                .contains(where: { $0.conversationId == response.conversationID }) {
@@ -755,19 +764,32 @@ struct ChatConversationFeature {
             guard let provider = selectionContext.provider else { return }
             let descriptor = ProviderDescriptor(snapshot: provider)
             let selection = selectionContext.selection
+            let requestID = items.first?.id ?? uuid.next()
+            let responseID = uuid.next()
 
             if descriptor.conversationAuthority.isServerBacked == false {
-                let request = LocalMessageRequest(
+                let ingestRequest = LocalMessageRequest(
                     descriptor: descriptor,
                     conversationID: conversationId,
                     items: items,
-                    model: selection?.resourceID ?? "",
                     params: selection?.params,
                     source: .ui
                 )
 
                 do {
-                    try await localMessageFacet.submit(request)
+                    try await localMessageFacet.ingest(ingestRequest)
+                    let responseRequest = LocalMessageRequest(
+                        descriptor: descriptor,
+                        conversationID: conversationId,
+                        items: [],
+                        model: selection?.resourceID,
+                        params: selection?.params,
+                        source: .ui,
+                        replyTo: items.last?.id,
+                        requestID: requestID,
+                        responseID: responseID
+                    )
+                    try await localMessageFacet.startResponse(responseRequest)
                     let messageIds = items.map(\.id)
                     await send(
                         ._localSubmissionFinished(
@@ -788,11 +810,11 @@ struct ChatConversationFeature {
                 await send(._flushDeferred(conversationId))
                 return
             }
-            let requestID = items.first?.id ?? uuid.next()
             let submitRequest = ServerBackedMessageSubmitRequest(
                 descriptor: descriptor,
                 conversationID: conversationId,
                 requestID: requestID,
+                responseID: responseID,
                 items: items,
                 model: selection?.resourceID ?? "",
                 params: selection?.params
@@ -811,6 +833,22 @@ struct ChatConversationFeature {
             }
         }
         .cancellable(id: CancelID.flush(conversationId), cancelInFlight: true)
+    }
+
+    private func flushBufferedIfNeeded(state: inout State, conversationId: UUID) -> Effect<Action> {
+        guard state.isFlushInFlight == false else { return .none }
+        let buffered = state.bufferedMessages
+            .values
+            .filter { $0.conversationId == conversationId }
+            .sorted(by: { $0.order < $1.order })
+            .map(\.payload)
+        guard buffered.isEmpty == false else { return .none }
+        state.isFlushInFlight = true
+        return flushEffect(
+            conversationId: conversationId,
+            items: buffered,
+            isConnected: state.isSessionConnected
+        )
     }
 
 }

@@ -10,7 +10,8 @@ struct ChatClient: Sendable {
     ) async -> Void
 
     var submit: @Sendable (
-        _ event: ConversationItemsCreateEvent,
+        _ itemsEvent: ConversationItemsCreateEvent,
+        _ responseEvent: ConversationResponseCreateEvent,
         _ currentConnectionId: UUID?
     ) async throws -> Void
 
@@ -33,7 +34,7 @@ extension ChatClient {
         setConversationDescriptor: { _, _ in
             XCTFail("ChatClient.setConversationDescriptor is unimplemented")
         },
-        submit: { _, _ in
+        submit: { _, _, _ in
             XCTFail("ChatClient.submit is unimplemented")
         },
         cancelActive: { _, _ in
@@ -58,7 +59,7 @@ extension ChatClient {
 extension ChatClient {
     static let testValue = Self(
         setConversationDescriptor: { _, _ in },
-        submit: { _, _ in },
+        submit: { _, _, _ in },
         cancelActive: { _, _ in },
         cancelAllForConnection: { _ in },
         registerTerminalEvent: { _ in },
@@ -87,9 +88,10 @@ extension ChatClient {
             setConversationDescriptor: { descriptor, conversationID in
                 await coordinator.setDescriptor(descriptor, for: conversationID)
             },
-            submit: { event, currentConnectionId in
+            submit: { itemsEvent, responseEvent, currentConnectionId in
                 try await coordinator.submit(
-                    event: event,
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent,
                     currentConnectionId: currentConnectionId
                 )
             },
@@ -133,6 +135,8 @@ private actor ChatCoordinator {
 
     private enum ChatCoordinatorError: Error, Equatable {
         case missingDescriptor(conversationID: UUID)
+        case mismatchedEnvelope
+        case missingCorrelation(messageID: UUID)
     }
 
     private var activeResponses: [UUID: UUID] = [:]
@@ -167,25 +171,34 @@ private actor ChatCoordinator {
     }
 
     func submit(
-        event: ConversationItemsCreateEvent,
+        itemsEvent: ConversationItemsCreateEvent,
+        responseEvent: ConversationResponseCreateEvent,
         currentConnectionId: UUID?
     ) async throws {
         try Task.checkCancellation()
 
-        guard event.items.isEmpty == false else {
+        guard itemsEvent.items.isEmpty == false else {
             return
         }
 
-        let prompt = composePrompt(from: event.items)
+        let prompt = composePrompt(from: itemsEvent.items)
         guard prompt.isEmpty == false else {
             return
         }
 
-        guard let descriptor = conversationDescriptors[event.conversation_id] else {
-            throw ChatCoordinatorError.missingDescriptor(conversationID: event.conversation_id)
+        guard let descriptor = conversationDescriptors[itemsEvent.conversation_id] else {
+            throw ChatCoordinatorError.missingDescriptor(conversationID: itemsEvent.conversation_id)
         }
 
-        let responseID = uuid.next()
+        guard responseEvent.conversation_id == itemsEvent.conversation_id,
+              responseEvent.request_id == itemsEvent.request_id else {
+            throw ChatCoordinatorError.mismatchedEnvelope
+        }
+
+        guard itemsEvent.items.contains(where: { $0.id == responseEvent.reply_to }) else {
+            throw ChatCoordinatorError.missingCorrelation(messageID: responseEvent.reply_to)
+        }
+
         let key = SessionKey(
             capability: .llm,
             providerID: descriptor.id,
@@ -216,25 +229,26 @@ private actor ChatCoordinator {
         }
 
         do {
-            if let existing = activeResponse(for: event.conversation_id) {
+            if let existing = activeResponse(for: itemsEvent.conversation_id) {
                 await cancel(response: existing, using: session)
             }
 
             let request = LlmInferenceRequest(
-                conversationID: event.conversation_id,
-                responseID: responseID,
-                requestID: event.request_id,
-                items: event.items,
+                conversationID: itemsEvent.conversation_id,
+                responseID: responseEvent.response_id,
+                requestID: itemsEvent.request_id,
+                replyToMessageID: responseEvent.reply_to,
+                items: itemsEvent.items,
                 prompt: prompt,
-                modelID: event.model,
-                params: event.params
+                modelID: responseEvent.model,
+                params: responseEvent.params
             )
 
             try await session.createResponse(request)
 
             storeActiveResponse(
-                conversationID: event.conversation_id,
-                responseID: responseID,
+                conversationID: itemsEvent.conversation_id,
+                responseID: responseEvent.response_id,
                 sessionKey: key,
                 descriptor: descriptor,
                 connectionID: currentConnectionId

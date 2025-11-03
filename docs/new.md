@@ -1,129 +1,84 @@
 # New Architecture (sync + inference)
 
-## Modes
+## Overview
+- Два режима работы (`ConversationAuthority` = `.local` | `.remote`) определяют, где выполняются история и инференс.
+- Локальный режим полностью изолирован от серверного рантайма и опирается на один `LocalMessageFacet`.
+- Удалённый режим опирается на server-backed capability-сессии и разделяет durable history и командный канал.
+- Инварианты истории описаны в `docs/tasks/done/history-migration.md`; этот документ фиксирует надсистемный контракт для sync + inference.
 
-Система поддерживает ровно два режима работы:
+## Modes & Conversation Authority
+- `.remote` — активный провайдер с `provider.kind == .serverBacked`.
+- `.local` — любые другие провайдеры, включая on-device и локальный сервер.
 
-## Conversation Authority:
-- .remote - если текущий provider kind = .serverBacked
-- .local - во всех остальных случаях 
+### `.local` authority
+- История и инференс целиком локальные.
+- Допускается вспомогательный локальный сервер, но все входящие события должны заходить через `LocalMessageFacet`.
+- UI может продолжать выбирать server-backed провайдер, но capability-слой обязан прервать фактическое использование (ошибка конфигурации вместо попытки запроса).
+- Любой источник (UI, WebSocket, dev-инструменты) обязан обращаться к единственному локальному раннеру, чтобы исключить дублирование.
 
-1. local:
-   - История локально
-   - Инференс локально
-   - Возможен локальный сервер (опционально)
-   - Пока локальный сервер включён, UI продолжает обновлять selection даже при выборе LLM-провайдера с `kind == .serverBacked`,
-     но Capability-слой обязан прервать фактическое использование такого провайдера: запрос не уходит в серверный рантайм,
-     пользователю показывается ошибка конфигурации. Это исключает loopback и прокси-сценарии, не ломая управление selection.
-   - Валидация заставляет любой локальный источник (UI, входящие WebSocket-события) обращаться к одному экземпляру `LocalMessageFacet`, чтобы избежать двойной обработки.
+### `.remote` authority
+- История управляется сервером, локально поддерживается зеркало (durable storage + temp-hранилище).
+- Инференс запускается через server-backed capability, локальный сервер отключён.
+- Команды (`conversation.items.create`) и history-sync живут в разных потоках; смешивать сообщения запрещено.
 
-2. remote:
-   - История на сервере (с зеркалом локально)
-   - Инференс на сервере
-   - Локальный сервер невозможен
+- `conversationId`, `message_id` (идентификатор пользовательского сообщения) и `response_id` (идентификатор ответа ассистента) генерируются на клиенте и контролируют корреляцию операций до финального подтверждения.
+- Temp-записи удаляются хард-делитом в момент подтверждения; soft-delete не используется.
+- `HistoryState.lastSyncAt` отражает только подтверждённые сервером данные и обновляется после успешного sync цикла.
 
-## Inference
+## Inference Flows
 
-### Conversation Authority = .local
+### `.local` authority
+1. Источник (UI или локальный сервер) передаёт промпт в `LocalMessageFacet` вместе с `conversationId`, `message_id` (клиентский идентификатор пользовательского сообщения), `response_id` и выбранной моделью/параметрами.
+   - `response_id` нужен раннеру, чтобы управлять отменами/повторами, пока ответ не подтверждён сервером.
+2. Валидируем выбор модели: при активном локальном сервере нельзя использовать `.serverBacked` — сразу возвращаем ошибку без запроса.
+3. Если беседа была удалена, снимаем флаг `isDeleted`; при отсутствии записи создаём её и переводим в `streaming`, рассылая `conversation.updated`.
+4. Помечаем беседу `state = .streaming`, сохраняем сообщение в `MessageRepo` (upsert) и пробрасываем `conversation.item.added` подписчикам (через локальный сервер, если он запущен).
+5. `InferenceRunner` выполняет запрос (on-device или HTTP). На успехе пишем ответ ассистента, рассылаем live-события и переводим беседу в `.idle`.
+6. На ошибке фиксируем `state = .error`, пушим `conversation.updated` и уведомляем UI о возможности retry.
 
-Сообщение может приходить:
-- Из запущенного WS сервера (входящее событие conversation.items.create — содержит conversationId, messageId, модель, LLMParams и request_id)
-- Из UI (сабмите формы) - указывается conversationId, messageId, текущая выбранная модель и параметры.
+### `.remote` authority
+1. `ServerBackedMessageFacet` получает промпт, `conversationId`, `message_id`, `response_id`, выбранную модель и параметры.
+2. При отсутствии записи создаём `TempConversation`, помечаем `state = .sending` и создаём `TempMessage`.
+3. Отправляем `conversation.items.create` с обязательным `request_id`, данными сообщения, `conversationId` и `message_id` (без `model/params`).
+   - `message_id` — клиентский идентификатор пользовательского сообщения, по которому затем промоутится temp-запись.
+4. Сразу после этого отправляем `response.create` с `conversationId`, `reply_to`, `response_id`, `request_id`, моделью и параметрами.
+   - `reply_to` содержит тот же `message_id`, чтобы сервер сопоставил ответ и исходное сообщение.
+   - `response_id` генерируется на клиенте и живёт, пока ответ не подтверждён; он используется для отмен/повторов.
+5. На `conversation.updated` промоутим `TempConversation` в основную запись и удаляем temp-хранилище (хард delete).
+6. На `conversation.item.added`/`updated` промоутим `TempMessage` и тоже удаляем temp.
+7. Ошибка сервера оставляет Temp-записи для повторной отправки и рисует ошибку в UI; никаких авто-ретраев вне отдельного раннера.
 
-Id message генерится при сабмите формы (и является авторитетом для сервера).
-Id новой conversation тоже на клиенте при сабмите и является авторитетом для сервера.
+## History Sync (remote only)
 
-1. LocalMessageFacet получает промпт, conversationId, messageId, модель и параметры LLM.
+> Контракт синка сверяется с `docs/tasks/done/history-migration.md` и `docs/tasks/done/history-durable-sync.md`.
+> Инвариант: history-sync работает только с durable-сообщениями; любые неподтверждённые записи остаются в temp-канале.
 
-try (optimistic):
-2. Валидируем, что при активном локальном сервере выбранная модель **не** относится к `.serverBacked`; иначе возвращаем ошибку и
-   просим пользователя сменить провайдера без попытки инференса.
-3. Если conversationId удален, восстанавливаем (обновляем isDeleted -> false)
-4. Если conversationId неизвестен
-   - Создаем conversation
-   - При первой записи беседы переводим её в streaming и рассылаем conversation.updated
-5. Меняем стейт у conversation на .streaming, рассылаем conversation.updated
-6. Пишем в MessageRepo с указанным messageId (upsert)
-7. Оповещаем подписчиков conversation.item.added через локальный сервер (если запущен)
-8. Запускаем `InferenceRunner` → прогоняет через LLM (onDevice / HTTP)
-9. Если ок
-   - пишем ответ ассистента в MessageRepo
-   - раздаём подписчикам conversation.item.added (если запущен сервер)
-   - меняем стейт у conversation на .idle
-   - раздаем подписчикам conversation.updated (если запущен сервер)
-catch:
-   - меняем стейт у conversation на .error
-   - раздаем conversation.updated state = .error (если запущен сервер)
-   - на UI отображаем ошибку и возможность retry
-
-### Conversation Authority = .remote
-
-**Клиент:**
-1. ServerBackedMessageFacet получает промпт, conversationId, messageId и текущую выбранную модель и параметры.
-2. Если conversationId отсутствует в БД, создаем TempConversation
-3. Ставим state = .sending у Conversation/TempConversation
-4. Создаём TempMessage
-5. Отправляем conversation.items.create (conversationId, messageId, текущую выбранную модель и параметры, request_id)
-6. На conversation.updated промоутим TempConversation в Conversation (если он был создан), удаляем temp (не флагом, хард delete)
-7. На conversation.item.added/conversation.item.updated промоутим TempMessage в Message, удаляем temp (не флагом, хард delete)
-8. Если получаем error с сервера, на UI отображаем ошибку, Temp НЕ удаляются, остаются для будущей реализации retry
-
-## History Sync
-
-> **Контекст**: см. [Modes](##modes) — синхронизация работает только в server-backed режиме.
-> **Инвариант**: HistorySync оперирует только durable-сообщениями. Temp-сообщения и любые неподтверждённые операции идут только через командный канал (`conversation.items.create`). Смешивать нельзя.
-
-### Подключение
-Открыли WS → сразу получаем **все** live-события:
-- MessageCreated/Updated/Deleted
-- ConversationCreated/Updated/Deleted
-
-### Conversations
-1. После подключения: `ConversationListRequest { requestID }`
-2. Ответ: `ConversationListResponse { conversations: [ConversationSnapshot] }`
-3. Upsert по `updatedAt`
-4. Последующие изменения из live → тоже upsert
-
-**Создание/возрождение беседы**
-- Отдельной команды `conversation.create` больше нет.
-- Клиент шлёт `conversation.items.create` сразу после пользовательского сообщения (UI и WebSocket-источники используют один канал команд, обязательный `request_id`).
-- Если сервер не находит запись, он делает upsert: восстанавливает беседу из payload и продолжает обработку.
-- Если беседа помечена как удалённая → сервер отвечает ошибкой, клиент отменяет локальные temp-сообщения и показывает фейл.
+### Подключение и live-события
+- После установления WS сразу получаем live-эвенты `Conversation*` и `Message*`.
+- `ConversationListRequest { requestID }` → `ConversationListResponse { conversations }` и upsert по `updatedAt`.
+- Создание/восстановление бесед происходит через `conversation.items.create`; сервер делает upsert, если записи нет. Для deleted-бесед отвечает ошибкой, клиент чистит temp и показывает фейл.
 
 ### HistoryState
 ```swift
 @Model
 final class HistoryState {
     var conversationId: UUID
-    var lastSyncAt: Date  // UTC(0) initially
+    var lastSyncAt: Date // UTC(0) по умолчанию
 }
 ```
-Одна запись на беседу, хранится в SwiftData.
+- Одна запись на беседу, хранится в SwiftData.
 
-### Синк истории по беседе
+### Синхронизация беседы
+1. Пользователь открывает беседу → читаем `lastSyncAt`.
+2. Формируем `HistorySyncRequest` с `requestID`, `conversationId`, `lastSyncAt` и опциональным списком локальных durable-изменений.
+   - Локальный дифф содержит только устойчивые сообщения, новее `lastSyncAt`; `TempMessage` не сериализуются.
+3. Помечаем `historySyncInProgress[conversationId] = true`.
 
-**Старт синка:**
-1. Пользователь открыл беседу → читаем `HistoryState.lastSyncAt`
-2. Отправляем:
-```
-HistorySyncRequest {
-    requestID: UUID()
-    conversationId: UUID
-    lastSyncAt: <из HistoryState>
-    messages: [MessageSnapshot]  // устойчивые изменения, можно пусто
-    // Сериализуем durable-сообщения, которые новее `lastSyncAt` и ещё не
-    // подтверждены текущим сервером. TempMessage здесь не участвуют.
-}
-```
-Если на сервере этой беседы ещё нет, сервер делает upsert по тем же правилам (по updatedAt).
-3. Ставим флаг: `historySyncInProgress[conversationId] = true`
+#### Во время синка
+- Новые пользовательские сообщения оформляются как `TempMessage` и ждут завершения sync.
+- Live-события от сервера сразу применяются к durable storage (upsert по `updatedAt`) и транслируются подписчикам.
 
-**Во время синка:**
-- Юзер пишет → создаём `TempMessage` (финальный id). Он остаётся в temp-хранилище и не уходит на сервер, пока history-sync не завершится.
-  > См. [Inference](##inference) — в server-backed режиме TempMessage используется до получения live event.
-- Сервер шлёт live → **сразу** upsert в durable (сравниваем `updatedAt`, не перезаписываем свежие) → раздаём через локальный сервер, не меняем lastSyncAt.
-
-**Когда пришёл ответ:**
+#### Обработка ответа
 ```
 HistorySyncResponse {
     requestID: UUID
@@ -131,15 +86,11 @@ HistorySyncResponse {
     messages: [MessageSnapshot]
 }
 ```
-1. Upsert всех messages (батчем, "пишем только если `incoming.updatedAt` новее")
-2. Обновляем `HistoryState.lastSyncAt = response.lastSyncAt`
-3. Сбрасываем: `historySyncInProgress[conversationId] = false`
+1. Пакетно upsert'им `messages`, переписывая только если входящий `updatedAt` новее.
+2. Сохраняем курсор через `HistoryState.lastSyncAt = response.lastSyncAt`.
+3. Сбрасываем признак синка.
 
-**После завершения history-синка:**
-- Для каждого `TempMessage` по беседе отправляем `conversation.items.create` (командный канал). Если сервер не отвечает, темпы остаются в pending для повторной попытки.
-- На успешных live-событиях (`conversation.item.*`) temp промоутятся в durable и удаляются из temp-хранилища.
-
-**Обновление lastSyncAt:**
-- Происходит только по активной беседе
-- Только после завершения синка
-- Берётся `message.updatedAt` из messageCreated/Updated/Deleted
+#### После завершения
+- Для каждого `TempMessage` выполняем `conversation.items.create`, затем `response.create`; сбои оставляют запись в pending до следующей попытки.
+- Live-события `conversation.item.*` промоутят temp в durable и удаляют временные записи.
+- `lastSyncAt` обновляется только после успешного ответа и только для активной беседы.

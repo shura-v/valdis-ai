@@ -1,42 +1,32 @@
 import Dependencies
 import Foundation
 import Logging
+#if DEBUG
 import XCTestDynamicOverlay
+#endif
 
-enum HistoryObservationEvent: Equatable, Sendable {
-    case willHydrate
-    case didHydrate
-    case event(HistorySyncEvent)
+enum HistorySyncStatus: Equatable, Sendable {
+    case success
+    case skipped
     case failed(HistorySyncError)
-    case completed
 }
 
 struct HistoryClient: Sendable {
-    var syncConversation: @Sendable (_ conversationID: UUID) async -> Void
-    var observeConversation: @Sendable (_ conversationID: UUID) -> AsyncStream<HistoryObservationEvent>
-    var waitUntilSyncFinished: @Sendable (_ conversationID: UUID) async throws -> Void
+    var syncConversation: @Sendable (_ conversationID: UUID) async -> HistorySyncStatus
 }
 
 extension HistoryClient {
     static let unimplemented = Self(
         syncConversation: { _ in
+#if DEBUG
             XCTFail("HistoryClient.syncConversation is unimplemented")
-        },
-        observeConversation: { _ in
-            AsyncStream { continuation in
-                XCTFail("HistoryClient.observeConversation is unimplemented")
-                continuation.finish()
-            }
-        },
-        waitUntilSyncFinished: { _ in
-            XCTFail("HistoryClient.waitUntilSyncFinished is unimplemented")
+#endif
+            return .skipped
         }
     )
 
     static let noop = Self(
-        syncConversation: { _ in },
-        observeConversation: { _ in AsyncStream { $0.finish() } },
-        waitUntilSyncFinished: { _ in }
+        syncConversation: { _ in .skipped }
     )
 
     static func live(
@@ -57,14 +47,6 @@ extension HistoryClient {
         return Self(
             syncConversation: { conversationID in
                 await actor.syncConversation(conversationID)
-            },
-            observeConversation: { conversationID in
-                AsyncStream { continuation in
-                    Task { await actor.startObservation(conversationID: conversationID, continuation: continuation) }
-                }
-            },
-            waitUntilSyncFinished: { conversationID in
-                try await actor.waitUntilSyncFinished(for: conversationID)
             }
         )
     }
@@ -94,14 +76,6 @@ private struct LiveDependencies {
 }
 
 private actor HistoryClientActor {
-    private struct Observation {
-        var continuation: AsyncStream<HistoryObservationEvent>.Continuation
-        var task: Task<Void, Never>?
-        var barrierTask: Task<Void, Never>?
-        var coordinator: HistorySyncCoordinator
-        var eventContinuation: AsyncStream<HistorySyncEvent>.Continuation
-    }
-
     private struct ProviderFingerprint: Equatable {
         var providerID: UUID
         var baseURL: String
@@ -135,10 +109,7 @@ private actor HistoryClientActor {
     private let realtime: ChatRealtimeClient
     private let sessionPolicy: SessionPolicy
     private let uuid: IdGenerator
-    private var observations: [UUID: Observation] = [:]
-    private var inflightConversations: Set<UUID> = []
     private var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
-    private var syncWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     private var lastProviderSnapshot: ProviderSnapshot?
     private var lastProviderFingerprint: ProviderFingerprint?
 
@@ -164,118 +135,49 @@ private actor HistoryClientActor {
         self.uuid = uuid
     }
 
-    func syncConversation(_ conversationID: UUID) async {
-        guard Task.isCancelled == false else { return }
+    func syncConversation(_ conversationID: UUID) async -> HistorySyncStatus {
+        guard Task.isCancelled == false else { return .skipped }
 
         let metadata = baseMetadata(conversationID: conversationID)
         logger.debug("history_sync_requested", metadata: metadata)
 
-        guard inflightConversations.insert(conversationID).inserted else {
-            logger.debug("history_sync_ignored_inflight", metadata: metadata)
-            return
-        }
-        defer {
-            inflightConversations.remove(conversationID)
-            if inflightSyncTasks[conversationID] == nil {
-                finishSync(for: conversationID)
-            }
-        }
-
         guard let state = await resolveActiveHistoryState(conversationID: conversationID) else {
-            return
+            return .skipped
         }
 
         await ensureFingerprint(for: state.provider, conversationID: conversationID)
 
+        final class SyncStatusBox: @unchecked Sendable {
+            var value: HistorySyncStatus
+            init(_ value: HistorySyncStatus) { self.value = value }
+        }
+
+        let statusBox = SyncStatusBox(.skipped)
         await capabilitySessions.withHistorySession { session in
-            guard Task.isCancelled == false else { return }
+            guard Task.isCancelled == false else {
+                statusBox.value = .skipped
+                return
+            }
             guard session.mode != .noop else {
                 self.logger.debug(
                     "history_sync_skipped_session_noop",
                     metadata: self.providerMetadata(conversationID: conversationID, provider: state.provider)
                 )
+                statusBox.value = .skipped
                 return
             }
 
-            await self.performSync(
+            statusBox.value = await self.performSync(
                 conversationID: conversationID,
                 provider: state.provider
             )
         }
+        return statusBox.value
     }
 
 }
 
 private extension HistoryClientActor {
-    func startObservation(
-        conversationID: UUID,
-        continuation: AsyncStream<HistoryObservationEvent>.Continuation
-    ) async {
-        await stopObservation(conversationID: conversationID)
-
-        let coordinator = HistorySyncCoordinator(logger: logger)
-        let (eventStream, eventContinuation) = AsyncStream.makeStream(
-            of: HistorySyncEvent.self,
-            bufferingPolicy: .unbounded
-        )
-
-        observations[conversationID] = Observation(
-            continuation: continuation,
-            task: nil,
-            barrierTask: nil,
-            coordinator: coordinator,
-            eventContinuation: eventContinuation
-        )
-
-        let task = Task<Void, Never> { [weak self] in
-            guard let self else { return }
-            await self.observeLoop(
-                conversationID: conversationID,
-                coordinator: coordinator,
-                eventStream: eventStream
-            )
-        }
-
-        updateObservation(conversationID: conversationID) { $0.task = task }
-
-        continuation.onTermination = { [weak self] _ in
-            Task {
-                await self?.stopObservation(
-                    conversationID: conversationID,
-                    cancelTask: true,
-                    cancelBarrierTask: true,
-                    emitCompletion: false
-                )
-            }
-        }
-    }
-
-    func stopObservation(
-        conversationID: UUID,
-        cancelTask: Bool = true,
-        cancelBarrierTask: Bool = true,
-        emitCompletion: Bool = true
-    ) async {
-        guard let observation = observations.removeValue(forKey: conversationID) else { return }
-
-        if cancelTask {
-            observation.task?.cancel()
-        }
-
-        if cancelBarrierTask {
-            observation.barrierTask?.cancel()
-        }
-
-        observation.eventContinuation.finish()
-
-        if emitCompletion {
-            observation.continuation.yield(.completed)
-        }
-        observation.continuation.finish()
-
-        await observation.coordinator.stop()
-    }
-
     func resolveActiveHistoryState(conversationID: UUID) async -> SessionState? {
         guard Task.isCancelled == false else { return nil }
 
@@ -359,8 +261,8 @@ private extension HistoryClientActor {
         }
     }
 
-    func performSync(conversationID: UUID, provider: ProviderSnapshot?) async {
-        guard Task.isCancelled == false else { return }
+    func performSync(conversationID: UUID, provider: ProviderSnapshot?) async -> HistorySyncStatus {
+        guard Task.isCancelled == false else { return .skipped }
 
         let cursor = await historyState.loadCursor(for: conversationID)
 
@@ -374,28 +276,34 @@ private extension HistoryClientActor {
                 Task { await self.cancelSync(conversationID: conversationID) }
             }
 
-            await apply(
+            await applyResponse(
                 response: response,
                 conversationID: conversationID,
                 provider: provider
             )
-            finishSync(for: conversationID)
+            return .success
         } catch is CancellationError {
             var metadata = providerMetadata(conversationID: conversationID, provider: provider)
             metadata["reason"] = .string("cancelled")
             logger.debug("history_sync_cancelled", metadata: metadata)
+            return .skipped
         } catch let error as SyncError {
-            finishSync(for: conversationID)
+            let historyError = historySyncError(from: error)
             logDispatchError(
                 error,
                 conversationID: conversationID,
                 provider: provider
             )
+            return .failed(historyError)
         } catch {
-            finishSync(for: conversationID)
+            let historyError = HistorySyncError(
+                message: "History sync failed",
+                details: ["error": String(describing: error)]
+            )
             var metadata = providerMetadata(conversationID: conversationID, provider: provider)
             metadata["error"] = .string(String(describing: error))
             logger.error("history_sync_failed", metadata: metadata)
+            return .failed(historyError)
         }
     }
 
@@ -403,12 +311,6 @@ private extension HistoryClientActor {
         if let task = inflightSyncTasks.removeValue(forKey: conversationID) {
             task.cancel()
         }
-        finishSync(for: conversationID)
-    }
-
-    func waitUntilSyncFinished(for conversationID: UUID) async throws {
-        await wait(for: conversationID)
-        try Task.checkCancellation()
     }
 
     func apply(
@@ -418,151 +320,26 @@ private extension HistoryClientActor {
     ) async {
         guard Task.isCancelled == false else { return }
 
-        if let observation = observations[conversationID] {
-            do {
-                try await observation.coordinator.performDurableOperation { [self, eventContinuation = observation.eventContinuation] in
-                    await self.applyResponse(
-                        response: response,
-                        conversationID: conversationID,
-                        provider: provider,
-                        eventContinuation: eventContinuation
-                    )
-                }
-            } catch is CancellationError {
-                var metadata = providerMetadata(conversationID: conversationID, provider: provider)
-                metadata["reason"] = .string("cancelled")
-                logger.debug("history_sync_apply_cancelled", metadata: metadata)
-            } catch {
-                var metadata = providerMetadata(conversationID: conversationID, provider: provider)
-                metadata["error"] = .string(String(describing: error))
-                logger.error("history_sync_apply_failed", metadata: metadata)
-            }
-            return
-        }
-
         await applyResponse(
             response: response,
             conversationID: conversationID,
-            provider: provider,
-            eventContinuation: nil
+            provider: provider
         )
-    }
-
-    func observeLoop(
-        conversationID: UUID,
-        coordinator: HistorySyncCoordinator,
-        eventStream: AsyncStream<HistorySyncEvent>
-    ) async {
-        guard Task.isCancelled == false else { return }
-
-        emitObservationEvent(
-            conversationID: conversationID,
-            event: .willHydrate
-        )
-
-        let stream = await coordinator.start(
-            loadSnapshot: { [weak self] in
-                guard let self else { return [] }
-                return try await self.loadHydrationEvents(conversationID: conversationID)
-            },
-            subscribe: {
-                // Phase 3: realtime bridging arrives once handleRealtimeEvent is wired (Phase 4).
-                eventStream
-            }
-        )
-
-        let barrierTask = Task { [weak self] in
-            await coordinator.waitForBarrierRelease()
-            guard Task.isCancelled == false else { return }
-            await self?.emitObservationEvent(
-                conversationID: conversationID,
-                event: .didHydrate
-            )
-        }
-
-        updateObservation(conversationID: conversationID) { $0.barrierTask = barrierTask }
-
-        var iterator = stream.makeAsyncIterator()
-
-        while Task.isCancelled == false, let event = await iterator.next() {
-            emitObservationEvent(
-                conversationID: conversationID,
-                event: .event(event)
-            )
-        }
-
-        if Task.isCancelled {
-            barrierTask.cancel()
-            await stopObservation(
-                conversationID: conversationID,
-                cancelTask: false,
-                cancelBarrierTask: false,
-                emitCompletion: false
-            )
-            return
-        }
-
-        _ = await barrierTask.value
-
-        emitObservationEvent(
-            conversationID: conversationID,
-            event: .completed
-        )
-
-        await stopObservation(
-            conversationID: conversationID,
-            cancelTask: false,
-            cancelBarrierTask: false,
-            emitCompletion: false
-        )
-    }
-
-    func loadHydrationEvents(conversationID: UUID) async throws -> [HistorySyncEvent] {
-        var events: [HistorySyncEvent] = []
-
-        do {
-            if let snapshot = try await conversations.snapshot(conversationID) {
-                events.append(.mutation(.upsertConversation(snapshot)))
-            }
-        } catch {
-            var metadata = baseMetadata(conversationID: conversationID)
-            metadata["error"] = .string(String(describing: error))
-            logger.error("history_observe_conversation_snapshot_failed", metadata: metadata)
-            throw error
-        }
-
-        do {
-            let ordered = try await messages.orderedMessages(conversationID)
-            events.append(contentsOf: ordered.map { HistorySyncEvent.mutation(.upsertMessage($0)) })
-        } catch {
-            var metadata = baseMetadata(conversationID: conversationID)
-            metadata["error"] = .string(String(describing: error))
-            logger.error("history_observe_message_snapshot_failed", metadata: metadata)
-            throw error
-        }
-
-        let cursor = await historyState.loadCursor(for: conversationID)
-        events.append(.cursorAdvanced(cursor))
-
-        return events
     }
 
     func applyResponse(
         response: HistorySyncResponseEvent,
         conversationID: UUID,
-        provider: ProviderSnapshot?,
-        eventContinuation: AsyncStream<HistorySyncEvent>.Continuation?
+        provider: ProviderSnapshot?
     ) async {
         guard Task.isCancelled == false else { return }
 
         var latestActivity: Date?
-        var emittedEvents: [HistorySyncEvent] = []
 
         for message in response.messages {
             guard Task.isCancelled == false else { return }
             do {
                 try await messages.upsert(message)
-                emittedEvents.append(.mutation(.upsertMessage(message)))
                 if let current = latestActivity {
                     if message.updatedAt > current {
                         latestActivity = message.updatedAt
@@ -590,16 +367,11 @@ private extension HistoryClientActor {
 
         do {
             try await historyState.saveCursor(response.cursor, for: conversationID)
-            emittedEvents.append(.cursorAdvanced(response.cursor))
         } catch {
             var metadata = providerMetadata(conversationID: conversationID, provider: provider)
             metadata["error"] = .string(String(describing: error))
             logger.error("history_sync_save_cursor_failed", metadata: metadata)
             return
-        }
-
-        for event in emittedEvents {
-            eventContinuation?.yield(event)
         }
 
         do {
@@ -622,23 +394,6 @@ private extension HistoryClientActor {
         logger.info("history_sync_completed", metadata: completionMetadata)
     }
 
-    private func updateObservation(
-        conversationID: UUID,
-        mutate: (inout Observation) -> Void
-    ) {
-        guard var observation = observations[conversationID] else { return }
-        mutate(&observation)
-        observations[conversationID] = observation
-    }
-
-    private func emitObservationEvent(
-        conversationID: UUID,
-        event: HistoryObservationEvent
-    ) {
-        guard let observation = observations[conversationID] else { return }
-        observation.continuation.yield(event)
-    }
-
     func logDispatchError(
         _ error: SyncError,
         conversationID: UUID,
@@ -659,6 +414,17 @@ private extension HistoryClientActor {
         case .unexpectedAcknowledgement:
             metadata["reason"] = .string("unexpected_ack")
             logger.error("history_sync_unexpected_ack", metadata: metadata)
+        }
+    }
+
+    func historySyncError(from error: SyncError) -> HistorySyncError {
+        switch error {
+        case .connectionUnavailable:
+            return HistorySyncError(message: "Connection unavailable")
+        case let .requestFailed(message, details):
+            return HistorySyncError(message: message, details: details)
+        case .unexpectedAcknowledgement:
+            return HistorySyncError(message: "Unexpected acknowledgement")
         }
     }
 
@@ -692,7 +458,6 @@ private extension HistoryClientActor {
 
         let realtime = realtime
         let conversations = conversations
-        let tempHistory = tempHistory
         let sessionPolicy = sessionPolicy
         let uuid = uuid
 
@@ -702,7 +467,6 @@ private extension HistoryClientActor {
                 cursor: cursor,
                 realtime: realtime,
                 conversations: conversations,
-                tempHistory: tempHistory,
                 messages: messages,
                 sessionPolicy: sessionPolicy,
                 uuid: uuid
@@ -725,7 +489,6 @@ private extension HistoryClientActor {
         cursor: HistorySyncCursor,
         realtime: ChatRealtimeClient,
         conversations: StorageConversationsClient,
-        tempHistory: StorageTempHistoryClient,
         messages: MessagesClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
@@ -791,45 +554,6 @@ private extension HistoryClientActor {
         return response
     }
 
-    func finishSync(for conversationID: UUID) {
-        guard inflightSyncTasks[conversationID] == nil,
-              inflightConversations.contains(conversationID) == false else { return }
-
-        inflightSyncTasks.removeValue(forKey: conversationID)
-        guard let continuations = syncWaiters.removeValue(forKey: conversationID) else { return }
-        for continuation in continuations {
-            continuation.resume()
-        }
-    }
-
-    func wait(for conversationID: UUID) async {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                if syncWaiters[conversationID] != nil {
-                    syncWaiters[conversationID]?.append(continuation)
-                } else {
-                    syncWaiters[conversationID] = [continuation]
-                }
-
-                if inflightSyncTasks[conversationID] == nil && inflightConversations.contains(conversationID) == false {
-                    finishSync(for: conversationID)
-                }
-            }
-        } onCancel: {
-            Task { await self.cancelWait(conversationID: conversationID) }
-        }
-    }
-
-    func cancelWait(conversationID: UUID) async {
-        guard var waiters = syncWaiters[conversationID], waiters.isEmpty == false else { return }
-        let continuation = waiters.removeLast()
-        continuation.resume()
-        if waiters.isEmpty {
-            syncWaiters.removeValue(forKey: conversationID)
-        } else {
-            syncWaiters[conversationID] = waiters
-        }
-    }
 }
 
 private extension Duration {

@@ -161,10 +161,17 @@ private extension ServerBackedLlmCapability {
         }
 
         let createdAt = dateProvider()
-        let event = ConversationItemsCreateEvent(
+        let itemsEvent = ConversationItemsCreateEvent(
             request_id: request.requestID,
             conversation_id: request.conversationID,
-            items: items,
+            items: items
+        )
+
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: request.requestID,
+            conversation_id: request.conversationID,
+            reply_to: request.replyToMessageID,
+            response_id: request.responseID,
             model: request.modelID,
             params: request.params
         )
@@ -172,7 +179,12 @@ private extension ServerBackedLlmCapability {
         do {
             try await sendCommand(
                 id: commandID,
-                event: event,
+                event: itemsEvent,
+                context: context
+            )
+            try await sendCommand(
+                id: commandID,
+                event: responseEvent,
                 context: context
             )
         } catch {

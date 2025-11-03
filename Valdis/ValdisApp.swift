@@ -268,8 +268,7 @@ struct ValdisApp: App {
                 tempHistory: storageClient.tempHistory,
                 chatClient: chatClient,
                 eventEmitter: eventEmitter,
-                dateProvider: .live,
-                history: historyClient
+                dateProvider: .live
             )
 
             let realtimeRoutes = RealtimeRoutes(
