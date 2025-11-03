@@ -42,7 +42,8 @@
 ### Stage B – History слой *(должен быть завершён до старта Stage C/D)*
 - [ ] Завершить оставшиеся работы по истории из `docs/tasks/history-replay-after-disconnect.md`, сохранив достигнутый пайплайн (Phase 1–5 см. `docs/tasks/done/history-migration.md`).
 - [ ] Развернуть `HistoryPipeline` (актор/сервис), который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет before-disconnect hook'ами и отдаёт команды в `ChatRoot`/исторические фичи (`HistorySessionObserverFeature` теперь подключает хуки, актор должен стать единой точкой orchestration).
-- [ ] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; текущий `HistorySessionObserverFeature` должен стать thin-делегатом, а все побочные эффекты переедут в сервис. Удалить оставшиеся зависимости от SwiftUI lifecycle.
+- [ ] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; убрать `HistorySessionObserverFeature`, оставив только прямую маршрутизацию сигналов через HistoryPipeline. Удалить оставшиеся зависимости от SwiftUI lifecycle.
+- [ ] Зафиксировать архитектурную границу: HistoryPipeline отвечает только за durable sync/replay и статус, а запуск `response.create`, инференс и будущие STT/TTS действия остаются в Messaging слое (`ServerBackedMessageFacet`/`LocalMessageFacet`). Это позволит избежать превращения history-пайплайна в «god object» при расширении каналов.
 - [ ] Обновить тесты и документацию (архитектура, changelog) по новому history-пайплайну.
 - [ ] Реализовать разделение durable history и командного канала по плану `docs/tasks/done/history-durable-sync.md`.
 
