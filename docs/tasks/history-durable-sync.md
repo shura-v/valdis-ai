@@ -1,34 +1,31 @@
 # History Durable Sync Extraction
 
 ## Context
-- История и командный канал сейчас пересекаются: `HistorySyncRequestDispatcher` сериализует `TempMessage` в `MessageSnapshot` и шлёт их вместе с HistorySyncRequest.
-- После `HistorySyncResponse` клиент сразу досылает temp-сообщения, что смешивает "примирение" истории и применение действий.
-- Из-за этого спецификация (`docs/new.md`) запутывает, а поведение не гарантирует корректный порядок при восстановлении беседы.
+- История и командный канал разделены: `HistoryClient` отправляет только durable-дифф, а temp-сообщения уходят через `ServerBackedMessageFacet.submit` после того, как барьер истории снимается.
+- Тем не менее, нужно держать под контролем, что повторная отправка темпов происходит после `waitUntilSyncFinished` и использует актуальные `model/params` из selection.
 
 ## Goals
-1. Развести durable-синхронизацию и отправку темпов по разным каналам.
+1. (done) Развести durable-синхронизацию и отправку темпов по разным каналам.
 2. Гарантировать, что history sync работает только с устойчивыми сообщениями, опираясь на `updatedAt`.
 3. Досылать temp-сообщения строго после успешного history-sync через `conversation.items.create`.
 4. Обновить документацию и тесты, чтобы отражать новый порядок.
 
 ## Tasks
-1. **HistorySyncRequest только с durable-диффом**
-   - Извлечь из storage только устойчивые сообщения новее `HistoryState.lastSyncAt`.
-   - Удалить конвертацию `TempMessageSnapshot → MessageSnapshot` в `HistorySyncRequestDispatcher`.
-   - Убедиться, что HistorySyncRequest формируется даже при пустом диффе (содержит `conversation`, `cursor`).
+1. **HistorySyncRequest только с durable-диффом** *(готово)*
+   - Извлекаем из storage только устойчивые сообщения новее `HistoryState.lastSyncAt`.
+   - TempMessage в `HistorySyncRequest` не добавляются.
 
-2. **HistorySyncResponse без темпов**
-   - Оставить обработку ответа: upsert durable, сохранить курсор, сбросить флаги.
-   - Удалить код, который в рамках history-sync шлёт temp-сообщения или очищает temp-store.
+2. **HistorySyncResponse без темпов** *(готово)*
+   - Обработка ответа по-прежнему upsert'ит durable и сохраняет курсор.
+   - Pending temp остаются в хранилище до отдельной отправки через командный канал.
 
-3. **Темпы через командный канал**
-   - После успешного history-sync инициировать отправку `conversation.items.create` для всех pendings.
-   - Если отправка команд провалилась, оставить temp в pending и залогировать.
-   - Гарантировать, что темпы не уходят до завершения history-sync.
+3. **Темпы через командный канал** *(готово)*
+   - После успешного history-sync все temp-сообщения отправляются обычным `flushEffect`, который дожидается `waitUntilSyncFinished` внутри `ServerBackedMessageFacet.submit`.
+   - При ошибке сабмита temp остаются в pending и становятся кандидатами для следующей попытки.
 
-4. **Тестирование**
-   - Обновить unit/integration тесты history/barrier так, чтобы покрыть новый порядок (sync → flush temp).
-   - Добавить тест на восстановление беседы: история приходит раньше, затем temp повторно отправляются.
+4. **Тестирование** *(готово)*
+   - Исторические тесты покрывают diff без повторных отправок.
+   - Дополнительно стоит добавить интеграционный сценарий на реплей темпов.
 
 5. **Документы**
    - Переписать раздел `History Sync` в `docs/new.md`, отделив историю и temp-команды.

@@ -38,9 +38,8 @@
 - `HistoryClient` следит за сменой провайдера через `sessions.observe(.history)` или внешний хук: если capability перестала быть server-backed либо сменился endpoint, отменяем текущий синк, сбрасываем курсор и ждём следующего открытия экрана.
 - При смене server-backed endpoint локальные durable-беседы не удаляются: при следующем открытии произойдёт полный history-sync уже к новому серверу.
 - `ChatRoot.SessionCoordinator` после успешного server-backed lifecycle вызывает только `history.syncConversation(id)`; никаких `.history(.attach/.detach)`.
-- `HistorySyncRequestDispatcher` растворяется внутри `HistoryClient`; логика ack/waiter остаётся акторной, но скрытой.
-- В `HistorySyncRequestDispatcher` осталось одно легаси-место — отправка темпов вместе с history-sync. Оно держится только ради старого клиента и будет удалено в Phase 5 после перевода UI на новый history-пайплайн.
-- После переноса live-потока и удаления `ChatShellPrototype` выпиливаем `HistoryProviderFactory` из `DependencyValues` и переводим вызовы на прямой API HistoryClient.
+- `HistoryClient` теперь владеет синком целиком: ack/waiter-логика перенесена внутрь акторного слоя, `HistorySyncRequestDispatcher`, `HistoryProviderFactory` и `ChatShellPrototype` удалены.
+- Исторические темпы больше не форвардятся через отдельный dispatcher; очистка temp-хранилища происходит после успешного server-backed ответа.
 - Документация (`docs/new.md`) описывает новый API: `HistoryClient.syncConversation`, `HistoryClient.observeConversation`, `HistoryClient.handleRealtimeEvent`, `sessions.observe(.history)`.
 
 ## Phase 5 – Результат

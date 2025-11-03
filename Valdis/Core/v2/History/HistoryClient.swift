@@ -14,6 +14,7 @@ enum HistoryObservationEvent: Equatable, Sendable {
 struct HistoryClient: Sendable {
     var syncConversation: @Sendable (_ conversationID: UUID) async -> Void
     var observeConversation: @Sendable (_ conversationID: UUID) -> AsyncStream<HistoryObservationEvent>
+    var waitUntilSyncFinished: @Sendable (_ conversationID: UUID) async throws -> Void
 }
 
 extension HistoryClient {
@@ -26,12 +27,16 @@ extension HistoryClient {
                 XCTFail("HistoryClient.observeConversation is unimplemented")
                 continuation.finish()
             }
+        },
+        waitUntilSyncFinished: { _ in
+            XCTFail("HistoryClient.waitUntilSyncFinished is unimplemented")
         }
     )
 
     static let noop = Self(
         syncConversation: { _ in },
-        observeConversation: { _ in AsyncStream { $0.finish() } }
+        observeConversation: { _ in AsyncStream { $0.finish() } },
+        waitUntilSyncFinished: { _ in }
     )
 
     static func live(
@@ -44,7 +49,10 @@ extension HistoryClient {
             historyState: dependencies.historySyncStateClient,
             conversations: dependencies.storageClient.conversations,
             messages: dependencies.messages,
-            dispatcher: dependencies.historySyncDispatcher
+            tempHistory: dependencies.storageClient.tempHistory,
+            realtime: dependencies.chatRealtime,
+            sessionPolicy: dependencies.sessionPolicy,
+            uuid: dependencies.uuid
         )
         return Self(
             syncConversation: { conversationID in
@@ -54,6 +62,9 @@ extension HistoryClient {
                 AsyncStream { continuation in
                     Task { await actor.startObservation(conversationID: conversationID, continuation: continuation) }
                 }
+            },
+            waitUntilSyncFinished: { conversationID in
+                try await actor.waitUntilSyncFinished(for: conversationID)
             }
         )
     }
@@ -77,7 +88,9 @@ private struct LiveDependencies {
     @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.storageClient) var storageClient: StorageClient
     @Dependency(\.messages) var messages: MessagesClient
-    @Dependency(\.historySyncDispatcher) var historySyncDispatcher: any HistorySyncDispatching
+    @Dependency(\.chatRealtime) var chatRealtime: ChatRealtimeClient
+    @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
+    @Dependency(\.uuid) var uuid: IdGenerator
 }
 
 private actor HistoryClientActor {
@@ -89,15 +102,45 @@ private actor HistoryClientActor {
         var eventContinuation: AsyncStream<HistorySyncEvent>.Continuation
     }
 
+    private struct ProviderFingerprint: Equatable {
+        var providerID: UUID
+        var baseURL: String
+
+        init(snapshot: ProviderSnapshot) {
+            providerID = snapshot.id
+            baseURL = Self.normalize(snapshot.baseURL)
+        }
+
+        private static func normalize(_ raw: String) -> String {
+            var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            while value.hasSuffix("/") {
+                value.removeLast()
+            }
+            return value
+        }
+    }
+
+    enum SyncError: Swift.Error, Equatable, Sendable {
+        case connectionUnavailable
+        case requestFailed(message: String, details: [String: String])
+        case unexpectedAcknowledgement
+    }
+
     private let logger: Logger
     private let capabilitySessions: CapabilitySessionsClient
     private let historyState: any HistorySyncStateClientType
     private let conversations: StorageConversationsClient
     private let messages: MessagesClient
-    private let dispatcher: any HistorySyncDispatching
+    private let tempHistory: StorageTempHistoryClient
+    private let realtime: ChatRealtimeClient
+    private let sessionPolicy: SessionPolicy
+    private let uuid: IdGenerator
     private var observations: [UUID: Observation] = [:]
     private var inflightConversations: Set<UUID> = []
+    private var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
+    private var syncWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     private var lastProviderSnapshot: ProviderSnapshot?
+    private var lastProviderFingerprint: ProviderFingerprint?
 
     init(
         logger: Logger,
@@ -105,14 +148,20 @@ private actor HistoryClientActor {
         historyState: any HistorySyncStateClientType,
         conversations: StorageConversationsClient,
         messages: MessagesClient,
-        dispatcher: any HistorySyncDispatching
+        tempHistory: StorageTempHistoryClient,
+        realtime: ChatRealtimeClient,
+        sessionPolicy: SessionPolicy,
+        uuid: IdGenerator
     ) {
         self.logger = logger
         self.capabilitySessions = capabilitySessions
         self.historyState = historyState
         self.conversations = conversations
         self.messages = messages
-        self.dispatcher = dispatcher
+        self.tempHistory = tempHistory
+        self.realtime = realtime
+        self.sessionPolicy = sessionPolicy
+        self.uuid = uuid
     }
 
     func syncConversation(_ conversationID: UUID) async {
@@ -125,7 +174,12 @@ private actor HistoryClientActor {
             logger.debug("history_sync_ignored_inflight", metadata: metadata)
             return
         }
-        defer { inflightConversations.remove(conversationID) }
+        defer {
+            inflightConversations.remove(conversationID)
+            if inflightSyncTasks[conversationID] == nil {
+                finishSync(for: conversationID)
+            }
+        }
 
         guard let state = await resolveActiveHistoryState(conversationID: conversationID) else {
             return
@@ -259,9 +313,10 @@ private extension HistoryClientActor {
             return
         }
         guard Task.isCancelled == false else { return }
+        let fingerprint = ProviderFingerprint(snapshot: provider)
         if let current = lastProviderSnapshot {
             let isSameProvider = current.id == provider.id
-            let isSameEndpoint = current.baseURL == provider.baseURL
+            let isSameEndpoint = lastProviderFingerprint == fingerprint
             guard isSameProvider && isSameEndpoint else {
                 do {
                     try await historyState.resetState()
@@ -275,11 +330,14 @@ private extension HistoryClientActor {
                     logger.error("history_sync_cursor_reset_failed", metadata: metadata)
                 }
                 lastProviderSnapshot = provider
+                lastProviderFingerprint = fingerprint
                 return
             }
             lastProviderSnapshot = provider
+            lastProviderFingerprint = fingerprint
         } else {
             lastProviderSnapshot = provider
+            lastProviderFingerprint = fingerprint
         }
     }
 
@@ -287,6 +345,7 @@ private extension HistoryClientActor {
         guard Task.isCancelled == false else { return }
         guard lastProviderSnapshot != nil else { return }
         lastProviderSnapshot = nil
+        lastProviderFingerprint = nil
         do {
             try await historyState.resetState()
             var metadata = baseMetadata(conversationID: conversationID)
@@ -307,12 +366,12 @@ private extension HistoryClientActor {
 
         do {
             let response = try await withTaskCancellationHandler {
-                try await dispatcher.sync(
+                try await self.requestSyncResponse(
                     conversationID: conversationID,
                     cursor: cursor
                 )
             } onCancel: {
-                Task { await self.dispatcher.cancelSync(for: conversationID) }
+                Task { await self.cancelSync(conversationID: conversationID) }
             }
 
             await apply(
@@ -320,21 +379,36 @@ private extension HistoryClientActor {
                 conversationID: conversationID,
                 provider: provider
             )
+            finishSync(for: conversationID)
         } catch is CancellationError {
             var metadata = providerMetadata(conversationID: conversationID, provider: provider)
             metadata["reason"] = .string("cancelled")
             logger.debug("history_sync_cancelled", metadata: metadata)
-        } catch let error as HistorySyncRequestDispatcher.Error {
+        } catch let error as SyncError {
+            finishSync(for: conversationID)
             logDispatchError(
                 error,
                 conversationID: conversationID,
                 provider: provider
             )
         } catch {
+            finishSync(for: conversationID)
             var metadata = providerMetadata(conversationID: conversationID, provider: provider)
             metadata["error"] = .string(String(describing: error))
             logger.error("history_sync_failed", metadata: metadata)
         }
+    }
+
+    func cancelSync(conversationID: UUID) {
+        if let task = inflightSyncTasks.removeValue(forKey: conversationID) {
+            task.cancel()
+        }
+        finishSync(for: conversationID)
+    }
+
+    func waitUntilSyncFinished(for conversationID: UUID) async throws {
+        await wait(for: conversationID)
+        try Task.checkCancellation()
     }
 
     func apply(
@@ -528,6 +602,21 @@ private extension HistoryClientActor {
             eventContinuation?.yield(event)
         }
 
+        do {
+            let pending = try await tempHistory.pendingMessages(conversationID)
+            let pendingIDs = Set(pending.map(\.id))
+            let acknowledgedIDs = response.messages.compactMap { message -> UUID? in
+                pendingIDs.contains(message.id) ? message.id : nil
+            }
+            if acknowledgedIDs.isEmpty == false {
+                try await tempHistory.markMessagesAcknowledged(acknowledgedIDs)
+            }
+        } catch {
+            var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+            metadata["error"] = .string(String(describing: error))
+            logger.error("history_sync_ack_mark_failed", metadata: metadata)
+        }
+
         var completionMetadata = providerMetadata(conversationID: conversationID, provider: provider)
         completionMetadata["messages"] = .stringConvertible(response.messages.count)
         logger.info("history_sync_completed", metadata: completionMetadata)
@@ -551,7 +640,7 @@ private extension HistoryClientActor {
     }
 
     func logDispatchError(
-        _ error: HistorySyncRequestDispatcher.Error,
+        _ error: SyncError,
         conversationID: UUID,
         provider: ProviderSnapshot?
     ) {
@@ -589,5 +678,165 @@ private extension HistoryClientActor {
             metadata["base_url"] = .string(provider.baseURL)
         }
         return metadata
+    }
+}
+
+private extension HistoryClientActor {
+    func requestSyncResponse(
+        conversationID: UUID,
+        cursor: HistorySyncCursor
+    ) async throws -> HistorySyncResponseEvent {
+        if let existing = inflightSyncTasks[conversationID] {
+            return try await existing.value
+        }
+
+        let realtime = realtime
+        let conversations = conversations
+        let tempHistory = tempHistory
+        let sessionPolicy = sessionPolicy
+        let uuid = uuid
+
+        let task = Task<HistorySyncResponseEvent, Swift.Error> {
+            try await HistoryClientActor.executeSync(
+                conversationID: conversationID,
+                cursor: cursor,
+                realtime: realtime,
+                conversations: conversations,
+                tempHistory: tempHistory,
+                messages: messages,
+                sessionPolicy: sessionPolicy,
+                uuid: uuid
+            )
+        }
+        inflightSyncTasks[conversationID] = task
+
+        do {
+            let result = try await task.value
+            inflightSyncTasks.removeValue(forKey: conversationID)
+            return result
+        } catch {
+            inflightSyncTasks.removeValue(forKey: conversationID)
+            throw error
+        }
+    }
+
+    static func executeSync(
+        conversationID: UUID,
+        cursor: HistorySyncCursor,
+        realtime: ChatRealtimeClient,
+        conversations: StorageConversationsClient,
+        tempHistory: StorageTempHistoryClient,
+        messages: MessagesClient,
+        sessionPolicy: SessionPolicy,
+        uuid: IdGenerator
+    ) async throws -> HistorySyncResponseEvent {
+        let isConnected = await MainActor.run {
+            realtime.connectionState() == .connected
+        }
+
+        if isConnected == false {
+            let connected = await realtime.waitUntilConnected(sessionPolicy.requestTimeout.timeInterval)
+            guard connected else {
+                throw SyncError.connectionUnavailable
+            }
+        }
+
+        let requestID = uuid.next()
+        let conversationSnapshot: ConversationSnapshot?
+        do {
+            conversationSnapshot = try await conversations.snapshot(conversationID)
+        } catch {
+            conversationSnapshot = nil
+        }
+
+        let durableMessages = try await messages.orderedMessages(conversationID)
+        let filteredMessages = durableMessages.filter { message in
+            let messageCursor = HistorySyncCursor(
+                lastUpdatedAt: message.updatedAt,
+                lastMessageID: message.id
+            )
+            return messageCursor.isLexicographicallyAfter(cursor)
+        }
+
+        let request = HistorySyncRequestEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            cursor: cursor,
+            messages: filteredMessages,
+            conversation: conversationSnapshot
+        )
+
+        let responseEvent = try await realtime.emitWithAck(
+            request,
+            sessionPolicy.requestTimeout.timeInterval,
+            { event in
+                if let response = event as? HistorySyncResponseEvent {
+                    return response.request_id == requestID
+                }
+                if let error = event as? ErrorEvent {
+                    return error.error.details["request_id"]?.caseInsensitiveCompare(requestID.uuidString) == .orderedSame
+                }
+                return false
+            },
+            { event in
+                guard let error = event as? ErrorEvent else { return nil }
+                return SyncError.requestFailed(message: error.error.message, details: error.error.details)
+            }
+        )
+
+        guard let response = responseEvent as? HistorySyncResponseEvent else {
+            throw SyncError.unexpectedAcknowledgement
+        }
+
+        return response
+    }
+
+    func finishSync(for conversationID: UUID) {
+        guard inflightSyncTasks[conversationID] == nil,
+              inflightConversations.contains(conversationID) == false else { return }
+
+        inflightSyncTasks.removeValue(forKey: conversationID)
+        guard let continuations = syncWaiters.removeValue(forKey: conversationID) else { return }
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+
+    func wait(for conversationID: UUID) async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if syncWaiters[conversationID] != nil {
+                    syncWaiters[conversationID]?.append(continuation)
+                } else {
+                    syncWaiters[conversationID] = [continuation]
+                }
+
+                if inflightSyncTasks[conversationID] == nil && inflightConversations.contains(conversationID) == false {
+                    finishSync(for: conversationID)
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelWait(conversationID: conversationID) }
+        }
+    }
+
+    func cancelWait(conversationID: UUID) async {
+        guard var waiters = syncWaiters[conversationID], waiters.isEmpty == false else { return }
+        let continuation = waiters.removeLast()
+        continuation.resume()
+        if waiters.isEmpty {
+            syncWaiters.removeValue(forKey: conversationID)
+        } else {
+            syncWaiters[conversationID] = waiters
+        }
+    }
+}
+
+private extension Duration {
+    var timeInterval: TimeInterval {
+        let components = components
+        let seconds = Double(components.seconds)
+        let attoseconds = Double(components.attoseconds)
+        return seconds + attoseconds / 1_000_000_000_000_000_000
     }
 }

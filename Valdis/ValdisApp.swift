@@ -44,8 +44,7 @@ struct ValdisApp: App {
     private let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
     private let capabilitySessionsClient: CapabilitySessionsClient
     private let historySyncStateClient: HistorySyncStateClient
-    private let historyProviderFactory: HistoryProviderFactory
-    private let historySyncDispatcher: HistorySyncRequestDispatcher
+    private let historyClient: HistoryClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
             Self.initializeLogging(level: .trace)
@@ -250,28 +249,19 @@ struct ValdisApp: App {
             )
 
             let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
-            let historySyncDispatcher = HistorySyncRequestDispatcher.live(
-                realtime: chatRealtimeClient,
-                conversations: storageClient.conversations,
-                tempHistory: storageClient.tempHistory,
-                sessionPolicy: sessionPolicy,
-                uuid: .live
-            )
 
-            let historyProviderFactory = HistoryProviderFactory.live(
-                storageClient: storageClient,
-                chatRealtime: chatRealtimeClient,
-                sessionPolicy: sessionPolicy,
-                uuid: .live,
-                dispatcher: historySyncDispatcher,
-                isLocalRealtimeServerEnabled: {
-                    await MainActor.run {
-                        appSettingsStore.isLocalRealtimeServerEnabled
-                    }
-                }
-            )
-            self.historyProviderFactory = historyProviderFactory
-            self.historySyncDispatcher = historySyncDispatcher
+            let historyClient = withDependencies {
+                $0.capabilitySessions = capabilitySessionsClient
+                $0.historySyncStateClient = historySyncStateClient
+                $0.storageClient = storageClient
+                $0.messages = MessagesClient.live(repo: storage.messages)
+                $0.chatRealtime = chatRealtimeClient
+                $0.sessionPolicy = sessionPolicy
+                $0.uuid = .live
+            } operation: {
+                HistoryClient.live(logger: Logger(label: "App.HistoryClient"))
+            }
+            self.historyClient = historyClient
 
             let serverBackedMessageFacetActor = ServerBackedMessageFacet(
                 conversations: conversationsClient,
@@ -279,7 +269,7 @@ struct ValdisApp: App {
                 chatClient: chatClient,
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
-                historyBarrier: historySyncDispatcher
+                history: historyClient
             )
 
             let realtimeRoutes = RealtimeRoutes(
@@ -327,8 +317,7 @@ struct ValdisApp: App {
                 $0.chat = chatClient
                 $0.storageClient = storageClient
                 $0.historySyncStateClient = historySyncStateClient
-                $0.historyProviderFactory = historyProviderFactory
-                $0.historySyncDispatcher = historySyncDispatcher
+                $0.history = historyClient
                 $0.localMessageFacet = .live(facet: localMessageFacetActor)
                 $0.serverBackedMessageFacet = .live(facet: serverBackedMessageFacetActor)
             }
@@ -486,8 +475,7 @@ struct ValdisApp: App {
             $0.legacyCapabilitySessions = capabilitySessionRegistryClient
             $0.capabilitySessions = capabilitySessionsClient
             $0.historySyncStateClient = historySyncStateClient
-            $0.historyProviderFactory = historyProviderFactory
-            $0.historySyncDispatcher = historySyncDispatcher
+            $0.history = historyClient
         } operation: {
             SelectionContextProvider(runInitEnvironment: {
                 await selectionBootstrapper.bootstrapSelectionsIfNeeded()

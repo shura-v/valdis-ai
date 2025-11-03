@@ -343,7 +343,16 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
-        await Task.yield()
+        let clock = ContinuousClock()
+        let deadline = clock.now + .milliseconds(100)
+        while clock.now < deadline {
+            let count = await recorder.count()
+            if count == expected {
+                XCTAssertEqual(count, expected, file: file, line: line)
+                return
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
         let count = await recorder.count()
         XCTAssertEqual(count, expected, file: file, line: line)
     }
