@@ -39,7 +39,6 @@ extension HistoryProviderFactory {
                     storageClient: storageClient,
                     hydrate: { cursor in
                         let response = try await requestDispatcher.sync(
-                            descriptor: descriptor,
                             conversationID: conversationID,
                             cursor: cursor
                         )
