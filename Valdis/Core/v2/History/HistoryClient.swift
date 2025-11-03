@@ -84,24 +84,9 @@ private actor HistoryClientActor {
     private struct Observation {
         var continuation: AsyncStream<HistoryObservationEvent>.Continuation
         var task: Task<Void, Never>?
-    }
-
-    private struct ProviderFingerprint: Equatable {
-        var providerID: UUID
-        var baseURL: String
-
-        init(snapshot: ProviderSnapshot) {
-            providerID = snapshot.id
-            baseURL = Self.normalize(snapshot.baseURL)
-        }
-
-        private static func normalize(_ raw: String) -> String {
-            var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            while value.hasSuffix("/") {
-                value.removeLast()
-            }
-            return value
-        }
+        var barrierTask: Task<Void, Never>?
+        var coordinator: HistorySyncCoordinator
+        var eventContinuation: AsyncStream<HistorySyncEvent>.Continuation
     }
 
     private let logger: Logger
@@ -112,7 +97,7 @@ private actor HistoryClientActor {
     private let dispatcher: any HistorySyncDispatching
     private var observations: [UUID: Observation] = [:]
     private var inflightConversations: Set<UUID> = []
-    private var lastProviderFingerprint: ProviderFingerprint?
+    private var lastProviderSnapshot: ProviderSnapshot?
 
     init(
         logger: Logger,
@@ -172,27 +157,69 @@ private extension HistoryClientActor {
         conversationID: UUID,
         continuation: AsyncStream<HistoryObservationEvent>.Continuation
     ) async {
-        stopObservation(conversationID: conversationID)
+        await stopObservation(conversationID: conversationID)
 
-        var observation = Observation(continuation: continuation, task: nil)
-        observation.task = Task { [weakContinuation = continuation] in
-            // Phase 1 stub: emit hydration markers only until live storage stream is wired in Phase 3.
-            weakContinuation.yield(.willHydrate)
-            try? await Task.sleep(nanoseconds: 10_000_000) // Позволяем UI отреагировать асинхронно.
-            weakContinuation.yield(.didHydrate)
-            weakContinuation.finish()
+        let coordinator = HistorySyncCoordinator(logger: logger)
+        let (eventStream, eventContinuation) = AsyncStream.makeStream(
+            of: HistorySyncEvent.self,
+            bufferingPolicy: .unbounded
+        )
+
+        observations[conversationID] = Observation(
+            continuation: continuation,
+            task: nil,
+            barrierTask: nil,
+            coordinator: coordinator,
+            eventContinuation: eventContinuation
+        )
+
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.observeLoop(
+                conversationID: conversationID,
+                coordinator: coordinator,
+                eventStream: eventStream
+            )
         }
+
+        updateObservation(conversationID: conversationID) { $0.task = task }
 
         continuation.onTermination = { [weak self] _ in
-            Task { await self?.stopObservation(conversationID: conversationID) }
+            Task {
+                await self?.stopObservation(
+                    conversationID: conversationID,
+                    cancelTask: true,
+                    cancelBarrierTask: true,
+                    emitCompletion: false
+                )
+            }
         }
-
-        observations[conversationID] = observation
     }
 
-    func stopObservation(conversationID: UUID) {
+    func stopObservation(
+        conversationID: UUID,
+        cancelTask: Bool = true,
+        cancelBarrierTask: Bool = true,
+        emitCompletion: Bool = true
+    ) async {
         guard let observation = observations.removeValue(forKey: conversationID) else { return }
-        observation.task?.cancel()
+
+        if cancelTask {
+            observation.task?.cancel()
+        }
+
+        if cancelBarrierTask {
+            observation.barrierTask?.cancel()
+        }
+
+        observation.eventContinuation.finish()
+
+        if emitCompletion {
+            observation.continuation.yield(.completed)
+        }
+        observation.continuation.finish()
+
+        await observation.coordinator.stop()
     }
 
     func resolveActiveHistoryState(conversationID: UUID) async -> SessionState? {
@@ -232,10 +259,10 @@ private extension HistoryClientActor {
             return
         }
         guard Task.isCancelled == false else { return }
-        let fingerprint = ProviderFingerprint(snapshot: provider)
-
-        if let currentFingerprint = lastProviderFingerprint {
-            guard currentFingerprint == fingerprint else {
+        if let current = lastProviderSnapshot {
+            let isSameProvider = current.id == provider.id
+            let isSameEndpoint = current.baseURL == provider.baseURL
+            guard isSameProvider && isSameEndpoint else {
                 do {
                     try await historyState.resetState()
                     logger.info(
@@ -247,18 +274,19 @@ private extension HistoryClientActor {
                     metadata["error"] = .string(String(describing: error))
                     logger.error("history_sync_cursor_reset_failed", metadata: metadata)
                 }
-                self.lastProviderFingerprint = fingerprint
+                lastProviderSnapshot = provider
                 return
             }
+            lastProviderSnapshot = provider
         } else {
-            self.lastProviderFingerprint = fingerprint
+            lastProviderSnapshot = provider
         }
     }
 
     func clearFingerprintIfNeeded(reason: String, conversationID: UUID) async {
         guard Task.isCancelled == false else { return }
-        guard lastProviderFingerprint != nil else { return }
-        lastProviderFingerprint = nil
+        guard lastProviderSnapshot != nil else { return }
+        lastProviderSnapshot = nil
         do {
             try await historyState.resetState()
             var metadata = baseMetadata(conversationID: conversationID)
@@ -316,11 +344,151 @@ private extension HistoryClientActor {
     ) async {
         guard Task.isCancelled == false else { return }
 
+        if let observation = observations[conversationID] {
+            do {
+                try await observation.coordinator.performDurableOperation { [self, eventContinuation = observation.eventContinuation] in
+                    await self.applyResponse(
+                        response: response,
+                        conversationID: conversationID,
+                        provider: provider,
+                        eventContinuation: eventContinuation
+                    )
+                }
+            } catch is CancellationError {
+                var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                metadata["reason"] = .string("cancelled")
+                logger.debug("history_sync_apply_cancelled", metadata: metadata)
+            } catch {
+                var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                metadata["error"] = .string(String(describing: error))
+                logger.error("history_sync_apply_failed", metadata: metadata)
+            }
+            return
+        }
+
+        await applyResponse(
+            response: response,
+            conversationID: conversationID,
+            provider: provider,
+            eventContinuation: nil
+        )
+    }
+
+    func observeLoop(
+        conversationID: UUID,
+        coordinator: HistorySyncCoordinator,
+        eventStream: AsyncStream<HistorySyncEvent>
+    ) async {
+        guard Task.isCancelled == false else { return }
+
+        emitObservationEvent(
+            conversationID: conversationID,
+            event: .willHydrate
+        )
+
+        let stream = await coordinator.start(
+            loadSnapshot: { [weak self] in
+                guard let self else { return [] }
+                return try await self.loadHydrationEvents(conversationID: conversationID)
+            },
+            subscribe: {
+                // Phase 3: realtime bridging arrives once handleRealtimeEvent is wired (Phase 4).
+                eventStream
+            }
+        )
+
+        let barrierTask = Task { [weak self] in
+            await coordinator.waitForBarrierRelease()
+            guard Task.isCancelled == false else { return }
+            await self?.emitObservationEvent(
+                conversationID: conversationID,
+                event: .didHydrate
+            )
+        }
+
+        updateObservation(conversationID: conversationID) { $0.barrierTask = barrierTask }
+
+        var iterator = stream.makeAsyncIterator()
+
+        while Task.isCancelled == false, let event = await iterator.next() {
+            emitObservationEvent(
+                conversationID: conversationID,
+                event: .event(event)
+            )
+        }
+
+        if Task.isCancelled {
+            barrierTask.cancel()
+            await stopObservation(
+                conversationID: conversationID,
+                cancelTask: false,
+                cancelBarrierTask: false,
+                emitCompletion: false
+            )
+            return
+        }
+
+        _ = await barrierTask.value
+
+        emitObservationEvent(
+            conversationID: conversationID,
+            event: .completed
+        )
+
+        await stopObservation(
+            conversationID: conversationID,
+            cancelTask: false,
+            cancelBarrierTask: false,
+            emitCompletion: false
+        )
+    }
+
+    func loadHydrationEvents(conversationID: UUID) async throws -> [HistorySyncEvent] {
+        var events: [HistorySyncEvent] = []
+
+        do {
+            if let snapshot = try await conversations.snapshot(conversationID) {
+                events.append(.mutation(.upsertConversation(snapshot)))
+            }
+        } catch {
+            var metadata = baseMetadata(conversationID: conversationID)
+            metadata["error"] = .string(String(describing: error))
+            logger.error("history_observe_conversation_snapshot_failed", metadata: metadata)
+            throw error
+        }
+
+        do {
+            let ordered = try await messages.orderedMessages(conversationID)
+            events.append(contentsOf: ordered.map { HistorySyncEvent.mutation(.upsertMessage($0)) })
+        } catch {
+            var metadata = baseMetadata(conversationID: conversationID)
+            metadata["error"] = .string(String(describing: error))
+            logger.error("history_observe_message_snapshot_failed", metadata: metadata)
+            throw error
+        }
+
+        let cursor = await historyState.loadCursor(for: conversationID)
+        events.append(.cursorAdvanced(cursor))
+
+        return events
+    }
+
+    func applyResponse(
+        response: HistorySyncResponseEvent,
+        conversationID: UUID,
+        provider: ProviderSnapshot?,
+        eventContinuation: AsyncStream<HistorySyncEvent>.Continuation?
+    ) async {
+        guard Task.isCancelled == false else { return }
+
         var latestActivity: Date?
+        var emittedEvents: [HistorySyncEvent] = []
+
         for message in response.messages {
             guard Task.isCancelled == false else { return }
             do {
                 try await messages.upsert(message)
+                emittedEvents.append(.mutation(.upsertMessage(message)))
                 if let current = latestActivity {
                     if message.updatedAt > current {
                         latestActivity = message.updatedAt
@@ -348,6 +516,7 @@ private extension HistoryClientActor {
 
         do {
             try await historyState.saveCursor(response.cursor, for: conversationID)
+            emittedEvents.append(.cursorAdvanced(response.cursor))
         } catch {
             var metadata = providerMetadata(conversationID: conversationID, provider: provider)
             metadata["error"] = .string(String(describing: error))
@@ -355,9 +524,30 @@ private extension HistoryClientActor {
             return
         }
 
+        for event in emittedEvents {
+            eventContinuation?.yield(event)
+        }
+
         var completionMetadata = providerMetadata(conversationID: conversationID, provider: provider)
         completionMetadata["messages"] = .stringConvertible(response.messages.count)
         logger.info("history_sync_completed", metadata: completionMetadata)
+    }
+
+    private func updateObservation(
+        conversationID: UUID,
+        mutate: (inout Observation) -> Void
+    ) {
+        guard var observation = observations[conversationID] else { return }
+        mutate(&observation)
+        observations[conversationID] = observation
+    }
+
+    private func emitObservationEvent(
+        conversationID: UUID,
+        event: HistoryObservationEvent
+    ) {
+        guard let observation = observations[conversationID] else { return }
+        observation.continuation.yield(event)
     }
 
     func logDispatchError(
