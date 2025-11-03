@@ -151,7 +151,6 @@ extension CapabilitySessionRegistryClient {
 
 actor CapabilitySessionRegistry {
     private struct ConnectionEntry<Session: Sendable>: Sendable {
-        var descriptor: ProviderDescriptor
         var snapshot: ProviderSnapshot
         var connectionId: UUID
         var sessionTask: Task<Session, Error>
@@ -166,7 +165,6 @@ actor CapabilitySessionRegistry {
 
     private struct HistoryConnectionPlan {
         var snapshot: ProviderSnapshot
-        var descriptor: ProviderDescriptor
         var connectionId: UUID
         var stateConnectionId: UUID?
         var usesSharedConnection: Bool
@@ -174,7 +172,6 @@ actor CapabilitySessionRegistry {
     }
 
     private struct HistoryConnectionEntry: Sendable {
-        var descriptor: ProviderDescriptor
         var snapshot: ProviderSnapshot
         var connectionId: UUID
         var requiresConnection: Bool
@@ -357,7 +354,7 @@ extension CapabilitySessionRegistry {
 
         let plan = makeHistoryConnectionPlan(configuration: configuration)
 
-        if var current = historyConnection, current.descriptor == plan.descriptor {
+        if var current = historyConnection, current.snapshot == plan.snapshot {
             if current.connectionId != plan.connectionId {
                 await teardownHistoryConnection(reason: .selectionChanged, transitioningToNewProvider: true)
                 await startHistoryConnection(plan: plan)
@@ -495,7 +492,6 @@ extension CapabilitySessionRegistry {
     }
 
     private func makeHistoryConnectionPlan(configuration: HistoryConfiguration) -> HistoryConnectionPlan {
-        let descriptor = ProviderDescriptor(snapshot: configuration.snapshot)
         var usesSharedConnection = false
         var connectionId: UUID
 
@@ -505,12 +501,12 @@ extension CapabilitySessionRegistry {
             if configuration.shareWithLlm, let llmConnection {
                 connectionId = llmConnection.connectionId
                 usesSharedConnection = true
-            } else if let current = historyConnection, current.descriptor == descriptor {
+            } else if let current = historyConnection, current.snapshot == configuration.snapshot {
                 connectionId = current.connectionId
             } else {
                 connectionId = UUID()
             }
-        } else if let current = historyConnection, current.descriptor == descriptor {
+        } else if let current = historyConnection, current.snapshot == configuration.snapshot {
             connectionId = current.connectionId
         } else {
             connectionId = UUID()
@@ -520,7 +516,6 @@ extension CapabilitySessionRegistry {
 
         return HistoryConnectionPlan(
             snapshot: configuration.snapshot,
-            descriptor: descriptor,
             connectionId: connectionId,
             stateConnectionId: stateConnectionId,
             usesSharedConnection: usesSharedConnection,
@@ -531,20 +526,30 @@ extension CapabilitySessionRegistry {
     private func startHistoryConnection(plan: HistoryConnectionPlan) async {
         publishHistoryProviderChanged(plan.snapshot)
 
+        guard plan.requiresConnection else {
+            historyConnection = nil
+            await updateState(for: .history) { state in
+                state.provider = plan.snapshot
+                state.connectionId = nil
+                state.phase = .noop
+                state.failure = nil
+            }
+            return
+        }
+
         await updateState(for: .history) { state in
             state.provider = plan.snapshot
             state.connectionId = plan.stateConnectionId
-            state.phase = plan.requiresConnection ? .connecting : .connected
+            state.phase = .connecting
             state.failure = nil
         }
 
         let historyFactory = self.historyFactory
         let task = Task<HistorySession, Error> {
-            try await historyFactory.make(plan.descriptor)
+            try await historyFactory.make(plan.snapshot)
         }
 
         historyConnection = HistoryConnectionEntry(
-            descriptor: plan.descriptor,
             snapshot: plan.snapshot,
             connectionId: plan.connectionId,
             requiresConnection: plan.requiresConnection,
@@ -781,7 +786,7 @@ private extension CapabilitySessionRegistry {
     func ensureLlmConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
             let descriptor = ProviderDescriptor(snapshot: snapshot)
-            if var current = llmConnection, current.descriptor == descriptor {
+            if var current = llmConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
                     current.snapshot = snapshot
@@ -803,7 +808,7 @@ private extension CapabilitySessionRegistry {
     func ensureSttConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
             let descriptor = ProviderDescriptor(snapshot: snapshot)
-            if var current = sttConnection, current.descriptor == descriptor {
+            if var current = sttConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
                     current.snapshot = snapshot
@@ -825,7 +830,7 @@ private extension CapabilitySessionRegistry {
     func ensureTtsConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
             let descriptor = ProviderDescriptor(snapshot: snapshot)
-            if var current = ttsConnection, current.descriptor == descriptor {
+            if var current = ttsConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
                     current.snapshot = snapshot
@@ -866,7 +871,6 @@ private extension CapabilitySessionRegistry {
         }
 
         llmConnection = ConnectionEntry(
-            descriptor: descriptor,
             snapshot: snapshot,
             connectionId: connectionId,
             sessionTask: task,
@@ -905,7 +909,6 @@ private extension CapabilitySessionRegistry {
         }
 
         sttConnection = ConnectionEntry(
-            descriptor: descriptor,
             snapshot: snapshot,
             connectionId: connectionId,
             sessionTask: task,
@@ -958,7 +961,6 @@ private extension CapabilitySessionRegistry {
         }
 
         ttsConnection = ConnectionEntry(
-            descriptor: descriptor,
             snapshot: snapshot,
             connectionId: connectionId,
             sessionTask: task,

@@ -23,8 +23,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
                 await ttsRecorder.record(descriptor)
                 return TestTtsCapability()
             },
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: policy
         )
@@ -72,8 +72,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: policy
         )
@@ -109,8 +109,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: policy
         )
@@ -143,8 +143,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: policy
         )
@@ -178,8 +178,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: policy
         )
@@ -212,8 +212,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: policy
         )
@@ -264,8 +264,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: policy
         )
@@ -307,6 +307,34 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(llmCleared)
 
         _ = try await registry.llmSession()
+    }
+
+    func testHistoryNoopDoesNotStartSession() async throws {
+        let historyRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { snapshot in
+                await historyRecorder.record(snapshot)
+                return HistorySession(mode: .noop)
+            },
+            policy: SessionPolicy()
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .apple)
+        let snapshot = makeSnapshot(from: descriptor, capability: .history)
+
+        try await registry.updateSelection(CapabilitySessionSelection(history: snapshot))
+
+        let noopReached = await awaitState(sessionRegistry, capability: .history) { state in
+            state.phase == .noop && state.provider?.id == snapshot.id && state.connectionId == nil
+        }
+        XCTAssertTrue(noopReached)
+
+        await assertRecorderCount(historyRecorder, equals: 0)
     }
 
     private func assertRecorderCount<Value: Sendable>(

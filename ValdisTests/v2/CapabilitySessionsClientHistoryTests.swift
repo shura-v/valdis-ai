@@ -9,8 +9,8 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
             llmFactory: .unsupported,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { descriptor in
-                HistorySession(descriptor: descriptor, mode: .noop)
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
             },
             policy: SessionPolicy()
         )
@@ -76,6 +76,53 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
         let count = await recorder.count()
         XCTAssertEqual(count, 1)
     }
+
+    func testHistoryNoopStateSkipsSession() async throws {
+        let stateRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: stateRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { snapshot in
+                XCTFail("History factory should not be invoked for noop providers: \(snapshot.id)")
+                return HistorySession(mode: .noop)
+            },
+            policy: SessionPolicy()
+        )
+
+        let client = CapabilitySessionsClient.live(
+            registry: registry,
+            stateRegistry: stateRegistry
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .apple)
+        let snapshot = ProviderSnapshot(
+            id: descriptor.id,
+            capability: .history,
+            kind: descriptor.kind,
+            label: "On-device History",
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            updatedAt: Date(timeIntervalSince1970: 0)
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(history: snapshot))
+
+        let currentState = await stateRegistry.currentState(for: .history)
+        XCTAssertEqual(currentState.phase, .noop)
+        XCTAssertNil(currentState.connectionId)
+        XCTAssertEqual(currentState.provider?.id, snapshot.id)
+
+        let flag = BoolFlag()
+        await client.withHistorySession { _ in
+            await flag.markInvoked()
+        }
+
+        let wasInvoked = await flag.wasInvoked()
+        XCTAssertFalse(wasInvoked)
+    }
 }
 
 private actor HookRecorder {
@@ -87,5 +134,17 @@ private actor HookRecorder {
 
     func count() -> Int {
         value
+    }
+}
+
+private actor BoolFlag {
+    private var invoked = false
+
+    func markInvoked() {
+        invoked = true
+    }
+
+    func wasInvoked() -> Bool {
+        invoked
     }
 }
