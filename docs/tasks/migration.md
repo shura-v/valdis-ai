@@ -37,12 +37,12 @@
   - **Setup** – `Valdis/Features/Setup/**`, `SetupHealthRunner`, `SelectionContextProvider`, `SelectionBootstrapper`, `AppSettings`, клиенты `SessionsClient`, selection/storage. Особенность: много прямых `ProviderDescriptor`; переводим первым, вводим snapshots/SessionState, legacy (`SessionsClient`, health) оставляем через адаптеры. После завершения подготавливаем lint/ревью-правила, но не включаем до финала слоя.
   - **Inference** – `Core/v2/Conversations/LocalMessageFacet`, `Core/v2/Inference/InferenceRunner`, `Core/Dependencies/ChatClient`, `ServerBackedMessageFacet`, `ServerRuntime/RealtimeRoutes`, realtime bridges, TCA эффекты отправки. После Setup переводим на `ProviderSnapshot`/SessionState, `LegacySessionRegistry`/legacy `ChatClient` получают дескриптор через адаптер.
   - **Capability selection pipeline** – цель: убрать зависимость `CapabilitySessionRegistry.updateSelection` от SwiftUI сцены. После переноса history reducers на SessionState: вытащить `SelectionContext` из SwiftUI-провайдера в актор/service, запускать `updateSelection` без `SelectionWindowLifecycle`, а UI оставить наблюдателем. Учесть health-checkи и legacy keep-alive при замене.
-- **Chat & KeepAlive** – `Features/ChatRoot`, `Features/ChatConversation`, `Features/ChatRoot/RealtimeObserverFeature.swift`, `Features/ChatRoot/HistorySessionObserverFeature.swift`, `Features/ChatRoot/ChatRootFeature.SessionKeepAliveFeature`, `SessionKeepAliveClient`, чатовые координации, keep-alive. Заключительный этап: reducers и клиенты используют snapshot/SessionState, legacy пути закрыты; после этого Stage G снимает адаптеры и удаляет `ProviderDescriptor` из фич.
+- **Chat & KeepAlive** – `Features/ChatRoot`, `Features/ChatConversation`, `Features/ChatRoot/RealtimeObserverFeature.swift`, `Core/v2/History/HistoryPipeline.swift`, `Features/ChatRoot/ChatRootFeature.SessionKeepAliveFeature`, `SessionKeepAliveClient`, чатовые координации, keep-alive. Заключительный этап: reducers и клиенты используют snapshot/SessionState, legacy пути закрыты; после этого Stage G снимает адаптеры и удаляет `ProviderDescriptor` из фич.
 
 ### Stage B – History слой *(должен быть завершён до старта Stage C/D)*
 - [ ] Завершить оставшиеся работы по истории из `docs/tasks/history-replay-after-disconnect.md`, сохранив достигнутый пайплайн (Phase 1–5 см. `docs/tasks/done/history-migration.md`).
-- [ ] Развернуть `HistoryPipeline` (актор/сервис), который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет before-disconnect hook'ами и отдаёт команды в `ChatRoot`/исторические фичи (`HistorySessionObserverFeature` теперь подключает хуки, актор должен стать единой точкой orchestration).
-- [ ] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; убрать `HistorySessionObserverFeature`, оставив только прямую маршрутизацию сигналов через HistoryPipeline. Удалить оставшиеся зависимости от SwiftUI lifecycle.
+- [x] Развернуть `HistoryPipeline` (актор/сервис), который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет before-disconnect hook'ами и отдаёт команды в чатовый слой (см. `Core/v2/History/HistoryPipeline.swift`).
+- [x] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; убрать `HistorySessionObserverFeature`, оставив только прямую маршрутизацию сигналов через HistoryPipeline. Удалить оставшиеся зависимости от SwiftUI lifecycle.
 - [ ] Зафиксировать архитектурную границу: HistoryPipeline отвечает только за durable sync/replay и статус, а запуск `response.create`, инференс и будущие STT/TTS действия остаются в Messaging слое (`ServerBackedMessageFacet`/`LocalMessageFacet`). Это позволит избежать превращения history-пайплайна в «god object» при расширении каналов.
 - [ ] Обновить тесты и документацию (архитектура, changelog) по новому history-пайплайну.
 - [ ] Реализовать разделение durable history и командного канала по плану `docs/tasks/done/history-durable-sync.md`.
@@ -106,7 +106,7 @@
 - [ ] Провести анализ слоя и обновить карту зависимостей.
 - [ ] Подготовить план миграции и чеклист реализации.
 - [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
-- [ ] Свести `RealtimeObserverFeature`, `HistorySessionObserverFeature` и `SessionKeepAliveFeature` к тонким адаптерам над Session API (без legacy клиентов) и финализировать их использование в `ChatRootFeature`/`ChatConversationFeature`.
+- [ ] Свести `RealtimeObserverFeature`, `HistoryPipeline` и `SessionKeepAliveFeature` к тонким адаптерам над Session API (без legacy клиентов) и финализировать их использование в `ChatRootFeature`/`ChatConversationFeature`.
 
 
 ### Stage F – Switch consumers & remove flag

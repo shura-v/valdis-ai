@@ -10,20 +10,16 @@ struct ChatRootFeature {
         var conversation = ChatConversationFeature.State()
         var session = SessionCoordinator.State()
         var realtimeObserver = RealtimeObserverFeature.State()
-        var historyObserver = HistorySessionObserverFeature.State()
-
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
             session: SessionCoordinator.State = .init(),
-            realtimeObserver: RealtimeObserverFeature.State = .init(),
-            historyObserver: HistorySessionObserverFeature.State = .init()
+            realtimeObserver: RealtimeObserverFeature.State = .init()
         ) {
             self.list = list
             self.conversation = conversation
             self.session = session
             self.realtimeObserver = realtimeObserver
-            self.historyObserver = historyObserver
         }
     }
 
@@ -35,10 +31,11 @@ struct ChatRootFeature {
         case conversation(ChatConversationFeature.Action)
         case session(SessionCoordinator.Action)
         case realtimeObserver(RealtimeObserverFeature.Action)
-        case historyObserver(HistorySessionObserverFeature.Action)
+        case _historyPipelineEvent(HistoryPipelineEvent)
     }
 
     @Dependency(\.chatSettings) var chatSettings
+    @Dependency(\.historyPipeline) var historyPipeline
 
 
     var body: some ReducerOf<Self> {
@@ -55,14 +52,14 @@ struct ChatRootFeature {
                     },
                     .send(.session(.bootstrap(conversationID: nil))),
                     .send(.realtimeObserver(.start)),
-                    .send(.historyObserver(.start))
+                    historyPipelineEffect()
                 )
 
             case .onDisappear:
                 return .merge(
                     .send(.session(.detach)),
                     .send(.realtimeObserver(.stop)),
-                    .send(.historyObserver(.stop))
+                    .cancel(id: CancelID.historyPipeline)
                 )
 
             case let .conversation(.delegate(delegateAction)):
@@ -112,14 +109,13 @@ struct ChatRootFeature {
             case .realtimeObserver:
                 return .none
 
-            case let .historyObserver(.delegate(.syncRequested(resetState))):
+            case let ._historyPipelineEvent(.syncRequested(resetState)):
                 _ = resetState
                 return .merge(
                     .send(.list(.reload)),
                     .send(.conversation(.requestHistory(shouldFlush: false)))
                 )
-
-            case .historyObserver:
+            case ._historyPipelineEvent:
                 return .none
             }
         }
@@ -139,9 +135,23 @@ struct ChatRootFeature {
         Scope(state: \.realtimeObserver, action: \.realtimeObserver) {
             RealtimeObserverFeature()
         }
-        Scope(state: \.historyObserver, action: \.historyObserver) {
-            HistorySessionObserverFeature()
+    }
+}
+
+private extension ChatRootFeature {
+    enum CancelID: Hashable {
+        case historyPipeline
+    }
+
+    func historyPipelineEffect() -> Effect<Action> {
+        .run { [historyPipeline] send in
+            let stream = historyPipeline.events()
+            for await event in stream {
+                guard Task.isCancelled == false else { break }
+                await send(._historyPipelineEvent(event))
+            }
         }
+        .cancellable(id: CancelID.historyPipeline, cancelInFlight: true)
     }
 }
 
