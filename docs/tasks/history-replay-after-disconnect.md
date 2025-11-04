@@ -16,7 +16,8 @@
 ## Задачи
 - [x] Вынести управление состоянием синка (наличие сессии, статус после первичной гидратации, очередь на реплей) в `HistoryPipeline`/`HistoryClient`, оставив UI пассивным потребителем.
 - [x] Зафиксировать критерий «initial sync завершён»: `HistoryClient` теперь пишет флаг в `HistorySyncState` после первого успешного `history.sync`, читает его при выдаче состояния и сбрасывает при `resetState`/смене провайдера.
-- [ ] На событиях disconnect/reconnect history capability запускать переотправку `conversation.items.create` только для бесед с установленным флагом; `response.create` и temp сообщения не затрагивать.
+- [x] На событиях disconnect/reconnect history capability запускать переотправку `conversation.items.create` только для бесед с установленным флагом; `response.create` и temp сообщения не затрагивать.
+- [ ] Добавить условие: после истории и ACK темпов запускать `response.create` только если последнее актуальное сообщение в беседе принадлежит пользователю.
 - [ ] Добавить/обновить тесты `HistoryClient`/`HistoryPipeline`: реконнект без initial sync, реконнект после успешного sync, проверка отсутствия `response.create`.
 - [x] Обновить документацию (`docs/new.md`, migration) описанием разделения «initial sync → replay only» и ссылкой на этот контракт.
 

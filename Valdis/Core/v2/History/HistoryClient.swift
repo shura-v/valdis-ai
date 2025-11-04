@@ -121,6 +121,10 @@ private actor HistoryClientActor {
     private var latestSessionState: SessionState?
     private var conversationStates: [UUID: ConversationPipelineState] = [:]
     private var pendingReplayConversations: Set<UUID> = []
+    private var replayEligibleConversations: Set<UUID> = []
+    private var observationTask: Task<Void, Never>? = nil
+    private var isHistorySessionConnected = false
+    private var hasObservedSessionState = false
 
     init(
         logger: Logger,
@@ -144,8 +148,14 @@ private actor HistoryClientActor {
         self.uuid = uuid
     }
 
+    deinit {
+        observationTask?.cancel()
+    }
+
     func syncConversation(_ conversationID: UUID) async -> HistorySyncStatus {
         guard Task.isCancelled == false else { return .skipped }
+
+        startObservationIfNeeded()
 
         let metadata = baseMetadata(conversationID: conversationID)
         logger.debug("history_sync_requested", metadata: metadata)
@@ -447,6 +457,154 @@ private extension HistoryClientActor {
         }
     }
 
+    func observeHistorySession() async {
+        let stream = capabilitySessions.observe(.history)
+        for await state in stream {
+            guard Task.isCancelled == false else { break }
+            await handleSessionStateChanged(state)
+        }
+    }
+
+    func startObservationIfNeeded() {
+        guard observationTask == nil else { return }
+        observationTask = Task { [weak self] in
+            await self?.observeHistorySession()
+        }
+    }
+
+    func handleSessionStateChanged(_ state: SessionState) async {
+        guard Task.isCancelled == false else { return }
+
+        let wasConnected = isHistorySessionConnected
+        let isConnected = state.phase == .connected && state.provider != nil
+        let isFirstObservation = hasObservedSessionState == false
+
+        await updateSessionState(state)
+
+        isHistorySessionConnected = isConnected
+        hasObservedSessionState = true
+
+        if isFirstObservation {
+            await registerReplayCandidates()
+        }
+
+        if wasConnected && isConnected == false {
+            await registerReplayCandidates()
+        } else if isConnected && wasConnected == false {
+            await replayPendingConversations()
+        }
+    }
+
+    func registerReplayCandidates() async {
+        pendingReplayConversations.formUnion(replayEligibleConversations)
+
+        do {
+            let snapshots = try await conversations.listOrderedByActivity()
+            for snapshot in snapshots {
+                if await historyState.hasCompletedInitialSync(for: snapshot.id) {
+                    pendingReplayConversations.insert(snapshot.id)
+                    replayEligibleConversations.insert(snapshot.id)
+                }
+            }
+        } catch {
+            logger.error(
+                "history_replay_candidates_failed",
+                metadata: [
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
+    func replayPendingConversations() async {
+        guard Task.isCancelled == false else { return }
+        guard isHistorySessionConnected else { return }
+        guard pendingReplayConversations.isEmpty == false else { return }
+
+        let conversations = Array(pendingReplayConversations)
+        for conversationID in conversations {
+            await replayConversation(conversationID)
+        }
+    }
+
+    func replayConversation(_ conversationID: UUID) async {
+        guard Task.isCancelled == false else { return }
+        guard pendingReplayConversations.contains(conversationID) else { return }
+
+        let state = await ensureConversationState(conversationID)
+        guard state.hasCompletedInitialSync else {
+            pendingReplayConversations.remove(conversationID)
+            replayEligibleConversations.remove(conversationID)
+            return
+        }
+
+        do {
+            let snapshots = try await messages.orderedMessages(conversationID)
+            let items = snapshots
+                .filter { $0.isDeleted == false && $0.role == .user }
+                .map { ConversationItemsCreateEvent.Item(text: $0.text, id: $0.id) }
+
+            guard items.isEmpty == false else {
+                pendingReplayConversations.remove(conversationID)
+                return
+            }
+
+            let requestID = uuid.next()
+            let event = ConversationItemsCreateEvent(
+                request_id: requestID,
+                conversation_id: conversationID,
+                items: items
+            )
+
+            var isConnected = await MainActor.run {
+                realtime.connectionState() == .connected
+            }
+
+            if isConnected == false {
+                let connected = await realtime.waitUntilConnected(sessionPolicy.requestTimeout.timeInterval)
+                if connected == false {
+                    logger.debug(
+                        "history_replay_wait_for_connection_timeout",
+                        metadata: [
+                            "conversation_id": .string(conversationID.uuidString.lowercased())
+                        ]
+                    )
+                    Task { [weak self] in
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        await self?.replayPendingConversations()
+                    }
+                    return
+                }
+                isConnected = true
+            }
+
+            guard isConnected else { return }
+
+            await MainActor.run {
+                realtime.send(event)
+            }
+
+            pendingReplayConversations.remove(conversationID)
+
+            logger.debug(
+                "history_replay_dispatched",
+                metadata: [
+                    "conversation_id": .string(conversationID.uuidString.lowercased()),
+                    "item_count": .stringConvertible(items.count),
+                    "request_id": .string(requestID.uuidString.lowercased())
+                ]
+            )
+        } catch {
+            logger.error(
+                "history_replay_failed",
+                metadata: [
+                    "conversation_id": .string(conversationID.uuidString.lowercased()),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
     nonisolated func baseMetadata(conversationID: UUID) -> Logger.Metadata {
         [
             "conversation_id": .string(conversationID.uuidString.lowercased())
@@ -615,6 +773,11 @@ private extension HistoryClientActor {
         }
         state.hasCompletedInitialSync = completed
         conversationStates[conversationID] = state
+        if completed {
+            replayEligibleConversations.insert(conversationID)
+        } else {
+            replayEligibleConversations.remove(conversationID)
+        }
         do {
             if completed {
                 try await historyState.markInitialSyncCompleted(for: conversationID)
@@ -637,6 +800,11 @@ private extension HistoryClientActor {
         var state = ConversationPipelineState()
         state.hasCompletedInitialSync = persisted
         conversationStates[conversationID] = state
+        if persisted {
+            replayEligibleConversations.insert(conversationID)
+        } else {
+            replayEligibleConversations.remove(conversationID)
+        }
         return state
     }
 
@@ -647,6 +815,7 @@ private extension HistoryClientActor {
     func resetConversationState(_ conversationID: UUID) async {
         conversationStates[conversationID] = ConversationPipelineState()
         pendingReplayConversations.remove(conversationID)
+        replayEligibleConversations.remove(conversationID)
         do {
             try await historyState.clearInitialSyncState(for: conversationID)
         } catch {
@@ -659,9 +828,11 @@ private extension HistoryClientActor {
     func resetAllConversationStates() async {
         conversationStates.removeAll()
         pendingReplayConversations.removeAll()
+        replayEligibleConversations.removeAll()
     }
 
     func state(for conversationID: UUID) async -> HistoryConversationPipelineState {
+        startObservationIfNeeded()
         let conversation = await ensureConversationState(conversationID)
         let sessionPhase = latestSessionState?.phase ?? .idle
         let hasActiveSession = (latestSessionState?.provider != nil)
