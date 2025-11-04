@@ -298,8 +298,16 @@ private extension ServerBackedWebSocketConnection {
         case .conversationItemsCreate:
             if let payload = envelope.decode(ConversationItemsCreateEvent.self) {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)
-                metadata["model"] = .string(payload.model)
                 metadata["itemsCount"] = .string(String(payload.items.count))
+                metadata["requestId"] = .string(payload.request_id.uuidString)
+            }
+
+        case .conversationResponseCreate:
+            if let payload = envelope.decode(ConversationResponseCreateEvent.self) {
+                metadata["conversationId"] = .string(payload.conversation_id.uuidString)
+                metadata["responseId"] = .string(payload.response_id.uuidString)
+                metadata["replyTo"] = .string(payload.reply_to.uuidString)
+                metadata["model"] = .string(payload.model)
                 metadata["requestId"] = .string(payload.request_id.uuidString)
             }
 

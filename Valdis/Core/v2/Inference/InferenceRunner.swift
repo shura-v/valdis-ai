@@ -12,6 +12,9 @@ struct InferenceRequest: Equatable, Sendable {
     var model: String
     var params: LLMParams?
     var initiatingConnectionId: UUID?
+    var requestID: UUID?
+    var responseID: UUID?
+    var replyToMessageID: UUID?
 
     init(
         descriptor: ProviderDescriptor,
@@ -19,7 +22,10 @@ struct InferenceRequest: Equatable, Sendable {
         prompt: String,
         model: String,
         params: LLMParams?,
-        initiatingConnectionId: UUID?
+        initiatingConnectionId: UUID?,
+        requestID: UUID? = nil,
+        responseID: UUID? = nil,
+        replyToMessageID: UUID? = nil
     ) {
         self.descriptor = descriptor
         self.conversationId = conversationId
@@ -27,11 +33,14 @@ struct InferenceRequest: Equatable, Sendable {
         self.model = model
         self.params = params
         self.initiatingConnectionId = initiatingConnectionId
+        self.requestID = requestID
+        self.responseID = responseID
+        self.replyToMessageID = replyToMessageID
     }
 }
 
 actor InferenceRunner: InferenceRunning {
-    private let sessionRegistry: SessionRegistry
+    private let sessionRegistry: LegacySessionRegistry
     private let capabilityFactory: LlmCapabilityFactory
     private let sessionPolicy: SessionPolicy
     private let conversationRepo: ConversationRepo
@@ -43,7 +52,7 @@ actor InferenceRunner: InferenceRunning {
     private let logger: Logger
 
     init(
-        sessionRegistry: SessionRegistry,
+        sessionRegistry: LegacySessionRegistry,
         capabilityFactory: LlmCapabilityFactory,
         sessionPolicy: SessionPolicy,
         conversationRepo: ConversationRepo,
@@ -114,7 +123,9 @@ actor InferenceRunner: InferenceRunning {
         }
 
         let inferenceId = idGenerator.next()
-        let responseId = idGenerator.next()
+        let responseId = request.responseID ?? idGenerator.next()
+        let requestId = request.requestID ?? responseId
+        let replyToMessageID = request.replyToMessageID ?? requestId
 
         await inferenceStore.cancel(conversationId: request.conversationId)
         await inferenceStore.setActive(conversationId: request.conversationId, inferenceId: inferenceId)
@@ -138,13 +149,14 @@ actor InferenceRunner: InferenceRunning {
 
         let inferenceItem = ConversationItemsCreateEvent.Item(
             text: trimmedPrompt,
-            id: responseId
+            id: requestId
         )
 
         let inferenceRequest = LlmInferenceRequest(
             conversationID: request.conversationId,
             responseID: responseId,
-            requestID: responseId,
+            requestID: requestId,
+            replyToMessageID: replyToMessageID,
             items: [inferenceItem],
             prompt: trimmedPrompt,
             modelID: request.model,

@@ -38,7 +38,7 @@ enum StorageSelectionParams: Equatable, Sendable {
 struct StorageProviderInstancesClient: Sendable {
     var list: @Sendable (_ capability: Capability) async -> [ProviderSnapshot]
     var edit: @Sendable (StorageProviderInstanceEdit) async -> UUID?
-    var snapshot: @Sendable (UUID) async -> ProviderInstanceSnapshot?
+    var snapshot: @Sendable (UUID) async -> ProviderSnapshot?
     var kind: @Sendable (UUID) async -> ProviderKind?
 }
 

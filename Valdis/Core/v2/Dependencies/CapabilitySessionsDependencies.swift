@@ -8,7 +8,7 @@ private enum CapabilitySessionRegistryClientKey: DependencyKey {
 }
 
 extension DependencyValues {
-    var capabilitySessions: CapabilitySessionRegistryClient {
+    var legacyCapabilitySessions: CapabilitySessionRegistryClient {
         get { self[CapabilitySessionRegistryClientKey.self] }
         set { self[CapabilitySessionRegistryClientKey.self] = newValue }
     }

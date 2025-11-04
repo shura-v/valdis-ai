@@ -132,11 +132,13 @@ final class OllamaLlmCapabilityTests: XCTestCase {
 
         let conversationID = UUID()
         let responseID = UUID()
+        let messageID = UUID()
         let request = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
             requestID: responseID,
-            items: [ConversationItemsCreateEvent.Item(text: "Hi", id: responseID)],
+            replyToMessageID: messageID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)],
             prompt: "Hi",
             modelID: "llama"
         )
@@ -227,11 +229,13 @@ final class OllamaLlmCapabilityTests: XCTestCase {
 
         let conversationID = UUID()
         let responseID = UUID()
+        let messageID = UUID()
         let request = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
             requestID: responseID,
-            items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: responseID)],
+            replyToMessageID: messageID,
+            items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: messageID)],
             prompt: "Cancel",
             modelID: "llama"
         )

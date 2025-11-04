@@ -4,7 +4,7 @@ import Vapor
 
 @MainActor
 final class RealtimeRoutesTests: XCTestCase {
-    func testHandleProviderResponseCreateDelegatesToLocalFacet() async throws {
+    func testHandleConversationItemsCreateDelegatesToLocalFacetIngest() async throws {
         let system = try await makeSystem()
         let connectionId = UUID()
         let conversationId = UUID()
@@ -13,22 +13,20 @@ final class RealtimeRoutesTests: XCTestCase {
         let event = ConversationItemsCreateEvent(
             request_id: messageId,
             conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)],
-            model: "gemma",
-            params: nil
+            items: [.init(text: "Hello", id: messageId)]
         )
 
         await system.selection.setProvider(kind: .ollama)
         await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
 
-        let recorded = await system.facet.recordedRequests()
+        let recorded = await system.facet.recordedIngestRequests()
         XCTAssertEqual(recorded.count, 1)
         XCTAssertEqual(recorded.first?.conversationID, conversationId)
         XCTAssertEqual(recorded.first?.items.first?.id, messageId)
         XCTAssertEqual(recorded.first?.source.connectionId, connectionId)
     }
 
-    func testHandleProviderResponseCreateEmitsErrorOnFacetFailure() async throws {
+    func testHandleConversationItemsCreateEmitsErrorOnFacetFailure() async throws {
         let system = try await makeSystem()
         let connectionId = UUID()
         let conversationId = UUID()
@@ -37,9 +35,7 @@ final class RealtimeRoutesTests: XCTestCase {
         let event = ConversationItemsCreateEvent(
             request_id: requestId,
             conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)],
-            model: "gemma",
-            params: nil
+            items: [.init(text: "Hello", id: messageId)]
         )
 
         await system.selection.setProvider(kind: .ollama)
@@ -51,7 +47,7 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
-    func testHandleProviderResponseCreateDeduplicatesByRequestId() async throws {
+    func testHandleConversationItemsCreateDeduplicatesByRequestId() async throws {
         let system = try await makeSystem()
         let connectionId = UUID()
         let conversationId = UUID()
@@ -61,17 +57,91 @@ final class RealtimeRoutesTests: XCTestCase {
         let event = ConversationItemsCreateEvent(
             request_id: requestId,
             conversation_id: conversationId,
-            items: [.init(text: "Hello", id: messageId)],
-            model: "gemma",
-            params: nil
+            items: [.init(text: "Hello", id: messageId)]
         )
 
         await system.selection.setProvider(kind: .ollama)
         await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
         await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
 
-        let recorded = await system.facet.recordedRequests()
+        let recorded = await system.facet.recordedIngestRequests()
         XCTAssertEqual(recorded.count, 1)
+    }
+
+    func testHandleConversationResponseCreateDelegatesToLocalFacetStart() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: LLMParams(maxContextMessages: 16)
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.conversationID, conversationId)
+        XCTAssertEqual(started.first?.model, event.model)
+        XCTAssertEqual(started.first?.responseID, responseId)
+        XCTAssertEqual(started.first?.source.connectionId, connectionId)
+        XCTAssertEqual(started.first?.replyTo, event.reply_to)
+    }
+
+    func testHandleConversationResponseCreateEmitsErrorOnFacetFailure() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: nil
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.facet.setError(LocalMessageFacetError.missingModel)
+
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+    }
+
+    func testHandleConversationResponseCreateDeduplicatesByRequestId() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: UUID(),
+            model: "llama",
+            params: nil
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
     }
 }
 
@@ -129,17 +199,23 @@ private func makeSystem() async throws -> TestSystem {
 }
 
 private actor LocalMessageFacetStub {
-    private var recorded: [LocalMessageRequest] = []
+    private var ingested: [LocalMessageRequest] = []
+    private var started: [LocalMessageRequest] = []
     private var injectedError: Error?
 
     func client() -> LocalMessageFacetClient {
         LocalMessageFacetClient(
+            ingest: { [weak self] request in
+                guard let self else { return }
+                try await self.handleIngest(request)
+            },
+            startResponse: { [weak self] request in
+                guard let self else { return }
+                try await self.handleStart(request)
+            },
             submit: { [weak self] request in
                 guard let self else { return }
-                if let error = await self.injectedError {
-                    throw error
-                }
-                await self.record(request)
+                try await self.handleSubmit(request)
             }
         )
     }
@@ -148,12 +224,35 @@ private actor LocalMessageFacetStub {
         injectedError = error
     }
 
-    func recordedRequests() -> [LocalMessageRequest] {
-        recorded
+    func recordedIngestRequests() -> [LocalMessageRequest] { ingested }
+
+    func recordedStartRequests() -> [LocalMessageRequest] { started }
+
+    private func recordIngest(_ request: LocalMessageRequest) {
+        ingested.append(request)
     }
 
-    private func record(_ request: LocalMessageRequest) {
-        recorded.append(request)
+    private func recordStart(_ request: LocalMessageRequest) {
+        started.append(request)
+    }
+
+    private func handleIngest(_ request: LocalMessageRequest) async throws {
+        if let error = await injectedError {
+            throw error
+        }
+        await recordIngest(request)
+    }
+
+    private func handleStart(_ request: LocalMessageRequest) async throws {
+        if let error = await injectedError {
+            throw error
+        }
+        await recordStart(request)
+    }
+
+    private func handleSubmit(_ request: LocalMessageRequest) async throws {
+        try await handleIngest(request)
+        try await handleStart(request)
     }
 }
 

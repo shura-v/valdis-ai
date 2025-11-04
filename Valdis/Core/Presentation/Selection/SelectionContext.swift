@@ -22,6 +22,7 @@ final class SelectionContext: ObservableObject {
     @Published var llmProvider: ProviderSnapshot?
     @Published var sttProvider: ProviderSnapshot?
     @Published var ttsProvider: ProviderSnapshot?
+    @Published var historyProvider: ProviderSnapshot?
 }
 
 extension SelectionContext: @unchecked Sendable {}
