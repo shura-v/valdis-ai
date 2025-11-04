@@ -32,6 +32,10 @@ actor SttSession {
         eventTask?.cancel()
     }
 
+    func modelProvisioning() -> ModelProvisioning? {
+        capability.modelProvisioning
+    }
+
     func listModels(_ request: SttModelListRequest) async throws {
         try Task.checkCancellation()
         try await capability.listModels(request)
