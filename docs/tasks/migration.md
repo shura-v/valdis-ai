@@ -81,7 +81,7 @@
   - **Selection bootstrap/helpers:** вспомогательные контексты (`SelectionContextProvider`, `SetupDisplayContext`) ещё не имеют выделенного клиента; провайдерские id/descriptor попадают в setup состояния напрямую из selection снапшотов.
 - [x] Спроектировать `SetupSessionsClient` как тонкую обёртку над `CapabilitySessionsClient` (API: `observe/current`, `with*Session`, подготовленные команды `runListModels/runListVoices/runDownload`); оформить контракт в новой заметке `docs/tasks/setup-sessions-client.md` и сослаться на неё в changelog.
   - Реализация: `Valdis/Core/Dependencies/SetupSessionsClient.swift`, покрытие `ValdisTests/Setup/SetupSessionsClientTests.swift`.
-- [ ] Встроить `SetupSessionsClient` в selection-слой (`SetupDisplayContext`, `SelectionContextProvider`), чтобы снапшоты и `SessionState` приходили из одного источника; отказаться от хранения сессий внутри selection.
+- [x] Встроить `SetupSessionsClient` в selection-слой (`SetupDisplayContext`, `SelectionContextProvider`), чтобы снапшоты и `SessionState` приходили из одного источника; отказаться от хранения сессий внутри selection.
 - [ ] Последовательно мигрировать capability-редьюсеры (LLM → STT → TTS → History) на снапшоты и `SessionState`, заменив все обращения к `ProviderDescriptor`/legacy API на вызовы `SetupSessionsClient`; для каждого блока обновить существующие тесты.
 - [ ] Обновить SwiftUI-вью и вспомогательные сторы (`*SetupView`, компоненты) так, чтобы они оперировали снапшотами и состоянием сессий, без `ProviderDescriptor.init(snapshot:)` и временных DTO.
 - [ ] Переписать `SetupHealthRunner` и связанные диагностики на `SetupSessionsClient` + `SessionState` (учитывая `phase`, `failure`, `requiresConnection`), убрать прямой доступ к `CapabilitySessionRegistryClient`.
