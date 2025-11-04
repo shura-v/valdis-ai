@@ -13,7 +13,7 @@ struct WhisperSelectionFeature {
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
-        var provider: ProviderDescriptor?
+        var provider: ProviderSnapshot?
         var modelSupport: STTModelSupport = .empty
         var selectedModel: String?
         var installedSize: Int64 = 0
@@ -53,11 +53,11 @@ struct WhisperSelectionFeature {
 
     struct InitialPayload: Equatable {
         var instanceId: UUID?
-        var provider: ProviderDescriptor?
+        var provider: ProviderSnapshot?
         var snapshot: RoleSelectionSnapshot<STTParams>?
     }
 
-    @Dependency(\.sessions) var sessions
+    @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
 
     enum CancelID: Hashable {
@@ -265,17 +265,11 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func runLoadModelSupport(instanceId: UUID, provider: ProviderDescriptor) -> Effect<Action> {
+    private func runLoadModelSupport(instanceId: UUID, provider: ProviderSnapshot) -> Effect<Action> {
         .run { [instanceId] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
             do {
-                var descriptor = provider
-                descriptor.credentials = nil
-
-                let session = try await sessions.resolveSTT(
-                    STTSessionRequest(descriptor: descriptor)
-                )
-                let support = try await session.loadModelSupport()
+                let support = try await setupSessions.runLoadModelSupport(provider)
 
                 await send(.response(.supportLoaded(instanceId, .init(value: support))))
                 await send(.response(.progress(instanceId, .init(isActive: false))))
@@ -350,17 +344,12 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func runDownload(instanceId: UUID, provider: ProviderDescriptor, modelId: String) -> Effect<Action> {
+    private func runDownload(instanceId: UUID, provider: ProviderSnapshot, modelId: String) -> Effect<Action> {
         .run { [instanceId] send in
             await send(.response(.downloadStarted(instanceId, .init())))
             do {
-                var descriptor = provider
-                descriptor.credentials = nil
-
-                let session = try await sessions.resolveSTT(
-                    STTSessionRequest(descriptor: descriptor)
-                )
-                let localURL = try await session.download(
+                let localURL = try await setupSessions.runDownloadModel(
+                    provider,
                     modelId,
                     false,
                     { fraction in

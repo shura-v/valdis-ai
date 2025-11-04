@@ -198,6 +198,7 @@ actor CapabilitySessionRegistry {
     private var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
     private var disconnectingHistoryConnections: [UUID: HistoryConnectionEntry] = [:]
     private var historySelectionSnapshot: ProviderSnapshot?
+    private var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
 
     init(
         sessionRegistry: CapabilitySessionStateRegistry = CapabilitySessionStateRegistry(),
@@ -220,6 +221,8 @@ actor CapabilitySessionRegistry {
     deinit {
         observers.values.forEach { $0.finish() }
         observers.removeAll()
+        periodicProbeTasks.values.forEach { $0.cancel() }
+        periodicProbeTasks.removeAll()
     }
 
     func updateSelection(_ selection: CapabilitySessionSelection) async throws {
@@ -396,7 +399,7 @@ extension CapabilitySessionRegistry {
         reason: SessionDisconnectReason,
         transitioningToNewProvider: Bool = false
     ) async {
-        guard let entry = historyConnection else {
+        guard var entry = historyConnection else {
             if transitioningToNewProvider == false, historySelectionSnapshot != nil {
                 publishHistoryProviderChanged(nil)
                 await updateState(for: .history) { state in
@@ -767,6 +770,113 @@ private extension CapabilitySessionRegistry {
             state.phase = .connected
             state.failure = nil
         }
+        await schedulePeriodicProbe(for: capability, immediate: false)
+    }
+
+    func schedulePeriodicProbe(for capability: Capability, immediate: Bool) async {
+        guard capability != .history else { return }
+        guard let interval = policy.periodicProbeInterval, interval > .zero else {
+            cancelPeriodicProbe(for: capability)
+            return
+        }
+
+        periodicProbeTasks[capability]?.cancel()
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+
+            if immediate {
+                await self.performPeriodicProbe(for: capability)
+            }
+
+            while Task.isCancelled == false {
+                do {
+                    try await Task.sleep(for: interval)
+                } catch {
+                    return
+                }
+
+                if Task.isCancelled { return }
+                await self.performPeriodicProbe(for: capability)
+            }
+        }
+
+        periodicProbeTasks[capability] = task
+    }
+
+    func cancelPeriodicProbe(for capability: Capability) {
+        periodicProbeTasks[capability]?.cancel()
+        periodicProbeTasks.removeValue(forKey: capability)
+    }
+
+    func performPeriodicProbe(for capability: Capability) async {
+        switch capability {
+        case .llm:
+            guard selection.llm != nil else {
+                cancelPeriodicProbe(for: .llm)
+                return
+            }
+            if let entry = llmConnection,
+               let session = await sessionForLlm(connectionId: entry.connectionId) {
+                do {
+                    try await session.listModels(LlmModelListRequest(requestID: UUID()))
+                } catch {
+                    await handleLlmPeriodicProbeFailure(
+                        connectionId: entry.connectionId,
+                        session: session,
+                        snapshot: entry.snapshot,
+                        error: error
+                    )
+                }
+            } else {
+                try? await ensureSession(for: .llm)
+            }
+
+        case .stt:
+            guard selection.stt != nil else {
+                cancelPeriodicProbe(for: .stt)
+                return
+            }
+            if let entry = sttConnection,
+               let session = await sessionForStt(connectionId: entry.connectionId) {
+                do {
+                    try await session.listModels(SttModelListRequest(requestID: UUID()))
+                } catch {
+                    await handleSttPeriodicProbeFailure(
+                        connectionId: entry.connectionId,
+                        session: session,
+                        snapshot: entry.snapshot,
+                        error: error
+                    )
+                }
+            } else {
+                try? await ensureSession(for: .stt)
+            }
+
+        case .tts:
+            guard selection.tts != nil else {
+                cancelPeriodicProbe(for: .tts)
+                return
+            }
+            if let entry = ttsConnection,
+               let session = await sessionForTts(connectionId: entry.connectionId) {
+                do {
+                    try await session.listModels(TtsModelListRequest(requestID: UUID()))
+                } catch {
+                    await handleTtsPeriodicProbeFailure(
+                        connectionId: entry.connectionId,
+                        session: session,
+                        snapshot: entry.snapshot,
+                        error: error
+                    )
+                }
+            } else {
+                try? await ensureSession(for: .tts)
+            }
+
+        case .history:
+            return
+        }
     }
 
     @available(*, deprecated, message: "Legacy selection ensure. Will be replaced by ConnectionEntry orchestration.")
@@ -842,6 +952,11 @@ private extension CapabilitySessionRegistry {
                 }
                 return
             }
+            logger.debug("Starting TTS connection", metadata: [
+                "provider": .string(snapshot.id.uuidString),
+                "kind": .string(snapshot.kind.rawValue),
+                "baseURL": .string(snapshot.baseURL)
+            ])
             await teardownTtsConnection(reason: .selectionChanged, transitioningToNewProvider: true)
             await startTtsConnection(snapshot: snapshot, descriptor: descriptor)
         } else {
@@ -970,8 +1085,17 @@ private extension CapabilitySessionRegistry {
         Task {
             do {
                 let session = try await task.value
+                logger.debug("TTS session created", metadata: [
+                    "provider": .string(snapshot.id.uuidString),
+                    "connection": .string(connectionId.uuidString)
+                ])
                 await self.finishTtsConnectionSuccess(connectionId: connectionId, session: session)
             } catch {
+                logger.warning("TTS session failed", metadata: [
+                    "provider": .string(snapshot.id.uuidString),
+                    "connection": .string(connectionId.uuidString),
+                    "error": .string(String(describing: error))
+                ])
                 await self.finishTtsConnectionFailure(connectionId: connectionId, snapshot: snapshot, error: error)
             }
         }
@@ -999,12 +1123,90 @@ private extension CapabilitySessionRegistry {
 
     func performTtsHandshake(connectionId: UUID, session: TtsSession, snapshot: ProviderSnapshot) async {
         do {
-            try await session.listModels(TtsModelListRequest(requestID: UUID()))
+            let requestID = UUID()
+            logger.debug("TTS handshake listModels", metadata: [
+                "provider": .string(snapshot.id.uuidString),
+                "connection": .string(connectionId.uuidString),
+                "requestID": .string(requestID.uuidString)
+            ])
+            try await session.listModels(TtsModelListRequest(requestID: requestID))
             guard let current = ttsConnection, current.connectionId == connectionId else { return }
+            logger.debug("TTS handshake succeeded", metadata: [
+                "provider": .string(snapshot.id.uuidString),
+                "connection": .string(connectionId.uuidString)
+            ])
             await markConnectionReady(capability: .tts, connectionId: connectionId)
         } catch {
+            logger.warning("TTS handshake failed", metadata: [
+                "provider": .string(snapshot.id.uuidString),
+                "connection": .string(connectionId.uuidString),
+                "error": .string(String(describing: error))
+            ])
             await handleTtsHandshakeFailure(connectionId: connectionId, session: session, snapshot: snapshot, error: error)
         }
+    }
+
+    func handleLlmPeriodicProbeFailure(
+        connectionId: UUID,
+        session: LlmSession,
+        snapshot: ProviderSnapshot,
+        error: Error
+    ) async {
+        logger.warning("LLM periodic probe failed", metadata: [
+            "providerID": .string(snapshot.id.uuidString),
+            "error": .string(String(describing: error))
+        ])
+
+        await handleLlmHandshakeFailure(
+            connectionId: connectionId,
+            session: session,
+            snapshot: snapshot,
+            error: error
+        )
+
+        try? await ensureSession(for: .llm)
+    }
+
+    func handleSttPeriodicProbeFailure(
+        connectionId: UUID,
+        session: SttSession,
+        snapshot: ProviderSnapshot,
+        error: Error
+    ) async {
+        logger.warning("STT periodic probe failed", metadata: [
+            "providerID": .string(snapshot.id.uuidString),
+            "error": .string(String(describing: error))
+        ])
+
+        await handleSttHandshakeFailure(
+            connectionId: connectionId,
+            session: session,
+            snapshot: snapshot,
+            error: error
+        )
+
+        try? await ensureSession(for: .stt)
+    }
+
+    func handleTtsPeriodicProbeFailure(
+        connectionId: UUID,
+        session: TtsSession,
+        snapshot: ProviderSnapshot,
+        error: Error
+    ) async {
+        logger.warning("TTS periodic probe failed", metadata: [
+            "providerID": .string(snapshot.id.uuidString),
+            "error": .string(String(describing: error))
+        ])
+
+        await handleTtsHandshakeFailure(
+            connectionId: connectionId,
+            session: session,
+            snapshot: snapshot,
+            error: error
+        )
+
+        try? await ensureSession(for: .tts)
     }
 
     func finishLlmConnectionSuccess(connectionId: UUID, session: LlmSession) async {
@@ -1041,7 +1243,7 @@ private extension CapabilitySessionRegistry {
     }
 
     func finishLlmConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
-        guard let entry = llmConnection, entry.connectionId == connectionId else { return }
+        guard llmConnection?.connectionId == connectionId else { return }
         llmConnection = nil
         await updateState(for: .llm) { state in
             guard state.connectionId == connectionId else { return }
@@ -1052,13 +1254,15 @@ private extension CapabilitySessionRegistry {
                 occurredAt: .now
             )
         }
+        await schedulePeriodicProbe(for: .llm, immediate: false)
+
         logger.error("Failed to start LLM session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
     }
 
     func finishSttConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
-        guard let entry = sttConnection, entry.connectionId == connectionId else { return }
+        guard sttConnection?.connectionId == connectionId else { return }
         sttConnection = nil
         await updateState(for: .stt) { state in
             guard state.connectionId == connectionId else { return }
@@ -1069,13 +1273,15 @@ private extension CapabilitySessionRegistry {
                 occurredAt: .now
             )
         }
+        await schedulePeriodicProbe(for: .stt, immediate: false)
+
         logger.error("Failed to start STT session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
     }
 
     func finishTtsConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
-        guard let entry = ttsConnection, entry.connectionId == connectionId else { return }
+        guard ttsConnection?.connectionId == connectionId else { return }
         ttsConnection = nil
         await updateState(for: .tts) { state in
             guard state.connectionId == connectionId else { return }
@@ -1086,6 +1292,8 @@ private extension CapabilitySessionRegistry {
                 occurredAt: .now
             )
         }
+        await schedulePeriodicProbe(for: .tts, immediate: false)
+
         logger.error("Failed to start TTS session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
@@ -1112,6 +1320,7 @@ private extension CapabilitySessionRegistry {
                 occurredAt: .now
             )
         }
+        await schedulePeriodicProbe(for: .llm, immediate: false)
         logger.error("Failed to establish LLM session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
@@ -1138,6 +1347,7 @@ private extension CapabilitySessionRegistry {
                 occurredAt: .now
             )
         }
+        await schedulePeriodicProbe(for: .stt, immediate: false)
         logger.error("Failed to establish STT session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
@@ -1164,6 +1374,7 @@ private extension CapabilitySessionRegistry {
                 occurredAt: .now
             )
         }
+        await schedulePeriodicProbe(for: .tts, immediate: false)
         logger.error("Failed to establish TTS session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
@@ -1179,6 +1390,11 @@ private extension CapabilitySessionRegistry {
         let shouldAwaitHooks = reason != .networkLost
         if shouldAwaitHooks {
             disconnectingLlmConnections[connectionId] = entry
+        }
+        if reason == .networkLost {
+            await schedulePeriodicProbe(for: .llm, immediate: false)
+        } else if transitioningToNewProvider == false {
+            cancelPeriodicProbe(for: .llm)
         }
         await updateState(for: .llm) { state in
             guard state.connectionId == connectionId else { return }
@@ -1226,6 +1442,11 @@ private extension CapabilitySessionRegistry {
         if shouldAwaitHooks {
             disconnectingSttConnections[connectionId] = entry
         }
+        if reason == .networkLost {
+            await schedulePeriodicProbe(for: .stt, immediate: false)
+        } else if transitioningToNewProvider == false {
+            cancelPeriodicProbe(for: .stt)
+        }
         await updateState(for: .stt) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .disconnecting
@@ -1271,6 +1492,11 @@ private extension CapabilitySessionRegistry {
         let shouldAwaitHooks = reason != .networkLost
         if shouldAwaitHooks {
             disconnectingTtsConnections[connectionId] = entry
+        }
+        if reason == .networkLost {
+            await schedulePeriodicProbe(for: .tts, immediate: false)
+        } else if transitioningToNewProvider == false {
+            cancelPeriodicProbe(for: .tts)
         }
         await updateState(for: .tts) { state in
             guard state.connectionId == connectionId else { return }

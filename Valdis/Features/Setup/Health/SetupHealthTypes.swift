@@ -14,40 +14,8 @@ public enum SetupHealthStatus: Equatable, Sendable {
     case error(String)
 }
 
-enum SetupHealthCheckKind: Equatable, Sendable {
-    case server
-    case provider
-    case model
+enum SetupHealthCheckKind: Hashable, Sendable {
+    case llm
     case stt
     case tts
-}
-
-struct SetupHealthItemDescriptor: Equatable, Sendable {
-    var id: UUID
-    var kind: SetupHealthCheckKind
-    var title: String
-    var symbolSystemName: String?
-
-    init(
-        id: UUID = UUID(),
-        kind: SetupHealthCheckKind,
-        title: String,
-        symbolSystemName: String? = nil
-    ) {
-        self.id = id
-        self.kind = kind
-        self.title = title
-        self.symbolSystemName = symbolSystemName
-    }
-}
-
-struct SetupHealthRequest: Equatable, Sendable {
-    var minStepDuration: Duration
-}
-
-enum SetupHealthEvent: Equatable, Sendable {
-    case bootstrap([SetupHealthItemDescriptor])
-    case statusChanged(id: UUID, status: SetupHealthStatus)
-    case revealNext(id: UUID)
-    case finished(allPassed: Bool)
 }

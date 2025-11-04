@@ -4,7 +4,7 @@ import XCTestDynamicOverlay
 
 struct CapabilitySessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
-    var observe: @Sendable (_ capability: Capability) -> AsyncStream<SessionState>
+    var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
     var withLlmSession: @Sendable (_ body: @Sendable (LlmSession) async -> Void) async -> Void
     var withSttSession: @Sendable (_ body: @Sendable (SttSession) async -> Void) async -> Void
     var withTtsSession: @Sendable (_ body: @Sendable (TtsSession) async -> Void) async -> Void
@@ -18,12 +18,18 @@ struct CapabilitySessionsClient: Sendable {
 }
 
 extension CapabilitySessionsClient {
+    func observe(_ capability: Capability, replayCurrent: Bool = true) -> AsyncStream<SessionState> {
+        observeStream(capability, replayCurrent)
+    }
+}
+
+extension CapabilitySessionsClient {
     static let unimplemented = Self(
         current: { capability in
             XCTFail("CapabilitySessionsClient.current(\(capability)) is unimplemented")
             return nil
         },
-        observe: { capability in
+        observeStream: { capability, _ in
             XCTFail("CapabilitySessionsClient.observe(\(capability)) is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
@@ -58,8 +64,8 @@ extension CapabilitySessionsClient {
             current: { capability in
                 await stateRegistry.currentState(for: capability)
             },
-            observe: { capability in
-                makeStateStream(for: capability, stateRegistry: stateRegistry)
+            observeStream: { capability, replay in
+                makeStateStream(for: capability, stateRegistry: stateRegistry, replayCurrent: replay)
             },
             withLlmSession: { body in
                 let connectionId = connectionIdFromContext(for: .llm)
@@ -109,11 +115,12 @@ private extension CapabilitySessionsClient {
 
     static func makeStateStream(
         for capability: Capability,
-        stateRegistry: CapabilitySessionStateRegistry
+        stateRegistry: CapabilitySessionStateRegistry,
+        replayCurrent: Bool
     ) -> AsyncStream<SessionState> {
         AsyncStream { continuation in
             let task = Task {
-                let source = await stateRegistry.observe(capability: capability)
+                let source = await stateRegistry.observe(capability: capability, replayCurrent: replayCurrent)
                 for await state in source {
                     continuation.yield(state)
                 }

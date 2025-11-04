@@ -38,13 +38,13 @@ struct ValdisApp: App {
     @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
-    private let setupHealthRunner: SetupHealthRunner
     private let capabilitySessions: CapabilitySessionRegistry
     private let capabilitySessionStateRegistry: CapabilitySessionStateRegistry
     private let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
     private let capabilitySessionsClient: CapabilitySessionsClient
     private let historySyncStateClient: HistorySyncStateClient
     private let historyClient: HistoryClient
+    private let sessionKeepAliveClient: SessionKeepAliveClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
             Self.initializeLogging(level: .trace)
@@ -178,20 +178,25 @@ struct ValdisApp: App {
                 ttsFactory: ttsCapabilityFactory,
                 policy: sessionPolicy
             )
-            let storageClient = StorageClient.live(storage: storage)
-            let healthRunner = SetupHealthRunner(
-                settingsStore: appSettingsStore,
-                selection: selection,
-                sessions: sessionsClient,
-                storage: storageClient,
-                capabilitySessions: capabilitySessionRegistryClient,
-                sessionPolicy: sessionPolicy
+            let appleTTSVoicesClient = AppleTTSVoicesClient.live()
+            let setupSessionsClient = SetupSessionsClient.live(
+                capabilitySessions: capabilitySessionsClient,
+                sessionPolicy: sessionPolicy,
+                appleVoices: appleTTSVoicesClient,
+                logger: Logger(label: "App.SetupSessionsClient")
             )
-            self.setupHealthRunner = healthRunner
+            let sessionKeepAliveClient = SessionKeepAliveClient.live(
+                registry: sessionRegistry,
+                capabilityFactory: llmCapabilityFactory,
+                policy: sessionPolicy,
+                sessionEvents: capabilitySessionRegistryClient.events
+            )
+            self.sessionKeepAliveClient = sessionKeepAliveClient
+            let storageClient = StorageClient.live(storage: storage)
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
                 SetupHealthCheckFeature()
             } withDependencies: {
-                $0.setupHealthRunner = .live(runner: healthRunner)
+                $0.setupSessions = setupSessionsClient
             }
             _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
 
@@ -307,12 +312,8 @@ struct ValdisApp: App {
                 $0.chatSelection = .live(selection: selection)
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
-                $0.sessionKeepAlive = .live(
-                    registry: sessionRegistry,
-                    capabilityFactory: llmCapabilityFactory,
-                    policy: sessionPolicy,
-                    sessionEvents: capabilitySessionRegistryClient.events
-                )
+                $0.setupSessions = setupSessionsClient
+                $0.sessionKeepAlive = sessionKeepAliveClient
                 $0.chat = chatClient
                 $0.storageClient = storageClient
                 $0.historySyncStateClient = historySyncStateClient
@@ -324,7 +325,6 @@ struct ValdisApp: App {
 
             let selectionBootstrapper = SelectionBootstrapper(storage: storage)
             let secretsClient = SecretsClient.live()
-            let appleTTSVoicesClient = AppleTTSVoicesClient.live()
             let realtimeServerClient = RealtimeServerClient.live(runner: serverRunner)
 
             self.selectionBootstrapper = selectionBootstrapper
@@ -346,6 +346,7 @@ struct ValdisApp: App {
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
@@ -367,6 +368,7 @@ struct ValdisApp: App {
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
@@ -379,6 +381,7 @@ struct ValdisApp: App {
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
 
@@ -391,6 +394,7 @@ struct ValdisApp: App {
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
             _capabilitySetupStores = StateObject(
@@ -475,6 +479,7 @@ struct ValdisApp: App {
             $0.capabilitySessions = capabilitySessionsClient
             $0.historySyncStateClient = historySyncStateClient
             $0.history = historyClient
+            $0.sessionKeepAlive = sessionKeepAliveClient
         } operation: {
             SelectionContextProvider(runInitEnvironment: {
                 await selectionBootstrapper.bootstrapSelectionsIfNeeded()

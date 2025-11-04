@@ -6,7 +6,14 @@ import XCTest
 final class WhisperSelectionFeatureTests: XCTestCase {
     func testLoadInitialFetchesSupportAppliesDefaultAndValidates() async throws {
         let instanceId = UUID()
-        let provider = ProviderDescriptor(id: UUID(), kind: .whisper)
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
         let support = STTModelSupport(defaultModel: "small", supportedModels: ["small", "medium"])
         let selectionRecorder = SelectionWriteRecorder()
 
@@ -20,34 +27,17 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             WhisperSelectionFeature()
         }
 
-        store.dependencies.sessions = SessionsClient(
-            resolveLLM: { _ in
-                LLMSession(
-                    listModels: {
-                        []
-                    },
-                    probeConnection: {}
-                )
-            },
-            resolveTTS: { _ in
-                TTSSession(
-                    listVoices: {
-                        []
-                    }
-                )
-            },
-            resolveSTT: { request in
-                XCTAssertEqual(request.descriptor.id, provider.id)
-                return STTSession(
-                    loadModelSupport: {
-                        support
-                    },
-                    download: { _, _, _ in
-                        modelURL
-                    }
-                )
-            }
-        )
+        let capturedProviders = LockIsolated<[ProviderSnapshot]>([])
+        var setupClient = SetupSessionsClient.unimplemented
+        setupClient.runLoadModelSupport = { snapshot in
+            capturedProviders.withValue { $0.append(snapshot) }
+            return support
+        }
+        setupClient.runDownloadModel = { _, _, _, _ in
+            XCTFail("runDownloadModel should not be called in this scenario")
+            return modelURL
+        }
+        store.dependencies.setupSessions = setupClient
         store.dependencies.storageClient = StorageClient(
             selections: StorageSelectionClient(apply: { write in
                 await selectionRecorder.record(write)
@@ -145,6 +135,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.resourceID, support.defaultModel)
         XCTAssertEqual(write.params, .none)
         XCTAssertTrue(write.clearParams)
+
+        XCTAssertEqual(capturedProviders.value.map(\.id), [provider.id])
     }
 }
 

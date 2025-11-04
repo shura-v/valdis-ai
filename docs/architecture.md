@@ -35,15 +35,18 @@ For code-level conventions referenced throughout this guide, see
   writes remain serialised even though the work originates from multiple features.
   The live implementation wraps the existing `Storage` container so repositories and
   helper actors continue to enforce ordering. 【F:Valdis/Core/Dependencies/StorageClients.swift†L1-L136】【F:Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift†L206-L240】
-- **Capability orchestration** – LLM, STT, and TTS reducers resolve provider sessions
-  through `SessionsClient`, perform network work, and emit
-  feature-specific response values (for example,
-  `LLMSelectionFeature.Action.Response` and `TTSSelectionFeature.Action.Response`).
-  Because the logic now lives alongside UI state, progress and error handling stay
-  local while persistence still routes through the storage client.
-  Reducers no longer depend on a shared `RuntimeEvent` DTO; each domain maps
-  provider output directly onto its scoped actions before updating state.
-  【F:Valdis/Features/Setup/Capability/Providers/OllamaSetupFeature.swift†L96-L373】【F:Valdis/Features/Setup/Steps/TTS/TTSSelectionFeature.swift†L1-L520】【F:Valdis/Features/Setup/Steps/STT/Whisper/WhisperSelectionFeature.swift†L1-L460】
+- **Capability orchestration** – Setup reducers now talk to capability sessions exclusively
+  through `SetupSessionsClient`, which is a thin adapter over
+  `CapabilitySessionsClient` and the session policy layer. They subscribe to
+  session state with `observe(_:, replayCurrent: true)` so the latest
+  `SessionState` arrives immediately, then react to subsequent `SessionPhase`
+  transitions to drive UI progress and validation. Streams are filtered by the
+  active provider ID—updates for other instances clear local status to avoid
+  stale “connected” indicators in multi-provider workspaces. Storage writes
+  happen up front (base URL, secrets, selection) and the reducer waits for the
+  session handshake to succeed or fail before marking the provider as valid.
+  Errors flow straight from `SessionFailure.message`, eliminating the legacy
+  probe runners. 【F:Valdis/Core/Dependencies/SetupSessionsClient.swift†L1-L108】【F:Valdis/Features/Setup/Capability/Providers/OllamaSetupFeature.swift†L24-L252】【F:Valdis/Features/Setup/Capability/Providers/ServerBackedSetupFeature.swift†L20-L352】
 - **Realtime server coordination** – `RealtimeServerCoordinatorFeature` talks directly to
   `RealtimeServerRunner` via `RealtimeServerClient`. The coordinator
   used by SwiftUI no longer needs the runtime bridge and can stream status updates
@@ -145,6 +148,16 @@ Policy objects (`policy(for:)`) derive timeouts, backoff windows, and keep-alive
 behaviour from the descriptor. `webSocket` sessions, for example, can opt into
 aggressive liveness probing, while `rest` sessions restrict retries to
 idempotent work.
+
+### Session observation semantics
+
+`CapabilitySessionsClient.observe(_:)` now defaults to behaviour-stream
+semantics: the first value is the currently cached `SessionState`, followed by
+live updates. Reducers can opt into a cold stream with `replayCurrent: false`
+when a fresh handshake is required, but setup flows rely on the default replay
+to keep UI state in sync the moment the subscription starts. The
+`SetupSessionsClient.observe(_:)` helper mirrors this API so feature code does
+not touch the lower-level registry directly. 【F:Valdis/Core/v2/Dependencies/CapabilitySessionsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/SetupSessionsClient.swift†L1-L56】
 
 ### Capability facets and storage responsibilities
 
