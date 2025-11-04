@@ -112,7 +112,7 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
         XCTAssertEqual(currentState.provider?.id, snapshot.id)
 
         let flag = BoolFlag()
-        await client.withHistorySession { _ in
+        await client.withHistorySession(nil) { _ in
             await flag.markInvoked()
         }
 

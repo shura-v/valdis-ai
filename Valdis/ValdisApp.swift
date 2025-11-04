@@ -42,6 +42,7 @@ struct ValdisApp: App {
     private let capabilitySessionStateRegistry: CapabilitySessionStateRegistry
     private let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
     private let capabilitySessionsClient: CapabilitySessionsClient
+    private let inferenceSessionsClient: InferenceSessionsClient
     private let historySyncStateClient: HistorySyncStateClient
     private let historyClient: HistoryClient
     private let sessionKeepAliveClient: SessionKeepAliveClient
@@ -172,6 +173,11 @@ struct ValdisApp: App {
                 stateRegistry: capabilitySessionStateRegistry
             )
             self.capabilitySessionsClient = capabilitySessionsClient
+            let inferenceSessionsClient = InferenceSessionsClient.live(
+                capabilitySessions: capabilitySessionsClient,
+                logger: Logger(label: "App.InferenceSessionsClient")
+            )
+            self.inferenceSessionsClient = inferenceSessionsClient
             let sessionsClient = SessionsClient.live(
                 llmFactory: llmCapabilityFactory,
                 sttFactory: sttCapabilityFactory,
@@ -257,6 +263,7 @@ struct ValdisApp: App {
 
             let historyClient = withDependencies {
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.inferenceSessions = inferenceSessionsClient
                 $0.historySyncStateClient = historySyncStateClient
                 $0.storageClient = storageClient
                 $0.messages = MessagesClient.live(repo: storage.messages)
@@ -312,6 +319,7 @@ struct ValdisApp: App {
                 $0.chatSelection = .live(selection: selection)
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.inferenceSessions = inferenceSessionsClient
                 $0.setupSessions = setupSessionsClient
                 $0.sessionKeepAlive = sessionKeepAliveClient
                 $0.chat = chatClient
@@ -477,6 +485,7 @@ struct ValdisApp: App {
             $0.chatRealtime = .live(agent: realtimeAgent)
             $0.legacyCapabilitySessions = capabilitySessionRegistryClient
             $0.capabilitySessions = capabilitySessionsClient
+            $0.inferenceSessions = inferenceSessionsClient
             $0.historySyncStateClient = historySyncStateClient
             $0.history = historyClient
             $0.sessionKeepAlive = sessionKeepAliveClient

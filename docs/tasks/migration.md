@@ -89,7 +89,64 @@
 - [x] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage D – Inference слой
-> Будет детализирован после завершения Stage C. Повторим цикл: анализ → план → реализация.
+- [ ] **Stage D завершён:** локальный и server-backed inference (включая realtime маршруты и `ChatClient`) работают поверх `CapabilitySessionsClient` и `SessionState`, не создают `ProviderDescriptor` напрямую; `SessionsClient`/`LegacySessionRegistry` остаются только во временных адаптерах вне inference слоя.
+
+#### D1 – Анализ inference слоя
+- [x] Проинвентаризировать локальный inference (`Valdis/Core/Dependencies/LocalMessageFacetClient.swift`, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift`, `Valdis/Core/v2/Inference/InferenceRunner.swift`):
+  - `LocalMessageRequest` и `InferenceRequest` хранят `ProviderDescriptor`; дескриптор создаётся в UI (`Valdis/Features/ChatConversation/ChatConversationFeature.swift:764`, `Valdis/ServerRuntime/RealtimeRoutes.swift:128`) перед передачей в локальный поток.
+  - `LocalMessageFacet` передаёт дескриптор в `LocalMessageRequest` и инициирует `InferenceRunner.run`, не видит `SessionState`; отмены выполняются через `InferenceContextStore.cancel` и ручные вызовы `applyErrorState`.
+  - `InferenceRunner` строит `SessionKey` и использует `LegacySessionRegistry.acquire`/`release` для работы с `LlmSession`; события обрабатываются напрямую из `LlmSession.events`, а отмены rely on `registry.release` и `inferenceStore`.
+  - Нет привязки к `CapabilitySessionsClient` или `beforeDisconnect` hook'ам; `LegacySessionRegistry.reset` — единственный способ очистки.
+- [x] Проанализировать server-backed пайплайн (`Valdis/Core/Dependencies/ServerBackedMessageFacetClient.swift`, `Valdis/Core/v2/Conversations/Facets/ServerBackedMessageFacet.swift`, `Valdis/Core/Dependencies/ChatClient.swift`):
+  - `ServerBackedMessageFacet` требует `ProviderDescriptor` для stage/submit, прокидывает его в `ChatClient` и temp history.
+  - `ChatClient` хранит `conversationDescriptors`, строит `SessionKey`, использует `LegacySessionRegistry.acquire/withSession` и вручную управляет жизненным циклом через `registry.release` и собственный учёт activeResponses.
+  - Поведение по `requiresConnection` вычисляется из `descriptor.connectionType`, нет зависимости от `SessionState`; cancel и retry реализованы поверх `LegacySessionRegistry` и `LlmSession`.
+- [x] Задокументировать realtime- и UI-маршрутизацию (`Valdis/ServerRuntime/RealtimeRoutes.swift`, `Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `Valdis/Core/Dependencies/SessionsClient.swift`):
+  - Реалтайм хендлеры строят `ProviderDescriptor(snapshot:)`, обращаются к `SessionsClient.resolveLLM` для probe/list, а запросы inference отправляют через `LocalMessageFacet`.
+  - UI (`ChatConversationFeature.flushEffect`) формирует `ProviderDescriptor` из selection, решает локальный/серверный путь и напрямую вызывает `LocalMessageFacet` или `ServerBackedMessageFacet`.
+  - `SessionsClient` остаётся основным API для probe/list моделей в realtime и health, полностью завязан на `ProviderDescriptor`.
+- [x] Обновить матрицу тестов (`ValdisTests/v2/Conversations/LocalMessageFacetTests.swift`, `ValdisTests/v2/Chat/ChatClientTests.swift`, `ValdisTests/RealtimeRoutesTests.swift`):
+  - Покрытие есть для happy-path локального inference, отмены и ошибок `LocalMessageFacet`/`InferenceRunner`, а также для `ChatClient` submit/cancel и realtime ingress.
+  - Пробелы: нет тестов на before-disconnect отработку, отсутствуют проверки интеграции `SessionState`/`CapabilitySessionsClient`, не моделируются reconnect сценарии для realtime и server-backed очереди.
+#### D2 – План inference слоя
+- [x] Согласовать и задокументировать целевой контракт inference-пайплайна на `ProviderSnapshot`/`SessionState` — подготовлен черновик `docs/tasks/inference-pipeline.md` (разделы «Target contract» и «Session lifecycle»).
+- [x] Определить стратегию поэтапного удаления `ProviderDescriptor` из inference-слоя — см. `docs/tasks/inference-pipeline.md` раздел «ProviderDescriptor removal».
+- [x] Описать этапы включения (локальные запросы → server-backed → realtime) и критерии валидации/отката — см. раздел «Rollout plan» в `docs/tasks/inference-pipeline.md`.
+#### D3 – Инфраструктура и зависимости
+- **Новые клиенты**
+- [ ] Реализовать `InferenceSessionsClient` поверх `CapabilitySessionsClient` (`Valdis/Core/v2/Dependencies/InferenceSessionsClient.swift`): `current/observe`, `withActiveSession`, `runInference`, `cancel`, `events`, `addBeforeDisconnectHook`; API работает с `ProviderSnapshot`/`SessionState`.
+- [ ] Удалить `ProviderDescriptor` из инфраструктурных моделей/клиентов inference-слоя (новые типы запросов, структуры команд) и заменить на `ProviderSnapshot`/поля из `SessionState`.
+- **Dependency wiring**
+- [ ] Обновить `Valdis/ValdisApp.swift` и `DependencyValues` так, чтобы `LocalMessageFacet`, `InferenceRunner`, `ServerBackedMessageFacet`, `ChatClient` получали `InferenceSessionsClient`/`CapabilitySessionsClient`; предусмотреть флаг для отката к legacy цепочке на время тестирования.
+- [ ] Перевести `RealtimeDependencies`/`RealtimeContext` на новые зависимости, сохранив интерфейсы для `ServerRuntime/RealtimeRoutes.swift`.
+- **SessionState**
+- [ ] Удалить поле `revision` из `SessionState` и всех зависимостей, обновив генерацию state и тесты.
+#### D4 – Локальный inference
+- **Контракты**
+- [ ] Заменить поле `descriptor` на `ProviderSnapshot`/`SessionState` в `LocalMessageRequest` и `InferenceRequest`; обновить все вызовы (`Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `Valdis/ServerRuntime/RealtimeRoutes.swift`, тесты) и убрать `ProviderDescriptor.init(snapshot:)`.
+- [ ] Расширить `InferenceContextStore`/`LocalMessageFacet` метаданными `connectionId`, чтобы `beforeDisconnect` мог отменять активные задания.
+- **Реализация**
+- [ ] Переписать `LocalMessageFacet` на `InferenceSessionsClient`: запуск `submit/startResponse` использует `SessionState`, регистрирует `beforeDisconnect` hook, очищает `InferenceContextStore` при disconnect, не держит дубликаты состояния.
+- [ ] Обновить `InferenceRunner` для работы через `CapabilitySessionsClient.withLlmSession`: убрать `SessionKey`/`registry.acquire`, запускать event-loop через новый клиент, корректно обрабатывать `SessionState` переходы и обеспечивать повторный запуск после ошибок.
+
+#### D5 – Server-backed inference и ChatClient
+- **Контракты и клиенты**
+- [ ] Переписать `ServerBackedMessageStageRequest`/`ServerBackedMessageSubmitRequest` на `ProviderSnapshot` + `connectionId` (если требуется); обновить `Valdis/Core/Dependencies/ServerBackedMessageFacetClient.swift` и тестовые стора.
+- [ ] Переработать `ChatClient` (`Valdis/Core/Dependencies/ChatClient.swift`): хранить `ProviderSnapshot` и `SessionState`, использовать `CapabilitySessionsClient.withLlmSession` для `submit/cancel`, заменить `requiresConnection(descriptor:)` на вычисление по `SessionState`, обрабатывать события через новую подписку (без `registry.release`).
+- **ServerBackedMessageFacet**
+- [ ] Обновить `ServerBackedMessageFacet` для работы с новым `ChatClient`: убрать `setConversationDescriptor`, использовать `ProviderSnapshot`, прокидывать `connectionId`/`SessionState`, регистрировать cancel при disconnect и приоритетно очищать temp history.
+- [ ] Пересобрать обработку temp history/queue так, чтобы она не зависела от legacy `SessionKey`; убедиться, что повторные submit не дублируют cancel.
+
+#### D6 – Realtime и отправка сообщений
+- [ ] Удалить `SessionsClient` из `Valdis/ServerRuntime/RealtimeRoutes.swift`: `provider.probe`/`provider.tags` используют `InferenceSessionsClient`/`CapabilitySessionsClient`, локальные запросы создают `LocalMessageRequest` с `ProviderSnapshot`.
+- [ ] Переписать realtime хендлеры `conversation.response.create`/`conversation.items.create`, чтобы они запрашивали `ProviderSnapshot`/`SessionState` у selection/registry и работали с новым API; синхронизировать с `BeforeDisconnectRegistry`.
+- [ ] Обновить `Valdis/Features/ChatConversation/ChatConversationFeature.swift` и связанные эффекты: отказаться от `ProviderDescriptor`, ориентироваться на `SessionState.requiresConnection`, использовать новые клиенты для локального и server-backed отправления.
+- [ ] Проверить прочие entrypoints (например, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift` ingestion из realtime) на отсутствие скрытых зависимостей от descriptor.
+
+#### D7 – Тесты и документация
+- [ ] Обновить существующие тесты под новые контракты (`ValdisTests/v2/Conversations/LocalMessageFacetTests.swift`, `ValdisTests/v2/Chat/ChatClientTests.swift`, `ValdisTests/v2/Conversations/ServerBackedMessageFacetTests.swift`, `ValdisTests/RealtimeRoutesTests.swift`, `ValdisTests/v2/Chat/ChatConversationFeatureTests.swift`), добавить кейсы на cancel по before-disconnect и повторный submit после reconnect.
+- [ ] Добавить smoke/integration проверки для новой цепочки (например, end-to-end тест inference через realtime), убедиться, что legacy guard корректно переключает пути.
+- [ ] Обновить `docs/changelog.md`, архитектурные заметки и dev-гайды: описать новую зависимость от `CapabilitySessionsClient`, перечислить оставшиеся временные адаптеры и сроки их удаления.
 - [ ] Провести анализ слоя и обновить карту зависимостей.
 - [ ] Подготовить план миграции и чеклист реализации.
 - [ ] Выполнить реализацию, задокументировать результат и обновить changelog.

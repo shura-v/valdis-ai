@@ -39,7 +39,7 @@ extension SetupSessionsClientImplementation {
         _ body: @escaping @Sendable (LlmSession) async throws -> R
     ) async throws -> R {
         let box = SessionResultBox<R>()
-        await capabilitySessions.withLlmSession { session in
+        await capabilitySessions.withLlmSession(nil) { session in
             await box.run {
                 try await body(session)
             }

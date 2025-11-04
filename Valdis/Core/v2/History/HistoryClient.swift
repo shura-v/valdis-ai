@@ -176,7 +176,7 @@ actor HistoryClientActor {
         }
 
         let statusBox = SyncStatusBox(.skipped)
-        await capabilitySessions.withHistorySession { session in
+        await capabilitySessions.withHistorySession(nil) { session in
             guard Task.isCancelled == false else {
                 statusBox.value = .skipped
                 return
