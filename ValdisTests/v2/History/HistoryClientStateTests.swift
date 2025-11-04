@@ -27,7 +27,7 @@ final class HistoryClientStateTests: XCTestCase {
         let conversationID = UUID()
         let stubSessions = CapabilitySessionsClient(
             current: { _ in nil },
-            observe: { _ in AsyncStream { continuation in continuation.finish() } },
+            observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
             withLlmSession: { _ in },
             withSttSession: { _ in },
             withTtsSession: { _ in },
@@ -100,7 +100,7 @@ final class HistoryClientStateTests: XCTestCase {
                 guard capability == .history else { return nil }
                 return await sessionHolder.get()
             },
-            observe: { capability in
+            observeStream: { capability, _ in
                 guard capability == .history else {
                     return AsyncStream { continuation in continuation.finish() }
                 }
@@ -266,7 +266,7 @@ final class HistoryClientStateTests: XCTestCase {
                 guard capability == .history else { return nil }
                 return await sessionHolder.get()
             },
-            observe: { capability in
+            observeStream: { capability, _ in
                 guard capability == .history else {
                     return AsyncStream { continuation in continuation.finish() }
                 }

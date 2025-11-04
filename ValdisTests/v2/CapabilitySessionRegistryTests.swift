@@ -204,6 +204,77 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(descriptors.allSatisfy { $0 == descriptor })
     }
 
+    func testPeriodicProbeRunsForConnectedSession() async throws {
+        let capability = CountingLlmCapability()
+        let policy = SessionPolicy(periodicProbeInterval: .milliseconds(50))
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in capability },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
+            policy: policy
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        _ = try await registry.llmSession()
+
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(2)
+        while clock.now < deadline {
+            let count = await capability.count()
+            if count >= 2 {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        let finalCount = await capability.count()
+        XCTAssertGreaterThanOrEqual(finalCount, 2)
+    }
+
+    func testPeriodicProbeFailureForcesReconnect() async throws {
+        let capability = CountingLlmCapability(failureIndices: [2])
+        let policy = SessionPolicy(periodicProbeInterval: .milliseconds(50))
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in capability },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
+            policy: policy
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        _ = try await registry.llmSession()
+
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        var reconnected = false
+
+        while clock.now < deadline {
+            let count = await capability.count()
+            let state = await sessionRegistry.currentState(for: .llm)
+            if count >= 3, state.phase == .connected {
+                reconnected = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        XCTAssertTrue(reconnected, "Expected periodic probe failure to trigger reconnect and return to connected phase")
+    }
+
     func testEventsEmitDescriptorChangesAndDisconnects() async throws {
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
@@ -414,6 +485,59 @@ private func awaitState(
     }
 
     return false
+}
+
+private final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
+    enum CountingError: Error {
+        case probeFailed
+    }
+
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    private actor Storage {
+        var listModelsCount = 0
+        let failureIndices: Set<Int>
+
+        init(failureIndices: Set<Int>) {
+            self.failureIndices = failureIndices
+        }
+
+        func registerCall() throws {
+            listModelsCount += 1
+            if failureIndices.contains(listModelsCount) {
+                throw CountingError.probeFailed
+            }
+        }
+
+        func currentCount() -> Int {
+            listModelsCount
+        }
+    }
+
+    private let storage: Storage
+
+    init(failureIndices: Set<Int> = []) {
+        storage = Storage(failureIndices: failureIndices)
+    }
+
+    func listModels(_ request: LlmModelListRequest) async throws {
+        try await storage.registerCall()
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws {}
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}
+
+    func events() -> AsyncStream<LlmSessionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    func count() async -> Int {
+        await storage.currentCount()
+    }
 }
 
 private struct TestLlmCapability: LlmCapability {

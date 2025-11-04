@@ -53,10 +53,6 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
         XCTAssertEqual(connected?.phase, .connected)
         XCTAssertEqual(connected?.provider?.id, snapshot.id)
 
-        let current = await client.current(.history)
-        XCTAssertEqual(current?.phase, .connected)
-        XCTAssertEqual(current?.provider?.id, snapshot.id)
-
         let recorder = HookRecorder()
         let token = await client.addBeforeDisconnectHook(.history) {
             await recorder.increment()

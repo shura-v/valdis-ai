@@ -82,10 +82,10 @@
 - [x] Спроектировать `SetupSessionsClient` как тонкую обёртку над `CapabilitySessionsClient` (API: `observe/current`, `with*Session`, подготовленные команды `runListModels/runListVoices/runDownload`); оформить контракт в новой заметке `docs/tasks/setup-sessions-client.md` и сослаться на неё в changelog.
   - Реализация: `Valdis/Core/Dependencies/SetupSessionsClient.swift`, покрытие `ValdisTests/Setup/SetupSessionsClientTests.swift`.
 - [x] Встроить `SetupSessionsClient` в selection-слой (`SetupDisplayContext`, `SelectionContextProvider`), чтобы снапшоты и `SessionState` приходили из одного источника; отказаться от хранения сессий внутри selection.
-- [ ] Последовательно мигрировать capability-редьюсеры (LLM → STT → TTS → History) на снапшоты и `SessionState`, заменив все обращения к `ProviderDescriptor`/legacy API на вызовы `SetupSessionsClient`; для каждого блока обновить существующие тесты.
-- [ ] Обновить SwiftUI-вью и вспомогательные сторы (`*SetupView`, компоненты) так, чтобы они оперировали снапшотами и состоянием сессий, без `ProviderDescriptor.init(snapshot:)` и временных DTO.
-- [ ] Переписать `SetupHealthRunner` и связанные диагностики на `SetupSessionsClient` + `SessionState` (учитывая `phase`, `failure`, `requiresConnection`), убрать прямой доступ к `CapabilitySessionRegistryClient`.
-- [ ] Расширить тестовое покрытие: добавить двойники `SetupSessionsClient`, сценарии смены провайдера/ошибок подключения, скорректировать UI snapshot/feature-тесты.
+- [x] Последовательно мигрировать capability-редьюсеры (LLM → STT → TTS → History) на снапшоты и `SessionState`, заменив все обращения к `ProviderDescriptor`/legacy API на вызовы `SetupSessionsClient`; для каждого блока обновить существующие тесты.
+- [x] Обновить SwiftUI-вью и вспомогательные сторы (`*SetupView`, компоненты) так, чтобы они оперировали снапшотами и состоянием сессий, без `ProviderDescriptor.init(snapshot:)` и временных DTO.
+- [x] Переписать health overlay на `SetupSessionsClient` + `SessionState`: удалить `SetupHealthRunner`, отрисовывать статусы напрямую из фаз сессий (LLM/STT/TTS).
+- [ ] Расширить тестовое покрытие: добавить интеграционные сценарии смены провайдера/ошибок подключения, скорректировать UI snapshot/feature-тесты (базовые reducer-тесты `SetupHealthCheckFeatureTests` уже есть).
 - [ ] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage D – Inference слой
@@ -94,6 +94,7 @@
 - [ ] Подготовить план миграции и чеклист реализации.
 - [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
 - [ ] Перенести ответы ассистента на новый канал `response.create` по плану `docs/tasks/inference-response-channel.md`.
+- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage E – Chat & KeepAlive слой
 > Заполняется после завершения Stage D.
@@ -101,6 +102,7 @@
 - [ ] Подготовить план миграции и чеклист реализации.
 - [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
 - [ ] Свести `RealtimeObserverFeature`, `HistoryPipeline` и `SessionKeepAliveFeature` к тонким адаптерам над Session API (без legacy клиентов) и финализировать их использование в `ChatRootFeature`/`ChatConversationFeature`.
+- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 
 ### Stage F – Switch consumers & remove flag
@@ -108,6 +110,7 @@
 - [ ] Перевести Chat, history, keep-alive на новую реализацию без временных API и двойных путей.
 - [ ] Удалить старый pipeline и дев-конфиги, убедившись что временные guard'ы сняты.
 - [ ] Свести `CapabilitySessionRegistryClient` к инфраструктурному API (фичи работают только через клиентов/снапшоты, без прямых `*_Session()` геттеров).
+- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage G – Cleanup & regression hardening
 - [ ] Пройтись по тестам: обновить snapshots, добавить покрытия на `beforeDisconnect` и события смены режима.
