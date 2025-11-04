@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct ChatConversationFeature {
@@ -121,6 +122,8 @@ struct ChatConversationFeature {
     @Dependency(\.legacyCapabilitySessions) var capabilitySessions
     @Dependency(\.localMessageFacet) var localMessageFacet
     @Dependency(\.serverBackedMessageFacet) var serverBackedMessageFacet
+    @Dependency(\.messages) var messages
+    @Dependency(\.conversations) var conversations
     @Dependency(\.history) var history
 
     private enum CancelID: Hashable {
@@ -354,7 +357,9 @@ struct ChatConversationFeature {
                     } else {
                         state.mode = .idle
                     }
-                    return flushBufferedIfNeeded(state: &state, conversationId: conversationId)
+                    let flushEffect = flushBufferedIfNeeded(state: &state, conversationId: conversationId)
+                    let resumeEffect = resumeResponseAfterHistoryIfNeeded(state: state, conversationId: conversationId)
+                    return .merge(flushEffect, resumeEffect)
 
                 case let .failed(error):
                     state.historyPhase = .failed(error.message)
@@ -861,6 +866,126 @@ private func registerTerminalEffect(
         await chatClient.registerTerminalEvent(event)
     }
 }
+
+private extension ChatConversationFeature {
+    func resumeResponseAfterHistoryIfNeeded(
+        state: State,
+        conversationId: UUID
+    ) -> Effect<Action> {
+        guard state.bufferedMessages.values.contains(where: { $0.conversationId == conversationId }) == false else {
+            return .none
+        }
+        guard let descriptor = state.activeDescriptor,
+              descriptor.conversationAuthority.isServerBacked else {
+            return .none
+        }
+
+        if chatClient.requiresConnection(descriptor) && state.isSessionConnected == false {
+            return .none
+        }
+
+        return .run { [
+            messages,
+            conversations,
+            chatSelection,
+            serverBackedMessageFacet,
+            uuid,
+            descriptor
+        ] send in
+            guard Task.isCancelled == false else { return }
+
+            do {
+                if let snapshot = try await conversations.snapshot(conversationId) {
+                    switch snapshot.state {
+                    case .streaming, .sending:
+                        return
+                    case .idle, .error:
+                        break
+                    }
+                }
+
+                let ordered = try await messages.orderedMessages(conversationId)
+                guard let items = trailingUserItems(from: ordered) else { return }
+
+                let selectionContext = await chatSelection.llmContext()
+                guard let provider = selectionContext.provider else {
+                    resumeLogger.debug(
+                        "history_resume_skipped_missing_provider",
+                        metadata: ["conversation_id": .string(conversationId.uuidString.lowercased())]
+                    )
+                    return
+                }
+
+                let providerDescriptor = ProviderDescriptor(snapshot: provider)
+                guard providerDescriptor.id == descriptor.id else {
+                    resumeLogger.debug(
+                        "history_resume_skipped_descriptor_mismatch",
+                        metadata: [
+                            "conversation_id": .string(conversationId.uuidString.lowercased()),
+                            "expected_provider": .string(descriptor.id.uuidString.lowercased()),
+                            "actual_provider": .string(providerDescriptor.id.uuidString.lowercased())
+                        ]
+                    )
+                    return
+                }
+
+                let selection = selectionContext.selection
+                let requestID = uuid.next()
+                let responseID = uuid.next()
+
+                let submitRequest = ServerBackedMessageSubmitRequest(
+                    descriptor: descriptor,
+                    conversationID: conversationId,
+                    requestID: requestID,
+                    responseID: responseID,
+                    items: items,
+                    model: selection?.resourceID ?? "",
+                    params: selection?.params
+                )
+
+                _ = try await serverBackedMessageFacet.submit(submitRequest)
+            } catch {
+                resumeLogger.error(
+                    "history_resume_submit_failed",
+                    metadata: [
+                        "conversation_id": .string(conversationId.uuidString.lowercased()),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+                let payload = RealtimeErrorPayload(message: String(describing: error))
+                await send(.sessionEvent(.error(payload)))
+            }
+        }
+    }
+
+    func trailingUserItems(from messages: [MessageSnapshot]) -> [ConversationItemsCreateEvent.Item]? {
+        guard let lastIndex = messages.lastIndex(where: { $0.isDeleted == false }) else {
+            return nil
+        }
+
+        var collected: [MessageSnapshot] = []
+        var index = lastIndex
+        while index >= 0 {
+            let message = messages[index]
+            guard message.isDeleted == false, message.role == .user else { break }
+            collected.append(message)
+            if index == 0 {
+                break
+            }
+            index -= 1
+        }
+
+        guard collected.isEmpty == false else { return nil }
+
+        return collected
+            .reversed()
+            .map { snapshot in
+                ConversationItemsCreateEvent.Item(text: snapshot.text, id: snapshot.id)
+            }
+    }
+}
+
+private let resumeLogger = Logger(label: "ChatConversationFeature.Resume")
 
 private func errorMessage(_ payload: RealtimeErrorPayload) -> String {
     let trimmed = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
