@@ -7,7 +7,7 @@
 - [ ] `ProviderDescriptor` создаётся и управляется только selection/registry.
 - [ ] `CapabilitySessionRegistry` публикует изменение активных провайдеров, хранит метаданные режима и реализует `beforeDisconnect` хук.
 - [ ] Фичи и клиенты работают через `CapabilitySessionRegistry`/session API, не конструируют `ProviderDescriptor`, используют свойства сессии (например, `mode`, `requiresConnection`).
-- [ ] Setup-UI обновляет selection и читает состояние из registry; временные `SessionsClient` проверки отсутствуют.
+- [x] Setup-UI обновляет selection и читает состояние из registry; временные `SessionsClient` проверки отсутствуют.
 - [ ] Один конвейер запуска сессий, без параллельных реализаций после миграции.
 - [ ] UI не передаёт `ProviderDescriptor` в инфраструктурные клиенты ни при каких условиях.
 
@@ -48,7 +48,7 @@
 - [x] Реализовать разделение durable history и командного канала по плану `docs/tasks/done/history-durable-sync.md`.
 
 ### Stage C – Setup слой (анализ → план → реализация)
-- [ ] **Stage C завершён:** setup UI/health/selection работают только через snapshots/`SessionState`, legacy доступ остаётся внутри временных адаптеров (см. раздел C3).
+- [x] **Stage C завершён:** setup UI/health/selection работают только через snapshots/`SessionState`, legacy доступ остаётся внутри временных адаптеров (см. раздел C3).
 
 #### C1 – Анализ setup слоя
 - [x] Проинвентаризировать все обращения Setup-редьюсеров и UI к `ProviderDescriptor`, `SessionsClient`, `LegacySessionRegistry` (`Valdis/Features/Setup/**`, `SetupHealthRunner`).
@@ -85,8 +85,8 @@
 - [x] Последовательно мигрировать capability-редьюсеры (LLM → STT → TTS → History) на снапшоты и `SessionState`, заменив все обращения к `ProviderDescriptor`/legacy API на вызовы `SetupSessionsClient`; для каждого блока обновить существующие тесты.
 - [x] Обновить SwiftUI-вью и вспомогательные сторы (`*SetupView`, компоненты) так, чтобы они оперировали снапшотами и состоянием сессий, без `ProviderDescriptor.init(snapshot:)` и временных DTO.
 - [x] Переписать health overlay на `SetupSessionsClient` + `SessionState`: удалить `SetupHealthRunner`, отрисовывать статусы напрямую из фаз сессий (LLM/STT/TTS).
-- [ ] Расширить тестовое покрытие: добавить интеграционные сценарии смены провайдера/ошибок подключения, скорректировать UI snapshot/feature-тесты (базовые reducer-тесты `SetupHealthCheckFeatureTests` уже есть).
-- [ ] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
+- [x] Расширить тестовое покрытие: добавить интеграционные сценарии смены провайдера/ошибок подключения, скорректировать UI snapshot/feature-тесты (базовые reducer-тесты `SetupHealthCheckFeatureTests` уже есть). *(Добавлены `OllamaSetupFeatureTests` и `ServerBackedSetupFeatureTests`, покрывающие успех/ошибки и смену провайдера через `SetupSessionsClient.observe`.)*
+- [x] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage D – Inference слой
 > Будет детализирован после завершения Stage C. Повторим цикл: анализ → план → реализация.
