@@ -1,3 +1,7 @@
+## 2025-11-04 18:24 – Setup Stage C test coverage
+- Added reducer coverage for Ollama and server-backed setup flows (`OllamaSetupFeatureTests`, `ServerBackedSetupFeatureTests`) to exercise session observation success/failure and provider switching.
+- Marked Stage C migration checklist as complete now that setup UI/health operate purely via `SetupSessionsClient` streams.
+
 ## 2025-11-04 09:51 – SetupSessionsClient live client
 - Added `SetupSessionsClient` dependency backed by `CapabilitySessionsClient`, ported list/probe/download helpers, and introduced unit coverage (`SetupSessionsClientTests`).
 
