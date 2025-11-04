@@ -13,6 +13,7 @@ struct OllamaSetupFeature {
     private enum CancelID: Hashable {
         case probe
         case configure
+        case sessionObservation
     }
 
     @ObservableState
@@ -28,6 +29,8 @@ struct OllamaSetupFeature {
         var isChecking: Bool = false
         var status: Status = .idle
         var isValid: Bool = false
+        var sessionPhase: SessionPhase = .idle
+        var sessionFailureMessage: String?
 
         var defaultBaseURL: String { Self.defaultBaseURL }
 
@@ -50,6 +53,7 @@ struct OllamaSetupFeature {
         case useDefaultURL
         case setBearer(String)
         case submit
+        case sessionStateChanged(SessionState?)
         case response(Response)
     }
 
@@ -62,7 +66,7 @@ struct OllamaSetupFeature {
         var authKind: AuthKind
     }
 
-    @Dependency(\.sessions) var sessions
+    @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.secretsClient) var secretsClient
 
@@ -72,7 +76,8 @@ struct OllamaSetupFeature {
             state = State()
             return .merge(
                 .cancel(id: CancelID.probe),
-                .cancel(id: CancelID.configure)
+                .cancel(id: CancelID.configure),
+                .cancel(id: CancelID.sessionObservation)
             )
 
         case let .loadInitial(payload):
@@ -82,10 +87,15 @@ struct OllamaSetupFeature {
             state.baseURL = payload.baseURL.nonEmpty ?? State.defaultBaseURL
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
+            state.status = .idle
+            state.isValid = false
+            state.sessionPhase = .idle
+            state.sessionFailureMessage = nil
 
             let cancelEffects: Effect<Action> = .merge(
                 .cancel(id: CancelID.configure),
-                .cancel(id: CancelID.probe)
+                .cancel(id: CancelID.probe),
+                .cancel(id: CancelID.sessionObservation)
             )
 
             guard
@@ -97,69 +107,36 @@ struct OllamaSetupFeature {
                 return cancelEffects
             }
 
-            state.isChecking = true
             state.status = .idle
-            state.isValid = false
+            state.providerKind = providerKind
 
-            let normalizedBaseURL = state.baseURL.normalizedURL()
-            let keychainRef = payload.keychainRef
-            let authKind = payload.authKind
+            let setupSessions = self.setupSessions
 
-            let probeEffect: Effect<Action> = .run { [
-                instanceId,
-                providerKind,
-                normalizedBaseURL,
-                keychainRef,
-                authKind
-            ] send in
-                await send(.response(.progress(instanceId, .init(isActive: true))))
-                do {
-                    var descriptor = ProviderDescriptor(
-                        id: instanceId,
-                        kind: providerKind,
-                        baseURL: normalizedBaseURL,
-                        keychainRef: keychainRef,
-                        authKind: authKind
-                    )
-                    descriptor.credentials = nil
+            let observation = Effect<Action>.run { [instanceId] send in
+                if let current = await setupSessions.current(.llm) {
+                    if current.provider?.id == instanceId {
+                        await send(.sessionStateChanged(current))
+                    } else {
+                        await send(.sessionStateChanged(nil))
+                    }
+                } else {
+                    await send(.sessionStateChanged(nil))
+                }
 
-                    let session = try await sessions.resolveLLM(
-                        LLMSessionRequest(
-                            descriptor: descriptor,
-                            secretOverride: nil
-                        )
-                    )
-                    try await session.probeConnection()
-
-                    let hasSecret = await secretsClient.hasSecret(keychainRef)
-                    await send(
-                        .response(
-                            .providerReady(
-                                instanceId,
-                                .init(
-                                    baseURL: descriptor.baseURL,
-                                    keychainRef: keychainRef,
-                                    hasStoredSecret: hasSecret
-                                )
-                            )
-                        )
-                    )
-                    await send(.response(.progress(instanceId, .init(isActive: false))))
-                } catch {
-                    await send(
-                        .response(
-                            .failed(
-                                instanceId,
-                                .init(message: error.localizedDescription)
-                            )
-                        )
-                    )
-                    await send(.response(.progress(instanceId, .init(isActive: false))))
+                let stream = setupSessions.observe(.llm)
+                for await sessionState in stream {
+                    if sessionState.provider?.id == instanceId {
+                        await send(.sessionStateChanged(sessionState))
+                    } else if sessionState.provider == nil {
+                        await send(.sessionStateChanged(nil))
+                    } else {
+                        await send(.sessionStateChanged(nil))
+                    }
                 }
             }
-            .cancellable(id: CancelID.probe, cancelInFlight: true)
+            .cancellable(id: CancelID.sessionObservation, cancelInFlight: true)
 
-            return .merge(cancelEffects, probeEffect)
+            return .merge(cancelEffects, observation)
 
         case let .setBaseURL(rawValue):
             if state.baseURL != rawValue {
@@ -209,32 +186,19 @@ struct OllamaSetupFeature {
 
             let keychainRef = state.keychainRef
 
+            let storageClient = self.storageClient
+            let secretsClient = self.secretsClient
+
             let configureEffect: Effect<Action> = .run { [
                 instanceId,
                 providerKind,
                 normalizedBaseURL,
                 keychainRef,
-                secret
+                secret,
+                storageClient,
+                secretsClient
             ] send in
-                await send(.response(.progress(instanceId, .init(isActive: true))))
                 do {
-                    var descriptor = ProviderDescriptor(
-                        id: instanceId,
-                        kind: providerKind,
-                        baseURL: normalizedBaseURL,
-                        keychainRef: keychainRef,
-                        authKind: .bearer
-                    )
-                    descriptor.credentials = nil
-
-                    let session = try await sessions.resolveLLM(
-                        LLMSessionRequest(
-                            descriptor: descriptor,
-                            secretOverride: secret
-                        )
-                    )
-                    try await session.probeConnection()
-
                     let secretArgument: String?
                     if let secret {
                         secretArgument = secret
@@ -286,7 +250,8 @@ struct OllamaSetupFeature {
                             )
                         )
                     )
-                    await send(.response(.progress(instanceId, .init(isActive: false))))
+                } catch is CancellationError {
+                    // Ignore cancellation
                 } catch {
                     await send(
                         .response(
@@ -296,7 +261,6 @@ struct OllamaSetupFeature {
                             )
                         )
                     )
-                    await send(.response(.progress(instanceId, .init(isActive: false))))
                 }
             }
             .cancellable(id: CancelID.configure, cancelInFlight: true)
@@ -306,12 +270,61 @@ struct OllamaSetupFeature {
                 configureEffect
             )
 
+        case let .sessionStateChanged(sessionState):
+            guard let instanceId = state.instanceId else { return .none }
+
+            guard let sessionState = sessionState else {
+                state.sessionPhase = .idle
+                state.sessionFailureMessage = nil
+                state.isChecking = false
+                state.status = .idle
+                state.isValid = false
+                return .none
+            }
+
+            guard sessionState.provider?.id == instanceId else {
+                return .none
+            }
+
+            state.sessionPhase = sessionState.phase
+            state.sessionFailureMessage = sessionState.failure?.message
+
+            switch sessionState.phase {
+            case .connecting, .disconnecting:
+                state.isChecking = true
+                if case .failure = state.status {
+                    // keep failure until resolved
+                } else {
+                    state.status = .idle
+                }
+            case .connected:
+                state.isChecking = false
+                state.status = .success
+                state.isValid = true
+            case .failed:
+                state.isChecking = false
+                let message = sessionState.failure?.message ?? "Connection failed"
+                state.status = .failure(message)
+                state.isValid = false
+            case .idle, .noop:
+                state.isChecking = false
+                if case .success = state.status {
+                    state.isValid = true
+                } else if case .failure = state.status {
+                    // keep failure message
+                } else {
+                    state.status = .idle
+                }
+            }
+            return .none
+
         case let .response(response):
             guard state.instanceId == response.instanceId else { return .none }
 
             switch response {
             case let .progress(_, progress):
-                state.isChecking = progress.isActive
+                let sessionActive = state.sessionPhase == .connecting || state.sessionPhase == .disconnecting
+                state.isChecking = progress.isActive || sessionActive
                 if progress.isActive {
                     state.status = .idle
                     state.isValid = false
@@ -321,8 +334,10 @@ struct OllamaSetupFeature {
                 return .none
 
             case let .failed(_, error):
-                state.isChecking = false
                 state.status = .failure(error.message)
+                state.sessionFailureMessage = error.message
+                state.sessionPhase = .failed
+                state.isChecking = state.sessionPhase == .connecting || state.sessionPhase == .disconnecting
                 state.isValid = false
                 return .none
 
@@ -331,9 +346,11 @@ struct OllamaSetupFeature {
                 state.keychainRef = ready.keychainRef
                 state.hasStoredSecret = ready.hasStoredSecret
                 state.bearer = ""
-                state.isChecking = false
-                state.status = .success
-                state.isValid = true
+                if state.sessionPhase == .connected {
+                    state.status = .success
+                    state.isValid = true
+                    state.isChecking = false
+                }
                 return .none
             }
         }

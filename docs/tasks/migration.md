@@ -87,6 +87,7 @@
 - [ ] Переписать `SetupHealthRunner` и связанные диагностики на `SetupSessionsClient` + `SessionState` (учитывая `phase`, `failure`, `requiresConnection`), убрать прямой доступ к `CapabilitySessionRegistryClient`.
 - [ ] Расширить тестовое покрытие: добавить двойники `SetupSessionsClient`, сценарии смены провайдера/ошибок подключения, скорректировать UI snapshot/feature-тесты.
 - [ ] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
+- [ ] Вынести ephemeral probe-сессии в отдельную задачу и реализовать после базовой миграции (`docs/tasks/setup-ephemeral-probes.md`).
 
 ### Stage D – Inference слой
 > Будет детализирован после завершения Stage C. Повторим цикл: анализ → план → реализация.
