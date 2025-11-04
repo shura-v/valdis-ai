@@ -178,6 +178,13 @@ struct ValdisApp: App {
                 ttsFactory: ttsCapabilityFactory,
                 policy: sessionPolicy
             )
+            let appleTTSVoicesClient = AppleTTSVoicesClient.live()
+            let setupSessionsClient = SetupSessionsClient.live(
+                capabilitySessions: capabilitySessionsClient,
+                sessionPolicy: sessionPolicy,
+                appleVoices: appleTTSVoicesClient,
+                logger: Logger(label: "App.SetupSessionsClient")
+            )
             let storageClient = StorageClient.live(storage: storage)
             let healthRunner = SetupHealthRunner(
                 settingsStore: appSettingsStore,
@@ -307,6 +314,7 @@ struct ValdisApp: App {
                 $0.chatSelection = .live(selection: selection)
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
                 $0.sessionKeepAlive = .live(
                     registry: sessionRegistry,
                     capabilityFactory: llmCapabilityFactory,
@@ -324,7 +332,6 @@ struct ValdisApp: App {
 
             let selectionBootstrapper = SelectionBootstrapper(storage: storage)
             let secretsClient = SecretsClient.live()
-            let appleTTSVoicesClient = AppleTTSVoicesClient.live()
             let realtimeServerClient = RealtimeServerClient.live(runner: serverRunner)
 
             self.selectionBootstrapper = selectionBootstrapper
@@ -346,6 +353,7 @@ struct ValdisApp: App {
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
@@ -367,6 +375,7 @@ struct ValdisApp: App {
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
@@ -379,6 +388,7 @@ struct ValdisApp: App {
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
 
@@ -391,6 +401,7 @@ struct ValdisApp: App {
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
+                $0.setupSessions = setupSessionsClient
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
             _capabilitySetupStores = StateObject(

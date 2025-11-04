@@ -1,3 +1,9 @@
+## 2025-11-04 09:51 – SetupSessionsClient live client
+- Added `SetupSessionsClient` dependency backed by `CapabilitySessionsClient`, ported list/probe/download helpers, and introduced unit coverage (`SetupSessionsClientTests`).
+
+## 2025-11-02 14:05 – SetupSessionsClient contract
+- Captured the Stage C design for `SetupSessionsClient`, outlining API, integration plan, and tests; see `docs/tasks/setup-sessions-client.md`.
+
 ## 2025-11-02 12:45 – Selection context session client
 - Routed `SelectionContextProvider` through `CapabilitySessionsClient` using `current` on appear and streamed `observe`, updated `SelectionChangeMonitor` to register before-disconnect hooks for LLM resets, and refreshed unit coverage.
 
