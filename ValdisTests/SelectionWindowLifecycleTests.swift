@@ -12,6 +12,16 @@ final class SelectionWindowLifecycleTests: XCTestCase {
             updateSelection: { selection in
                 await recorder.record(selection)
             },
+            events: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
+            sessionEvents: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
             llmSession: {
                 XCTFail("llmSession should not be called")
                 throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
@@ -31,20 +41,35 @@ final class SelectionWindowLifecycleTests: XCTestCase {
         )
 
         let selection = CapabilitySessionSelection(
-            llm: ProviderDescriptor(
+            llm: ProviderSnapshot(
                 id: UUID(),
+                capability: .llm,
                 kind: .ollama,
-                baseURL: "http://ollama.local"
+                label: ProviderKind.ollama.label,
+                baseURL: "http://ollama.local",
+                authKind: .none,
+                keychainRef: "",
+                updatedAt: Date(timeIntervalSince1970: 0)
             ),
-            stt: ProviderDescriptor(
+            stt: ProviderSnapshot(
                 id: UUID(),
+                capability: .stt,
                 kind: .whisper,
-                baseURL: "http://localhost"
+                label: ProviderKind.whisper.label,
+                baseURL: "http://localhost",
+                authKind: .none,
+                keychainRef: "",
+                updatedAt: Date(timeIntervalSince1970: 0)
             ),
-            tts: ProviderDescriptor(
+            tts: ProviderSnapshot(
                 id: UUID(),
+                capability: .tts,
                 kind: .apple,
-                baseURL: ""
+                label: ProviderKind.apple.label,
+                baseURL: "",
+                authKind: .none,
+                keychainRef: "",
+                updatedAt: Date(timeIntervalSince1970: 0)
             )
         )
 
@@ -65,17 +90,27 @@ final class SelectionWindowLifecycleTests: XCTestCase {
         let cancellations = LockedValue<Int>(0)
 
         let firstSelection = CapabilitySessionSelection(
-            llm: ProviderDescriptor(
+            llm: ProviderSnapshot(
                 id: UUID(),
+                capability: .llm,
                 kind: .ollama,
-                baseURL: "http://ollama.primary"
+                label: ProviderKind.ollama.label,
+                baseURL: "http://ollama.primary",
+                authKind: .none,
+                keychainRef: "",
+                updatedAt: Date(timeIntervalSince1970: 0)
             )
         )
         let secondSelection = CapabilitySessionSelection(
-            llm: ProviderDescriptor(
+            llm: ProviderSnapshot(
                 id: UUID(),
+                capability: .llm,
                 kind: .ollama,
-                baseURL: "http://ollama.backup"
+                label: ProviderKind.ollama.label,
+                baseURL: "http://ollama.backup",
+                authKind: .none,
+                keychainRef: "",
+                updatedAt: Date(timeIntervalSince1970: 0)
             )
         )
 
@@ -94,6 +129,16 @@ final class SelectionWindowLifecycleTests: XCTestCase {
                     }
                 } onCancel: {
                     cancellations.withValue { $0 += 1 }
+                }
+            },
+            events: {
+                AsyncStream { continuation in
+                    continuation.finish()
+                }
+            },
+            sessionEvents: {
+                AsyncStream { continuation in
+                    continuation.finish()
                 }
             },
             llmSession: {

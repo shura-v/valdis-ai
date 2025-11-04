@@ -8,7 +8,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let ttsRecorder = InvocationRecorder<ProviderDescriptor>()
 
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -23,13 +23,20 @@ final class CapabilitySessionRegistryTests: XCTestCase {
                 await ttsRecorder.record(descriptor)
                 return TestTtsCapability()
             },
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
             policy: policy
         )
 
+        let llmDescriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
+        let sttDescriptor = ProviderDescriptor(id: UUID(), kind: .whisper)
+        let ttsDescriptor = ProviderDescriptor(id: UUID(), kind: .apple)
+
         let selection = CapabilitySessionSelection(
-            llm: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local"),
-            stt: ProviderDescriptor(id: UUID(), kind: .whisper),
-            tts: ProviderDescriptor(id: UUID(), kind: .apple)
+            llm: makeSnapshot(from: llmDescriptor, capability: .llm),
+            stt: makeSnapshot(from: sttDescriptor, capability: .stt),
+            tts: makeSnapshot(from: ttsDescriptor, capability: .tts)
         )
 
         try await registry.updateSelection(selection)
@@ -56,7 +63,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testClearingSelectionResetsCapability() async throws {
         let recorder = InvocationRecorder<ProviderDescriptor>()
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -65,11 +72,15 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
             policy: policy
         )
 
         let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
         await assertRecorderCount(recorder, equals: 1)
 
         _ = try await registry.llmSession()
@@ -89,7 +100,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testChangingDescriptorRecreatesSession() async throws {
         let recorder = InvocationRecorder<ProviderDescriptor>()
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -98,16 +109,21 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
             policy: policy
         )
 
         let first = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
         let second = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.backup")
+        let firstSnapshot = makeSnapshot(from: first, capability: .llm)
+        let secondSnapshot = makeSnapshot(from: second, capability: .llm)
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: first))
+        try await registry.updateSelection(CapabilitySessionSelection(llm: firstSnapshot))
         await assertRecorderCount(recorder, equals: 1)
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: second))
+        try await registry.updateSelection(CapabilitySessionSelection(llm: secondSnapshot))
         await assertRecorderCount(recorder, equals: 2)
 
         let values = await recorder.values()
@@ -118,7 +134,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testResetAfterFailureRecreatesSession() async throws {
         let recorder = InvocationRecorder<ProviderDescriptor>()
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -127,11 +143,15 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
             policy: policy
         )
 
         let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
         await assertRecorderCount(recorder, equals: 1)
 
@@ -149,7 +169,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testMultipleResetsRecreateSessionEachTime() async throws {
         let recorder = InvocationRecorder<ProviderDescriptor>()
         let policy = SessionPolicy()
-        let sessionRegistry = SessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { descriptor in
@@ -158,11 +178,15 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
             policy: policy
         )
 
         let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: descriptor))
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
         _ = try await registry.llmSession()
         await assertRecorderCount(recorder, equals: 1)
@@ -180,15 +204,176 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(descriptors.allSatisfy { $0 == descriptor })
     }
 
+    func testEventsEmitDescriptorChangesAndDisconnects() async throws {
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
+            policy: policy
+        )
+
+        let initialHistoryState = await sessionRegistry.currentState(for: .history)
+        XCTAssertNil(initialHistoryState.provider)
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "wss://example.com"
+        )
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let historySnapshot = makeSnapshot(from: descriptor, capability: .history)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        let historyConnected = await awaitState(sessionRegistry, capability: .history) { state in
+            state.provider == historySnapshot
+        }
+        XCTAssertTrue(historyConnected)
+
+        let hookExpectation = expectation(description: "history disconnect hook")
+        let hookToken = await sessionRegistry.addBeforeDisconnectHook(capability: .history) {
+            hookExpectation.fulfill()
+        }
+        XCTAssertNotNil(hookToken)
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
+
+        await fulfillment(of: [hookExpectation], timeout: 1)
+
+        let historyCleared = await awaitState(sessionRegistry, capability: .history) { state in
+            state.provider == nil && state.phase == .idle
+        }
+        XCTAssertTrue(historyCleared)
+
+        let llmCleared = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.provider == nil && state.phase == .idle
+        }
+        XCTAssertTrue(llmCleared)
+    }
+
+    func testResetPublishesBeforeDisconnectEvent() async throws {
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
+            policy: policy
+        )
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "wss://example.com"
+        )
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let historySnapshot = makeSnapshot(from: descriptor, capability: .history)
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+
+        let historyConnected = await awaitState(sessionRegistry, capability: .history) { state in
+            state.provider == historySnapshot
+        }
+        XCTAssertTrue(historyConnected)
+
+        let hookExpectation = expectation(description: "history reset hook")
+        let hookToken = await sessionRegistry.addBeforeDisconnectHook(capability: .history) {
+            hookExpectation.fulfill()
+        }
+        XCTAssertNotNil(hookToken)
+
+        await registry.reset(capability: .llm)
+
+        await fulfillment(of: [hookExpectation], timeout: 1)
+
+        let historyCleared = await awaitState(sessionRegistry, capability: .history) { state in
+            state.provider == nil && state.phase == .idle
+        }
+        XCTAssertTrue(historyCleared)
+
+        let llmCleared = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.provider == nil && state.phase == .idle
+        }
+        XCTAssertTrue(llmCleared)
+
+        _ = try await registry.llmSession()
+    }
+
+    func testHistoryNoopDoesNotStartSession() async throws {
+        let historyRecorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { snapshot in
+                await historyRecorder.record(snapshot)
+                return HistorySession(mode: .noop)
+            },
+            policy: SessionPolicy()
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .apple)
+        let snapshot = makeSnapshot(from: descriptor, capability: .history)
+
+        try await registry.updateSelection(CapabilitySessionSelection(history: snapshot))
+
+        let noopReached = await awaitState(sessionRegistry, capability: .history) { state in
+            state.phase == .noop && state.provider?.id == snapshot.id && state.connectionId == nil
+        }
+        XCTAssertTrue(noopReached)
+
+        await assertRecorderCount(historyRecorder, equals: 0)
+    }
+
     private func assertRecorderCount<Value: Sendable>(
         _ recorder: InvocationRecorder<Value>,
         equals expected: Int,
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .milliseconds(100)
+        while clock.now < deadline {
+            let count = await recorder.count()
+            if count == expected {
+                XCTAssertEqual(count, expected, file: file, line: line)
+                return
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
         let count = await recorder.count()
         XCTAssertEqual(count, expected, file: file, line: line)
     }
+}
+
+private func makeSnapshot(
+    from descriptor: ProviderDescriptor,
+    capability: Capability,
+    label: String? = nil,
+    updatedAt: Date = Date(timeIntervalSince1970: 0)
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: descriptor.id,
+        capability: capability,
+        kind: descriptor.kind,
+        label: label ?? descriptor.kind.label,
+        baseURL: descriptor.baseURL,
+        authKind: descriptor.authKind,
+        keychainRef: descriptor.keychainRef,
+        updatedAt: updatedAt
+    )
 }
 
 private actor InvocationRecorder<Value: Sendable> {
@@ -205,6 +390,30 @@ private actor InvocationRecorder<Value: Sendable> {
     func values() -> [Value] {
         storage
     }
+}
+
+private func awaitState(
+    _ registry: CapabilitySessionStateRegistry,
+    capability: Capability,
+    timeoutNanoseconds: UInt64 = 5_000_000_000,
+    predicate: @escaping (SessionState) -> Bool
+) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .nanoseconds(Int(timeoutNanoseconds))
+
+    while clock.now < deadline {
+        let state = await registry.currentState(for: capability)
+        if predicate(state) {
+            return true
+        }
+        do {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        } catch {
+            return false
+        }
+    }
+
+    return false
 }
 
 private struct TestLlmCapability: LlmCapability {

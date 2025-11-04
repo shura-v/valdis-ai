@@ -1,11 +1,12 @@
 @testable import Valdis
 import Foundation
+import Vapor
 import XCTest
 
 final class ChatClientTests: XCTestCase {
     func testSubmitCancelsActiveInferenceBeforeStartingNext() async throws {
         let capability = TestCapability()
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let factory = LlmCapabilityFactory { _ in capability }
         let policy = SessionPolicy(eventBufferLimit: 4)
         let uuidSequence = LockedValue<[UUID]>([
@@ -39,29 +40,43 @@ final class ChatClientTests: XCTestCase {
         let firstEvent = ConversationItemsCreateEvent(
             request_id: firstMessage.id,
             conversation_id: conversationID,
-            items: [firstMessage],
+            items: [firstMessage]
+        )
+        let firstResponse = ConversationResponseCreateEvent(
+            request_id: firstMessage.id,
+            conversation_id: conversationID,
+            reply_to: firstMessage.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
             model: "model-a",
             params: nil
         )
 
-        try await client.submit(firstEvent, nil)
+        try await client.submit(firstEvent, firstResponse, nil)
 
         let firstRequests = await capability.inferenceRequests
         XCTAssertEqual(firstRequests.count, 1)
         XCTAssertEqual(firstRequests.first?.prompt, "Hello")
         XCTAssertEqual(firstRequests.first?.requestID, firstMessage.id)
+        XCTAssertEqual(firstRequests.first?.replyToMessageID, firstMessage.id)
+        XCTAssertEqual(firstRequests.first?.responseID, firstResponse.response_id)
 
         let secondMessage = ConversationItemsCreateEvent.Item(text: "Second", id: UUID())
         let secondEvent = ConversationItemsCreateEvent(
             request_id: secondMessage.id,
             conversation_id: conversationID,
-            items: [secondMessage],
+            items: [secondMessage]
+        )
+        let secondResponse = ConversationResponseCreateEvent(
+            request_id: secondMessage.id,
+            conversation_id: conversationID,
+            reply_to: secondMessage.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
             model: "model-b",
             params: nil
         )
 
         let submitTask = Task<Void, Error> {
-            try await client.submit(secondEvent, nil)
+            try await client.submit(secondEvent, secondResponse, nil)
         }
 
         let cancellation = try await capability.awaitCancellation()
@@ -84,11 +99,13 @@ final class ChatClientTests: XCTestCase {
         XCTAssertEqual(allRequests.count, 2)
         XCTAssertEqual(allRequests.last?.prompt, "Second")
         XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
+        XCTAssertEqual(allRequests.last?.replyToMessageID, secondMessage.id)
+        XCTAssertEqual(allRequests.last?.responseID, secondResponse.response_id)
     }
 
     func testSubmitDoesNotHangWhenPreviousResponseAlreadyCompleted() async throws {
         let capability = TestCapability()
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let factory = LlmCapabilityFactory { _ in capability }
         let policy = SessionPolicy(
             eventBufferLimit: 4,
@@ -125,17 +142,25 @@ final class ChatClientTests: XCTestCase {
         let firstEvent = ConversationItemsCreateEvent(
             request_id: firstMessage.id,
             conversation_id: conversationID,
-            items: [firstMessage],
+            items: [firstMessage]
+        )
+        let firstResponse = ConversationResponseCreateEvent(
+            request_id: firstMessage.id,
+            conversation_id: conversationID,
+            reply_to: firstMessage.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
             model: "model-a",
             params: nil
         )
 
         await client.setConversationDescriptor(descriptor, conversationID)
-        try await client.submit(firstEvent, nil)
+        try await client.submit(firstEvent, firstResponse, nil)
 
         let firstRequests = await capability.inferenceRequests
         let firstResponseID = try XCTUnwrap(firstRequests.first?.responseID)
         XCTAssertEqual(firstRequests.first?.requestID, firstMessage.id)
+        XCTAssertEqual(firstRequests.first?.replyToMessageID, firstMessage.id)
+        XCTAssertEqual(firstResponseID, firstResponse.response_id)
 
         await capability.send(
             .responseCompleted(
@@ -151,13 +176,19 @@ final class ChatClientTests: XCTestCase {
         let secondEvent = ConversationItemsCreateEvent(
             request_id: secondMessage.id,
             conversation_id: conversationID,
-            items: [secondMessage],
+            items: [secondMessage]
+        )
+        let secondResponse = ConversationResponseCreateEvent(
+            request_id: secondMessage.id,
+            conversation_id: conversationID,
+            reply_to: secondMessage.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
             model: "model-b",
             params: nil
         )
 
         let submitTask = Task<Void, Error> {
-            try await client.submit(secondEvent, nil)
+            try await client.submit(secondEvent, secondResponse, nil)
         }
 
         try await Task.sleep(nanoseconds: 60_000_000)
@@ -178,7 +209,243 @@ final class ChatClientTests: XCTestCase {
         XCTAssertEqual(allRequests.count, 2)
         XCTAssertEqual(allRequests.last?.prompt, "Second")
         XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
+        XCTAssertEqual(allRequests.last?.replyToMessageID, secondMessage.id)
+        XCTAssertEqual(allRequests.last?.responseID, secondResponse.response_id)
     }
+
+    func testServerBackedFacetSubmitsViaLiveChatClient() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+
+        let capability = TestCapability()
+        let registry = LegacySessionRegistry()
+        let factory = LlmCapabilityFactory { _ in capability }
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let chatClient = ChatClient.live(
+            registry: registry,
+            capabilityFactory: factory,
+            policy: policy,
+            uuid: .live
+        )
+
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: chatClient,
+            eventEmitter: NoopServerEventEmitter(),
+            dateProvider: DateProvider(now: { Date(timeIntervalSince1970: 1_700_010_000) })
+        )
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        let conversationID = UUID()
+        let firstMessageID = UUID()
+        let secondMessageID = UUID()
+        let createdAt = Date(timeIntervalSince1970: 1_700_010_000)
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                descriptor: descriptor,
+                conversationID: conversationID,
+                messageID: firstMessageID,
+                text: "First",
+                createdAt: createdAt,
+                isNewConversation: true
+            )
+        )
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                descriptor: descriptor,
+                conversationID: conversationID,
+                messageID: secondMessageID,
+                text: "Second",
+                createdAt: createdAt.addingTimeInterval(1),
+                isNewConversation: false
+            )
+        )
+
+        let requestID = UUID()
+        let responseID = UUID()
+        let submitResult = try await facet.submit(
+            ServerBackedMessageSubmitRequest(
+                descriptor: descriptor,
+                conversationID: conversationID,
+                requestID: requestID,
+                responseID: responseID,
+                items: [
+                    .init(text: "First", id: firstMessageID),
+                    .init(text: "Second", id: secondMessageID)
+                ],
+                model: "gpt-server",
+                params: LLMParams(maxContextMessages: 4)
+            )
+        )
+
+        XCTAssertEqual(submitResult.messageIDs, [firstMessageID, secondMessageID])
+
+        let inferenceRequests = await capability.inferenceRequests
+        XCTAssertEqual(inferenceRequests.count, 1)
+        let recordedRequest = try XCTUnwrap(inferenceRequests.first)
+        XCTAssertEqual(recordedRequest.requestID, requestID)
+        XCTAssertEqual(recordedRequest.responseID, responseID)
+        XCTAssertEqual(recordedRequest.replyToMessageID, secondMessageID)
+        XCTAssertEqual(recordedRequest.modelID, "gpt-server")
+        XCTAssertEqual(recordedRequest.items.map(\.id), [firstMessageID, secondMessageID])
+        XCTAssertEqual(recordedRequest.prompt, "First\n\nSecond")
+
+        let conversationSnapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(conversationSnapshot?.state, .streaming)
+
+        let completion = ConversationResponseCompletedEvent(
+            conversationID: conversationID,
+            responseID: responseID,
+            updatedAt: Date(timeIntervalSince1970: 1_700_010_100)
+        )
+        await chatClient.registerTerminalEvent(.responseCompleted(completion))
+
+        let sessionKey = SessionKey(
+            capability: .llm,
+            providerID: descriptor.id,
+            descriptor: descriptor
+        )
+        try await waitForSessionRelease(registry: registry, key: sessionKey)
+    }
+
+    func testWillDisconnectEventResetsActiveSessionsWhenPipelineEnabled() async throws {
+        let capability = TestCapability()
+        let registry = LegacySessionRegistry()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let factory = LlmCapabilityFactory { _ in capability }
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let uuid = IdGenerator { UUID() }
+        let capabilitySessions = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: factory,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
+            policy: policy
+        )
+        let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
+
+        let client = ChatClient.live(
+            registry: registry,
+            capabilityFactory: factory,
+            policy: policy,
+            uuid: uuid,
+            sessionEvents: capabilitySessionsClient.events
+        )
+
+        await Task.yield()
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+        let snapshot = ProviderSnapshot(
+            id: descriptor.id,
+            capability: .llm,
+            kind: descriptor.kind,
+            label: descriptor.kind.label,
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            updatedAt: Date(timeIntervalSince1970: 0)
+        )
+
+        let conversationID = UUID()
+        await client.setConversationDescriptor(descriptor, conversationID)
+
+        let item = ConversationItemsCreateEvent.Item(text: "hello", id: UUID())
+        let request = ConversationItemsCreateEvent(
+            request_id: item.id,
+            conversation_id: conversationID,
+            items: [item]
+        )
+        let response = ConversationResponseCreateEvent(
+            request_id: item.id,
+            conversation_id: conversationID,
+            reply_to: item.id,
+            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
+            model: "model-a",
+            params: nil
+        )
+
+        try await capabilitySessionsClient.updateSelection(
+            CapabilitySessionSelection(llm: snapshot)
+        )
+        let connectionID: UUID? = nil
+        try await client.submit(request, response, connectionID)
+
+        let key = SessionKey(
+            capability: .llm,
+            providerID: descriptor.id,
+            descriptor: descriptor
+        )
+
+        var existing = await registry.existingSession(key: key, as: LlmSession.self)
+        XCTAssertNotNil(existing)
+
+        try await capabilitySessionsClient.updateSelection(
+            CapabilitySessionSelection(llm: nil)
+        )
+
+        try await waitForSessionRelease(registry: registry, key: key)
+
+        existing = await registry.existingSession(key: key, as: LlmSession.self)
+        XCTAssertNil(existing)
+    }
+}
+
+private func waitForSessionRelease(registry: LegacySessionRegistry, key: SessionKey) async throws {
+    for _ in 0..<10 {
+        if await registry.existingSession(key: key, as: LlmSession.self) == nil {
+            return
+        }
+        try await Task.sleep(nanoseconds: 20_000_000)
+    }
+}
+
+private struct NoopServerEventEmitter: RealtimeEventEmitting {
+    func sendMessageIgnored(id: UUID, connectionId: UUID) async {}
+
+    func sendMessageCreated(
+        _ dto: MessageDTO,
+        conversationId: UUID,
+        initiating: UUID?
+    ) async throws {}
+
+    func sendMessageUpdated(
+        _ dto: MessageDTO,
+        conversationId: UUID,
+        initiating: UUID?
+    ) async throws {}
+
+    func sendConversationStateChanged(
+        _ dto: ConversationDTO,
+        excluding: UUID?
+    ) async {}
+
+    func broadcastToAllConnections(
+        _ event: any RealtimeEvent,
+        excluding: UUID?
+    ) async {}
+
+    func sendError(
+        msg: String,
+        ws: WebSocket?,
+        connectionId: UUID?,
+        details: [String : String]
+    ) async {}
 }
 
 private final class TestCapability: LlmCapability, @unchecked Sendable {

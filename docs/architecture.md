@@ -120,7 +120,7 @@ parts and how they collaborate without leaking transport rules into features.
 - **Dependency clients** – thin wrappers (`llm`, `stt`, `tts`, `storage`,
   `defaults`) that features call to acquire sessions, persist history, or observe
   shared state.
-- **`SessionRegistry`** – an `actor` that shares capability sessions by
+- **`CapabilitySessionStateRegistry`** – an `actor` that shares capability session state by
   descriptor, reference-counts consumers, and tears down idle sessions.
 - **Domain sessions** – `LlmSession`, `SttSession`, and `TtsSession` actors that
   execute commands and emit domain events.
@@ -453,7 +453,7 @@ concrete storage or realtime types. `ChatRealtimeClient`, `ChatClockClient`,
 and `ChatClient` expose the exact behaviours required by the existing
 services while conforming to TCA's dependency model. The live implementations
 bridge to `RealtimeAgentProtocol`, SwiftData repositories, the `AppSettingsFeature`
-store, `SelectionContext`, and `SessionRegistry` so future reducers can share
+store, `SelectionContext`, and `CapabilitySessionStateRegistry` so future reducers can share
 the same transport and persistence logic via `DependencyValues`. `ChatClient`
 now orchestrates inference directly through `SessionPolicy`, ensuring cancellation
 discipline and stream hand-off without a workflow manager from the v1 stack in the middle.
@@ -462,7 +462,7 @@ discipline and stream hand-off without a workflow manager from the v1 stack in t
 ### Session-coordinated inference reuse
 
 `ChatRootFeature` resolves the active provider through `ChatSelectionClient` and
-initialises runtime sessions via `SessionRegistry`. `ChatClient` uses the
+initialises runtime sessions via `CapabilitySessionStateRegistry`. `ChatClient` uses the
 same registry to coordinate inference requests, guaranteeing that a new
 submission cancels any in-flight response and waits for the terminal
 `response.cancelled` event before launching the next stream. Both
@@ -492,7 +492,7 @@ chat root reducer so bootstrap flows react to provider switches without local
 session factories lingering in feature code.【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L19-L166】【F:ValdisTests/SelectionWindowLifecycleTests.swift†L7-L168】
 
 The root coordinator now treats provider flips as a hard reset for all LLM
-runtime state: `.providerSelectionChanged` clears the shared `SessionRegistry`,
+runtime state: `.providerSelectionChanged` clears the shared `CapabilitySessionStateRegistry`,
 resets the inference coordinator, and releases keep-alive leases so the next
 bootstrap acquires fresh capability actors instead of reusing potentially
 poisoned instances from the previous descriptor. The regression test exercises

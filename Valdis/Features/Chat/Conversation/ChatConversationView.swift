@@ -35,9 +35,9 @@ struct ChatConversationView: View {
 
     var content: some View {
         Group {
+            messageList
+
             switch assistantMode {
-            case .idle:
-                conversations
             case .loading:
                 HStack(spacing: 8) {
                     ProgressView()
@@ -57,13 +57,15 @@ struct ChatConversationView: View {
                 }
                 .foregroundStyle(.red)
                 .font(.system(size: 15))
+            default:
+                EmptyView()
             }
         }
         .appConversationMaxWidth()
         .appConversationPaddingHorizontal()
     }
 
-    private var conversations: some View {
+    private var messageList: some View {
         VStack(spacing: 0) {
             let visibleMessages = messages.filter(shouldDisplayMessage)
             ForEach(visibleMessages, id: \.id) { message in

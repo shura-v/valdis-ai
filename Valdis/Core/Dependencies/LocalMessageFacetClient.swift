@@ -6,17 +6,23 @@ struct LocalMessageRequest: Sendable, Equatable {
     var descriptor: ProviderDescriptor
     var conversationID: UUID
     var items: [ConversationItemsCreateEvent.Item]
-    var model: String
+    var model: String?
     var params: LLMParams?
     var source: LocalMessageSource
+    var replyTo: UUID?
+    var requestID: UUID?
+    var responseID: UUID?
 
     init(
         descriptor: ProviderDescriptor,
         conversationID: UUID,
         items: [ConversationItemsCreateEvent.Item],
-        model: String,
+        model: String? = nil,
         params: LLMParams?,
-        source: LocalMessageSource
+        source: LocalMessageSource,
+        replyTo: UUID? = nil,
+        requestID: UUID? = nil,
+        responseID: UUID? = nil
     ) {
         self.descriptor = descriptor
         self.conversationID = conversationID
@@ -24,6 +30,9 @@ struct LocalMessageRequest: Sendable, Equatable {
         self.model = model
         self.params = params
         self.source = source
+        self.replyTo = replyTo
+        self.requestID = requestID
+        self.responseID = responseID
     }
 }
 
@@ -42,20 +51,38 @@ enum LocalMessageSource: Equatable, Sendable {
 }
 
 struct LocalMessageFacetClient: Sendable {
+    var ingest: @Sendable (_ request: LocalMessageRequest) async throws -> Void
+    var startResponse: @Sendable (_ request: LocalMessageRequest) async throws -> Void
     var submit: @Sendable (_ request: LocalMessageRequest) async throws -> Void
 }
 
 extension LocalMessageFacetClient {
     static let unimplemented = Self(
+        ingest: { _ in
+            XCTFail("LocalMessageFacetClient.ingest is unimplemented")
+        },
+        startResponse: { _ in
+            XCTFail("LocalMessageFacetClient.startResponse is unimplemented")
+        },
         submit: { _ in
             XCTFail("LocalMessageFacetClient.submit is unimplemented")
         }
     )
 
-    static let testValue = Self(submit: { _ in })
+    static let testValue = Self(
+        ingest: { _ in },
+        startResponse: { _ in },
+        submit: { _ in }
+    )
 
     static func live(facet: LocalMessageFacet) -> Self {
         Self(
+            ingest: { request in
+                try await facet.ingest(request)
+            },
+            startResponse: { request in
+                try await facet.startResponse(request)
+            },
             submit: { request in
                 try await facet.submit(request)
             }

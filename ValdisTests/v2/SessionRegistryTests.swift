@@ -44,7 +44,7 @@ final class SessionRegistryTests: XCTestCase {
     }
 
     func testAcquireReusesSessionAndTearsDownOnLastRelease() async throws {
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let key = SessionKey(
             capability: .llm,
             providerID: UUID(),
@@ -91,7 +91,7 @@ final class SessionRegistryTests: XCTestCase {
     }
 
     func testConcurrentAcquireSharesCreationTask() async throws {
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let key = SessionKey(
             capability: .llm,
             providerID: UUID(),
@@ -131,7 +131,7 @@ final class SessionRegistryTests: XCTestCase {
     }
 
     func testTypeMismatchThrows() async throws {
-        let registry = SessionRegistry()
+        let registry = LegacySessionRegistry()
         let key = SessionKey(
             capability: .llm,
             providerID: nil,
@@ -148,7 +148,7 @@ final class SessionRegistryTests: XCTestCase {
                 42
             }
             XCTFail("Expected type mismatch")
-        } catch let error as SessionRegistryError {
+        } catch let error as LegacySessionRegistryError {
             XCTAssertEqual(
                 error,
                 .typeMismatch(

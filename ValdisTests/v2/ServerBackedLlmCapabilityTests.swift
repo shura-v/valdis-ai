@@ -22,11 +22,13 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 
         let conversationID = UUID(uuidString: "00000000-0000-0000-0000-000000000010")!
         let responseID = UUID(uuidString: "00000000-0000-0000-0000-000000000011")!
+        let messageID = UUID(uuidString: "00000000-0000-0000-0000-000000000021")!
         let request = LlmInferenceRequest(
             conversationID: conversationID,
             responseID: responseID,
             requestID: responseID,
-            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: responseID)],
+            replyToMessageID: messageID,
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: messageID)],
             prompt: "Hello",
             modelID: "gpt-test"
         )
@@ -81,19 +83,33 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         }
 
         let recordedCommands = await transport.recordedCommands()
-        XCTAssertEqual(recordedCommands.count, 1)
-        let createCommand = recordedCommands[0]
-        XCTAssertEqual(createCommand.id, request.responseID)
-        guard case let .realtime(envelope) = createCommand.payload else {
+        XCTAssertEqual(recordedCommands.count, 2)
+
+        let itemsCommand = recordedCommands[0]
+        XCTAssertEqual(itemsCommand.id, request.responseID)
+        guard case let .realtime(itemsEnvelope) = itemsCommand.payload else {
             XCTFail("Expected realtime payload")
             return
         }
-        XCTAssertEqual(envelope.type, .conversationItemsCreate)
-        let payload = try XCTUnwrap(envelope.decode(ConversationItemsCreateEvent.self))
-        XCTAssertEqual(payload.conversation_id, request.conversationID)
-        XCTAssertEqual(payload.items, request.items)
-        XCTAssertEqual(payload.model, request.modelID)
-        XCTAssertEqual(payload.request_id, request.requestID)
+        XCTAssertEqual(itemsEnvelope.type, .conversationItemsCreate)
+        let itemsPayload = try XCTUnwrap(itemsEnvelope.decode(ConversationItemsCreateEvent.self))
+        XCTAssertEqual(itemsPayload.conversation_id, request.conversationID)
+        XCTAssertEqual(itemsPayload.items, request.items)
+        XCTAssertEqual(itemsPayload.request_id, request.requestID)
+
+        let responseCommand = recordedCommands[1]
+        XCTAssertEqual(responseCommand.id, request.responseID)
+        guard case let .realtime(responseEnvelope) = responseCommand.payload else {
+            XCTFail("Expected realtime payload")
+            return
+        }
+        XCTAssertEqual(responseEnvelope.type, .conversationResponseCreate)
+        let responsePayload = try XCTUnwrap(responseEnvelope.decode(ConversationResponseCreateEvent.self))
+        XCTAssertEqual(responsePayload.conversation_id, request.conversationID)
+        XCTAssertEqual(responsePayload.reply_to, request.replyToMessageID)
+        XCTAssertEqual(responsePayload.response_id, request.responseID)
+        XCTAssertEqual(responsePayload.model, request.modelID)
+        XCTAssertEqual(responsePayload.request_id, request.requestID)
     }
 
     func testTransportErrorFinishesStream() async throws {

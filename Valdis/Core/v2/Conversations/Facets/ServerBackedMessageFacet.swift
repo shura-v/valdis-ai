@@ -8,7 +8,6 @@ actor ServerBackedMessageFacet {
     private let dateProvider: DateProvider
     private let eventEmitter: any RealtimeEventEmitting
     private let logger: Logger
-    private let historyBarrier: any HistorySyncBarrier
 
     init(
         conversations: ConversationsClient,
@@ -16,7 +15,6 @@ actor ServerBackedMessageFacet {
         chatClient: ChatClient,
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider = .live,
-        historyBarrier: any HistorySyncBarrier = NoopHistorySyncBarrier(),
         logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet")
     ) {
         self.conversations = conversations
@@ -24,7 +22,6 @@ actor ServerBackedMessageFacet {
         self.chatClient = chatClient
         self.eventEmitter = eventEmitter
         self.dateProvider = dateProvider
-        self.historyBarrier = historyBarrier
         self.logger = logger
     }
 
@@ -143,18 +140,29 @@ actor ServerBackedMessageFacet {
 
         await chatClient.setConversationDescriptor(request.descriptor, request.conversationID)
 
-        let event = ConversationItemsCreateEvent(
+        guard let replyTo = request.items.last?.id else {
+            throw ServerBackedMessageFacetError.invalidSubmission("Missing message_id for response correlation")
+        }
+
+        let itemsEvent = ConversationItemsCreateEvent(
             request_id: request.requestID,
             conversation_id: request.conversationID,
-            items: request.items,
+            items: request.items
+        )
+
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: request.requestID,
+            conversation_id: request.conversationID,
+            reply_to: replyTo,
+            response_id: request.responseID,
             model: request.model,
             params: request.params
         )
 
         do {
-            await historyBarrier.waitUntilSyncFinished(for: request.conversationID)
             try await chatClient.submit(
-                event,
+                itemsEvent,
+                responseEvent,
                 request.currentConnectionID
             )
             try await conversations.updateState(
@@ -438,6 +446,7 @@ actor ServerBackedMessageFacet {
 enum ServerBackedMessageFacetError: LocalizedError, Equatable, Sendable {
     case unsupportedAuthority(ConversationAuthority)
     case conversationCreationFailed(id: UUID, message: String)
+    case invalidSubmission(String)
 
     var errorDescription: String? {
         switch self {
@@ -445,10 +454,8 @@ enum ServerBackedMessageFacetError: LocalizedError, Equatable, Sendable {
             return "Unsupported authority: \(authority)"
         case let .conversationCreationFailed(id, message):
             return "Failed to create conversation \(id.uuidString): \(message)"
+        case let .invalidSubmission(message):
+            return message
         }
     }
-}
-
-struct NoopHistorySyncBarrier: HistorySyncBarrier {
-    func waitUntilSyncFinished(for conversationID: UUID) async {}
 }

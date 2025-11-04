@@ -1,6 +1,7 @@
 import Foundation
 import Logging
 
+@available(*, deprecated, message: "Legacy descriptor-based session key; replace with ConnectionEntry identifiers.")
 struct SessionKey: Hashable, Sendable {
     var capability: Capability
     var providerID: UUID?
@@ -21,6 +22,7 @@ struct SessionKey: Hashable, Sendable {
 }
 
 extension SessionKey {
+    @available(*, deprecated, message: "Legacy descriptor-based initialiser; switch to ProviderSnapshot/ConnectionEntry.")
     init(capability: Capability, providerID: UUID?, descriptor: ProviderDescriptor) {
         self.init(
             capability: capability,
@@ -31,11 +33,12 @@ extension SessionKey {
     }
 }
 
-enum SessionRegistryError: Error, Equatable {
+enum LegacySessionRegistryError: Error, Equatable {
     case typeMismatch(expected: String, actual: String)
 }
 
-actor SessionRegistry {
+@available(*, deprecated, message: "Legacy session manager — use CapabilitySessionRegistry with ConnectionEntry.")
+actor LegacySessionRegistry {
     private struct ManagedSession: Sendable {
         let session: any Sendable
         let typeID: ObjectIdentifier
@@ -44,14 +47,14 @@ actor SessionRegistry {
 
         func typedSession<Session: Sendable>(as _: Session.Type) throws -> Session {
             guard typeID == ObjectIdentifier(Session.self) else {
-                throw SessionRegistryError.typeMismatch(
+                throw LegacySessionRegistryError.typeMismatch(
                     expected: String(reflecting: Session.self),
                     actual: typeName
                 )
             }
 
             guard let value = session as? Session else {
-                throw SessionRegistryError.typeMismatch(
+                throw LegacySessionRegistryError.typeMismatch(
                     expected: String(reflecting: Session.self),
                     actual: typeName
                 )
@@ -71,7 +74,7 @@ actor SessionRegistry {
     }
 
     private var storage: [SessionKey: Entry] = [:]
-    private let logger = Logger(label: "SessionRegistry")
+    private let logger = Logger(label: "LegacySessionRegistry")
 
     func acquire<Session: Sendable>(
         key: SessionKey,

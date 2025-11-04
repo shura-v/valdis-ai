@@ -19,6 +19,7 @@ actor HistoryStateRepo {
             if let existing = try modelContext.fetch(descriptor).first {
                 existing.lastSyncAt = snapshot.lastSyncAt
                 existing.lastMessageId = snapshot.lastMessageId
+                existing.initialSyncCompleted = snapshot.initialSyncCompleted
             } else {
                 modelContext.insert(snapshot.toModel())
             }

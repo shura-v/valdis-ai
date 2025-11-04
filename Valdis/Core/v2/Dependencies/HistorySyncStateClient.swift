@@ -7,6 +7,9 @@ protocol HistorySyncStateClientType: Sendable {
     func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws
     func removeCursor(for conversationID: UUID) async throws
     func resetState() async throws
+    func hasCompletedInitialSync(for conversationID: UUID) async -> Bool
+    func markInitialSyncCompleted(for conversationID: UUID) async throws
+    func clearInitialSyncState(for conversationID: UUID) async throws
 }
 
 actor HistorySyncStateClient: HistorySyncStateClientType {
@@ -62,10 +65,12 @@ actor HistorySyncStateClient: HistorySyncStateClientType {
 
     func saveCursor(_ cursor: HistorySyncCursor, for conversationID: UUID) async throws {
         let normalized = normalizedCursor(cursor)
+        let existing = try await historyStateRepo.load(conversationId: conversationID)
         let snapshot = HistoryStateSnapshot(
             conversationId: conversationID,
             lastSyncAt: normalized.lastUpdatedAt,
-            lastMessageId: normalized.lastMessageID
+            lastMessageId: normalized.lastMessageID,
+            initialSyncCompleted: existing?.initialSyncCompleted ?? false
         )
         do {
             try await historyStateRepo.upsert(snapshot)
@@ -108,9 +113,59 @@ actor HistorySyncStateClient: HistorySyncStateClientType {
             throw error
         }
     }
+
+    func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
+        do {
+            return try await historyStateRepo.load(conversationId: conversationID)?.initialSyncCompleted ?? false
+        } catch {
+            logger.error(
+                "sync_failure",
+                metadata: [
+                    "conversationID": .string(conversationID.uuidString.lowercased()),
+                    "error": .string(String(describing: error)),
+                    "reason": .string("load_initial_flag")
+                ]
+            )
+            return false
+        }
+    }
+
+    func markInitialSyncCompleted(for conversationID: UUID) async throws {
+        try await updateInitialSyncFlag(true, for: conversationID)
+    }
+
+    func clearInitialSyncState(for conversationID: UUID) async throws {
+        try await updateInitialSyncFlag(false, for: conversationID)
+    }
 }
 
 private extension HistorySyncStateClient {
+    func updateInitialSyncFlag(_ value: Bool, for conversationID: UUID) async throws {
+        do {
+            let existing = try await historyStateRepo.load(conversationId: conversationID)
+            if existing == nil, value == false {
+                return
+            }
+            let snapshot = HistoryStateSnapshot(
+                conversationId: conversationID,
+                lastSyncAt: existing?.lastSyncAt ?? minimumCursorDate,
+                lastMessageId: existing?.lastMessageId,
+                initialSyncCompleted: value
+            )
+            try await historyStateRepo.upsert(snapshot)
+        } catch {
+            logger.error(
+                "sync_failure",
+                metadata: [
+                    "conversationID": .string(conversationID.uuidString.lowercased()),
+                    "error": .string(String(describing: error)),
+                    "reason": .string("update_initial_flag")
+                ]
+            )
+            throw error
+        }
+    }
+
     func normalizedCursor(_ cursor: HistorySyncCursor) -> HistorySyncCursor {
         let normalizedDate = max(cursor.lastUpdatedAt, minimumCursorDate)
         return HistorySyncCursor(
@@ -197,6 +252,18 @@ private struct UnimplementedHistorySyncStateClient: HistorySyncStateClientType {
 
     func resetState() async throws {
         preconditionFailure("historySyncStateClient dependency not configured.")
+    }
+
+    func hasCompletedInitialSync(for conversationID: UUID) async -> Bool {
+        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
+    }
+
+    func markInitialSyncCompleted(for conversationID: UUID) async throws {
+        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
+    }
+
+    func clearInitialSyncState(for conversationID: UUID) async throws {
+        preconditionFailure("historySyncStateClient dependency not configured. Missing injection for conversation: \(conversationID)")
     }
 }
 

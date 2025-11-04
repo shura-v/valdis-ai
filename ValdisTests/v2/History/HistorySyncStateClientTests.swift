@@ -76,6 +76,35 @@ final class HistorySyncStateClientTests: XCTestCase {
         XCTAssertNil(loaded.lastMessageID)
     }
 
+    func testInitialSyncFlagDefaultsToFalse() async throws {
+        let client = makeClient()
+        let conversationID = UUID()
+
+        let flag = await client.hasCompletedInitialSync(for: conversationID)
+        XCTAssertFalse(flag)
+    }
+
+    func testMarkInitialSyncCompletedPersistsFlag() async throws {
+        let client = makeClient()
+        let conversationID = UUID()
+
+        try await client.markInitialSyncCompleted(for: conversationID)
+
+        let flag = await client.hasCompletedInitialSync(for: conversationID)
+        XCTAssertTrue(flag)
+    }
+
+    func testClearInitialSyncStateResetsFlag() async throws {
+        let client = makeClient()
+        let conversationID = UUID()
+
+        try await client.markInitialSyncCompleted(for: conversationID)
+        try await client.clearInitialSyncState(for: conversationID)
+
+        let flag = await client.hasCompletedInitialSync(for: conversationID)
+        XCTAssertFalse(flag)
+    }
+
     func testLoggingCapturesLifecycleEvents() async throws {
         let recorder = LogRecorder()
         let logger = Logger(label: "HistorySyncStateClient") { _ in

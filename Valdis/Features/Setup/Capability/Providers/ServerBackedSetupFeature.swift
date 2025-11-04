@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 private enum ServerBackedSetupError: LocalizedError, Sendable {
     case missingEndpoint
@@ -158,6 +159,9 @@ struct ServerBackedSetupFeature {
 
     @Dependency(\.sessions) var sessions
     @Dependency(\.storageClient) var storageClient
+    @Dependency(\.historySyncStateClient) var historySyncStateClient
+
+    private let logger = Logger(label: "ServerBackedSetupFeature")
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -270,6 +274,12 @@ struct ServerBackedSetupFeature {
                         throw ServerBackedSetupError.missingEndpoint
                     }
 
+                    let didChangeBaseURL = previousSnapshot.map { previous in
+                        previous.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                            .caseInsensitiveCompare(snapshot.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))
+                            != .orderedSame
+                    } ?? false
+
                     let descriptor = ProviderDescriptor(
                         id: snapshot.id,
                         kind: snapshot.providerKind,
@@ -295,6 +305,10 @@ struct ServerBackedSetupFeature {
                             clearParams: true
                         )
                     )
+
+                    if didChangeBaseURL {
+                        await resetHistoryArtifacts()
+                    }
 
                     await send(
                         .response(
@@ -379,6 +393,22 @@ struct ServerBackedSetupFeature {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             ?? string.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
+
+private extension ServerBackedSetupFeature {
+    func resetHistoryArtifacts() async {
+        do {
+            try await historySyncStateClient.resetState()
+        } catch {
+            logger.error(
+                "history_reset_failed",
+                metadata: ["error": .string(String(describing: error))]
+            )
+        }
+
+    }
+
+
 }
 
 extension ServerBackedSetupFeature.Action {
