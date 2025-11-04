@@ -40,7 +40,7 @@
 - **Chat & KeepAlive** – `Features/ChatRoot`, `Features/ChatConversation`, `Features/ChatRoot/RealtimeObserverFeature.swift`, `Core/v2/History/HistoryPipeline.swift`, `Features/ChatRoot/ChatRootFeature.SessionKeepAliveFeature`, `SessionKeepAliveClient`, чатовые координации, keep-alive. Заключительный этап: reducers и клиенты используют snapshot/SessionState, legacy пути закрыты; после этого Stage G снимает адаптеры и удаляет `ProviderDescriptor` из фич.
 
 ### Stage B – History слой *(должен быть завершён до старта Stage C/D)*
-- [x] Завершить оставшиеся работы по истории из `docs/tasks/history-replay-after-disconnect.md`, сохранив достигнутый пайплайн (Phase 1–5 см. `docs/tasks/done/history-migration.md`).
+- [x] Завершить оставшиеся работы по истории из `docs/tasks/done/history-replay-after-disconnect.md`, сохранив достигнутый пайплайн (Phase 1–5 см. `docs/tasks/done/history-migration.md`).
 - [x] Развернуть `HistoryPipeline` (актор/сервис), который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет before-disconnect hook'ами и отдаёт команды в чатовый слой (см. `Core/v2/History/HistoryPipeline.swift`).
 - [x] Перенести историю из `ChatRootFeature` и selection-провайдера в этот актор; убрать `HistorySessionObserverFeature`, оставив только прямую маршрутизацию сигналов через HistoryPipeline. Удалить оставшиеся зависимости от SwiftUI lifecycle.
 - [x] Зафиксировать архитектурную границу: HistoryPipeline отвечает только за durable sync/replay и статус, а запуск `response.create`, инференс и будущие STT/TTS действия остаются в Messaging слое (`ServerBackedMessageFacet`/`LocalMessageFacet`). Это позволит избежать превращения history-пайплайна в «god object» при расширении каналов.
@@ -68,7 +68,7 @@
   - `withLlmSession` / `withSttSession` / `withTtsSession` — доступ к уже поднятой сессии без `ProviderDescriptor`, используя актуальный `ConnectionEntry`.
   - `addBeforeDisconnectHook` / `removeBeforeDisconnectHook` — awaitable хуки, привязанные к `(capability, connectionId)`; registry ждёт их завершения только для контролируемых disconnect'ов и не блокируется на внешних сбоях.
 - [x] Подключить новый клиент в `SelectionContextProvider`: использовать `observe` для стримов, `current` для onAppear, при этом не хранить `SessionState` внутри selection-слоя и не вводить вспомогательные сторы.
-- [x] **History capability branch:** работы вынесены в `docs/tasks/history-replay-after-disconnect.md`; приоритизируем этот документ, затем возвращаемся к чеклисту ниже.
+- [x] **History capability branch:** работы вынесены в `docs/tasks/done/history-replay-after-disconnect.md`; оставшуюся UI-индикацию ведём в `docs/tasks/history-sync-indicators.md`.
 
 -**Миграция редьюсеров и UI**
 
