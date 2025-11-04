@@ -13,7 +13,7 @@ struct TTSSelectionFeature {
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
-        var provider: ProviderDescriptor?
+        var provider: ProviderSnapshot?
         var voices: [TTSVoice] = []
         var languages: [String] = []
         var selectedLanguage: String?
@@ -125,13 +125,12 @@ struct TTSSelectionFeature {
 
     struct InitialPayload: Equatable {
         var instanceId: UUID?
-        var provider: ProviderDescriptor?
+        var provider: ProviderSnapshot?
         var snapshot: RoleSelectionSnapshot<TTSParams>?
     }
 
-    @Dependency(\.sessions) var sessions
+    @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
-    @Dependency(\.appleTTSVoices) var appleTTSVoices
 
     enum CancelID: Hashable {
         case ttsVoices(UUID)
@@ -315,23 +314,16 @@ struct TTSSelectionFeature {
 extension TTSSelectionFeature {
     private func runListVoices(
         instanceId: UUID,
-        provider: ProviderDescriptor,
+        provider: ProviderSnapshot,
         forceRefresh: Bool
     ) -> Effect<Action> {
         .run { [instanceId] send in
             await send(.response(.progress(.init(instanceId: instanceId, isActive: true))))
             do {
-                if forceRefresh, provider.kind == .apple {
-                    await appleTTSVoices.invalidateVoiceCache()
-                }
-
-                var descriptor = provider
-                descriptor.credentials = nil
-
-                let session = try await sessions.resolveTTS(
-                    TTSSessionRequest(descriptor: descriptor)
+                let voices = try await setupSessions.runListVoices(
+                    provider,
+                    forceRefresh
                 )
-                let voices = try await session.listVoices()
                 let languages = Self.extractLanguages(from: voices)
 
                 await send(

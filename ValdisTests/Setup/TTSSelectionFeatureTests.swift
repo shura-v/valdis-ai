@@ -6,7 +6,14 @@ import XCTest
 final class TTSSelectionFeatureTests: XCTestCase {
     func testLoadInitialFetchesVoicesCoercesSelectionAndApplies() async throws {
         let instanceId = UUID()
-        let provider = ProviderDescriptor(id: UUID(), kind: .apple)
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
         let voices: [TTSVoice] = [
             TTSVoice(id: "ava", name: "Ava", language: "en-US"),
             TTSVoice(id: "emma", name: "Emma", language: "en-GB"),
@@ -18,34 +25,13 @@ final class TTSSelectionFeatureTests: XCTestCase {
             TTSSelectionFeature()
         }
 
-        store.dependencies.sessions = SessionsClient(
-            resolveLLM: { _ in
-                LLMSession(
-                    listModels: {
-                        []
-                    },
-                    probeConnection: {}
-                )
-            },
-            resolveTTS: { request in
-                XCTAssertEqual(request.descriptor.id, provider.id)
-                return TTSSession(
-                    listVoices: {
-                        voices
-                    }
-                )
-            },
-            resolveSTT: { _ in
-                STTSession(
-                    loadModelSupport: {
-                        .empty
-                    },
-                    download: { _, _, _ in
-                        URL(fileURLWithPath: "/tmp")
-                    }
-                )
-            }
-        )
+        let capturedRequests = LockIsolated<[(ProviderSnapshot, Bool)]>([])
+        var setupClient = SetupSessionsClient.unimplemented
+        setupClient.runListVoices = { snapshot, force in
+            capturedRequests.withValue { $0.append((snapshot, force)) }
+            return voices
+        }
+        store.dependencies.setupSessions = setupClient
         store.dependencies.storageClient = StorageClient(
             selections: StorageSelectionClient(apply: { write in
                 await selectionRecorder.record(write)
@@ -54,9 +40,6 @@ final class TTSSelectionFeatureTests: XCTestCase {
             installables: .unimplemented,
             conversations: .unimplemented,
             tempHistory: .unimplemented
-        )
-        store.dependencies.appleTTSVoices = AppleTTSVoicesClient(
-            invalidateVoiceCache: {}
         )
 
         let payload = TTSSelectionFeature.InitialPayload(
@@ -172,6 +155,11 @@ final class TTSSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.resourceID, "en")
         XCTAssertEqual(write.params, .ttsVoice(TTSParams(voiceID: "ava")))
         XCTAssertFalse(write.clearParams)
+
+        let requests = capturedRequests.value
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests.first?.0.id, provider.id)
+        XCTAssertEqual(requests.first?.1, false)
     }
 }
 

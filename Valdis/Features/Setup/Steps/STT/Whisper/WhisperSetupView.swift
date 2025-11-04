@@ -34,7 +34,7 @@ struct WhisperSetupView: View {
                 let payload = await MainActor.run {
                     WhisperSelectionFeature.InitialPayload(
                         instanceId: selection.stt?.instanceId,
-                        provider: selection.sttProvider.map(ProviderDescriptor.init(snapshot:)),
+                        provider: selection.sttProvider,
                         snapshot: selection.stt
                     )
                 }
