@@ -1,0 +1,45 @@
+import Foundation
+
+extension HistoryClientActor {
+    func observeHistorySession() async {
+        let stream = capabilitySessions.observe(.history)
+        for await state in stream {
+            guard Task.isCancelled == false else { break }
+            await handleSessionStateChanged(state)
+        }
+    }
+
+    func startObservationIfNeeded() {
+        guard observationTask == nil else { return }
+        observationTask = Task { [weak self] in
+            await self?.observeHistorySession()
+        }
+    }
+
+    func handleSessionStateChanged(_ state: SessionState) async {
+        guard Task.isCancelled == false else { return }
+
+        let wasConnected = isHistorySessionConnected
+        let isConnected = state.phase == .connected && state.provider != nil
+        let isFirstObservation = hasObservedSessionState == false
+
+        await updateSessionState(state)
+
+        isHistorySessionConnected = isConnected
+        hasObservedSessionState = true
+
+        if isFirstObservation {
+            await registerReplayCandidates()
+        }
+
+        if wasConnected && isConnected == false {
+            await registerReplayCandidates()
+        } else if isConnected && wasConnected == false {
+            await replayPendingConversations()
+        }
+    }
+
+    func updateSessionState(_ newState: SessionState?) async {
+        latestSessionState = newState
+    }
+}
