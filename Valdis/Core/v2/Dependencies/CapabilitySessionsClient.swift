@@ -5,10 +5,14 @@ import XCTestDynamicOverlay
 struct CapabilitySessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
     var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
-    var withLlmSession: @Sendable (_ body: @Sendable (LlmSession) async -> Void) async -> Void
-    var withSttSession: @Sendable (_ body: @Sendable (SttSession) async -> Void) async -> Void
-    var withTtsSession: @Sendable (_ body: @Sendable (TtsSession) async -> Void) async -> Void
-    var withHistorySession: @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void
+    var withLlmSession:
+        @Sendable (_ connectionId: UUID?, _ body: @Sendable (LlmSession) async -> Void) async -> Void
+    var withSttSession:
+        @Sendable (_ connectionId: UUID?, _ body: @Sendable (SttSession) async -> Void) async -> Void
+    var withTtsSession:
+        @Sendable (_ connectionId: UUID?, _ body: @Sendable (TtsSession) async -> Void) async -> Void
+    var withHistorySession:
+        @Sendable (_ connectionId: UUID?, _ body: @Sendable (HistorySession) async -> Void) async -> Void
     var addBeforeDisconnectHook:
         @Sendable (
             _ capability: Capability,
@@ -35,16 +39,16 @@ extension CapabilitySessionsClient {
                 continuation.finish()
             }
         },
-        withLlmSession: { _ in
+        withLlmSession: { _, _ in
             XCTFail("CapabilitySessionsClient.withLlmSession is unimplemented")
         },
-        withSttSession: { _ in
+        withSttSession: { _, _ in
             XCTFail("CapabilitySessionsClient.withSttSession is unimplemented")
         },
-        withTtsSession: { _ in
+        withTtsSession: { _, _ in
             XCTFail("CapabilitySessionsClient.withTtsSession is unimplemented")
         },
-        withHistorySession: { _ in
+        withHistorySession: { _, _ in
             XCTFail("CapabilitySessionsClient.withHistorySession is unimplemented")
         },
         addBeforeDisconnectHook: { capability, _ in
@@ -67,21 +71,33 @@ extension CapabilitySessionsClient {
             observeStream: { capability, replay in
                 makeStateStream(for: capability, stateRegistry: stateRegistry, replayCurrent: replay)
             },
-            withLlmSession: { body in
-                let connectionId = connectionIdFromContext(for: .llm)
-                await registry.withLlmSession(connectionId: connectionId, body)
+            withLlmSession: { connectionId, body in
+                let contextualConnectionId = connectionIdFromContext(for: .llm)
+                await registry.withLlmSession(
+                    connectionId: connectionId ?? contextualConnectionId,
+                    body
+                )
             },
-            withSttSession: { body in
-                let connectionId = connectionIdFromContext(for: .stt)
-                await registry.withSttSession(connectionId: connectionId, body)
+            withSttSession: { connectionId, body in
+                let contextualConnectionId = connectionIdFromContext(for: .stt)
+                await registry.withSttSession(
+                    connectionId: connectionId ?? contextualConnectionId,
+                    body
+                )
             },
-            withTtsSession: { body in
-                let connectionId = connectionIdFromContext(for: .tts)
-                await registry.withTtsSession(connectionId: connectionId, body)
+            withTtsSession: { connectionId, body in
+                let contextualConnectionId = connectionIdFromContext(for: .tts)
+                await registry.withTtsSession(
+                    connectionId: connectionId ?? contextualConnectionId,
+                    body
+                )
             },
-            withHistorySession: { body in
-                let connectionId = connectionIdFromContext(for: .history)
-                await registry.withHistorySession(connectionId: connectionId, body)
+            withHistorySession: { connectionId, body in
+                let contextualConnectionId = connectionIdFromContext(for: .history)
+                await registry.withHistorySession(
+                    connectionId: connectionId ?? contextualConnectionId,
+                    body
+                )
             },
             addBeforeDisconnectHook: { capability, action in
                 await stateRegistry.addBeforeDisconnectHook(capability: capability, action: action)

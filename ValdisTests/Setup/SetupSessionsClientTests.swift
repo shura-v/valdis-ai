@@ -34,7 +34,7 @@ final class SetupSessionsClientTests: XCTestCase {
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { _ in state },
-                withLlmSession: { body in await body(session) }
+                withLlmSession: { _, body in await body(session) }
             ),
             sessionPolicy: SessionPolicy()
         )
@@ -76,9 +76,9 @@ final class SetupSessionsClientTests: XCTestCase {
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { capability in capability == .tts ? state : nil },
-                withLlmSession: { _ in },
-                withSttSession: { _ in },
-                withTtsSession: { body in await body(session) }
+                withLlmSession: { _, _ in },
+                withSttSession: { _, _ in },
+                withTtsSession: { _, body in await body(session) }
             ),
             sessionPolicy: SessionPolicy(),
             appleVoices: .init(invalidateVoiceCache: { await voicesStub.invalidate() })
@@ -173,9 +173,9 @@ private actor AppleVoicesStub {
 private extension CapabilitySessionsClient {
     static func capturing(
         current: @escaping @Sendable (Capability) async -> SessionState?,
-        withLlmSession: @escaping @Sendable (@Sendable (LlmSession) async -> Void) async -> Void,
-        withSttSession: @escaping @Sendable (@Sendable (SttSession) async -> Void) async -> Void = { _ in },
-        withTtsSession: @escaping @Sendable (@Sendable (TtsSession) async -> Void) async -> Void = { _ in }
+        withLlmSession: @escaping @Sendable (UUID?, @Sendable (LlmSession) async -> Void) async -> Void,
+        withSttSession: @escaping @Sendable (UUID?, @Sendable (SttSession) async -> Void) async -> Void = { _, _ in },
+        withTtsSession: @escaping @Sendable (UUID?, @Sendable (TtsSession) async -> Void) async -> Void = { _, _ in }
     ) -> CapabilitySessionsClient {
         CapabilitySessionsClient(
             current: current,
@@ -183,7 +183,7 @@ private extension CapabilitySessionsClient {
             withLlmSession: withLlmSession,
             withSttSession: withSttSession,
             withTtsSession: withTtsSession,
-            withHistorySession: { _ in },
+            withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in }
         )

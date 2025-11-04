@@ -28,10 +28,10 @@ final class HistoryClientStateTests: XCTestCase {
         let stubSessions = CapabilitySessionsClient(
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
-            withLlmSession: { _ in },
-            withSttSession: { _ in },
-            withTtsSession: { _ in },
-            withHistorySession: { _ in },
+            withLlmSession: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in }
         )
@@ -106,10 +106,10 @@ final class HistoryClientStateTests: XCTestCase {
                 }
                 return stream.stream
             },
-            withLlmSession: { _ in },
-            withSttSession: { _ in },
-            withTtsSession: { _ in },
-            withHistorySession: { _ in },
+            withLlmSession: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in }
         )
@@ -272,10 +272,10 @@ final class HistoryClientStateTests: XCTestCase {
                 }
                 return stream.stream
             },
-            withLlmSession: { _ in },
-            withSttSession: { _ in },
-            withTtsSession: { _ in },
-            withHistorySession: { _ in },
+            withLlmSession: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in }
         )
