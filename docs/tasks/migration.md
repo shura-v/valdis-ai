@@ -68,7 +68,7 @@
   - `withLlmSession` / `withSttSession` / `withTtsSession` — доступ к уже поднятой сессии без `ProviderDescriptor`, используя актуальный `ConnectionEntry`.
   - `addBeforeDisconnectHook` / `removeBeforeDisconnectHook` — awaitable хуки, привязанные к `(capability, connectionId)`; registry ждёт их завершения только для контролируемых disconnect'ов и не блокируется на внешних сбоях.
 - [x] Подключить новый клиент в `SelectionContextProvider`: использовать `observe` для стримов, `current` для onAppear, при этом не хранить `SessionState` внутри selection-слоя и не вводить вспомогательные сторы.
-- [x] **History capability branch:** работы вынесены в `docs/tasks/done/history-replay-after-disconnect.md`; оставшуюся UI-индикацию ведём в `docs/tasks/history-sync-indicators.md`.
+- [x] **History capability branch:** работы вынесены в `docs/tasks/done/history-replay-after-disconnect.md`.
 
 -**Миграция редьюсеров и UI**
 
@@ -87,7 +87,6 @@
 - [ ] Переписать `SetupHealthRunner` и связанные диагностики на `SetupSessionsClient` + `SessionState` (учитывая `phase`, `failure`, `requiresConnection`), убрать прямой доступ к `CapabilitySessionRegistryClient`.
 - [ ] Расширить тестовое покрытие: добавить двойники `SetupSessionsClient`, сценарии смены провайдера/ошибок подключения, скорректировать UI snapshot/feature-тесты.
 - [ ] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
-- [ ] Вынести ephemeral probe-сессии в отдельную задачу и реализовать после базовой миграции (`docs/tasks/setup-ephemeral-probes.md`).
 
 ### Stage D – Inference слой
 > Будет детализирован после завершения Stage C. Повторим цикл: анализ → план → реализация.
