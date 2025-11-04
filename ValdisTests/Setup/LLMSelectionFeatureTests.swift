@@ -6,7 +6,14 @@ import XCTest
 final class LLMSelectionFeatureTests: XCTestCase {
     func testLoadInitialFetchesModelsAndValidatesSelection() async throws {
         let instanceId = UUID()
-        let provider = ProviderDescriptor(id: UUID(), kind: .ollama)
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .none
+        )
         let models = ["llama-3", "mixtral-8x7b"]
         let snapshot = RoleSelectionSnapshot<LLMParams>(
             instanceId: instanceId,
@@ -15,40 +22,18 @@ final class LLMSelectionFeatureTests: XCTestCase {
             updatedAt: Date()
         )
 
-        let requestRecorder = LLMRequestRecorder()
-
         let store = TestStore(initialState: LLMSelectionFeature.State()) {
             LLMSelectionFeature()
         }
 
-        store.dependencies.sessions = SessionsClient(
-            resolveLLM: { request in
-                await requestRecorder.record(request)
-                return LLMSession(
-                    listModels: {
-                        models
-                    },
-                    probeConnection: {}
-                )
-            },
-            resolveTTS: { _ in
-                TTSSession(
-                    listVoices: {
-                        []
-                    }
-                )
-            },
-            resolveSTT: { _ in
-                STTSession(
-                    loadModelSupport: {
-                        .empty
-                    },
-                    download: { _, _, _ in
-                        URL(fileURLWithPath: "/tmp")
-                    }
-                )
-            }
-        )
+        let capturedProviders = LockIsolated<[ProviderSnapshot]>([])
+        var client = SetupSessionsClient.unimplemented
+        client.runListModels = { providerSnapshot, forceRefresh in
+            capturedProviders.withValue { $0.append(providerSnapshot) }
+            XCTAssertFalse(forceRefresh)
+            return models
+        }
+        store.dependencies.setupSessions = client
         store.dependencies.storageClient = .testNoop
 
         let payload = LLMSelectionFeature.InitialPayload(
@@ -90,14 +75,19 @@ final class LLMSelectionFeatureTests: XCTestCase {
         await store.receive(.response(.progress(instanceId, .init(isActive: false))))
         await store.finish()
 
-        let recordedRequests = await requestRecorder.snapshot()
-        XCTAssertEqual(recordedRequests.count, 1)
-        XCTAssertEqual(recordedRequests.first?.descriptor.id, provider.id)
+        XCTAssertEqual(capturedProviders.value.map(\.id), [provider.id])
     }
 
     func testSelectModelPersistsSelection() async throws {
         let instanceId = UUID()
-        let provider = ProviderDescriptor(id: UUID(), kind: .ollama)
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .none
+        )
         let models = ["llama-3", "mixtral-8x7b"]
         let selectionRecorder = SelectionWriteRecorder()
 
@@ -124,33 +114,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             conversations: .unimplemented,
             tempHistory: .unimplemented
         )
-        store.dependencies.sessions = SessionsClient(
-            resolveLLM: { _ in
-                LLMSession(
-                    listModels: {
-                        models
-                    },
-                    probeConnection: {}
-                )
-            },
-            resolveTTS: { _ in
-                TTSSession(
-                    listVoices: {
-                        []
-                    }
-                )
-            },
-            resolveSTT: { _ in
-                STTSession(
-                    loadModelSupport: {
-                        .empty
-                    },
-                    download: { _, _, _ in
-                        URL(fileURLWithPath: "/tmp")
-                    }
-                )
-            }
-        )
+        store.dependencies.setupSessions = .unimplemented
 
         await store.send(.selectModel(models[1])) { state in
             state.selectedModel = models[1]
@@ -189,18 +153,6 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.resourceID, models[1])
         XCTAssertEqual(write.params, .none)
         XCTAssertTrue(write.clearParams)
-    }
-}
-
-private actor LLMRequestRecorder {
-    private var requests: [LLMSessionRequest] = []
-
-    func record(_ request: LLMSessionRequest) {
-        requests.append(request)
-    }
-
-    func snapshot() -> [LLMSessionRequest] {
-        requests
     }
 }
 

@@ -13,7 +13,7 @@ struct LLMSelectionFeature {
     @ObservableState
     struct State: Equatable {
         var instanceId: UUID?
-        var provider: ProviderDescriptor?
+        var provider: ProviderSnapshot?
         var models: [String] = []
         var selectedModel: String?
         var missingPreviouslySelectedModel: String?
@@ -37,11 +37,11 @@ struct LLMSelectionFeature {
 
     struct InitialPayload: Equatable {
         var instanceId: UUID?
-        var provider: ProviderDescriptor?
+        var provider: ProviderSnapshot?
         var snapshot: RoleSelectionSnapshot<LLMParams>?
     }
 
-    @Dependency(\.sessions) var sessions
+    @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
 
     enum CancelID: Hashable {
@@ -219,19 +219,16 @@ struct LLMSelectionFeature {
 
     private func runListModels(
         instanceId: UUID,
-        provider: ProviderDescriptor,
+        provider: ProviderSnapshot,
         forceRefresh: Bool
     ) -> Effect<Action> {
         .run { [instanceId] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
             do {
-                let session = try await sessions.resolveLLM(
-                    LLMSessionRequest(
-                        descriptor: provider,
-                        secretOverride: nil
-                    )
+                let models = try await setupSessions.runListModels(
+                    provider,
+                    forceRefresh
                 )
-                let models = try await session.listModels()
                 await send(
                     .response(
                         .modelsLoaded(

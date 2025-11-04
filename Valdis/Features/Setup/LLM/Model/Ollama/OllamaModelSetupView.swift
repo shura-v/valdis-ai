@@ -22,7 +22,7 @@ struct OllamaModelSetupView: View {
                 let payload = await MainActor.run {
                     LLMSelectionFeature.InitialPayload(
                         instanceId: selection.llm?.instanceId,
-                        provider: selection.llmProvider.map(ProviderDescriptor.init(snapshot:)),
+                        provider: selection.llmProvider,
                         snapshot: selection.llm
                     )
                 }
