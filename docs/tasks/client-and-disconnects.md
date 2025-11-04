@@ -93,7 +93,7 @@ struct DisconnectHookBag: Sendable {
 
 ## Usage in a feature (example)
 ```swift
-@Dependency(\.legacyCapabilitySessions) var sessions
+@Dependency(\.capabilitySessions) var sessions
 
 struct LlmSetupFeature {
     struct State: Equatable {
@@ -113,10 +113,7 @@ struct LlmSetupFeature {
     func reduce(into state: inout State, action: Action) async {
         switch action {
         case .onAppear:
-            if let current = await sessions.current(.llm) {
-                state.llmState = current
-            }
-            // subscribe for future updates
+            // subscribe for current + future updates (first yield is the latest state)
             Task {
                 for await next in sessions.observe(.llm) {
                     await send(.llmUpdated(next))

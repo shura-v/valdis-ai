@@ -7,7 +7,7 @@
 - [ ] `ProviderDescriptor` создаётся и управляется только selection/registry.
 - [ ] `CapabilitySessionRegistry` публикует изменение активных провайдеров, хранит метаданные режима и реализует `beforeDisconnect` хук.
 - [ ] Фичи и клиенты работают через `CapabilitySessionRegistry`/session API, не конструируют `ProviderDescriptor`, используют свойства сессии (например, `mode`, `requiresConnection`).
-- [ ] Setup-UI обновляет selection и читает состояние из registry; временные `SessionsClient` проверки отсутствуют.
+- [x] Setup-UI обновляет selection и читает состояние из registry; временные `SessionsClient` проверки отсутствуют.
 - [ ] Один конвейер запуска сессий, без параллельных реализаций после миграции.
 - [ ] UI не передаёт `ProviderDescriptor` в инфраструктурные клиенты ни при каких условиях.
 
@@ -48,7 +48,7 @@
 - [x] Реализовать разделение durable history и командного канала по плану `docs/tasks/done/history-durable-sync.md`.
 
 ### Stage C – Setup слой (анализ → план → реализация)
-- [ ] **Stage C завершён:** setup UI/health/selection работают только через snapshots/`SessionState`, legacy доступ остаётся внутри временных адаптеров (см. раздел C3).
+- [x] **Stage C завершён:** setup UI/health/selection работают только через snapshots/`SessionState`, legacy доступ остаётся внутри временных адаптеров (см. раздел C3).
 
 #### C1 – Анализ setup слоя
 - [x] Проинвентаризировать все обращения Setup-редьюсеров и UI к `ProviderDescriptor`, `SessionsClient`, `LegacySessionRegistry` (`Valdis/Features/Setup/**`, `SetupHealthRunner`).
@@ -68,31 +68,25 @@
   - `withLlmSession` / `withSttSession` / `withTtsSession` — доступ к уже поднятой сессии без `ProviderDescriptor`, используя актуальный `ConnectionEntry`.
   - `addBeforeDisconnectHook` / `removeBeforeDisconnectHook` — awaitable хуки, привязанные к `(capability, connectionId)`; registry ждёт их завершения только для контролируемых disconnect'ов и не блокируется на внешних сбоях.
 - [x] Подключить новый клиент в `SelectionContextProvider`: использовать `observe` для стримов, `current` для onAppear, при этом не хранить `SessionState` внутри selection-слоя и не вводить вспомогательные сторы.
-- [x] **History capability branch:** работы вынесены в `docs/tasks/done/history-replay-after-disconnect.md`; оставшуюся UI-индикацию ведём в `docs/tasks/history-sync-indicators.md`.
+- [x] **History capability branch:** работы вынесены в `docs/tasks/done/history-replay-after-disconnect.md`.
 
 -**Миграция редьюсеров и UI**
 
 #### C4 – Setup via selection only *(старт после завершения Stage B)*
-- [ ] Документировать контракт: *Selection = намерение (выбранный provider)*, *SessionState = факт (runtime-состояние подключения)*; хранить `SessionState` в `SelectionContext` запрещено.
-- [ ] **НЕ РАСШИРЯЕМ ЛЕГАСИ.** Любые предложения по совместимости или правкам в легаси-пути обязательно сначала согласовываем с владельцем задачи.
-- [ ] При реализации ссылаться на `docs/tasks/client-and-disconnects.md` (канонический контракт); единственный допустимый клиент — `CapabilitySessionsClient`, который получает текущие подключения из реестра и не конструирует провайдеры вручную.
-- [ ] Подключить setup-фичи напрямую к `CapabilitySessionsClient` и последовательно переписать вызовы legacy API (`listModels`/`listVoices`/`probeConnection`/`download`) на новый контракт без ввода временного адаптера.
-- [ ] В setup-фичах использовать данные `SessionState` (phase, requiresConnection, requiresRealtime, failure) напрямую из `CapabilitySessionsClient`, не создавая отдельные промежуточные DTO/сторы в Selection-слое.
-- [ ] Переписать setup-экраны так, чтобы они только обновляли selection по capability (LLM, STT, TTS, History), без прямых обращений к legacy `SessionsClient`.
-- [ ] Убедиться, что `CapabilitySessionRegistry`/новый `SessionRegistry` поднимают/роняют сессии автоматически по изменению selection и публикуют `SessionState` для всех четырёх capability.
-- [ ] Обновить setup-редьюсеры, чтобы они читали `SessionState` через `sessions.observe(...)` и строили UI из `phase/requiresConnection/failure`, не храня сессии в состоянии фичи.
-- [ ] Удалить из setup временные ручные проверки (`listModels`/`probe`/`download`) и заменить их на команды через живую сессию (`withLlmSession`, `withTtsSession`, `withHistorySession`).
-- [ ] Перевести состояния и сайд-эффекты `LLMSelectionFeature`, `TTSSelectionFeature`, `WhisperSelectionFeature` на `ProviderSnapshot`/`SessionState`, обновить эффекты `runListModels`/`runListVoices`/`runDownload` на использование `SetupSessionsClient`, исключить хранение `ProviderDescriptor` и прямые обращения к `SessionsClient`.
-- [ ] Обновить capability-редьюсеры (`OllamaSetupFeature`, `ServerBackedSetupFeature`, whisper/tts шаги) так, чтобы конфигурация и валидация использовали снапшоты и новый адаптер; операции изменения baseURL/credentials выполняются через storage + registry без ручной сборки дескрипторов.
-- [ ] Обновить SwiftUI-вью (например, `WhisperSetupView`, `OllamaSetupView`, `TTSSetupView`) и вспомогательные стооры, чтобы передавать снапшоты/`SessionState` в редьюсеры, убрать вызовы `ProviderDescriptor.init(snapshot:)` и синхронизировать локальные биндинги с новым DTO.
-
-- **Health и диагностика**
-- [ ] Переписать `SetupHealthRunner` и связанные клиенты так, чтобы они получали `SessionState` из нового setup-стора/`CapabilitySessionStateRegistry` вместо `CapabilitySessionRegistryClient`; проверки используют `SessionState` (`phase`, `failure`, `requiresConnection`) и `setupSessions` адаптер вместо прямого `sessions.resolve*`, учитывая эвенты `beforeDisconnect` при выводе статуса.
-- [ ] Переработать сообщения об ошибках и статусы health checks так, чтобы они ссылались на новые причины (`SessionDisconnectReason`) и подсвечивали расхождения selection ↔ session, фиксируя регрессии в логах.
-
-**Тесты и документация**
-- [ ] Обновить тестовые двойники в `ValdisTests/Setup/**`, добавить покрытие для `SetupSessionsClient` и проверку синхронизации `SessionState` (включая сценарии смены провайдера и ошибки подключения).
-- [ ] Обновить `docs/changelog.md` и связанные руководства по setup: зафиксировать новый поток данных, перечислить временные адаптеры и отметить точки, где ещё остаётся legacy (`SessionsClient`), с датой планируемого удаления.
+**НЕ РАСШИРЯЕМ ЛЕГАСИ.** Любые предложения по совместимости или правкам в старом пути обязательно предварительно согласуем.
+- [x] Зафиксировать инвентаризацию текущих обращений к `ProviderDescriptor`, `SessionsClient`, `LegacySessionRegistry` в setup-редьюсерах/вью/health; задокументировать выводы прямо в этой секции перед стартом реализации.
+  - **Reducers:** `LLMSelectionFeature`, `TTSSelectionFeature`, `WhisperSelectionFeature` хранят `ProviderDescriptor` в состоянии и вызывают `sessions.resolve*`/`ProviderDescriptor.kind` при листинге моделей и валидации (см. `Valdis/Features/Setup/LLM/Model/LLMSelectionFeature.swift`, `Valdis/Features/Setup/Steps/TTS/TTSSelectionFeature.swift`, `Valdis/Features/Setup/Steps/STT/Whisper/WhisperSelectionFeature.swift`). Провайдерские редьюсеры (`Capability/Providers/OllamaSetupFeature.swift`, `ServerBackedSetupFeature.swift`) вручную собирают/модифицируют `ProviderDescriptor` перед вызовами `sessions.resolve*` и storage.
+  - **Views & components:** SwiftUI-слои (`OllamaModelSetupView`, `OllamaSetupView`, `ServerBackedSetupView`, `WhisperSetupView`, `AppleTTSSetupView`) создают `ProviderDescriptor.init(snapshot:)` перед передачей в редьюсеры, тем самым дублируя конвертацию снапшотов.
+  - **Health & diagnostics:** `SetupHealthRunner` одновременно использует `CapabilitySessionRegistryClient` и legacy `SessionsClient`, строит `ProviderDescriptor` для health-checkов и напрямую вызывает `resolveLLM`/`resolveSTT`/`resolveTTS` (см. `Valdis/Features/Setup/Health/SetupHealthRunner.swift`).
+  - **Selection bootstrap/helpers:** вспомогательные контексты (`SelectionContextProvider`, `SetupDisplayContext`) ещё не имеют выделенного клиента; провайдерские id/descriptor попадают в setup состояния напрямую из selection снапшотов.
+- [x] Спроектировать `SetupSessionsClient` как тонкую обёртку над `CapabilitySessionsClient` (API: `observe/current`, `with*Session`, подготовленные команды `runListModels/runListVoices/runDownload`); оформить контракт в новой заметке `docs/tasks/setup-sessions-client.md` и сослаться на неё в changelog.
+  - Реализация: `Valdis/Core/Dependencies/SetupSessionsClient.swift`, покрытие `ValdisTests/Setup/SetupSessionsClientTests.swift`.
+- [x] Встроить `SetupSessionsClient` в selection-слой (`SetupDisplayContext`, `SelectionContextProvider`), чтобы снапшоты и `SessionState` приходили из одного источника; отказаться от хранения сессий внутри selection.
+- [x] Последовательно мигрировать capability-редьюсеры (LLM → STT → TTS → History) на снапшоты и `SessionState`, заменив все обращения к `ProviderDescriptor`/legacy API на вызовы `SetupSessionsClient`; для каждого блока обновить существующие тесты.
+- [x] Обновить SwiftUI-вью и вспомогательные сторы (`*SetupView`, компоненты) так, чтобы они оперировали снапшотами и состоянием сессий, без `ProviderDescriptor.init(snapshot:)` и временных DTO.
+- [x] Переписать health overlay на `SetupSessionsClient` + `SessionState`: удалить `SetupHealthRunner`, отрисовывать статусы напрямую из фаз сессий (LLM/STT/TTS).
+- [x] Расширить тестовое покрытие: добавить интеграционные сценарии смены провайдера/ошибок подключения, скорректировать UI snapshot/feature-тесты (базовые reducer-тесты `SetupHealthCheckFeatureTests` уже есть). *(Добавлены `OllamaSetupFeatureTests` и `ServerBackedSetupFeatureTests`, покрывающие успех/ошибки и смену провайдера через `SetupSessionsClient.observe`.)*
+- [x] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage D – Inference слой
 > Будет детализирован после завершения Stage C. Повторим цикл: анализ → план → реализация.
@@ -100,6 +94,7 @@
 - [ ] Подготовить план миграции и чеклист реализации.
 - [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
 - [ ] Перенести ответы ассистента на новый канал `response.create` по плану `docs/tasks/inference-response-channel.md`.
+- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage E – Chat & KeepAlive слой
 > Заполняется после завершения Stage D.
@@ -107,6 +102,7 @@
 - [ ] Подготовить план миграции и чеклист реализации.
 - [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
 - [ ] Свести `RealtimeObserverFeature`, `HistoryPipeline` и `SessionKeepAliveFeature` к тонким адаптерам над Session API (без legacy клиентов) и финализировать их использование в `ChatRootFeature`/`ChatConversationFeature`.
+- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 
 ### Stage F – Switch consumers & remove flag
@@ -114,6 +110,7 @@
 - [ ] Перевести Chat, history, keep-alive на новую реализацию без временных API и двойных путей.
 - [ ] Удалить старый pipeline и дев-конфиги, убедившись что временные guard'ы сняты.
 - [ ] Свести `CapabilitySessionRegistryClient` к инфраструктурному API (фичи работают только через клиентов/снапшоты, без прямых `*_Session()` геттеров).
+- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage G – Cleanup & regression hardening
 - [ ] Пройтись по тестам: обновить snapshots, добавить покрытия на `beforeDisconnect` и события смены режима.

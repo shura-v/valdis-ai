@@ -285,14 +285,15 @@ struct ServerSetupView: View {
     private func handleServerEnabledToggle(_ newValue: Bool) {
         guard hasBootstrapped else { return }
 
-        if settingsStore.isLocalRealtimeServerEnabled != newValue {
+        let didChange = settingsStore.isLocalRealtimeServerEnabled != newValue
+
+        if didChange {
             Task { @MainActor in
                 settingsStore.send(.setLocalRealtimeServerEnabled(newValue))
             }
-        }
-
-        if newValue {
-            realtimeConnection.retry()
+            if newValue {
+                realtimeConnection.retry()
+            }
         }
 
         refreshValidity()

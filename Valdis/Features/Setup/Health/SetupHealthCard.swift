@@ -43,7 +43,7 @@ struct SetupHealthCard: View {
         }
         .onAppear {
             didFireSuccess = false
-            store.send(.start(restart: true))
+            store.send(.start)
         }
         .onDisappear {
             store.send(.cancel)

@@ -21,14 +21,23 @@ public struct SetupHealthRow: View {
                 .foregroundStyle(statusTint)
                 .frame(width: 24, height: 24)
 
-            if let stepSymbol = item.symbolSystemName {
-                Label(item.title, systemImage: stepSymbol)
-                    .labelStyle(.titleAndIcon)
-            } else {
-                Text(item.title)
+            VStack(alignment: .leading, spacing: 2) {
+                if let stepSymbol = item.symbolSystemName {
+                    Label(item.title, systemImage: stepSymbol)
+                        .labelStyle(.titleAndIcon)
+                } else {
+                    Text(item.title)
+                }
+
+                if let detail = item.detail, detail.isEmpty == false {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(detailTint(for: item.status))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
-            Spacer()
+            Spacer(minLength: 0)
         }
         .font(.title3)
         .padding(.vertical, 4)
@@ -47,6 +56,17 @@ public struct SetupHealthRow: View {
             return (AnyView(Image(systemName: "circle.fill").symbolRenderingMode(.monochrome)), .green)
         case .error:
             return (AnyView(Image(systemName: "xmark.octagon.fill").symbolRenderingMode(.monochrome)), .red)
+        }
+    }
+
+    private func detailTint(for status: SetupHealthStatus) -> Color {
+        switch status {
+        case .error:
+            return .red
+        case .pending, .checking:
+            return .secondary
+        case .ok:
+            return .secondary
         }
     }
 

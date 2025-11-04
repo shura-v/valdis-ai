@@ -27,6 +27,7 @@ struct SessionPolicy: Equatable, Sendable {
     var missedPingLimit: Int
     var requestTimeout: Duration
     var retryPolicy: RetryPolicy
+    var periodicProbeInterval: Duration?
 
     init(
         eventBufferLimit: Int = 128,
@@ -34,7 +35,8 @@ struct SessionPolicy: Equatable, Sendable {
         pingInterval: Duration? = .seconds(30),
         missedPingLimit: Int = 2,
         requestTimeout: Duration = .seconds(10),
-        retryPolicy: RetryPolicy = RetryPolicy()
+        retryPolicy: RetryPolicy = RetryPolicy(),
+        periodicProbeInterval: Duration? = .seconds(10)
     ) {
         self.eventBufferLimit = eventBufferLimit
         self.reconnectDelay = reconnectDelay
@@ -42,5 +44,6 @@ struct SessionPolicy: Equatable, Sendable {
         self.missedPingLimit = missedPingLimit
         self.requestTimeout = requestTimeout
         self.retryPolicy = retryPolicy
+        self.periodicProbeInterval = periodicProbeInterval
     }
 }

@@ -23,6 +23,7 @@ struct ServerBackedSetupFeature {
     
     private enum CancelID: Hashable {
         case probe
+        case sessionObservation
     }
 
     @ObservableState
@@ -34,6 +35,8 @@ struct ServerBackedSetupFeature {
         var savedPort: Int?
         var status: Status = .idle
         var isValid: Bool = false
+        var sessionPhase: SessionPhase = .idle
+        var sessionFailureMessage: String?
 
         enum Status: Equatable {
             case idle
@@ -148,6 +151,7 @@ struct ServerBackedSetupFeature {
         case setPort(String)
         case setPortToDefault
         case submit
+        case sessionStateChanged(SessionState?)
         case response(Response)
     }
 
@@ -157,7 +161,7 @@ struct ServerBackedSetupFeature {
         var isPersisted: Bool
     }
 
-    @Dependency(\.sessions) var sessions
+    @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.historySyncStateClient) var historySyncStateClient
 
@@ -169,7 +173,10 @@ struct ServerBackedSetupFeature {
             state = State()
             state.hydrate(baseURL: "")
             state.updateValidity()
-            return .cancel(id: CancelID.probe)
+            return .merge(
+                .cancel(id: CancelID.probe),
+                .cancel(id: CancelID.sessionObservation)
+            )
 
         case let .loadInitial(payload):
             state = State()
@@ -180,9 +187,34 @@ struct ServerBackedSetupFeature {
             } else {
                 state.status = .idle
             }
+            state.sessionPhase = .idle
+            state.sessionFailureMessage = nil
             state.updateValidity()
 
-            return .cancel(id: CancelID.probe)
+            let cancelEffects: Effect<Action> = .merge(
+                .cancel(id: CancelID.probe),
+                .cancel(id: CancelID.sessionObservation)
+            )
+
+            guard let instanceId = payload.instanceId else {
+                return cancelEffects
+            }
+
+            let setupSessions = self.setupSessions
+
+            let observation = Effect<Action>.run { [instanceId, setupSessions] send in
+                let stream = setupSessions.observe(.llm)
+                for await sessionState in stream {
+                    if sessionState.provider?.id == instanceId {
+                        await send(.sessionStateChanged(sessionState))
+                    } else {
+                        await send(.sessionStateChanged(nil))
+                    }
+                }
+            }
+            .cancellable(id: CancelID.sessionObservation, cancelInFlight: true)
+
+            return .merge(cancelEffects, observation)
 
         case let .setHost(rawValue):
             let sanitized = ServerBackedEndpoint.sanitizeHostInput(rawValue)
@@ -247,13 +279,14 @@ struct ServerBackedSetupFeature {
             }
 
             state.status = .checking
+            state.sessionPhase = .connecting
+            state.sessionFailureMessage = nil
             state.updateValidity()
 
             let configurationBaseURL = endpoint.baseURL.absoluteString
+            let storageClient = self.storageClient
 
-            return .run { [instanceId, configurationBaseURL] send in
-                await send(.response(.progress(instanceId, .init(isActive: true))))
-
+            return .run { [instanceId, configurationBaseURL, storageClient] send in
                 let previousSnapshot = await storageClient.providerInstances.snapshot(instanceId)
 
                 do {
@@ -280,21 +313,6 @@ struct ServerBackedSetupFeature {
                             != .orderedSame
                     } ?? false
 
-                    let descriptor = ProviderDescriptor(
-                        id: snapshot.id,
-                        kind: snapshot.providerKind,
-                        baseURL: snapshot.baseURL,
-                        keychainRef: snapshot.keychainRef
-                    )
-
-                    let session = try await sessions.resolveLLM(
-                        LLMSessionRequest(
-                            descriptor: descriptor,
-                            secretOverride: nil
-                        )
-                    )
-                    try await session.probeConnection()
-
                     await storageClient.selections.apply(
                         StorageSelectionWrite(
                             capability: .llm,
@@ -318,7 +336,6 @@ struct ServerBackedSetupFeature {
                             )
                         )
                     )
-                    await send(.response(.progress(instanceId, .init(isActive: false))))
                 } catch {
                     if let previousSnapshot {
                         _ = await storageClient.providerInstances.edit(
@@ -339,10 +356,46 @@ struct ServerBackedSetupFeature {
                             )
                         )
                     )
-                    await send(.response(.progress(instanceId, .init(isActive: false))))
                 }
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)
+
+        case let .sessionStateChanged(sessionState):
+            guard let instanceId = state.instanceId else { return .none }
+
+            guard let sessionState = sessionState else {
+                state.sessionPhase = .idle
+                state.sessionFailureMessage = nil
+                state.status = .idle
+                state.isValid = false
+                state.updateValidity()
+                return .none
+            }
+
+            guard sessionState.provider?.id == instanceId else {
+                return .none
+            }
+
+            state.sessionPhase = sessionState.phase
+            state.sessionFailureMessage = sessionState.failure?.message
+
+            switch sessionState.phase {
+            case .connecting, .disconnecting:
+                state.status = .checking
+                state.isValid = false
+            case .connected:
+                state.status = .success
+                state.isValid = true
+            case .failed:
+                state.status = .failure(sessionState.failure?.message ?? "Connection failed")
+                state.isValid = false
+            case .idle, .noop:
+                state.status = .idle
+                state.isValid = false
+            }
+
+            state.updateValidity()
+            return .none
 
         case let .response(response):
             guard state.instanceId == response.instanceId else { return .none }
@@ -359,12 +412,18 @@ struct ServerBackedSetupFeature {
 
             case let .failed(_, error):
                 state.status = .failure(error.message)
+                state.sessionPhase = .failed
+                state.sessionFailureMessage = error.message
                 state.updateValidity()
                 return .none
 
             case let .configured(_, configuration):
                 state.hydrate(baseURL: configuration.baseURL)
-                state.status = .success
+                if case .success = state.status {
+                    // keep success
+                } else {
+                    // remain in current phase; session observation will update status
+                }
                 state.updateValidity()
                 return .none
             }
