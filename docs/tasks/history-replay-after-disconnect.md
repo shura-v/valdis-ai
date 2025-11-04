@@ -18,7 +18,7 @@
 - [x] Зафиксировать критерий «initial sync завершён»: `HistoryClient` теперь пишет флаг в `HistorySyncState` после первого успешного `history.sync`, читает его при выдаче состояния и сбрасывает при `resetState`/смене провайдера.
 - [x] На событиях disconnect/reconnect history capability запускать переотправку `conversation.items.create` только для бесед с установленным флагом; `response.create` и temp сообщения не затрагивать.
 - [x] Добавить условие: после истории и ACK темпов запускать `response.create` только если последнее актуальное сообщение в беседе принадлежит пользователю.
-- [ ] Добавить/обновить тесты `HistoryClient`/`HistoryPipeline`: реконнект без initial sync, реконнект после успешного sync, проверка отсутствия `response.create`.
+- [x] Добавить/обновить тесты `HistoryClient`/`HistoryPipeline`: реконнект без initial sync, реконнект после успешного sync, проверка отсутствия `response.create`.
 - [x] Обновить документацию (`docs/new.md`, migration) описанием разделения «initial sync → replay only» и ссылкой на этот контракт.
 
 ## Открытые вопросы
