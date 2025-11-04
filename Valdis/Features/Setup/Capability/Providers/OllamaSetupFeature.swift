@@ -112,23 +112,11 @@ struct OllamaSetupFeature {
 
             let setupSessions = self.setupSessions
 
-            let observation = Effect<Action>.run { [instanceId] send in
-                if let current = await setupSessions.current(.llm) {
-                    if current.provider?.id == instanceId {
-                        await send(.sessionStateChanged(current))
-                    } else {
-                        await send(.sessionStateChanged(nil))
-                    }
-                } else {
-                    await send(.sessionStateChanged(nil))
-                }
-
+            let observation = Effect<Action>.run { [instanceId, setupSessions] send in
                 let stream = setupSessions.observe(.llm)
                 for await sessionState in stream {
                     if sessionState.provider?.id == instanceId {
                         await send(.sessionStateChanged(sessionState))
-                    } else if sessionState.provider == nil {
-                        await send(.sessionStateChanged(nil))
                     } else {
                         await send(.sessionStateChanged(nil))
                     }

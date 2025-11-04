@@ -1,4 +1,5 @@
 import Foundation
+import Logging
 
 actor CapabilitySessionStateRegistry {
     private struct EventObserver: Sendable {
@@ -21,6 +22,7 @@ actor CapabilitySessionStateRegistry {
     private var eventObservers: [UUID: EventObserver] = [:]
     private var stateObservers: [UUID: StateObserver] = [:]
     private var disconnectHooks: [Capability: [UUID: ConnectionHooks]] = [:]
+    private let logger = Logger(label: "CapabilitySessionStateRegistry")
 
     init(initialStates: [Capability: SessionState] = CapabilitySessionStateRegistry.makeDefaultStates()) {
         self.states = initialStates
@@ -36,13 +38,13 @@ actor CapabilitySessionStateRegistry {
         }
     }
 
-    func observe(capability: Capability) -> AsyncStream<SessionState> {
+    func observe(capability: Capability, replayCurrent: Bool = true) -> AsyncStream<SessionState> {
         AsyncStream { continuation in
             let id = UUID()
             continuation.onTermination = { _ in
                 Task { await self.removeStateObserver(id: id) }
             }
-            Task { await self.addStateObserver(id: id, capability: capability, continuation: continuation) }
+            Task { await self.addStateObserver(id: id, capability: capability, replayCurrent: replayCurrent, continuation: continuation) }
         }
     }
 
@@ -56,10 +58,23 @@ actor CapabilitySessionStateRegistry {
         mutation: @Sendable (inout SessionState) -> Void
     ) -> SessionState {
         var state = currentState(for: capability)
+        let previous = state
         mutation(&state)
         state.revision &+= 1
         state.lastTransitionAt = .now
         states[capability] = state
+        if capability == .tts {
+            logger.debug(
+                "TTS state updated",
+                metadata: [
+                    "phase.prev": .string(previous.phase.rawValue),
+                    "phase.new": .string(state.phase.rawValue),
+                    "provider": .string((state.provider?.id ?? IdGenerator.null).uuidString),
+                    "connection": .string((state.connectionId ?? IdGenerator.null).uuidString),
+                    "failure": .string(state.failure?.message ?? "nil")
+                ]
+            )
+        }
         publish(.stateChanged(state))
         publishState(state, for: capability)
         return state
@@ -143,10 +158,13 @@ private extension CapabilitySessionStateRegistry {
     func addStateObserver(
         id: UUID,
         capability: Capability,
+        replayCurrent: Bool,
         continuation: AsyncStream<SessionState>.Continuation
     ) async {
         stateObservers[id] = StateObserver(capability: capability, continuation: continuation)
-        continuation.yield(currentState(for: capability))
+        if replayCurrent {
+            continuation.yield(currentState(for: capability))
+        }
     }
 
     func removeStateObserver(id: UUID) {

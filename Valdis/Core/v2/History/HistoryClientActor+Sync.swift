@@ -5,8 +5,9 @@ extension HistoryClientActor {
     func resolveActiveHistoryState(conversationID: UUID) async -> SessionState? {
         guard Task.isCancelled == false else { return nil }
 
-        let state = await capabilitySessions.current(.history)
-        await updateSessionState(state)
+        startObservationIfNeeded()
+        await awaitFirstSessionObservation()
+        let state = latestSessionState
 
         guard let state else {
             logger.debug(

@@ -5,7 +5,7 @@ import XCTestDynamicOverlay
 
 struct SetupSessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
-    var observe: @Sendable (_ capability: Capability) -> AsyncStream<SessionState>
+    var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
     var runListModels: @Sendable (_ provider: ProviderSnapshot, _ forceRefresh: Bool) async throws -> [String]
     var runProbeLLM: @Sendable (_ provider: ProviderSnapshot) async throws -> Void
     var runListVoices: @Sendable (_ provider: ProviderSnapshot, _ forceRefresh: Bool) async throws -> [TTSVoice]
@@ -25,6 +25,12 @@ struct SetupSessionsClient: Sendable {
             _ action: @Sendable @escaping () async -> Void
         ) async -> DisconnectHookToken?
     var removeBeforeDisconnectHook: @Sendable (_ token: DisconnectHookToken) async -> Void
+}
+
+extension SetupSessionsClient {
+    func observe(_ capability: Capability, replayCurrent: Bool = true) -> AsyncStream<SessionState> {
+        observeStream(capability, replayCurrent)
+    }
 }
 
 // MARK: - Live implementation
@@ -47,8 +53,8 @@ extension SetupSessionsClient {
             current: { capability in
                 await capabilitySessions.current(capability)
             },
-            observe: { capability in
-                capabilitySessions.observe(capability)
+            observeStream: { capability, replay in
+                capabilitySessions.observe(capability, replayCurrent: replay)
             },
             runListModels: { provider, forceRefresh in
                 try await implementation.listModels(provider: provider, forceRefresh: forceRefresh)
@@ -94,7 +100,7 @@ extension SetupSessionsClient {
             XCTFail("SetupSessionsClient.current(\(capability)) is unimplemented")
             return nil
         },
-        observe: { capability in
+        observeStream: { capability, _ in
             XCTFail("SetupSessionsClient.observe(\(capability)) is unimplemented")
             return AsyncStream { continuation in continuation.finish() }
         },

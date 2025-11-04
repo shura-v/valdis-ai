@@ -125,6 +125,7 @@ actor HistoryClientActor {
     var observationTask: Task<Void, Never>? = nil
     var isHistorySessionConnected = false
     var hasObservedSessionState = false
+    var hasObservationStreamCompleted = false
 
     init(
         logger: Logger,

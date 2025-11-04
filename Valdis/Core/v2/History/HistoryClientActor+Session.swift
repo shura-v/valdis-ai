@@ -7,12 +7,21 @@ extension HistoryClientActor {
             guard Task.isCancelled == false else { break }
             await handleSessionStateChanged(state)
         }
+        await updateObservationCompletion()
     }
 
     func startObservationIfNeeded() {
         guard observationTask == nil else { return }
+        hasObservationStreamCompleted = false
         observationTask = Task { [weak self] in
             await self?.observeHistorySession()
+        }
+    }
+
+    func awaitFirstSessionObservation() async {
+        while hasObservedSessionState == false && hasObservationStreamCompleted == false {
+            guard Task.isCancelled == false else { return }
+            try? await Task.sleep(for: .milliseconds(10))
         }
     }
 
@@ -41,5 +50,9 @@ extension HistoryClientActor {
 
     func updateSessionState(_ newState: SessionState?) async {
         latestSessionState = newState
+    }
+
+    func updateObservationCompletion() async {
+        hasObservationStreamCompleted = true
     }
 }
