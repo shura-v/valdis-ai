@@ -60,7 +60,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: now,
             failure: nil
         )
@@ -69,7 +68,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: sttProvider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: now,
             failure: nil
         )
@@ -78,7 +76,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: ttsProvider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: now,
             failure: nil
         )
@@ -164,7 +161,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: provider,
             phase: .failed,
-            revision: 2,
             lastTransitionAt: now,
             failure: failure
         )
@@ -198,7 +194,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             connectionId: nil,
             provider: provider,
             phase: .idle,
-            revision: 1,
             lastTransitionAt: now,
             failure: nil
         )

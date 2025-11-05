@@ -26,7 +26,6 @@ final class SetupSessionsClientTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -67,7 +66,6 @@ final class SetupSessionsClientTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: .init(),
             failure: nil
         )

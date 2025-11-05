@@ -120,7 +120,8 @@
 - [x] Обновить `Valdis/ValdisApp.swift` и `DependencyValues` так, чтобы `LocalMessageFacet`, `InferenceRunner`, `ServerBackedMessageFacet`, `ChatClient` получали `InferenceSessionsClient`/`CapabilitySessionsClient`.
 - [x] Перевести `RealtimeDependencies`/`RealtimeContext` на новые зависимости; интерфейс `RealtimeRoutes` можно упростить/поменять, если итоговый контракт станет чище.
 - **SessionState**
-- [ ] Удалить поле `revision` из `SessionState` и всех зависимостей, обновив генерацию state и тесты.
+- [x] Удалить поле `revision` из `SessionState` и всех зависимостей, обновив генерацию state и тесты.\
+
 #### D4 – Локальный inference
 - **Контракты**
 - [ ] Заменить поле `descriptor` на `ProviderSnapshot`/`SessionState` в `LocalMessageRequest` и `InferenceRequest`; обновить все вызовы (`Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `Valdis/ServerRuntime/RealtimeRoutes.swift`, тесты) и убрать `ProviderDescriptor.init(snapshot:)`.

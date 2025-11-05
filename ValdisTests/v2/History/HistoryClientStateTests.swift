@@ -162,7 +162,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: now,
             failure: nil
         )
@@ -176,7 +175,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .disconnecting,
-            revision: 2,
             lastTransitionAt: now.addingTimeInterval(1),
             failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
         )
@@ -191,7 +189,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 3,
             lastTransitionAt: now.addingTimeInterval(2),
             failure: nil
         )
@@ -328,7 +325,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: now,
             failure: nil
         )
@@ -342,7 +338,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .disconnecting,
-            revision: 2,
             lastTransitionAt: now.addingTimeInterval(1),
             failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
         )
@@ -357,7 +352,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 3,
             lastTransitionAt: now.addingTimeInterval(2),
             failure: nil
         )
