@@ -8,6 +8,8 @@ actor ServerBackedMessageFacet {
     private let dateProvider: DateProvider
     private let eventEmitter: any RealtimeEventEmitting
     private let logger: Logger
+    private let capabilitySessions: CapabilitySessionsClient
+    private let inferenceSessions: InferenceSessionsClient
 
     init(
         conversations: ConversationsClient,
@@ -15,7 +17,9 @@ actor ServerBackedMessageFacet {
         chatClient: ChatClient,
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider = .live,
-        logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet")
+        logger: Logger = Logger(label: "Conversations.ServerBackedMessageFacet"),
+        capabilitySessions: CapabilitySessionsClient = .noop,
+        inferenceSessions: InferenceSessionsClient = .noop
     ) {
         self.conversations = conversations
         self.tempHistory = tempHistory
@@ -23,6 +27,8 @@ actor ServerBackedMessageFacet {
         self.eventEmitter = eventEmitter
         self.dateProvider = dateProvider
         self.logger = logger
+        self.capabilitySessions = capabilitySessions
+        self.inferenceSessions = inferenceSessions
     }
 
     func stage(_ request: ServerBackedMessageStageRequest) async throws {

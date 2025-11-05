@@ -12,7 +12,7 @@
 - [ ] UI не передаёт `ProviderDescriptor` в инфраструктурные клиенты ни при каких условиях.
 
 ## Guiding principles
-1. Параллельная реализация допускается только на время миграции и скрывается флагом/инъекцией.
+1. Параллельная реализация допускается только на время миграции и держится за счёт временных адаптеров/инъекций (без feature-флагов).
 2. Все события смены selection/эвикшены/ручные перезапуски проходят через единый `beforeDisconnect` в registry.
 3. Никаких `ensure*`/`recreate*` API в публичных сервисах: lifecycle целиком в registry/ConnectionEntry, наружу торчат только события и снапшоты.
 4. После завершения работ старый pipeline удаляется целиком.
@@ -117,8 +117,8 @@
 - [ ] Реализовать `InferenceSessionsClient` поверх `CapabilitySessionsClient` (`Valdis/Core/v2/Dependencies/InferenceSessionsClient.swift`): `current/observe`, `withActiveSession`, `runInference`, `cancel`, `events`, `addBeforeDisconnectHook`; API работает с `ProviderSnapshot`/`SessionState`.
 - [ ] Удалить `ProviderDescriptor` из инфраструктурных моделей/клиентов inference-слоя (новые типы запросов, структуры команд) и заменить на `ProviderSnapshot`/поля из `SessionState`.
 - **Dependency wiring**
-- [ ] Обновить `Valdis/ValdisApp.swift` и `DependencyValues` так, чтобы `LocalMessageFacet`, `InferenceRunner`, `ServerBackedMessageFacet`, `ChatClient` получали `InferenceSessionsClient`/`CapabilitySessionsClient`; предусмотреть флаг для отката к legacy цепочке на время тестирования.
-- [ ] Перевести `RealtimeDependencies`/`RealtimeContext` на новые зависимости, сохранив интерфейсы для `ServerRuntime/RealtimeRoutes.swift`.
+- [ ] Обновить `Valdis/ValdisApp.swift` и `DependencyValues` так, чтобы `LocalMessageFacet`, `InferenceRunner`, `ServerBackedMessageFacet`, `ChatClient` получали `InferenceSessionsClient`/`CapabilitySessionsClient`.
+- [ ] Перевести `RealtimeDependencies`/`RealtimeContext` на новые зависимости; интерфейс `RealtimeRoutes` можно упростить/поменять, если итоговый контракт станет чище.
 - **SessionState**
 - [ ] Удалить поле `revision` из `SessionState` и всех зависимостей, обновив генерацию state и тесты.
 #### D4 – Локальный inference
@@ -162,7 +162,7 @@
 - [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 
-### Stage F – Switch consumers & remove flag
+### Stage F – Switch consumers & cleanup
 - [ ] Для каждого слоя снять legacy адаптеры, удалить оставшиеся вызовы `ProviderDescriptor` вне selection/registry.
 - [ ] Перевести Chat, history, keep-alive на новую реализацию без временных API и двойных путей.
 - [ ] Удалить старый pipeline и дев-конфиги, убедившись что временные guard'ы сняты.
@@ -177,7 +177,7 @@
 ## Open questions
 - Нужно ли ретранслировать `mode` до уровня UI через Dependencies, или достаточно expose на сессии?
   - Решение: `mode` поднимаем в зависимости, потому что в UI уже есть сценарии, завязанные на режиме (как минимум setup button и индикация локального/удалённого пути). При этом сам раннер/сессия продолжает держать актуальное значение и считается источником правды.
-- Какой механизм feature-flagging использовать (DependencyValues, build config, runtime toggle)?
-  - Решение: переходим на `currentConnectionId` + `beforeDisconnect` без feature-флагов, переписывая фичи последовательно. Это допустимо, потому что (1) не поддерживаем два режима одновременно, (2) проект до-MVP и допускает breaking changes, (3) один контур разработки без параллельных команд, (4) протаскивание флагов через DependencyValues/TCA ради временного периода создаст лишнюю связанность. Пункт (1) уже реализован.
+- Нужен ли фича-флаг для отката?
+  - Решение: нет. Переходим на `currentConnectionId` + `beforeDisconnect` без feature-флагов, переписывая фичи последовательно. Это допустимо, потому что (1) не поддерживаем два режима одновременно, (2) проект до-MVP и допускает breaking changes, (3) один контур разработки без параллельных команд, (4) протаскивание флагов через DependencyValues/TCA ради временного периода создаст лишнюю связанность. Пункт (1) уже реализован.
 - План тестирования при поочередном переводе модулей (интеграционные vs. юнит).
   - Решение: тестовую стратегию строим слоями: (1) сперва юнит-тесты на инфраструктуру (`currentConnectionId`, `beforeDisconnect`, снятие хендлеров, `cancelAll(for:)`), (2) старые интеграционные тесты временно отключаем, чтобы не падали на старых сигнатурах, (3) каждую мигрированную фичу сопровождаем обновлённой интеграцией под новый контракт, (4) после перевода 2–3 ключевых фич добавляем сквозные сценарии уровня «submit → смена провайдера → beforeDisconnect → новый submit».

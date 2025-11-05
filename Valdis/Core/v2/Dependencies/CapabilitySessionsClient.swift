@@ -28,6 +28,17 @@ extension CapabilitySessionsClient {
 }
 
 extension CapabilitySessionsClient {
+    static let noop = Self(
+        current: { _ in nil },
+        observeStream: { _, _ in AsyncStream { $0.finish() } },
+        withLlmSession: { _, _ in },
+        withSttSession: { _, _ in },
+        withTtsSession: { _, _ in },
+        withHistorySession: { _, _ in },
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in }
+    )
+
     static let unimplemented = Self(
         current: { capability in
             XCTFail("CapabilitySessionsClient.current(\(capability)) is unimplemented")
