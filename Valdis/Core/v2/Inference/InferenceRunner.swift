@@ -128,7 +128,11 @@ actor InferenceRunner: InferenceRunning {
         let replyToMessageID = request.replyToMessageID ?? requestId
 
         await inferenceStore.cancel(conversationId: request.conversationId)
-        await inferenceStore.setActive(conversationId: request.conversationId, inferenceId: inferenceId)
+        await inferenceStore.setActive(
+            conversationId: request.conversationId,
+            inferenceId: inferenceId,
+            connectionId: request.initiatingConnectionId
+        )
 
         let events = await session.events()
         let eventTask = Task<Void, Never> { [weak self] in

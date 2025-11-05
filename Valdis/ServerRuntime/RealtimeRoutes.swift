@@ -17,6 +17,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
     private let beforeDisconnectRegistry = BeforeDisconnectRegistry()
+    private var inferenceDisconnectToken: UUID?
 
 
     init(
@@ -41,6 +42,22 @@ final class RealtimeRoutes: @unchecked Sendable {
                     metadata: ["error": .string(String(describing: error))]
                 )
             }
+        }
+
+        Task { [weak self] in
+            guard let self else { return }
+            let token = await self.beforeDisconnectRegistry.add { [weak self] connectionId in
+                guard let self else { return }
+                await self.inferenceStore.cancelAll(connectionId: connectionId)
+            }
+            self.inferenceDisconnectToken = token
+        }
+    }
+
+    deinit {
+        guard let token = inferenceDisconnectToken else { return }
+        Task { [beforeDisconnectRegistry] in
+            await beforeDisconnectRegistry.remove(token)
         }
     }
 
