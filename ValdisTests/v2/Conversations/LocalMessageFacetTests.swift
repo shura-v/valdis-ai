@@ -10,11 +10,13 @@ final class LocalMessageFacetTests: XCTestCase {
         let messageRepo = storage.messages
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
+        let inferenceStore = InferenceContextStore()
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
             inferenceRunner: runner,
             eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             promptBuilder: LocalPromptBuilder(historyLimit: 40)
         )
@@ -62,11 +64,13 @@ final class LocalMessageFacetTests: XCTestCase {
         let messageRepo = storage.messages
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
+        let inferenceStore = InferenceContextStore()
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
             inferenceRunner: runner,
             eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             promptBuilder: LocalPromptBuilder(historyLimit: 40)
         )
@@ -106,6 +110,7 @@ final class LocalMessageFacetTests: XCTestCase {
             messageRepo: storage.messages,
             inferenceRunner: InferenceRunnerStub(),
             eventEmitter: TestEventEmitter(),
+            inferenceStore: InferenceContextStore(),
             dateProvider: DateProvider(now: { localFacetFixedDate })
         )
 
@@ -132,11 +137,13 @@ final class LocalMessageFacetTests: XCTestCase {
         let messageRepo = storage.messages
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
+        let inferenceStore = InferenceContextStore()
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
             inferenceRunner: runner,
             eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             promptBuilder: LocalPromptBuilder(historyLimit: 40)
         )
@@ -190,11 +197,13 @@ final class LocalMessageFacetTests: XCTestCase {
         let messageRepo = storage.messages
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
+        let inferenceStore = InferenceContextStore()
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
             inferenceRunner: runner,
             eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             promptBuilder: LocalPromptBuilder(historyLimit: 40)
         )
@@ -230,11 +239,13 @@ final class LocalMessageFacetTests: XCTestCase {
         let messageRepo = storage.messages
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
+        let inferenceStore = InferenceContextStore()
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
             inferenceRunner: runner,
             eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
             promptBuilder: LocalPromptBuilder(historyLimit: 10)
         )
@@ -292,6 +303,7 @@ final class LocalMessageFacetTests: XCTestCase {
             messageRepo: storage.messages,
             inferenceRunner: InferenceRunnerStub(),
             eventEmitter: TestEventEmitter(),
+            inferenceStore: InferenceContextStore(),
             dateProvider: DateProvider(now: { localFacetFixedDate })
         )
 
@@ -311,6 +323,47 @@ final class LocalMessageFacetTests: XCTestCase {
         try await facet.submit(request)
         let snapshot = try await storage.conversations.snapshot(request.conversationID)
         XCTAssertNotNil(snapshot)
+    }
+
+    func testCancelActiveForConnectionClearsStoreAndResetsState() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let inferenceStore = InferenceContextStore()
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: InferenceRunnerStub(),
+            eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate })
+        )
+
+        let conversationId = UUID()
+        try await conversationRepo.create(
+            id: conversationId,
+            createdAt: localFacetFixedDate,
+            state: .streaming
+        )
+
+        let connectionId = UUID()
+        await inferenceStore.setActive(
+            conversationId: conversationId,
+            inferenceId: UUID(),
+            connectionId: connectionId
+        )
+
+        await facet.cancelActiveForConnection(connectionId)
+
+        let snapshot = try await conversationRepo.snapshot(conversationId)
+        XCTAssertEqual(snapshot?.state, .idle)
+
+        let storedConnection = await inferenceStore.activeConnectionId(for: conversationId)
+        XCTAssertNil(storedConnection)
+
+        let stateChanges = await eventEmitter.stateChanges
+        XCTAssertTrue(stateChanges.contains { $0.id == conversationId && $0.state == .idle })
     }
 }
 

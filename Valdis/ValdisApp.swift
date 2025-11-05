@@ -250,6 +250,7 @@ struct ValdisApp: App {
                 messageRepo: storage.messages,
                 inferenceRunner: inferenceRunner,
                 eventEmitter: eventEmitter,
+                inferenceStore: inferenceStore,
                 dateProvider: .live,
                 promptBuilder: promptBuilder,
                 capabilitySessions: capabilitySessionsClient,

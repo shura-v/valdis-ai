@@ -48,7 +48,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             guard let self else { return }
             let token = await self.beforeDisconnectRegistry.add { [weak self] connectionId in
                 guard let self else { return }
-                await self.inferenceStore.cancelAll(connectionId: connectionId)
+                await self.localMessageFacet.cancelActiveForConnection(connectionId)
             }
             self.inferenceDisconnectToken = token
         }

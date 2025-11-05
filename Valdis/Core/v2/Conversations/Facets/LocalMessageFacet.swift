@@ -11,6 +11,7 @@ actor LocalMessageFacet {
     private let messageRepo: MessageRepo
     private let inferenceRunner: InferenceRunning
     private let eventEmitter: any RealtimeEventEmitting
+    private let inferenceStore: InferenceContextStore
     private let dateProvider: DateProvider
     private let logger: Logger
     private let promptBuilder: LocalPromptBuilder
@@ -22,6 +23,7 @@ actor LocalMessageFacet {
         messageRepo: MessageRepo,
         inferenceRunner: InferenceRunning,
         eventEmitter: any RealtimeEventEmitting,
+        inferenceStore: InferenceContextStore,
         dateProvider: DateProvider,
         promptBuilder: LocalPromptBuilder = LocalPromptBuilder(),
         logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
@@ -32,6 +34,7 @@ actor LocalMessageFacet {
         self.messageRepo = messageRepo
         self.inferenceRunner = inferenceRunner
         self.eventEmitter = eventEmitter
+        self.inferenceStore = inferenceStore
         self.dateProvider = dateProvider
         self.logger = logger
         self.promptBuilder = promptBuilder
@@ -67,6 +70,11 @@ actor LocalMessageFacet {
             )
             return
         }
+
+        await inferenceStore.setConnection(
+            conversationId: request.conversationID,
+            connectionId: request.source.connectionId
+        )
 
         do {
             try await conversationRepo.updateState(
@@ -125,11 +133,64 @@ actor LocalMessageFacet {
             )
         }
     }
+
+    func cancelActiveForConnection(_ connectionId: UUID) async {
+        let conversations = await inferenceStore.conversations(for: connectionId)
+        guard conversations.isEmpty == false else { return }
+
+        for conversationId in conversations {
+            let didCancel = await inferenceStore.cancel(
+                conversationId: conversationId,
+                matching: connectionId
+            )
+
+            if didCancel == false {
+                continue
+            }
+
+            let hasActive = await inferenceStore.hasActiveInference(for: conversationId)
+            if hasActive {
+                continue
+            }
+
+            if let currentConnection = await inferenceStore.activeConnectionId(for: conversationId) {
+                if currentConnection != connectionId {
+                    continue
+                }
+            }
+
+            do {
+                try await conversationRepo.updateState(
+                    conversationId: conversationId,
+                    state: .idle
+                )
+                if let snapshot = try await conversationRepo.snapshot(conversationId) {
+                    await eventEmitter.sendConversationStateChanged(
+                        ConversationDTO(snapshot: snapshot),
+                        excluding: nil
+                    )
+                }
+            } catch {
+                logger.error(
+                    "Failed to reset conversation after disconnect",
+                    metadata: [
+                        "conversationId": .string(conversationId.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+            }
+        }
+    }
 }
 
 private extension LocalMessageFacet {
     @discardableResult
     func ingestMessages(_ request: LocalMessageRequest) async throws -> Bool {
+        await inferenceStore.setConnection(
+            conversationId: request.conversationID,
+            connectionId: request.source.connectionId
+        )
+
         let normalizedMessages = normalize(items: request.items)
         guard normalizedMessages.isEmpty == false else {
             logger.debug(

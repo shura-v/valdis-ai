@@ -61,6 +61,17 @@ actor InferenceContextStore {
         context.task?.cancel()
     }
 
+    @discardableResult
+    func cancel(conversationId: UUID, matching connectionId: UUID) -> Bool {
+        guard let context = contexts[conversationId], context.connectionId == connectionId else {
+            return false
+        }
+        contexts.removeValue(forKey: conversationId)
+        removeConversation(conversationId, from: connectionId)
+        context.task?.cancel()
+        return true
+    }
+
     func cancelAll(connectionId: UUID) {
         guard let conversations = conversationsByConnection.removeValue(forKey: connectionId) else {
             return

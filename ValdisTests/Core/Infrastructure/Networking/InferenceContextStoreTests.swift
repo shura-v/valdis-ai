@@ -48,4 +48,41 @@ final class InferenceContextStoreTests: XCTestCase {
         XCTAssertNil(firstActive)
         XCTAssertNil(secondActive)
     }
+
+    func testCancelMatchingConnection() async {
+        let store = InferenceContextStore()
+        let conversationId = UUID()
+        let originalConnection = UUID()
+        let replacementConnection = UUID()
+
+        await store.setActive(
+            conversationId: conversationId,
+            inferenceId: UUID(),
+            connectionId: originalConnection
+        )
+
+        let removed = await store.cancel(
+            conversationId: conversationId,
+            matching: originalConnection
+        )
+
+        XCTAssertTrue(removed)
+        let connectionAfterRemoval = await store.activeConnectionId(for: conversationId)
+        XCTAssertNil(connectionAfterRemoval)
+
+        await store.setActive(
+            conversationId: conversationId,
+            inferenceId: UUID(),
+            connectionId: replacementConnection
+        )
+
+        let skipped = await store.cancel(
+            conversationId: conversationId,
+            matching: originalConnection
+        )
+
+        XCTAssertFalse(skipped)
+        let connectionAfterSkip = await store.activeConnectionId(for: conversationId)
+        XCTAssertEqual(connectionAfterSkip, replacementConnection)
+    }
 }

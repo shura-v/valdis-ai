@@ -124,10 +124,14 @@
 
 #### D4 – Локальный inference
 - **Контракты**
-- [ ] Заменить поле `descriptor` на `ProviderSnapshot`/`SessionState` в `LocalMessageRequest` и `InferenceRequest`; обновить все вызовы (`Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `Valdis/ServerRuntime/RealtimeRoutes.swift`, тесты) и убрать `ProviderDescriptor.init(snapshot:)`.
-- [ ] Расширить `InferenceContextStore`/`LocalMessageFacet` метаданными `connectionId`, чтобы `beforeDisconnect` мог отменять активные задания.
+- [x] Заменить поле `descriptor` на `ProviderSnapshot`/`SessionState` в `LocalMessageRequest` и `InferenceRequest`; обновить все вызовы (`Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `Valdis/ServerRuntime/RealtimeRoutes.swift`, тесты) и убрать `ProviderDescriptor.init(snapshot:)`.
+- [x] Расширить `InferenceContextStore`/`LocalMessageFacet` метаданными `connectionId`, чтобы `beforeDisconnect` мог отменять активные задания.
 - **Реализация**
 - [ ] Переписать `LocalMessageFacet` на `InferenceSessionsClient`: запуск `submit/startResponse` использует `SessionState`, регистрирует `beforeDisconnect` hook, очищает `InferenceContextStore` при disconnect, не держит дубликаты состояния.
+- [ ] Ввести атомарный lease API для LLM: `InferenceSessionsClient.withActiveSession` закрепляет текущую сессию и возвращает снапшот + guard токен, исключая расхождения между `current` и фактической работой.
+- [ ] Обеспечить, что все entrypoint'ы получают сессию через lease, без прямого `current(.llm)`; добавляем проверки id/version и fallback, если сессия уже сменена.
+- [ ] Реализовать барьер переключения провайдеров: `CapabilitySessionRegistry` дожидается завершения активных lease (или отменяет их контролируемо), прежде чем поднимать новую сессию.
+- [ ] После появления lease/барьеров убрать зависимость `LocalMessageRequest`/`InferenceRequest` от явного `ProviderSnapshot`, опираясь на контекст, возвращаемый клиентом.
 - [ ] Обновить `InferenceRunner` для работы через `CapabilitySessionsClient.withLlmSession`: убрать `SessionKey`/`registry.acquire`, запускать event-loop через новый клиент, корректно обрабатывать `SessionState` переходы и обеспечивать повторный запуск после ошибок.
 
 #### D5 – Server-backed inference и ChatClient
