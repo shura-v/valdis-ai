@@ -75,14 +75,18 @@ extension ChatClient {
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
         uuid: IdGenerator,
-        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)? = nil
+        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)? = nil,
+        capabilitySessions: CapabilitySessionsClient = .noop,
+        inferenceSessions: InferenceSessionsClient = .noop
     ) -> Self {
         let coordinator = ChatCoordinator(
             registry: registry,
             capabilityFactory: capabilityFactory,
             policy: policy,
             uuid: uuid,
-            sessionEvents: sessionEvents
+            sessionEvents: sessionEvents,
+            capabilitySessions: capabilitySessions,
+            inferenceSessions: inferenceSessions
         )
 
         return Self(
@@ -126,6 +130,8 @@ private actor ChatCoordinator {
     private let uuid: IdGenerator
     private let sessionEventsProvider: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?
     private var capabilityEventsTask: Task<Void, Never>?
+    private let capabilitySessions: CapabilitySessionsClient
+    private let inferenceSessions: InferenceSessionsClient
 
     private struct ActiveResponse: Sendable {
         var responseID: UUID
@@ -151,7 +157,9 @@ private actor ChatCoordinator {
         capabilityFactory: LlmCapabilityFactory,
         policy: SessionPolicy,
         uuid: IdGenerator,
-        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?
+        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?,
+        capabilitySessions: CapabilitySessionsClient,
+        inferenceSessions: InferenceSessionsClient
     ) {
         self.registry = registry
         self.capabilityFactory = capabilityFactory
@@ -159,6 +167,8 @@ private actor ChatCoordinator {
         self.uuid = uuid
         self.sessionEventsProvider = sessionEvents
         self.capabilityEventsTask = nil
+        self.capabilitySessions = capabilitySessions
+        self.inferenceSessions = inferenceSessions
         Task { [weak self] in
             await self?.startCapabilityEventsListenerIfNeeded()
         }

@@ -14,6 +14,8 @@ actor LocalMessageFacet {
     private let dateProvider: DateProvider
     private let logger: Logger
     private let promptBuilder: LocalPromptBuilder
+    private let capabilitySessions: CapabilitySessionsClient
+    private let inferenceSessions: InferenceSessionsClient
 
     init(
         conversationRepo: ConversationRepo,
@@ -22,7 +24,9 @@ actor LocalMessageFacet {
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider,
         promptBuilder: LocalPromptBuilder = LocalPromptBuilder(),
-        logger: Logger = Logger(label: "Conversations.LocalMessageFacet")
+        logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
+        capabilitySessions: CapabilitySessionsClient = .noop,
+        inferenceSessions: InferenceSessionsClient = .noop
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -31,6 +35,8 @@ actor LocalMessageFacet {
         self.dateProvider = dateProvider
         self.logger = logger
         self.promptBuilder = promptBuilder
+        self.capabilitySessions = capabilitySessions
+        self.inferenceSessions = inferenceSessions
     }
 
     func submit(_ request: LocalMessageRequest) async throws {

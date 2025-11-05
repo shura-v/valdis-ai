@@ -50,6 +50,8 @@ actor InferenceRunner: InferenceRunning {
     private let dateProvider: DateProvider
     private let idGenerator: IdGenerator
     private let logger: Logger
+    private let capabilitySessions: CapabilitySessionsClient
+    private let inferenceSessions: InferenceSessionsClient
 
     init(
         sessionRegistry: LegacySessionRegistry,
@@ -61,7 +63,9 @@ actor InferenceRunner: InferenceRunning {
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider,
         idGenerator: IdGenerator,
-        logger: Logger = Logger(label: "Inference.Runner")
+        logger: Logger = Logger(label: "Inference.Runner"),
+        capabilitySessions: CapabilitySessionsClient = .noop,
+        inferenceSessions: InferenceSessionsClient = .noop
     ) {
         self.sessionRegistry = sessionRegistry
         self.capabilityFactory = capabilityFactory
@@ -73,6 +77,8 @@ actor InferenceRunner: InferenceRunning {
         self.dateProvider = dateProvider
         self.idGenerator = idGenerator
         self.logger = logger
+        self.capabilitySessions = capabilitySessions
+        self.inferenceSessions = inferenceSessions
     }
 
     func run(_ request: InferenceRequest) async throws {

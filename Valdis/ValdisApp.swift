@@ -236,7 +236,9 @@ struct ValdisApp: App {
                 inferenceStore: inferenceStore,
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
-                idGenerator: .live
+                idGenerator: .live,
+                capabilitySessions: capabilitySessionsClient,
+                inferenceSessions: inferenceSessionsClient
             )
 
             let promptBuilder = LocalPromptBuilder(historyLimit: 40)
@@ -247,7 +249,9 @@ struct ValdisApp: App {
                 inferenceRunner: inferenceRunner,
                 eventEmitter: eventEmitter,
                 dateProvider: .live,
-                promptBuilder: promptBuilder
+                promptBuilder: promptBuilder,
+                capabilitySessions: capabilitySessionsClient,
+                inferenceSessions: inferenceSessionsClient
             )
 
             let conversationsClient = ConversationsClient.live(storageClient: storageClient)
@@ -256,7 +260,9 @@ struct ValdisApp: App {
                 capabilityFactory: llmCapabilityFactory,
                 policy: sessionPolicy,
                 uuid: .live,
-                sessionEvents: capabilitySessionRegistryClient.events
+                sessionEvents: capabilitySessionRegistryClient.events,
+                capabilitySessions: capabilitySessionsClient,
+                inferenceSessions: inferenceSessionsClient
             )
 
             let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
@@ -280,7 +286,9 @@ struct ValdisApp: App {
                 tempHistory: storageClient.tempHistory,
                 chatClient: chatClient,
                 eventEmitter: eventEmitter,
-                dateProvider: .live
+                dateProvider: .live,
+                capabilitySessions: capabilitySessionsClient,
+                inferenceSessions: inferenceSessionsClient
             )
 
             let realtimeRoutes = RealtimeRoutes(

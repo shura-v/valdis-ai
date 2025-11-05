@@ -25,6 +25,17 @@ struct InferenceSessionsClient: Sendable {
 }
 
 extension InferenceSessionsClient {
+    static let noop = Self(
+        current: { _ in nil },
+        observeStream: { _, _ in AsyncStream { $0.finish() } },
+        withSession: { _, _, _ in },
+        runInference: { _ in },
+        cancelInference: { _ in },
+        eventsStream: { _, _ in AsyncStream { $0.finish() } },
+        addBeforeDisconnectHook: { _, _, _ in nil },
+        removeBeforeDisconnectHook: { _ in }
+    )
+
     func observe(_ capability: Capability, replayCurrent: Bool = true) -> AsyncStream<SessionState> {
         observeStream(capability, replayCurrent)
     }
