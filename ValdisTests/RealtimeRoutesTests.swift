@@ -168,7 +168,9 @@ private func makeSystem() async throws -> TestSystem {
         inferenceStore: inferenceStore,
         idGenerator: .live,
         dateProvider: .live,
-        eventEmitter: eventEmitter
+        eventEmitter: eventEmitter,
+        capabilitySessions: .noop,
+        inferenceSessions: .noop
     )
 
     let realtimeDeps = RealtimeDependencies(
