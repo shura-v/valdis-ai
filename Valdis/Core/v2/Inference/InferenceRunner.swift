@@ -6,7 +6,8 @@ protocol InferenceRunning: Sendable {
 }
 
 struct InferenceRequest: Equatable, Sendable {
-    var descriptor: ProviderDescriptor
+    var provider: ProviderSnapshot
+    var session: SessionState?
     var conversationId: UUID
     var prompt: String
     var model: String
@@ -17,7 +18,8 @@ struct InferenceRequest: Equatable, Sendable {
     var replyToMessageID: UUID?
 
     init(
-        descriptor: ProviderDescriptor,
+        provider: ProviderSnapshot,
+        session: SessionState? = nil,
         conversationId: UUID,
         prompt: String,
         model: String,
@@ -27,7 +29,8 @@ struct InferenceRequest: Equatable, Sendable {
         responseID: UUID? = nil,
         replyToMessageID: UUID? = nil
     ) {
-        self.descriptor = descriptor
+        self.provider = provider
+        self.session = session
         self.conversationId = conversationId
         self.prompt = prompt
         self.model = model
@@ -91,10 +94,21 @@ actor InferenceRunner: InferenceRunning {
             return
         }
 
+        let provider = request.session?.provider ?? request.provider
+        let descriptor = ProviderDescriptor(
+            id: provider.id,
+            kind: provider.kind,
+            baseURL: provider.baseURL,
+            keychainRef: provider.keychainRef,
+            credentials: nil,
+            authKind: provider.authKind
+        )
+
         let key = SessionKey(
             capability: .llm,
-            providerID: request.descriptor.id,
-            descriptor: request.descriptor
+            providerID: provider.id,
+            baseURL: provider.baseURL,
+            connectionType: provider.connectionType
         )
 
         let registry = sessionRegistry
@@ -106,9 +120,9 @@ actor InferenceRunner: InferenceRunning {
             session = try await registry.acquire(
                 key: key,
                 create: { [factory, policy] in
-                    let capability = try await factory.make(request.descriptor)
+                    let capability = try await factory.make(descriptor)
                     return LlmSession(
-                        descriptor: request.descriptor,
+                        descriptor: descriptor,
                         capability: capability,
                         policy: policy
                     )

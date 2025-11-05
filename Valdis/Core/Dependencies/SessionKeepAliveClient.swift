@@ -255,7 +255,14 @@ private extension SessionKeepAliveManager {
         switch event {
         case let .willDisconnect(capability, provider, reason):
             guard capability == .llm else { return }
-            let descriptor = ProviderDescriptor(snapshot: provider)
+            let descriptor = ProviderDescriptor(
+                id: provider.id,
+                kind: provider.kind,
+                baseURL: provider.baseURL,
+                keychainRef: provider.keychainRef,
+                credentials: nil,
+                authKind: provider.authKind
+            )
             switch reason {
             case .selectionChanged, .explicitReset:
                 await release(descriptor: descriptor)

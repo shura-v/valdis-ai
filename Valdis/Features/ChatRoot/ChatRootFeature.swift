@@ -364,7 +364,14 @@ extension ChatRootFeature {
                     return
                 }
 
-                let descriptor = ProviderDescriptor(snapshot: provider)
+                let descriptor = ProviderDescriptor(
+                    id: provider.id,
+                    kind: provider.kind,
+                    baseURL: provider.baseURL,
+                    keychainRef: provider.keychainRef,
+                    credentials: nil,
+                    authKind: provider.authKind
+                )
                 let authority = provider.conversationAuthority
 
                 if let conversationID = resolvedConversationID {

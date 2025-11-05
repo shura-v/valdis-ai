@@ -667,6 +667,17 @@ private extension CapabilitySessionRegistry {
         }
     }
 
+    private func legacyDescriptor(from snapshot: ProviderSnapshot) -> ProviderDescriptor {
+        ProviderDescriptor(
+            id: snapshot.id,
+            kind: snapshot.kind,
+            baseURL: snapshot.baseURL,
+            keychainRef: snapshot.keychainRef,
+            credentials: nil,
+            authKind: snapshot.authKind
+        )
+    }
+
     private func normalizeHistorySnapshot(_ snapshot: ProviderSnapshot) -> ProviderSnapshot {
         guard snapshot.capability != .history else { return snapshot }
         return ProviderSnapshot(
@@ -895,7 +906,7 @@ private extension CapabilitySessionRegistry {
 
     func ensureLlmConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
-            let descriptor = ProviderDescriptor(snapshot: snapshot)
+            let descriptor = legacyDescriptor(from: snapshot)
             if var current = llmConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
@@ -917,7 +928,7 @@ private extension CapabilitySessionRegistry {
 
     func ensureSttConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
-            let descriptor = ProviderDescriptor(snapshot: snapshot)
+            let descriptor = legacyDescriptor(from: snapshot)
             if var current = sttConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
@@ -939,7 +950,7 @@ private extension CapabilitySessionRegistry {
 
     func ensureTtsConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
-            let descriptor = ProviderDescriptor(snapshot: snapshot)
+            let descriptor = legacyDescriptor(from: snapshot)
             if var current = ttsConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId

@@ -3,7 +3,8 @@ import Foundation
 import XCTestDynamicOverlay
 
 struct LocalMessageRequest: Sendable, Equatable {
-    var descriptor: ProviderDescriptor
+    var provider: ProviderSnapshot
+    var session: SessionState?
     var conversationID: UUID
     var items: [ConversationItemsCreateEvent.Item]
     var model: String?
@@ -14,7 +15,8 @@ struct LocalMessageRequest: Sendable, Equatable {
     var responseID: UUID?
 
     init(
-        descriptor: ProviderDescriptor,
+        provider: ProviderSnapshot,
+        session: SessionState? = nil,
         conversationID: UUID,
         items: [ConversationItemsCreateEvent.Item],
         model: String? = nil,
@@ -24,7 +26,8 @@ struct LocalMessageRequest: Sendable, Equatable {
         requestID: UUID? = nil,
         responseID: UUID? = nil
     ) {
-        self.descriptor = descriptor
+        self.provider = provider
+        self.session = session
         self.conversationID = conversationID
         self.items = items
         self.model = model

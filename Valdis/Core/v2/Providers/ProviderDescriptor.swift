@@ -63,17 +63,6 @@ extension ProviderDescriptor {
 }
 
 extension ProviderDescriptor {
-    init(snapshot: ProviderSnapshot) {
-        self.init(
-            id: snapshot.id,
-            kind: snapshot.kind,
-            baseURL: snapshot.baseURL,
-            keychainRef: snapshot.keychainRef,
-            credentials: nil,
-            authKind: snapshot.authKind
-        )
-    }
-
     /// Returns the authority model that owns canonical conversation history for this provider.
     ///
     /// - Returns: `.remote` for server-backed descriptors where the remote runtime controls
