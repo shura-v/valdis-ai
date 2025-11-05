@@ -114,11 +114,11 @@
 - [x] Описать этапы включения (локальные запросы → server-backed → realtime) и критерии валидации/отката — см. раздел «Rollout plan» в `docs/tasks/inference-pipeline.md`.
 #### D3 – Инфраструктура и зависимости
 - **Новые клиенты**
-- [ ] Реализовать `InferenceSessionsClient` поверх `CapabilitySessionsClient` (`Valdis/Core/v2/Dependencies/InferenceSessionsClient.swift`): `current/observe`, `withActiveSession`, `runInference`, `cancel`, `events`, `addBeforeDisconnectHook`; API работает с `ProviderSnapshot`/`SessionState`.
+- [x] Реализовать `InferenceSessionsClient` поверх `CapabilitySessionsClient` (`Valdis/Core/v2/Dependencies/InferenceSessionsClient.swift`): `current/observe`, `withActiveSession`, `runInference`, `cancel`, `events`, `addBeforeDisconnectHook`; API работает с `ProviderSnapshot`/`SessionState`.
 - [ ] Удалить `ProviderDescriptor` из инфраструктурных моделей/клиентов inference-слоя (новые типы запросов, структуры команд) и заменить на `ProviderSnapshot`/поля из `SessionState`.
 - **Dependency wiring**
-- [ ] Обновить `Valdis/ValdisApp.swift` и `DependencyValues` так, чтобы `LocalMessageFacet`, `InferenceRunner`, `ServerBackedMessageFacet`, `ChatClient` получали `InferenceSessionsClient`/`CapabilitySessionsClient`.
-- [ ] Перевести `RealtimeDependencies`/`RealtimeContext` на новые зависимости; интерфейс `RealtimeRoutes` можно упростить/поменять, если итоговый контракт станет чище.
+- [x] Обновить `Valdis/ValdisApp.swift` и `DependencyValues` так, чтобы `LocalMessageFacet`, `InferenceRunner`, `ServerBackedMessageFacet`, `ChatClient` получали `InferenceSessionsClient`/`CapabilitySessionsClient`.
+- [x] Перевести `RealtimeDependencies`/`RealtimeContext` на новые зависимости; интерфейс `RealtimeRoutes` можно упростить/поменять, если итоговый контракт станет чище.
 - **SessionState**
 - [ ] Удалить поле `revision` из `SessionState` и всех зависимостей, обновив генерацию state и тесты.
 #### D4 – Локальный inference
