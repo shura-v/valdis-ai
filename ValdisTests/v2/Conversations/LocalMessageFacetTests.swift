@@ -19,15 +19,11 @@ final class LocalMessageFacetTests: XCTestCase {
             promptBuilder: LocalPromptBuilder(historyLimit: 40)
         )
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .ollama,
-            baseURL: "http://localhost"
-        )
+        let provider = makeProviderSnapshot()
         let conversationID = UUID()
         let messageID = UUID()
         let request = LocalMessageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: conversationID,
             items: [.init(text: "Hello", id: messageID)],
             model: "gemma",
@@ -75,15 +71,11 @@ final class LocalMessageFacetTests: XCTestCase {
             promptBuilder: LocalPromptBuilder(historyLimit: 40)
         )
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .ollama,
-            baseURL: "http://localhost"
-        )
+        let provider = makeProviderSnapshot()
         let conversationID = UUID()
         let messageID = UUID()
         let request = LocalMessageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: conversationID,
             items: [.init(text: "Hello", id: messageID)],
             model: nil,
@@ -118,7 +110,7 @@ final class LocalMessageFacetTests: XCTestCase {
         )
 
         let request = LocalMessageRequest(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost"),
+            provider: makeProviderSnapshot(),
             conversationID: UUID(),
             items: [],
             model: nil,
@@ -149,15 +141,11 @@ final class LocalMessageFacetTests: XCTestCase {
             promptBuilder: LocalPromptBuilder(historyLimit: 40)
         )
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .ollama,
-            baseURL: "http://localhost"
-        )
+        let provider = makeProviderSnapshot()
         let conversationID = UUID()
         let messageID = UUID()
         let ingestRequest = LocalMessageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: conversationID,
             items: [.init(text: "Hello", id: messageID)],
             model: nil,
@@ -168,7 +156,7 @@ final class LocalMessageFacetTests: XCTestCase {
 
         let responseParams = LLMParams(maxContextMessages: 8)
         let startRequest = LocalMessageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: conversationID,
             items: [],
             model: "llama",
@@ -215,14 +203,10 @@ final class LocalMessageFacetTests: XCTestCase {
         try await conversationRepo.create(id: conversationID, createdAt: localFacetFixedDate, state: .idle)
         _ = try await conversationRepo.delete(conversationID)
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .ollama,
-            baseURL: "http://localhost"
-        )
+        let provider = makeProviderSnapshot()
         let messageID = UUID()
         let request = LocalMessageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: conversationID,
             items: [.init(text: "Hi again", id: messageID)],
             model: "gemma",
@@ -283,8 +267,9 @@ final class LocalMessageFacetTests: XCTestCase {
         try await messageRepo.upsert(assistantReply)
 
         let messageID = UUID()
+        let provider = makeProviderSnapshot()
         let request = LocalMessageRequest(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost"),
+            provider: provider,
             conversationID: conversationID,
             items: [.init(text: "What is my name?", id: messageID)],
             model: "gemma",
@@ -310,13 +295,12 @@ final class LocalMessageFacetTests: XCTestCase {
             dateProvider: DateProvider(now: { localFacetFixedDate })
         )
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let provider = makeProviderSnapshot(
             kind: .serverBacked,
             baseURL: "https://example.com"
         )
         let request = LocalMessageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: UUID(),
             items: [.init(text: "Hello", id: UUID())],
             model: "remote",
@@ -331,6 +315,23 @@ final class LocalMessageFacetTests: XCTestCase {
 }
 
 private let localFacetFixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+private func makeProviderSnapshot(
+    id: UUID = UUID(),
+    kind: ProviderKind = .ollama,
+    baseURL: String = "http://localhost"
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: id,
+        capability: .llm,
+        kind: kind,
+        label: "Test Provider",
+        baseURL: baseURL,
+        authKind: .none,
+        keychainRef: "kc.test",
+        updatedAt: localFacetFixedDate
+    )
+}
 
 private actor InferenceRunnerStub: InferenceRunning {
     private(set) var recorded: [InferenceRequest] = []

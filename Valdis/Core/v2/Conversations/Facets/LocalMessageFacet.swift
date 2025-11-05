@@ -90,9 +90,16 @@ actor LocalMessageFacet {
         }
 
         do {
+            let sessionState: SessionState?
+            if let providedSession = request.session {
+                sessionState = providedSession
+            } else {
+                sessionState = await inferenceSessions.current(Capability.llm)
+            }
             try await inferenceRunner.run(
                 InferenceRequest(
-                    descriptor: request.descriptor,
+                    provider: request.provider,
+                    session: sessionState,
                     conversationId: request.conversationID,
                     prompt: prompt,
                     model: model,

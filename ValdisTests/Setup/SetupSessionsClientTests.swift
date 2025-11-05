@@ -13,7 +13,7 @@ final class SetupSessionsClientTests: XCTestCase {
             keychainRef: "",
             updatedAt: .init()
         )
-        let descriptor = ProviderDescriptor(snapshot: provider)
+        let descriptor = makeDescriptor(from: provider)
         let capability = TestLlmCapability(models: ["phi", "llama"])
         let session = LlmSession(
             descriptor: descriptor,
@@ -53,7 +53,7 @@ final class SetupSessionsClientTests: XCTestCase {
             keychainRef: "",
             updatedAt: .init()
         )
-        let descriptor = ProviderDescriptor(snapshot: provider)
+        let descriptor = makeDescriptor(from: provider)
         let capability = TestTtsCapability(voices: [TTSVoice(id: "ava", name: "Ava", language: "en-US")])
         let session = TtsSession(
             descriptor: descriptor,
@@ -90,6 +90,17 @@ final class SetupSessionsClientTests: XCTestCase {
 }
 
 // MARK: - Helpers
+
+private func makeDescriptor(from snapshot: ProviderSnapshot) -> ProviderDescriptor {
+    ProviderDescriptor(
+        id: snapshot.id,
+        kind: snapshot.kind,
+        baseURL: snapshot.baseURL,
+        keychainRef: snapshot.keychainRef,
+        credentials: nil,
+        authKind: snapshot.authKind
+    )
+}
 
 private final class TestLlmCapability: LlmCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }

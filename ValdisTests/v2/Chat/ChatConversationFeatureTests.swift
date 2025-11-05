@@ -800,7 +800,14 @@ final class ChatConversationFeatureTests: XCTestCase {
             label: "Server",
             baseURL: "https://example.com"
         )
-        let descriptor = ProviderDescriptor(snapshot: provider)
+        let descriptor = ProviderDescriptor(
+            id: provider.id,
+            kind: provider.kind,
+            baseURL: provider.baseURL,
+            keychainRef: provider.keychainRef,
+            credentials: nil,
+            authKind: provider.authKind
+        )
         let error = HandshakeError()
 
         let serverFacet = ServerBackedMessageFacetClient(

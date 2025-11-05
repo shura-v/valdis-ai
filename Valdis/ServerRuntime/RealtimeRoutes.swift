@@ -106,9 +106,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             return
         }
 
-        let descriptor = ProviderDescriptor(snapshot: provider)
         let request = LocalMessageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: conversationId,
             items: [],
             model: event.model,
@@ -307,9 +306,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             return
         }
 
-        let descriptor = ProviderDescriptor(snapshot: provider)
         let request = LocalMessageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: conversationId,
             items: event.items,
             model: nil,
@@ -665,7 +663,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             }
 
             do {
-                let descriptor = ProviderDescriptor(snapshot: providerSnapshot)
+                let descriptor = legacyDescriptor(from: providerSnapshot)
                 let session = try await sessions.resolveLLM(
                     LLMSessionRequest(
                         descriptor: descriptor,
@@ -706,7 +704,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let models: [String]
             if let provider = selection.llmProvider {
-                let descriptor = ProviderDescriptor(snapshot: provider)
+                let descriptor = legacyDescriptor(from: provider)
                 let session = try await sessions.resolveLLM(
                     LLMSessionRequest(
                         descriptor: descriptor,
@@ -744,6 +742,17 @@ final class RealtimeRoutes: @unchecked Sendable {
                 details: ["error": String(describing: error)]
             )
         }
+    }
+
+    private func legacyDescriptor(from snapshot: ProviderSnapshot) -> ProviderDescriptor {
+        ProviderDescriptor(
+            id: snapshot.id,
+            kind: snapshot.kind,
+            baseURL: snapshot.baseURL,
+            keychainRef: snapshot.keychainRef,
+            credentials: nil,
+            authKind: snapshot.authKind
+        )
     }
 }
 

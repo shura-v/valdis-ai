@@ -247,14 +247,21 @@ struct ChatConversationFeature {
                         let selectionContext = await chatSelection.llmContext()
                         guard let provider = selectionContext.provider else {
                             let payload = RealtimeErrorPayload(
-                                message: "Missing provider descriptor"
+                                message: "Missing provider snapshot"
                             )
                             await send(.sessionEvent(.error(payload)))
                             return
                         }
 
-                        let descriptor = ProviderDescriptor(snapshot: provider)
-                        let authority = descriptor.conversationAuthority
+                        let descriptor = ProviderDescriptor(
+                            id: provider.id,
+                            kind: provider.kind,
+                            baseURL: provider.baseURL,
+                            keychainRef: provider.keychainRef,
+                            credentials: nil,
+                            authKind: provider.authKind
+                        )
+                        let authority = provider.conversationAuthority
 
                         if authority.isServerBacked {
                             let stageRequest = ServerBackedMessageStageRequest(
@@ -475,16 +482,24 @@ struct ChatConversationFeature {
             let selectionContext = await chatSelection.llmContext()
             if let provider = selectionContext.provider {
                 guard Task.isCancelled == false else { return }
+                let descriptor = ProviderDescriptor(
+                    id: provider.id,
+                    kind: provider.kind,
+                    baseURL: provider.baseURL,
+                    keychainRef: provider.keychainRef,
+                    credentials: nil,
+                    authKind: provider.authKind
+                )
                 await send(
                     ._startSession(
                         conversationId: conversationId,
-                        descriptor: ProviderDescriptor(snapshot: provider),
+                        descriptor: descriptor,
                         startup: nil
                     )
                 )
             } else {
                 guard Task.isCancelled == false else { return }
-                let payload = RealtimeErrorPayload(message: "Missing provider descriptor")
+                let payload = RealtimeErrorPayload(message: "Missing provider snapshot")
                 await send(.sessionEvent(.error(payload)))
             }
         }
@@ -767,14 +782,13 @@ struct ChatConversationFeature {
         ] send in
             let selectionContext = await chatSelection.llmContext()
             guard let provider = selectionContext.provider else { return }
-            let descriptor = ProviderDescriptor(snapshot: provider)
             let selection = selectionContext.selection
             let requestID = items.first?.id ?? uuid.next()
             let responseID = uuid.next()
 
-            if descriptor.conversationAuthority.isServerBacked == false {
+            if provider.conversationAuthority.isServerBacked == false {
                 let ingestRequest = LocalMessageRequest(
-                    descriptor: descriptor,
+                    provider: provider,
                     conversationID: conversationId,
                     items: items,
                     params: selection?.params,
@@ -784,7 +798,7 @@ struct ChatConversationFeature {
                 do {
                     try await localMessageFacet.ingest(ingestRequest)
                     let responseRequest = LocalMessageRequest(
-                        descriptor: descriptor,
+                        provider: provider,
                         conversationID: conversationId,
                         items: [],
                         model: selection?.resourceID,
@@ -810,6 +824,14 @@ struct ChatConversationFeature {
                 return
             }
 
+            let descriptor = ProviderDescriptor(
+                id: provider.id,
+                kind: provider.kind,
+                baseURL: provider.baseURL,
+                keychainRef: provider.keychainRef,
+                credentials: nil,
+                authKind: provider.authKind
+            )
             let requiresConnection = chatClient.requiresConnection(descriptor)
             if requiresConnection && isConnected == false {
                 await send(._flushDeferred(conversationId))
@@ -916,14 +938,13 @@ private extension ChatConversationFeature {
                     return
                 }
 
-                let providerDescriptor = ProviderDescriptor(snapshot: provider)
-                guard providerDescriptor.id == descriptor.id else {
+                guard provider.id == descriptor.id else {
                     resumeLogger.debug(
                         "history_resume_skipped_descriptor_mismatch",
                         metadata: [
                             "conversation_id": .string(conversationId.uuidString.lowercased()),
                             "expected_provider": .string(descriptor.id.uuidString.lowercased()),
-                            "actual_provider": .string(providerDescriptor.id.uuidString.lowercased())
+                            "actual_provider": .string(provider.id.uuidString.lowercased())
                         ]
                     )
                     return
