@@ -10,6 +10,9 @@ actor ServerBackedMessageFacet {
     private let logger: Logger
     private let capabilitySessions: CapabilitySessionsClient
     private let inferenceSessions: InferenceSessionsClient
+    private var connectionByConversation: [UUID: UUID] = [:]
+    private var conversationsByConnection: [UUID: Set<UUID>] = [:]
+    private var disconnectTokens: [UUID: DisconnectHookToken] = [:]
 
     init(
         conversations: ConversationsClient,
@@ -32,11 +35,17 @@ actor ServerBackedMessageFacet {
     }
 
     func stage(_ request: ServerBackedMessageStageRequest) async throws {
-        guard request.descriptor.conversationAuthority.isServerBacked else {
-            throw ServerBackedMessageFacetError.unsupportedAuthority(request.descriptor.conversationAuthority)
+        let provider = request.provider
+        guard provider.conversationAuthority.isServerBacked else {
+            throw ServerBackedMessageFacetError.unsupportedAuthority(provider.conversationAuthority)
         }
 
-        await chatClient.setConversationDescriptor(request.descriptor, request.conversationID)
+        let session = await sessionState(for: provider)
+        await chatClient.setConversationContext(
+            request.conversationID,
+            provider,
+            session
+        )
 
         let trimmedText = request.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedText.isEmpty == false else {
@@ -144,7 +153,22 @@ actor ServerBackedMessageFacet {
             return ServerBackedMessageSubmitResult(messageIDs: [])
         }
 
-        await chatClient.setConversationDescriptor(request.descriptor, request.conversationID)
+        let session = await sessionState(for: request.provider)
+        await chatClient.setConversationContext(
+            request.conversationID,
+            request.provider,
+            session
+        )
+
+        if let connectionId = request.currentConnectionID {
+            await trackConnection(
+                connectionId: connectionId,
+                conversationId: request.conversationID
+            )
+            await ensureDisconnectHook(for: connectionId)
+        } else {
+            await clearConnectionTracking(for: request.conversationID)
+        }
 
         guard let replyTo = request.items.last?.id else {
             throw ServerBackedMessageFacetError.invalidSubmission("Missing message_id for response correlation")
@@ -179,6 +203,17 @@ actor ServerBackedMessageFacet {
         } catch let error as CancellationError {
             await handleSubmissionCancellation(conversationId: request.conversationID)
             throw error
+        } catch let error as ChatClientError {
+            switch error {
+            case .sessionUnavailable, .sessionNotConnected:
+                await handleSessionUnavailable(conversationId: request.conversationID)
+            default:
+                await handleSubmissionFailure(
+                    conversationId: request.conversationID,
+                    error: error
+                )
+            }
+            throw error
         } catch {
             await handleSubmissionFailure(
                 conversationId: request.conversationID,
@@ -190,6 +225,10 @@ actor ServerBackedMessageFacet {
         return ServerBackedMessageSubmitResult(
             messageIDs: request.items.map(\.id)
         )
+    }
+
+    func cancelActiveForConnection(_ connectionId: UUID) async {
+        await cancelConversations(for: connectionId)
     }
 
     private func handleSubmissionFailure(
@@ -219,6 +258,8 @@ actor ServerBackedMessageFacet {
                 ]
             )
         }
+
+        await clearConnectionTracking(for: conversationId)
     }
 
     private func handleSubmissionCancellation(conversationId: UUID) async {
@@ -249,6 +290,31 @@ actor ServerBackedMessageFacet {
         } catch {
             logger.error(
                 "Failed to reset state after submission cancellation",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+
+        await clearConnectionTracking(for: conversationId)
+    }
+
+    private func handleSessionUnavailable(conversationId: UUID) async {
+        logger.debug(
+            "Submission deferred: session unavailable",
+            metadata: ["conversationId": .string(conversationId.uuidString)]
+        )
+
+        do {
+            try await conversations.updateState(
+                conversationId,
+                .sending
+            )
+            await broadcastStateChange(conversationId: conversationId)
+        } catch {
+            logger.error(
+                "Failed to maintain sending state after session unavailability",
                 metadata: [
                     "conversationId": .string(conversationId.uuidString),
                     "error": .string(String(describing: error))
@@ -368,9 +434,13 @@ actor ServerBackedMessageFacet {
         let snapshots = snapshots(from: event.conversation)
         await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
         await importConversation(event.conversation)
+        if event.conversation.state != .streaming {
+            await clearConnectionTracking(for: event.conversation.id)
+        }
     }
 
     func handleConversationDeleted(_ event: ConversationDeletedEvent) async {
+        await clearConnectionTracking(for: event.conversationID)
         do {
             try await tempHistory.deleteConversation(event.conversationID)
         } catch {
@@ -446,6 +516,81 @@ actor ServerBackedMessageFacet {
                 ]
             )
         }
+    }
+}
+
+private extension ServerBackedMessageFacet {
+    func sessionState(for provider: ProviderSnapshot) async -> SessionState? {
+        guard let session = await inferenceSessions.current(.llm) else { return nil }
+        guard let linkedProvider = session.provider, linkedProvider.id == provider.id else {
+            return nil
+        }
+        return session
+    }
+
+    func trackConnection(connectionId: UUID, conversationId: UUID) async {
+        if let existing = connectionByConversation[conversationId], existing != connectionId {
+            await clearConnectionTracking(for: conversationId)
+        }
+
+        connectionByConversation[conversationId] = connectionId
+        var conversations = conversationsByConnection[connectionId] ?? []
+        conversations.insert(conversationId)
+        conversationsByConnection[connectionId] = conversations
+    }
+
+    func ensureDisconnectHook(for connectionId: UUID) async {
+        guard disconnectTokens[connectionId] == nil else { return }
+        guard let token = await inferenceSessions.addBeforeDisconnectHook(
+            .llm,
+            connectionId,
+            { [weak self] in
+                await self?.cancelConversations(for: connectionId)
+            }
+        ) else {
+            return
+        }
+
+        disconnectTokens[connectionId] = token
+    }
+
+    func cancelConversations(for connectionId: UUID) async {
+        guard let conversations = conversationsByConnection[connectionId], conversations.isEmpty == false else {
+            return
+        }
+
+        await chatClient.cancelActive(nil, connectionId)
+
+        guard let activeConversations = conversationsByConnection[connectionId],
+              activeConversations.isEmpty == false else {
+            return
+        }
+
+        for conversationId in activeConversations {
+            guard connectionByConversation[conversationId] == connectionId else { continue }
+            await handleSubmissionCancellation(conversationId: conversationId)
+        }
+    }
+
+    @discardableResult
+    func clearConnectionTracking(for conversationId: UUID) async -> UUID? {
+        guard let connectionId = connectionByConversation.removeValue(forKey: conversationId) else {
+            return nil
+        }
+
+        var conversations = conversationsByConnection[connectionId] ?? []
+        conversations.remove(conversationId)
+
+        if conversations.isEmpty {
+            conversationsByConnection.removeValue(forKey: connectionId)
+            if let token = disconnectTokens.removeValue(forKey: connectionId) {
+                await inferenceSessions.removeBeforeDisconnectHook(token)
+            }
+        } else {
+            conversationsByConnection[connectionId] = conversations
+        }
+
+        return connectionId
     }
 }
 

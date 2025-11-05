@@ -20,11 +20,11 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let conversationID = UUID()
         let messageID = UUID()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let provider = makeServerBackedSnapshot()
         let createdAt = Date(timeIntervalSince1970: 1_700_000_000)
 
         let request = ServerBackedMessageStageRequest(
-            descriptor: descriptor,
+            provider: provider,
             conversationID: conversationID,
             messageID: messageID,
             text: "Hello",
@@ -62,12 +62,12 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let provider = makeServerBackedSnapshot()
         let createdAt = Date(timeIntervalSince1970: 1_700_000_100)
 
         try await facet.stage(
             ServerBackedMessageStageRequest(
-                descriptor: descriptor,
+                provider: provider,
                 conversationID: conversationID,
                 messageID: UUID(),
                 text: "Hello",
@@ -80,7 +80,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let responseID = UUID()
         _ = try await facet.submit(
             ServerBackedMessageSubmitRequest(
-                descriptor: descriptor,
+                provider: provider,
                 conversationID: conversationID,
                 requestID: messageID,
                 responseID: responseID,
@@ -100,8 +100,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.responseEvent.model, "gpt")
         XCTAssertNil(recorded.first?.connectionID)
 
-        let recordedDescriptors = await recorder.recordedDescriptors
-        XCTAssertEqual(recordedDescriptors[conversationID], descriptor)
+        let recordedProviders = await recorder.recordedProviders
+        XCTAssertEqual(recordedProviders[conversationID]?.id, provider.id)
 
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .streaming)
@@ -122,15 +122,14 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
-
+        let provider = makeServerBackedSnapshot()
         let firstMessageID = UUID()
         let secondMessageID = UUID()
         let createdAt = Date(timeIntervalSince1970: 1_700_000_500)
 
         try await facet.stage(
             ServerBackedMessageStageRequest(
-                descriptor: descriptor,
+                provider: provider,
                 conversationID: conversationID,
                 messageID: firstMessageID,
                 text: "First",
@@ -141,7 +140,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         try await facet.stage(
             ServerBackedMessageStageRequest(
-                descriptor: descriptor,
+                provider: provider,
                 conversationID: conversationID,
                 messageID: secondMessageID,
                 text: "Second",
@@ -154,7 +153,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let responseID = UUID()
         _ = try await facet.submit(
             ServerBackedMessageSubmitRequest(
-                descriptor: descriptor,
+                provider: provider,
                 conversationID: conversationID,
                 requestID: requestID,
                 responseID: responseID,
@@ -222,10 +221,10 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let provider = makeServerBackedSnapshot()
 
         let chatClient = ChatClient(
-            setConversationDescriptor: { _, _ in },
+            setConversationContext: { _, _, _ in },
             submit: { _, _, _ in throw CancellationError() },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
@@ -248,7 +247,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         try await facet.stage(
             ServerBackedMessageStageRequest(
-                descriptor: descriptor,
+                provider: provider,
                 conversationID: conversationID,
                 messageID: messageID,
                 text: "Hello",
@@ -260,7 +259,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         do {
             _ = try await facet.submit(
                 ServerBackedMessageSubmitRequest(
-                    descriptor: descriptor,
+                    provider: provider,
                     conversationID: conversationID,
                     requestID: UUID(),
                     responseID: UUID(),
@@ -279,12 +278,296 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .sending)
     }
+
+    func testDisconnectHookCancelsActiveResponses() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let provider = makeServerBackedSnapshot()
+
+        let cancellationRecorder = CancellationTraceRecorder()
+        let handlerBox = DisconnectHandlerBox()
+        let tokenRecorder = TokenRecorder()
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { _, _, _ in },
+            cancelActive: { conversationID, connectionID in
+                await cancellationRecorder.record(
+                    conversationId: conversationID,
+                    connectionId: connectionID
+                )
+            },
+            cancelAllForConnection: { _ in },
+            registerTerminalEvent: { _ in },
+            requiresConnection: { _ in false },
+            reset: {}
+        )
+
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
+            withSession: { _, _, _ in },
+            runInference: { _ in },
+            cancelInference: { _ in },
+            eventsStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
+            addBeforeDisconnectHook: { capability, connectionId, handler in
+                XCTAssertEqual(capability, .llm)
+                await handlerBox.store(handler)
+                guard let connectionId else { return nil }
+                return DisconnectHookToken(
+                    capability: capability,
+                    connectionId: connectionId,
+                    hookId: UUID()
+                )
+            },
+            removeBeforeDisconnectHook: { token in
+                await tokenRecorder.append(token)
+            }
+        )
+
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_900) }),
+            capabilitySessions: .noop,
+            inferenceSessions: inferenceSessions
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let connectionID = UUID()
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                provider: provider,
+                conversationID: conversationID,
+                messageID: messageID,
+                text: "Hello",
+                createdAt: Date(),
+                isNewConversation: true
+            )
+        )
+
+        _ = try await facet.submit(
+            ServerBackedMessageSubmitRequest(
+                provider: provider,
+                conversationID: conversationID,
+                requestID: UUID(),
+                responseID: UUID(),
+                items: [.init(text: "Hello", id: messageID)],
+                model: "gpt",
+                params: nil,
+                currentConnectionID: connectionID
+            )
+        )
+
+        let maybeHandler = await handlerBox.current()
+        guard let handler = maybeHandler else {
+            XCTFail("Expected disconnect handler")
+            return
+        }
+        await handler()
+
+        let cancellations = await cancellationRecorder.snapshot()
+        XCTAssertEqual(cancellations.count, 1)
+        XCTAssertEqual(cancellations.first?.conversationId, nil)
+        XCTAssertEqual(cancellations.first?.connectionId, connectionID)
+
+        let snapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .sending)
+
+        let removedTokens = await tokenRecorder.snapshot()
+        XCTAssertEqual(removedTokens.count, 1)
+        XCTAssertEqual(removedTokens.first?.connectionId, connectionID)
+    }
+
+    func testSubmitSessionUnavailableKeepsConversationSending() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let provider = makeServerBackedSnapshot()
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, _, _ in
+                throw ChatClientError.sessionUnavailable(conversationID: itemsEvent.conversation_id)
+            },
+            cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
+            registerTerminalEvent: { _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: chatClient,
+            eventEmitter: NoopEventEmitter()
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let createdAt = Date(timeIntervalSince1970: 1_700_001_000)
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                provider: provider,
+                conversationID: conversationID,
+                messageID: messageID,
+                text: "Hello",
+                createdAt: createdAt,
+                isNewConversation: true
+            )
+        )
+
+        do {
+            _ = try await facet.submit(
+                ServerBackedMessageSubmitRequest(
+                    provider: provider,
+                    conversationID: conversationID,
+                    requestID: UUID(),
+                    responseID: UUID(),
+                    items: [.init(text: "Hello", id: messageID)],
+                    model: "gpt",
+                    params: nil
+                )
+            )
+            XCTFail("Expected session unavailable error")
+        } catch ChatClientError.sessionUnavailable {
+            // Expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let snapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .sending)
+    }
+
+    func testSubmitSessionNotConnectedKeepsConversationSending() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let provider = makeServerBackedSnapshot()
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, _, _ in
+                throw ChatClientError.sessionNotConnected(conversationID: itemsEvent.conversation_id)
+            },
+            cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
+            registerTerminalEvent: { _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: chatClient,
+            eventEmitter: NoopEventEmitter()
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let createdAt = Date(timeIntervalSince1970: 1_700_001_500)
+
+        try await facet.stage(
+            ServerBackedMessageStageRequest(
+                provider: provider,
+                conversationID: conversationID,
+                messageID: messageID,
+                text: "Hello",
+                createdAt: createdAt,
+                isNewConversation: true
+            )
+        )
+
+        do {
+            _ = try await facet.submit(
+                ServerBackedMessageSubmitRequest(
+                    provider: provider,
+                    conversationID: conversationID,
+                    requestID: UUID(),
+                    responseID: UUID(),
+                    items: [.init(text: "Hello", id: messageID)],
+                    model: "gpt",
+                    params: nil
+                )
+            )
+            XCTFail("Expected session not connected error")
+        } catch ChatClientError.sessionNotConnected {
+            // expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let snapshot = try await storage.conversations.snapshot(conversationID)
+        XCTAssertEqual(snapshot?.state, .sending)
+    }
 }
 
 private func fetchTempMessage(id: UUID, storage: Valdis.Storage) async throws -> TempMessageSnapshot? {
     let context = ModelContext(storage.modelContainer)
     let fetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == id })
     return try context.fetch(fetch).first?.toSnapshot()
+}
+
+private func makeServerBackedSnapshot(
+    id: UUID = UUID(),
+    label: String = "Server Provider",
+    baseURL: String = "https://example.com"
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: id,
+        capability: .llm,
+        kind: .serverBacked,
+        label: label,
+        baseURL: baseURL,
+        authKind: .none,
+        keychainRef: "",
+        updatedAt: .init(timeIntervalSince1970: 1_700_000_000)
+    )
+}
+
+private actor CancellationTraceRecorder {
+    private(set) var calls: [(conversationId: UUID?, connectionId: UUID?)] = []
+
+    func record(conversationId: UUID?, connectionId: UUID?) {
+        calls.append((conversationId, connectionId))
+    }
+
+    func snapshot() -> [(conversationId: UUID?, connectionId: UUID?)] {
+        calls
+    }
+}
+
+private actor DisconnectHandlerBox {
+    private var handler: (@Sendable () async -> Void)?
+
+    func store(_ handler: @escaping @Sendable () async -> Void) {
+        self.handler = handler
+    }
+
+    func current() -> (@Sendable () async -> Void)? {
+        handler
+    }
+}
+
+private actor TokenRecorder {
+    private var tokens: [DisconnectHookToken] = []
+
+    func append(_ token: DisconnectHookToken) {
+        tokens.append(token)
+    }
+
+    func snapshot() -> [DisconnectHookToken] {
+        tokens
+    }
 }
 
 private struct NoopEventEmitter: RealtimeEventEmitting {
@@ -328,13 +611,13 @@ private actor ChatClientRecorder {
     }
 
     private var submissions: [Submission] = []
-    private var descriptors: [UUID: ProviderDescriptor] = [:]
+    private var providers: [UUID: ProviderSnapshot] = [:]
 
     nonisolated func makeClient() -> ChatClient {
         let recorder = self
         return ChatClient(
-            setConversationDescriptor: { descriptor, conversationID in
-                await recorder.store(descriptor: descriptor, for: conversationID)
+            setConversationContext: { conversationID, provider, _ in
+                await recorder.store(provider: provider, for: conversationID)
             },
             submit: { itemsEvent, responseEvent, connectionID in
                 await recorder.record(
@@ -351,8 +634,8 @@ private actor ChatClientRecorder {
         )
     }
 
-    func store(descriptor: ProviderDescriptor, for conversationID: UUID) {
-        descriptors[conversationID] = descriptor
+    func store(provider: ProviderSnapshot, for conversationID: UUID) {
+        providers[conversationID] = provider
     }
 
     func record(
@@ -373,7 +656,7 @@ private actor ChatClientRecorder {
         get async { submissions }
     }
 
-    var recordedDescriptors: [UUID: ProviderDescriptor] {
-        get async { descriptors }
+    var recordedProviders: [UUID: ProviderSnapshot] {
+        get async { providers }
     }
 }
