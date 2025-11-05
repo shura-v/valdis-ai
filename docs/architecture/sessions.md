@@ -1,0 +1,64 @@
+# Session Architecture Overview
+
+This note documents the current session infrastructure (CapabilitySessionRegistry and friends) as of November 2025. It serves as a reference while we transition the rest of Stage D and prepare to retire the monolithic `docs/architecture.md` file.
+
+> **Scope.** Covers registry responsibilities, dependency clients, session state semantics, and disconnect handling. Inference/client specifics live in `./inference.md`.
+
+## Core Building Blocks
+
+- **CapabilitySessionRegistry** – owns live connections for every capability (`llm`, `stt`, `tts`, `history`). It is responsible for acquiring transports, spinning up capability adapters, and exposing `withXSession` entry points that hand a live session into caller-provided closures.
+- **CapabilitySessionStateRegistry** – lightweight cache of `SessionState` snapshots. It mirrors the registry but focuses on structured state (`phase`, `provider`, `connectionId`, `requiresConnection`, metadata) that can be replayed to UI/features without yielding the actual capability session.
+- **CapabilitySessionsClient** – the public façade injected through `DependencyValues`. It combines the two registries: `current` and `observe` read from the state registry, while the various `with…Session` helpers proxy into the live registry. It also coordinates before-disconnect hooks via the state registry.
+- **CapabilitySessionDisconnectContext** – task-local context used when before-disconnect hooks invoke `CapabilitySessionsClient`. It allows helper code to reuse the connection identifier that triggered the hook without having to thread it through every API call.
+- **SessionsClient (legacy)** – still available for non-migrated features (mostly realtime). It wraps the legacy `LegacySessionRegistry` and produces `ProviderDescriptor` objects. Stage D6 tracks its removal from inference-orchestrated flows.
+- **InferenceSessionsClient** – the inference-specific façade layered on top of `CapabilitySessionsClient`. It adds helpers for LLM leasing (`withSession`), events, and inference command shims. See `./inference.md` for details on how inference flows depend on it today.
+
+## SessionState Semantics
+
+`SessionState` is the canonical summary of a capability session. Recent updates removed the `revision` counter; consumers now reason about:
+
+- `capability` – the capability the state belongs to (`.llm`, `.stt`, etc.).
+- `provider` – optional `ProviderSnapshot` detailing the connected provider instance. `nil` means the session is offline or not yet acquired.
+- `phase` – connection lifecycle (`.connecting`, `.connected`, `.disconnecting`, `.failed`, `.idle`).
+- `requiresConnection` – indicates whether the underlying provider needs an active connection before requests succeed.
+- `connectionId` – the unique identifier for the active connection, populated when the provider requires one.
+- `metadata` – capability-specific extras (currently used for speech-to-text/audio sessions).
+
+The state registry streams `SessionState` values via `observe(capability:replayCurrent:)`. Consumers should treat the first emission as the latest cached snapshot (unless `replayCurrent: false`), then respond to subsequent transitions. The default `replayCurrent: true` is what most features use so UI state stays in sync immediately on subscription.
+
+## Before-Disconnect Hooks
+
+- Hooks are registered via `CapabilitySessionsClient.addBeforeDisconnectHook(capability:_:)` or `InferenceSessionsClient.addBeforeDisconnectHook(...)`.
+- When a provider disconnect is imminent (e.g. websocket closing), the state registry executes the registered async handlers **before** tearing the session down. During hook execution `CapabilitySessionDisconnectContext` is set, allowing helper code to infer which `connectionId` is affected.
+- Hooks should be idempotent and tolerant of lag: the registry makes a best effort to run them once, but features should guard against repeated invocations if they enqueue their own cleanup tasks.
+
+### Current Consumers
+
+- `InferenceContextStore` + `LocalMessageFacet` cancel local in-flight work based on `connectionId`.
+- `ChatClient` registers per-connection cancellation so server-backed responses are cleaned up on disconnect.
+- Setup flows use hooks to release temporary sessions when the capability UI is dismissed.
+
+## Using CapabilitySessionsClient
+
+1. **Read state** – call `await capabilitySessions.current(.llm)` for a snapshot, or `for await state in capabilitySessions.observe(.llm)` to react to transitions.
+2. **Borrow a live session** – wrap work inside `await capabilitySessions.withLlmSession(connectionId) { session in … }`. If `connectionId` is `nil`, the client will infer the correct value from the task-local disconnect context (useful when a hook needs to cancel work on the same connection).
+3. **Handle disconnects** – register hooks early and remember to remove them when no longer needed (`removeBeforeDisconnectHook`). The hook token is `Sendable` and can be stored alongside other per-connection state.
+
+### Common Pitfalls
+
+- **Relying solely on `current`** – the value can go stale quickly. Prefer leases/`withSession` when you need a live handle. Stage D4 will introduce explicit leasing helpers in `InferenceSessionsClient` to make this easier.
+- **Ignoring `requiresConnection`** – some providers can handle offline submits, others cannot. Always read `SessionState.requiresConnection` before attempting to enqueue work, especially on reconnect.
+- **Forgetting to clear hooks** – when a feature registers a hook per conversation or tab, ensure you call `removeBeforeDisconnectHook` during teardown to avoid leaking closures in long-lived registries.
+
+## Migration & TODOs
+
+- **Lease API** – upcoming work (Stage D4) will add transactional leases on top of `CapabilitySessionsClient` so callers receive a `SessionState` + guard token while operating on a session. This will remove the remaining `current(.llm)` lookups in local inference.
+- **ProviderDescriptor removal** – the registry still fabricates descriptors for legacy code paths. Once the lease API lands and realtime migrates, we can stop generating them and drop the legacy factories.
+- **Realtime rewrite (Stage D6)** – realtime routes currently combine `SessionsClient` and `CapabilitySessionsClient`. The plan is to move them fully onto `CapabilitySessionsClient`/`InferenceSessionsClient`, simplifying websocket lifecycle management.
+- **Documentation consolidation** – when `docs/architecture.md` is retired, fold the high-level orchestration overview into files under `docs/architecture/` and keep this note updated with each Stage D/E milestone.
+
+## Updating This Document
+
+- Add a short changelog entry whenever session responsibilities shift (new hooks, API shape, removal of legacy registries).
+- Cross-link new architecture notes (history pipeline, realtime, keep-alive) once those documents live under the same directory.
+
