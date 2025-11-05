@@ -16,6 +16,7 @@
 - **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
 - **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
 - **Changelog.** After each successfully completed task, prepend an entry to `docs/CHANGELOG.md` with: (1) date, (2) time, (3) task title as the heading, (4) short description of what was done. New entries go on top (reverse chronological).
+- Когда делаешь таску с чекбоксами и я говорю "commit", это значит что таска прошла ревью и её можно пометить как выполненную 
 
 ---
 
