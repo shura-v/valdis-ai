@@ -4,6 +4,7 @@
 > - `docs/architecture/inference.md` for the inference pipeline
 > - `docs/architecture/sessions.md` for session infrastructure
 > - `docs/architecture/history.md` for the history pipeline
+> - `docs/architecture/setup.md` for provider setup & selection flows
 >
 > New architecture content should prefer those files; this page will be retired once the migration is complete.
 
