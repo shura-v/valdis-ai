@@ -136,11 +136,11 @@
 
 #### D5 – Server-backed inference и ChatClient
 - **Контракты и клиенты**
-- [ ] Переписать `ServerBackedMessageStageRequest`/`ServerBackedMessageSubmitRequest` на `ProviderSnapshot` + `connectionId` (если требуется); обновить `Valdis/Core/Dependencies/ServerBackedMessageFacetClient.swift` и тестовые стора.
-- [ ] Переработать `ChatClient` (`Valdis/Core/Dependencies/ChatClient.swift`): хранить `ProviderSnapshot` и `SessionState`, использовать `CapabilitySessionsClient.withLlmSession` для `submit/cancel`, заменить `requiresConnection(descriptor:)` на вычисление по `SessionState`, обрабатывать события через новую подписку (без `registry.release`).
+- [x] Переписать `ServerBackedMessageStageRequest`/`ServerBackedMessageSubmitRequest` на `ProviderSnapshot` + `connectionId` (если требуется); обновить `Valdis/Core/Dependencies/ServerBackedMessageFacetClient.swift` и тестовые стора.
+- [x] Переработать `ChatClient` (`Valdis/Core/Dependencies/ChatClient.swift`): хранить `ProviderSnapshot` и `SessionState`, использовать `CapabilitySessionsClient.withLlmSession` для `submit/cancel`, заменить `requiresConnection(descriptor:)` на вычисление по `SessionState`, обрабатывать события через новую подписку (без `registry.release`).
 - **ServerBackedMessageFacet**
-- [ ] Обновить `ServerBackedMessageFacet` для работы с новым `ChatClient`: убрать `setConversationDescriptor`, использовать `ProviderSnapshot`, прокидывать `connectionId`/`SessionState`, регистрировать cancel при disconnect и приоритетно очищать temp history.
-- [ ] Пересобрать обработку temp history/queue так, чтобы она не зависела от legacy `SessionKey`; убедиться, что повторные submit не дублируют cancel.
+- [x] Обновить `ServerBackedMessageFacet` для работы с новым `ChatClient`: убрать `setConversationDescriptor`, использовать `ProviderSnapshot`, прокидывать `connectionId`/`SessionState`, регистрировать cancel при disconnect и приоритетно очищать temp history.
+- [x] Пересобрать обработку temp history/queue так, чтобы она не зависела от legacy `SessionKey`; убедиться, что повторные submit не дублируют cancel.
 
 #### D6 – Realtime и отправка сообщений
 - [ ] Удалить `SessionsClient` из `Valdis/ServerRuntime/RealtimeRoutes.swift`: `provider.probe`/`provider.tags` используют `InferenceSessionsClient`/`CapabilitySessionsClient`, локальные запросы создают `LocalMessageRequest` с `ProviderSnapshot`.

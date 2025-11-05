@@ -3,7 +3,7 @@ import Foundation
 import XCTestDynamicOverlay
 
 struct ServerBackedMessageStageRequest: Sendable, Equatable {
-    var descriptor: ProviderDescriptor
+    var provider: ProviderSnapshot
     var conversationID: UUID
     var messageID: UUID
     var text: String
@@ -11,14 +11,14 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
     var isNewConversation: Bool
 
     init(
-        descriptor: ProviderDescriptor,
+        provider: ProviderSnapshot,
         conversationID: UUID,
         messageID: UUID,
         text: String,
         createdAt: Date,
         isNewConversation: Bool
     ) {
-        self.descriptor = descriptor
+        self.provider = provider
         self.conversationID = conversationID
         self.messageID = messageID
         self.text = text
@@ -28,7 +28,7 @@ struct ServerBackedMessageStageRequest: Sendable, Equatable {
 }
 
 struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
-    var descriptor: ProviderDescriptor
+    var provider: ProviderSnapshot
     var conversationID: UUID
     var requestID: UUID
     var responseID: UUID
@@ -38,7 +38,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
     var currentConnectionID: UUID?
 
     init(
-        descriptor: ProviderDescriptor,
+        provider: ProviderSnapshot,
         conversationID: UUID,
         requestID: UUID,
         responseID: UUID,
@@ -47,7 +47,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         params: LLMParams?,
         currentConnectionID: UUID? = nil
     ) {
-        self.descriptor = descriptor
+        self.provider = provider
         self.conversationID = conversationID
         self.requestID = requestID
         self.responseID = responseID
@@ -69,6 +69,7 @@ struct ServerBackedMessageSubmitResult: Sendable, Equatable {
 struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
     var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
+    var cancelActiveForConnection: @Sendable (_ connectionId: UUID) async -> Void
     var handleMessageCreated: @Sendable (_ event: ConversationItemAddedEvent) async -> Void
     var handleConversationCreated: @Sendable (_ event: ConversationCreatedEvent) async -> Void
     var handleConversationUpdated: @Sendable (_ event: ConversationUpdatedEvent) async -> Void
@@ -83,6 +84,9 @@ extension ServerBackedMessageFacetClient {
         submit: { _ in
             XCTFail("ServerBackedMessageFacetClient.submit is unimplemented")
             return ServerBackedMessageSubmitResult(messageIDs: [])
+        },
+        cancelActiveForConnection: { _ in
+            XCTFail("ServerBackedMessageFacetClient.cancelActiveForConnection is unimplemented")
         },
         handleMessageCreated: { _ in
             XCTFail("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
@@ -103,6 +107,7 @@ extension ServerBackedMessageFacetClient {
         submit: { request in
             ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
         },
+        cancelActiveForConnection: { _ in },
         handleMessageCreated: { _ in },
         handleConversationCreated: { _ in },
         handleConversationUpdated: { _ in },
@@ -116,6 +121,9 @@ extension ServerBackedMessageFacetClient {
             },
             submit: { request in
                 try await facet.submit(request)
+            },
+            cancelActiveForConnection: { connectionId in
+                await facet.cancelActiveForConnection(connectionId)
             },
             handleMessageCreated: { event in
                 await facet.handleMessageCreated(event)

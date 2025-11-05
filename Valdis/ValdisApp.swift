@@ -259,11 +259,6 @@ struct ValdisApp: App {
 
             let conversationsClient = ConversationsClient.live(storageClient: storageClient)
             let chatClient = ChatClient.live(
-                registry: sessionRegistry,
-                capabilityFactory: llmCapabilityFactory,
-                policy: sessionPolicy,
-                uuid: .live,
-                sessionEvents: capabilitySessionRegistryClient.events,
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient
             )

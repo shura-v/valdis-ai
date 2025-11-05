@@ -265,7 +265,7 @@ struct ChatConversationFeature {
 
                         if authority.isServerBacked {
                             let stageRequest = ServerBackedMessageStageRequest(
-                                descriptor: descriptor,
+                                provider: provider,
                                 conversationID: resolvedConversationID,
                                 messageID: messageId,
                                 text: normalized,
@@ -824,21 +824,13 @@ struct ChatConversationFeature {
                 return
             }
 
-            let descriptor = ProviderDescriptor(
-                id: provider.id,
-                kind: provider.kind,
-                baseURL: provider.baseURL,
-                keychainRef: provider.keychainRef,
-                credentials: nil,
-                authKind: provider.authKind
-            )
-            let requiresConnection = chatClient.requiresConnection(descriptor)
+            let requiresConnection = await chatClient.requiresConnection(conversationId)
             if requiresConnection && isConnected == false {
                 await send(._flushDeferred(conversationId))
                 return
             }
             let submitRequest = ServerBackedMessageSubmitRequest(
-                descriptor: descriptor,
+                provider: provider,
                 conversationID: conversationId,
                 requestID: requestID,
                 responseID: responseID,
@@ -854,6 +846,14 @@ struct ChatConversationFeature {
                         result.messageIDs
                     )
                 )
+            } catch let error as ChatClientError {
+                switch error {
+                case .sessionUnavailable, .sessionNotConnected:
+                    await send(._flushDeferred(conversationId))
+                default:
+                    let payload = RealtimeErrorPayload(message: String(describing: error))
+                    await send(.sessionEvent(.error(payload)))
+                }
             } catch {
                 let payload = RealtimeErrorPayload(message: String(describing: error))
                 await send(.sessionEvent(.error(payload)))
@@ -902,18 +902,22 @@ private extension ChatConversationFeature {
             return .none
         }
 
-        if chatClient.requiresConnection(descriptor) && state.isSessionConnected == false {
-            return .none
-        }
-
+        let isSessionConnected = state.isSessionConnected
         return .run { [
             messages,
             conversations,
             chatSelection,
             serverBackedMessageFacet,
             uuid,
-            descriptor
+            descriptor,
+            chatClient,
+            isSessionConnected,
+            conversationId
         ] send in
+            if await chatClient.requiresConnection(conversationId), isSessionConnected == false {
+                return
+            }
+
             guard Task.isCancelled == false else { return }
 
             do {
@@ -955,7 +959,7 @@ private extension ChatConversationFeature {
                 let responseID = uuid.next()
 
                 let submitRequest = ServerBackedMessageSubmitRequest(
-                    descriptor: descriptor,
+                    provider: provider,
                     conversationID: conversationId,
                     requestID: requestID,
                     responseID: responseID,
@@ -965,6 +969,25 @@ private extension ChatConversationFeature {
                 )
 
                 _ = try await serverBackedMessageFacet.submit(submitRequest)
+            } catch let error as ChatClientError {
+                switch error {
+                case .sessionUnavailable, .sessionNotConnected:
+                    resumeLogger.debug(
+                        "history_resume_skipped_session_unavailable",
+                        metadata: ["conversation_id": .string(conversationId.uuidString.lowercased())]
+                    )
+                    return
+                default:
+                    resumeLogger.error(
+                        "history_resume_submit_failed",
+                        metadata: [
+                            "conversation_id": .string(conversationId.uuidString.lowercased()),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                    let payload = RealtimeErrorPayload(message: String(describing: error))
+                    await send(.sessionEvent(.error(payload)))
+                }
             } catch {
                 resumeLogger.error(
                     "history_resume_submit_failed",
