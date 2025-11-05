@@ -7,4 +7,6 @@ struct LlmRealtimeContext: Sendable {
     let idGenerator: IdGenerator
     let dateProvider: DateProvider
     let eventEmitter: any RealtimeEventEmitting
+    let capabilitySessions: CapabilitySessionsClient
+    let inferenceSessions: InferenceSessionsClient
 }

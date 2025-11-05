@@ -219,7 +219,9 @@ struct ValdisApp: App {
                 inferenceStore: inferenceStore,
                 idGenerator: .live,
                 dateProvider: .live,
-                eventEmitter: eventEmitter
+                eventEmitter: eventEmitter,
+                capabilitySessions: capabilitySessionsClient,
+                inferenceSessions: inferenceSessionsClient
             )
             let realtimeDependencies = RealtimeDependencies(
                 clientHub: clientHub,
