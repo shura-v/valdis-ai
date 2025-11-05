@@ -1,0 +1,50 @@
+# History Pipeline Overview
+
+This document summarizes the current history pipeline after the Stage B migration (November 2025). It distils the work captured in `docs/tasks/done/history-migration.md`, `history-durable-sync.md`, and `history-replay-after-disconnect.md`, focusing on the stable contracts we rely on today.
+
+## Goals & Constraints
+
+- Durable chat history lives in app storage (SwiftData) and mirrors the provider’s source of truth.
+- Temp messages exist only until the server acknowledges them; they never appear in sync requests.
+- The history pipeline must survive reconnects, provider switches, and offline resume without duplicating messages or losing cursor progress.
+- UI code should treat the history layer as passive: it triggers sync and displays storage contents, but temp replay and durability guarantees live inside the history clients.
+
+## Key Components
+
+- **HistoryClient / HistoryPipeline** – orchestrates sync, persistent cursor management, and temp replay. It communicates with the server via command events (`history.syncConversation`) and handles durable storage writes.
+- **HistorySyncStateClient** – stores per-conversation cursors and flags such as “initial sync completed”.
+- **CapabilitySessionsClient** – provides session state and lifecycle hooks for the history capability (Phase 1.5). For local providers, the history capability publishes `phase = .noop` so sync immediately resolves.
+- **ServerBackedMessageFacet / LocalMessageFacet** – initiate message submissions once history is hydrated. They are responsible for enqueuing `conversation.items.create` (server-backed) or running local inference; history just guarantees the durable snapshot is ready.
+
+## Sync Lifecycle
+
+1. **Entry point** – `ChatConversationFeature` sets `historyPhase = .syncing` and calls `history.syncConversation(conversationID)` as soon as a conversation opens or reconnects.
+2. **Capability check** – HistoryClient waits for `CapabilitySessionsClient` to report a usable history session. If the capability is absent or in `.noop`, the sync completes with status `.skipped`.
+3. **Request build** – HistoryClient loads the durable diff since `HistorySyncState.lastSyncAt`, constructs a `HistorySyncRequest` containing only durable messages, and emits it over the command channel (`HistorySyncRequestEvent`). Temp messages are excluded.
+4. **Response handling** – On `HistorySyncResponseEvent` HistoryClient batches updates into storage, applies the new cursor, and acknowledges temp messages. Durable writes happen atomically to avoid interleaving with UI mutations.
+5. **Completion** – After persistence, HistoryClient marks the conversation’s initial sync flag as `true` (if this was the first successful sync) and returns `.success`. UI transitions `historyPhase` to `.idle`.
+6. **Flush** – Once the phase is idle, `ChatConversationFeature` resumes the buffered temp queue: server-backed providers call `ServerBackedMessageFacet.submit`, local providers start the local inference pipeline.
+
+## Temp Messages & Replay
+
+- Temp messages accumulate while history is syncing. They are not included in sync requests; instead, they flush through the messaging layer once history reports `.success`.
+- After disconnect/reconnect, HistoryClient checks the “initial sync completed” flag. If set, it replays outstanding temp items by re-issuing `conversation.items.create`. Responses (`conversation.response.create`) remain the responsibility of the messaging layer.
+- Replays are idempotent thanks to server-side handling keyed by `message_id`. HistoryClient does not add debouncing; the server guard is sufficient.
+
+## Disconnect & Reconnect
+
+- Capability-level disconnect hooks trigger another `syncConversation`. If the capability returns `.skipped`, UI keeps the phase as `.syncing` until a real session is available.
+- For conversations with initial sync complete, the replay logic fires after the next successful sync. Temp storage retains pending items until they are acknowledged via durable events.
+
+## Outstanding Work / TODOs
+
+- **Realtime ingestion parity** – ensure realtime history ingestion (e.g. responses arriving via websockets) continues to promote temp messages and aligns with the new command flow. Current implementation relies on storage observers; double-check once Stage D realtime work lands.
+- **UI indicators** – history status badges/spinners are tracked in a separate task (`docs/tasks/history-sync-indicators.md`). The pipeline exposes enough state to drive that UI but the components are not yet updated.
+- **Legacy doc cleanup** – remaining references in `docs/architecture.md` should be moved here or retired once the architecture directory is complete.
+
+## References
+
+- `docs/tasks/done/history-migration.md`
+- `docs/tasks/done/history-durable-sync.md`
+- `docs/tasks/done/history-replay-after-disconnect.md`
+

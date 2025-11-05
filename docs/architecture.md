@@ -1,5 +1,12 @@
 # Orchestration layer (former “workflow”)
 
+> **Status:** This document is being split into scoped notes under `docs/architecture/`. See:
+> - `docs/architecture/inference.md` for the inference pipeline
+> - `docs/architecture/sessions.md` for session infrastructure
+> - `docs/architecture/history.md` for the history pipeline
+>
+> New architecture content should prefer those files; this page will be retired once the migration is complete.
+
 Valdis no longer funnels capability work through the monolithic `WorkflowRuntime`
 actor. Each reducer now collaborates with a focused dependency surface to perform
 provider IO, persist selections, and coordinate embedded services. The result is a
