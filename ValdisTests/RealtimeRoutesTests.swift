@@ -96,6 +96,33 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.replyTo, event.reply_to)
     }
 
+    func testHandleConversationResponseCreateAttachesSessionState() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        await system.selection.setProvider(kind: .ollama)
+        let provider = system.selection.currentProvider()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: nil
+        )
+
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.session?.provider?.id, provider?.id)
+        XCTAssertEqual(started.first?.session?.phase, .connected)
+    }
+
     func testHandleConversationResponseCreateEmitsErrorOnFacetFailure() async throws {
         let system = try await makeSystem()
         let connectionId = UUID()
@@ -143,6 +170,49 @@ final class RealtimeRoutesTests: XCTestCase {
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
     }
+
+    func testHandleConversationItemsCreateAttachesSessionState() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+        let requestId = UUID()
+
+        await system.selection.setProvider(kind: .ollama)
+        let provider = system.selection.currentProvider()
+
+        let event = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [.init(text: "Hello", id: messageId)]
+        )
+
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+
+        let ingested = await system.facet.recordedIngestRequests()
+        XCTAssertEqual(ingested.count, 1)
+        XCTAssertEqual(ingested.first?.session?.provider?.id, provider?.id)
+    }
+
+    func testHandleConversationItemsCreateEmitsErrorWhenSessionUnavailable() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+
+        let event = ConversationItemsCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            items: [.init(text: "Hello", id: messageId)]
+        )
+
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+
+        let ingested = await system.facet.recordedIngestRequests()
+        XCTAssertEqual(ingested.count, 0)
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+    }
 }
 
 private struct TestSystem {
@@ -163,7 +233,6 @@ private func makeSystem() async throws -> TestSystem {
     let eventEmitter = TestEventEmitter()
 
     let selectionHarness = SelectionHarness()
-    let selectionContext = selectionHarness.contextValue()
     let capabilitySessions = makeCapabilitySessions(selectionHarness: selectionHarness)
 
     let context = LlmRealtimeContext(
@@ -189,7 +258,6 @@ private func makeSystem() async throws -> TestSystem {
     let routes = RealtimeRoutes(
         storage: storage,
         realtimeDeps: realtimeDeps,
-        selection: selectionContext,
         localMessageFacet: client
     )
 
@@ -307,7 +375,9 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
         withTtsSession: { _, _ in },
         withHistorySession: { _, _ in },
         addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in }
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        reset: { _ in }
     )
 }
 

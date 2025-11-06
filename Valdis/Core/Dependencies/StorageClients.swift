@@ -19,6 +19,8 @@ struct StorageClient: Sendable {
 
 struct StorageSelectionClient: Sendable {
     var apply: @Sendable (StorageSelectionWrite) async -> Void
+    var snapshot: @Sendable (_ capability: Capability) async -> RoleSelectionRecord?
+    var observe: @Sendable (_ capability: Capability, _ replayCurrent: Bool) async -> AsyncStream<RoleSelectionRecord?>
 }
 
 struct StorageSelectionWrite: Equatable, Sendable {
@@ -129,6 +131,12 @@ private extension StorageSelectionClient {
                     params: params,
                     clearParams: write.clearParams
                 )
+            },
+            snapshot: { capability in
+                await storage.roleSelection.snapshot(capability: capability)
+            },
+            observe: { capability, replayCurrent in
+                await storage.roleSelection.observe(capability: capability, replayCurrent: replayCurrent)
             }
         )
     }
@@ -325,7 +333,15 @@ extension StorageClient {
 extension StorageSelectionClient {
     static var unimplemented: Self {
         Self(
-            apply: { _ in XCTFail("StorageSelectionClient.apply is unimplemented") }
+            apply: { _ in XCTFail("StorageSelectionClient.apply is unimplemented") },
+            snapshot: { capability in
+                XCTFail("StorageSelectionClient.snapshot(\(capability)) is unimplemented")
+                return nil
+            },
+            observe: { capability, _ in
+                XCTFail("StorageSelectionClient.observe(\(capability)) is unimplemented")
+                return AsyncStream { continuation in continuation.finish() }
+            }
         )
     }
 }

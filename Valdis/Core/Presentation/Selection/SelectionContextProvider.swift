@@ -24,8 +24,7 @@ struct SelectionContextProvider<Content: View>: View {
     @State private var isReady = false
     @State private var didRunInitialization = false
     @EnvironmentObject private var selectionLifecycle: SelectionWindowLifecycle
-    @Dependency(\.legacyCapabilitySessions) private var legacyCapabilitySessions: CapabilitySessionRegistryClient
-    @Dependency(\.capabilitySessions) private var capabilitySessionsClient: CapabilitySessionsClient
+    @Environment(\.capabilitySessionsClient) private var capabilitySessionsClient
     @Dependency(\.chat) private var chatClient: ChatClient
     @Dependency(\.sessionKeepAlive) private var sessionKeepAlive: SessionKeepAliveClient
     private let capabilitySessionsLogger = Logger(label: "Selection.CapabilitySessions")
@@ -161,13 +160,13 @@ struct SelectionContextProvider<Content: View>: View {
 
         selectionLifecycle.applyCapabilitySelection(
             capabilitySelection,
-            using: legacyCapabilitySessions,
+            using: capabilitySessionsClient,
             logger: capabilitySessionsLogger
         )
 
         if selectionLifecycle.providerSelectionDidChange(to: store.llm?.instanceId) {
             Task {
-                await legacyCapabilitySessions.reset(.llm)
+                await capabilitySessionsClient.reset(.llm)
                 await chatClient.reset()
                 await sessionKeepAlive.reset()
             }

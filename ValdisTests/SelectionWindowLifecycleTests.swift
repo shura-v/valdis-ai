@@ -8,36 +8,20 @@ final class SelectionWindowLifecycleTests: XCTestCase {
         let lifecycle = SelectionWindowLifecycle()
         let recorder = SelectionRecorder()
 
-        let client = CapabilitySessionRegistryClient(
+        let client = CapabilitySessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in },
             updateSelection: { selection in
                 await recorder.record(selection)
             },
-            events: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            sessionEvents: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            llmSession: {
-                XCTFail("llmSession should not be called")
-                throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
-            },
-            sttSession: {
-                XCTFail("sttSession should not be called")
-                throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
-            },
-            ttsSession: {
-                XCTFail("ttsSession should not be called")
-                throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
-            },
-            reset: { _ in },
-            existingLLMSession: { nil },
-            existingSTTSession: { nil },
-            existingTTSSession: { nil }
+            reset: { _ in }
         )
 
         let selection = CapabilitySessionSelection(
@@ -114,7 +98,16 @@ final class SelectionWindowLifecycleTests: XCTestCase {
             )
         )
 
-        let client = CapabilitySessionRegistryClient(
+        let client = CapabilitySessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in },
             updateSelection: { selection in
                 try await withTaskCancellationHandler {
                     if selection == firstSelection {
@@ -131,32 +124,7 @@ final class SelectionWindowLifecycleTests: XCTestCase {
                     cancellations.withValue { $0 += 1 }
                 }
             },
-            events: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            sessionEvents: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            llmSession: {
-                XCTFail("llmSession should not be called")
-                throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
-            },
-            sttSession: {
-                XCTFail("sttSession should not be called")
-                throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
-            },
-            ttsSession: {
-                XCTFail("ttsSession should not be called")
-                throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
-            },
-            reset: { _ in },
-            existingLLMSession: { nil },
-            existingSTTSession: { nil },
-            existingTTSSession: { nil }
+            reset: { _ in }
         )
 
         lifecycle.applyCapabilitySelection(

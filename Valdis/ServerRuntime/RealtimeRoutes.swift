@@ -291,6 +291,54 @@ final class RealtimeRoutes: @unchecked Sendable {
             )
             return
         }
+        guard let sessionState = await capabilitySessions.current(.llm) else {
+            await emitSessionError(
+                .notSelected,
+                connectionId: connectionId,
+                conversationId: conversationId,
+                eventType: .conversationItemsCreate,
+                requestId: event.request_id,
+                responseId: nil
+            )
+            return
+        }
+
+        guard let provider = sessionState.provider else {
+            await emitSessionError(
+                .notSelected,
+                connectionId: connectionId,
+                conversationId: conversationId,
+                eventType: .conversationItemsCreate,
+                requestId: event.request_id,
+                responseId: nil
+            )
+            return
+        }
+
+        if provider.conversationAuthority.isServerBacked {
+            await emitSessionError(
+                .serverBackedProvider(provider.providerKind),
+                connectionId: connectionId,
+                conversationId: conversationId,
+                eventType: .conversationItemsCreate,
+                requestId: event.request_id,
+                responseId: nil
+            )
+            return
+        }
+
+        if sessionState.phase == .failed {
+            await emitSessionError(
+                .notReady(sessionState.phase),
+                connectionId: connectionId,
+                conversationId: conversationId,
+                eventType: .conversationItemsCreate,
+                requestId: event.request_id,
+                responseId: nil
+            )
+            return
+        }
+
         var requestIDs = processedItemRequestIDs[conversationId, default: []]
         requestIDs.insert(event.request_id)
         if requestIDs.count > 32 {
@@ -299,15 +347,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             }
         }
         processedItemRequestIDs[conversationId] = requestIDs
-
-        guard let sessionState = await validateActiveLlmState(
-            connectionId: connectionId,
-            eventType: .conversationItemsCreate,
-            conversationId: conversationId,
-            requestId: event.request_id,
-            responseId: nil,
-            requireConnected: false
-        ) else { return }
 
         let request = LocalMessageRequest(
             session: sessionState,
@@ -749,67 +788,73 @@ final class RealtimeRoutes: @unchecked Sendable {
         case let .success(state):
             return state
         case let .failure(error):
-            var details: [String: String] = [
-                "conversation_id": conversationId.uuidString,
-                "type": eventType.rawValue,
-                "request_id": requestId.uuidString
-            ]
-            if let responseId {
-                details["response_id"] = responseId.uuidString
-            }
-            if case let .notReady(phase) = error {
-                details["phase"] = phase.rawValue
-            }
-            if case let .serverBackedProvider(kind) = error {
-                details["provider_kind"] = kind.rawValue
-            }
-            await eventEmitter.sendError(
-                msg: error.errorDescription ?? "LLM session unavailable",
-                ws: nil,
+            await emitSessionError(
+                error,
                 connectionId: connectionId,
-                details: details
+                conversationId: conversationId,
+                eventType: eventType,
+                requestId: requestId,
+                responseId: responseId
             )
             return nil
         }
     }
 
-    private func resolveActiveLlmState(requireConnected: Bool) async -> Result<SessionState, ActiveLlmStateError> {
-        do {
-            var leaseState: SessionState?
-            try await capabilitySessions.withLlmLease(nil) { lease in
-                leaseState = lease.state
-            }
-            guard let state = leaseState else {
-                return .failure(.notSelected)
-            }
-            guard let provider = state.provider else {
-                return .failure(.notSelected)
-            }
-            guard provider.conversationAuthority.isServerBacked == false else {
-                return .failure(.serverBackedProvider(provider.providerKind))
-            }
+    @MainActor
+    private func emitSessionError(
+        _ error: ActiveLlmStateError,
+        connectionId: UUID,
+        conversationId: UUID,
+        eventType: RealtimeEventType,
+        requestId: UUID,
+        responseId: UUID?
+    ) async {
+        var details: [String: String] = [
+            "conversation_id": conversationId.uuidString,
+            "type": eventType.rawValue,
+            "request_id": requestId.uuidString
+        ]
+        if let responseId {
+            details["response_id"] = responseId.uuidString
+        }
+        if case let .notReady(phase) = error {
+            details["phase"] = phase.rawValue
+        }
+        if case let .serverBackedProvider(kind) = error {
+            details["provider_kind"] = kind.rawValue
+        }
+        await eventEmitter.sendError(
+            msg: error.errorDescription ?? "LLM session unavailable",
+            ws: nil,
+            connectionId: connectionId,
+            details: details
+        )
+    }
 
-            if requireConnected {
-                guard state.phase == .connected else {
-                    return .failure(.notReady(state.phase))
-                }
-                guard provider.requiresConnection == false || state.connectionId != nil else {
-                    return .failure(.connectionRequired)
-                }
-            } else {
-                guard state.phase != .failed else {
-                    return .failure(.notReady(state.phase))
-                }
-            }
-            return .success(state)
-        } catch let error as CapabilitySessionRegistryError {
-            switch error {
-            case .capabilityNotConfigured:
-                return .failure(.notSelected)
-            }
-        } catch {
+    private func resolveActiveLlmState(requireConnected: Bool) async -> Result<SessionState, ActiveLlmStateError> {
+        guard let state = await capabilitySessions.current(.llm) else {
             return .failure(.notSelected)
         }
+        guard let provider = state.provider else {
+            return .failure(.notSelected)
+        }
+        guard provider.conversationAuthority.isServerBacked == false else {
+            return .failure(.serverBackedProvider(provider.providerKind))
+        }
+
+        if requireConnected {
+            guard state.phase == .connected else {
+                return .failure(.notReady(state.phase))
+            }
+            guard provider.requiresConnection == false || state.connectionId != nil else {
+                return .failure(.connectionRequired)
+            }
+        } else {
+            guard state.phase != .failed else {
+                return .failure(.notReady(state.phase))
+            }
+        }
+        return .success(state)
     }
 
     @MainActor
@@ -877,18 +922,11 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     private func fetchConnectedLlmState() async -> SessionState? {
-        do {
-            var leaseState: SessionState?
-            try await capabilitySessions.withLlmLease(nil) { lease in
-                leaseState = lease.state
-            }
-            guard let state = leaseState, state.phase == .connected else {
-                return nil
-            }
-            return state
-        } catch {
+        guard let state = await capabilitySessions.current(.llm),
+              state.phase == .connected else {
             return nil
         }
+        return state
     }
 }
 

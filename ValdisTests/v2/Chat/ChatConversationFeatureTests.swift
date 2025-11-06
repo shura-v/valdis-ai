@@ -6,9 +6,11 @@ import XCTest
 final class ChatConversationFeatureTests: XCTestCase {
     func testConversationItemAddedCancelsActiveOnServer() async {
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(
+        let provider = ProviderSnapshot(
             id: UUID(),
+            capability: .llm,
             kind: .serverBacked,
+            label: "Server",
             baseURL: "https://example.com"
         )
 
@@ -65,29 +67,16 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let selectionClient = ChatSelectionClient(
             llmSelection: { nil },
-            llmProvider: { ProviderSnapshot(
-                id: descriptor.id,
-                capability: .llm,
-                kind: .serverBacked,
-                label: "Server",
-                baseURL: descriptor.baseURL
-            ) },
+            llmProvider: { provider },
             llmContext: {
-                let provider = ProviderSnapshot(
-                    id: descriptor.id,
-                    capability: .llm,
-                    kind: .serverBacked,
-                    label: "Server",
-                    baseURL: descriptor.baseURL
-                )
-                return LlmSelectionContext(selection: nil, provider: provider)
+                LlmSelectionContext(selection: nil, provider: provider)
             }
         )
 
         let initialState = ChatConversationFeature.State(
             mode: .idle,
             activeConversationId: conversationID,
-            activeDescriptor: descriptor,
+            activeProvider: provider,
             bufferedMessages: [:],
             nextBufferedOrder: 0,
             isSessionConnected: true,
@@ -151,9 +140,11 @@ final class ChatConversationFeatureTests: XCTestCase {
 
     func testHistorySyncStartsResponseWhenLastMessageIsUser() async {
         let conversationID = UUID()
-        let descriptor = ProviderDescriptor(
+        let provider = ProviderSnapshot(
             id: UUID(),
+            capability: .llm,
             kind: .serverBacked,
+            label: "Server",
             baseURL: "https://example.com"
         )
 
@@ -227,14 +218,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             listOrderedByActivity: { [] }
         )
 
-        let providerSnapshot = ProviderSnapshot(
-            id: descriptor.id,
-            capability: .llm,
-            kind: .serverBacked,
-            label: "Server",
-            baseURL: descriptor.baseURL
-        )
-
         let selectionSnapshot = RoleSelectionSnapshot<LLMParams>(
             instanceId: UUID(),
             resourceID: "model-x",
@@ -244,9 +227,9 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let selectionClient = ChatSelectionClient(
             llmSelection: { selectionSnapshot },
-            llmProvider: { providerSnapshot },
+            llmProvider: { provider },
             llmContext: {
-                LlmSelectionContext(selection: selectionSnapshot, provider: providerSnapshot)
+                LlmSelectionContext(selection: selectionSnapshot, provider: provider)
             }
         )
 
@@ -285,7 +268,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             initialState: ChatConversationFeature.State(
                 mode: .idle,
                 activeConversationId: conversationID,
-                activeDescriptor: descriptor,
+                activeProvider: provider,
                 isSessionConnected: true,
                 historyPhase: .syncing
             )

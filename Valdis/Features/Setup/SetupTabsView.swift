@@ -6,14 +6,22 @@
 //
 
 import ComposableArchitecture
+import Dependencies
 import SwiftUI
 
 struct SetupTabsView: View {
     @State private var selected: SetupStep = .server
     @EnvironmentObject private var setupPresentation: SetupPresentationController
-    @EnvironmentObject private var selection: SelectionContext
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    @Environment(\.setupSessionsClient) private var setupSessions
+    @Environment(\.setupSelectionClient) private var setupSelection
+
+    @State private var selectionStatus = SelectionStatus()
+    @State private var llmSessionState: SessionState?
+    @State private var sttSessionState: SessionState?
+    @State private var ttsSessionState: SessionState?
+    @State private var llmSelectionRecord: RoleSelectionRecord?
 
     private var availableSteps: [SetupStep] {
         SetupStep.ordered()
@@ -47,23 +55,27 @@ struct SetupTabsView: View {
         .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, _ in
             syncSelection()
         }
-        .onChange(of: selection.llmProvider?.id) { _, _ in
+        .onChange(of: llmSessionState?.provider?.id) { _, _ in
             syncSelection()
         }
-        .onChange(of: selection.llm?.resourceID) { _, _ in
+        .onChange(of: llmSessionState?.provider?.updatedAt) { _, _ in
             syncSelection()
         }
-        .onChange(of: selection.sttProvider?.id) { _, _ in
+        .onChange(of: sttSessionState?.provider?.id) { _, _ in
             syncSelection()
         }
-        .onChange(of: selection.ttsProvider?.id) { _, _ in
+        .onChange(of: ttsSessionState?.provider?.id) { _, _ in
             syncSelection()
         }
-        .onChange(of: selection.stt?.resourceID) { _, _ in
-            syncSelection()
-        }
-        .onChange(of: selection.tts?.resourceID) { _, _ in
-            syncSelection()
+        .task {
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    await observeCapabilitySessions()
+                }
+                group.addTask {
+                    await observeSelectionSnapshots()
+                }
+            }
         }
     }
 }
@@ -111,17 +123,88 @@ extension SetupTabsView {
     }
 
     @MainActor
-    private func syncSelection() {
+    private func syncSelection(with statusOverride: SelectionStatus? = nil) {
         let steps = availableSteps
         guard let first = steps.first else { return }
 
         let fallback = steps.contains(selected) ? selected : first
-        let status = SelectionStatus(selection: selection)
+        let status = statusOverride ?? makeSelectionStatus()
+        if selectionStatus != status {
+            selectionStatus = status
+        }
         let target = Self.preferredStep(for: steps, status: status, fallback: fallback)
 
         if selected != target {
             selected = target
         }
+    }
+
+    private func observeCapabilitySessions() async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                await observeCapability(.llm) { state in
+                    llmSessionState = state
+                }
+            }
+            group.addTask {
+                await observeCapability(.stt) { state in
+                    sttSessionState = state
+                }
+            }
+            group.addTask {
+                await observeCapability(.tts) { state in
+                    ttsSessionState = state
+                }
+            }
+        }
+    }
+
+    private func observeCapability(
+        _ capability: Capability,
+        assign: @MainActor @escaping (SessionState?) -> Void
+    ) async {
+        let sessions = setupSessions
+        let stream = sessions.observe(capability)
+        for await state in stream {
+            await MainActor.run {
+                assign(state)
+                updateSelectionStatus()
+            }
+        }
+    }
+
+    private func observeSelectionSnapshots() async {
+        let selectionClient = setupSelection
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                let stream = await selectionClient.observe(.llm)
+                for await record in stream {
+                    await MainActor.run {
+                        llmSelectionRecord = record
+                        updateSelectionStatus()
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func updateSelectionStatus() {
+        let status = makeSelectionStatus()
+        if selectionStatus != status {
+            selectionStatus = status
+            syncSelection(with: status)
+        }
+    }
+
+    @MainActor
+    private func makeSelectionStatus() -> SelectionStatus {
+        SelectionStatus(
+            llmState: llmSessionState,
+            sttState: sttSessionState,
+            ttsState: ttsSessionState,
+            llmSelection: llmSelectionRecord
+        )
     }
 }
 
@@ -132,26 +215,43 @@ extension SetupTabsView {
         var hasSTTProvider: Bool
         var hasTTSProvider: Bool
 
-        @MainActor
-        init(selection: SelectionContext) {
-            self.init(
-                hasLLMProvider: selection.llmProvider != nil,
-                hasLLMResource: selection.llm?.resourceID.nonEmpty != nil,
-                hasSTTProvider: selection.sttProvider != nil,
-                hasTTSProvider: selection.ttsProvider != nil
-            )
-        }
-
         init(
-            hasLLMProvider: Bool,
-            hasLLMResource: Bool,
-            hasSTTProvider: Bool,
-            hasTTSProvider: Bool
+            hasLLMProvider: Bool = false,
+            hasLLMResource: Bool = false,
+            hasSTTProvider: Bool = false,
+            hasTTSProvider: Bool = false
         ) {
             self.hasLLMProvider = hasLLMProvider
             self.hasLLMResource = hasLLMResource
             self.hasSTTProvider = hasSTTProvider
             self.hasTTSProvider = hasTTSProvider
+        }
+
+        init(
+            llmState: SessionState?,
+            sttState: SessionState?,
+            ttsState: SessionState?,
+            llmSelection: RoleSelectionRecord?
+        ) {
+            let llmProvider = llmState?.provider
+            self.hasLLMProvider = llmProvider != nil
+
+            if let provider = llmProvider, provider.kind == .serverBacked {
+                self.hasLLMResource = true
+            } else {
+                let activeProviderId = llmProvider?.id
+                if
+                    let record = llmSelection,
+                    record.resourceID.isEmpty == false,
+                    activeProviderId == nil || record.instanceId == activeProviderId
+                {
+                    self.hasLLMResource = true
+                } else {
+                    self.hasLLMResource = false
+                }
+            }
+            self.hasSTTProvider = sttState?.provider != nil
+            self.hasTTSProvider = ttsState?.provider != nil
         }
     }
 

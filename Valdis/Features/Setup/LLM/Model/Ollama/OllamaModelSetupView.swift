@@ -9,8 +9,13 @@ import ComposableArchitecture
 import SwiftUI
 
 struct OllamaModelSetupView: View {
-    @EnvironmentObject private var selection: SelectionContext
     private var store: StoreOf<LLMSelectionFeature>
+    @Environment(\.setupSelectionClient) private var setupSelection
+    @Environment(\.capabilitySessionsClient) private var capabilitySessions
+    @State private var sessionState: SessionState?
+    @State private var selectionRecord: RoleSelectionRecord?
+    @State private var providerSnapshot: ProviderSnapshot?
+    @State private var providerTask: Task<Void, Never>?
 
     init(store: StoreOf<LLMSelectionFeature>) {
         self.store = store
@@ -18,18 +23,11 @@ struct OllamaModelSetupView: View {
 
     var body: some View {
         content
-            .task(id: SelectionIdentity(selection: selection)) {
-                let payload = await MainActor.run {
-                    LLMSelectionFeature.InitialPayload(
-                        instanceId: selection.llm?.instanceId,
-                        provider: selection.llmProvider,
-                        snapshot: selection.llm
-                    )
-                }
-
-                await MainActor.run {
-                    _ = store.send(.loadInitial(payload))
-                }
+            .task {
+                await observeStreams()
+            }
+            .onDisappear {
+                providerTask?.cancel()
             }
     }
 
@@ -104,7 +102,7 @@ struct OllamaModelSetupView: View {
                     Text(model).tag(model)
                 }
             }
-            .disabled(store.isLoading || selection.llmProvider == nil)
+            .disabled(store.isLoading || providerSnapshot == nil)
 
             if store.missingPreviouslySelectedModel == store.selectedModel {
                 Label(
@@ -122,6 +120,81 @@ struct OllamaModelSetupView: View {
         .disabled(store.isLoading)
     }
 
+    private func observeStreams() async {
+        let selectionClient = setupSelection
+        let capabilitySessions = capabilitySessions
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                await observeSessionStream(capabilitySessions: capabilitySessions)
+            }
+            group.addTask {
+                await observeLlmSelectionStream(selectionClient: selectionClient)
+            }
+        }
+    }
+
+    private func observeSessionStream(capabilitySessions: CapabilitySessionsClient) async {
+        let stream = capabilitySessions.observe(.llm)
+        for await state in stream {
+            await MainActor.run {
+                sessionState = state
+            }
+        }
+    }
+
+    private func observeLlmSelectionStream(selectionClient: SetupSelectionClient) async {
+        let stream = await selectionClient.observe(.llm)
+        for await record in stream {
+            await MainActor.run {
+                let previousRecord = selectionRecord
+                selectionRecord = record
+
+                if let record {
+                    if providerSnapshot?.id != record.instanceId {
+                        providerSnapshot = nil
+                        providerTask?.cancel()
+                        let instanceId = record.instanceId
+                        providerTask = Task {
+                            let snapshot = await selectionClient.providerSnapshot(instanceId)
+                            await MainActor.run {
+                                if selectionRecord?.instanceId == instanceId {
+                                    providerSnapshot = snapshot
+                                    applyCurrentPayload()
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    providerTask?.cancel()
+                    providerSnapshot = nil
+                }
+
+                if previousRecord != record || previousRecord == nil {
+                    applyCurrentPayload()
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func applyCurrentPayload() {
+        let snapshot: RoleSelectionSnapshot<LLMParams>? = selectionRecord.flatMap { record in
+            return RoleSelectionSnapshot(
+                instanceId: record.instanceId,
+                resourceID: record.resourceID,
+                params: LLMParams.from(data: record.paramsJSON),
+                updatedAt: record.updatedAt
+            )
+        }
+
+        let payload = LLMSelectionFeature.InitialPayload(
+            instanceId: providerSnapshot?.id ?? snapshot?.instanceId,
+            provider: providerSnapshot,
+            snapshot: snapshot
+        )
+        _ = store.send(.loadInitial(payload))
+    }
+
     var footerContent: some View {
         Group {
             SetupFooterText("Install models with Ollama:")
@@ -136,17 +209,5 @@ struct OllamaModelSetupView: View {
                 url: URL(string: "https://ollama.com/library")!
             )
         }
-    }
-}
-@MainActor
-private struct SelectionIdentity: Equatable {
-    var instanceId: UUID?
-    var providerId: UUID?
-    var updatedAt: Date?
-
-    init(selection: SelectionContext) {
-        instanceId = selection.llm?.instanceId
-        providerId = selection.llmProvider?.id
-        updatedAt = selection.llm?.updatedAt
     }
 }

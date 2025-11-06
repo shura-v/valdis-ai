@@ -6,16 +6,17 @@
 //
 
 import ComposableArchitecture
+import Dependencies
 import SwiftUI
 
 struct CapabilitySetupView: View {
     private var store: StoreOf<CapabilitySetupFeature>
     @Binding private var isValid: Bool
 
-    @EnvironmentObject private var selection: SelectionContext
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @State private var resourceIsValid: Bool = false
+    @Environment(\.setupSessionsClient) private var setupSessions
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
@@ -43,8 +44,8 @@ struct CapabilitySetupView: View {
             .styledForm()
             footer(for: store.capability, providerKind: store.providerKind)
         }
-        .task(id: selectionIdentity(for: store.capability)) {
-            await handleTask(for: store.capability)
+        .task {
+            await observeCapabilitySelection(for: store.capability)
         }
         .onAppear {
             syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
@@ -149,7 +150,6 @@ extension CapabilitySetupView {
                 action: \.llm
             )
             OllamaModelSetupView(store: resourceStore)
-                .environmentObject(selection)
                 .resourceValiditySync(
                     providerStore: store,
                     resourceStore: resourceStore,
@@ -163,7 +163,6 @@ extension CapabilitySetupView {
                 action: \.stt
             )
             WhisperSetupView(store: resourceStore)
-                .environmentObject(selection)
                 .resourceValiditySync(
                     providerStore: store,
                     resourceStore: resourceStore,
@@ -177,7 +176,6 @@ extension CapabilitySetupView {
                 action: \.tts
             )
             AppleTTSSetupView(store: resourceStore)
-                .environmentObject(selection)
                 .resourceValiditySync(
                     providerStore: store,
                     resourceStore: resourceStore,
@@ -205,10 +203,6 @@ extension CapabilitySetupView {
         return CapabilitySetupFeature.State.serverBackedConflictMessage
     }
 
-    fileprivate func selectionIdentity(for capability: Capability) -> CapabilitySelectionIdentity {
-        CapabilitySelectionIdentity(selection: selection, capability: capability)
-    }
-
     fileprivate func title(for capability: Capability, providerKind: ProviderKind?) -> String {
         switch (capability, providerKind) {
         case (.llm, .ollama):
@@ -231,6 +225,13 @@ extension CapabilitySetupView {
         let overall = providerValid && resourceValid
         if isValid != overall {
             isValid = overall
+        }
+    }
+
+    fileprivate func observeCapabilitySelection(for capability: Capability) async {
+        let stream = setupSessions.observe(capability)
+        for await state in stream {
+            await handleTask(for: capability, sessionState: state)
         }
     }
 
@@ -280,11 +281,13 @@ extension CapabilitySetupView {
         }
     }
 
-    fileprivate func providerHydration(for capability: Capability) async -> CapabilitySetupFeature.ProviderHydration {
+    fileprivate func providerHydration(
+        for capability: Capability,
+        sessionState: SessionState?
+    ) async -> CapabilitySetupFeature.ProviderHydration {
         switch capability {
         case .llm:
-            let provider = selection.llmProvider
-            guard let provider else { return .none }
+            guard let provider = sessionState?.provider else { return .none }
             switch provider.kind {
             case .ollama:
                 let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
@@ -313,27 +316,12 @@ extension CapabilitySetupView {
             }
 
         case .stt:
-            let providerId = await MainActor.run { selection.sttProvider?.id }
-            return .whisper(providerId)
+            return .whisper(sessionState?.provider?.id)
 
         case .tts:
-            let providerId = await MainActor.run { selection.ttsProvider?.id }
-            return .apple(providerId)
+            return .apple(sessionState?.provider?.id)
         case .history:
             return .none
-        }
-    }
-
-    fileprivate func currentProviderId(for capability: Capability) -> UUID? {
-        switch capability {
-        case .llm:
-            return selection.llmProvider?.id
-        case .stt:
-            return selection.sttProvider?.id
-        case .tts:
-            return selection.ttsProvider?.id
-        case .history:
-            return selection.historyProvider?.id
         }
     }
 
@@ -343,9 +331,9 @@ extension CapabilitySetupView {
         return stored?.isEmpty == false
     }
 
-    fileprivate func handleTask(for capability: Capability) async {
-        let hydration = await providerHydration(for: capability)
-        let currentId = await MainActor.run { currentProviderId(for: capability) }
+    fileprivate func handleTask(for capability: Capability, sessionState: SessionState?) async {
+        let hydration = await providerHydration(for: capability, sessionState: sessionState)
+        let currentId = sessionState?.provider?.id
 
         let payload = CapabilitySetupFeature.TaskPayload(
             capability: capability,
@@ -487,29 +475,6 @@ where ResourceState: Equatable {
 }
 
 // MARK: - Supporting types
-
-@MainActor
-private struct CapabilitySelectionIdentity: Equatable {
-    var providerId: UUID?
-    var updatedAt: Date?
-
-    init(selection: SelectionContext, capability: Capability) {
-        switch capability {
-        case .llm:
-            providerId = selection.llmProvider?.id
-            updatedAt = selection.llmProvider?.updatedAt
-        case .stt:
-            providerId = selection.sttProvider?.id
-            updatedAt = selection.sttProvider?.updatedAt
-        case .tts:
-            providerId = selection.ttsProvider?.id
-            updatedAt = selection.ttsProvider?.updatedAt
-        case .history:
-            providerId = selection.historyProvider?.id
-            updatedAt = selection.historyProvider?.updatedAt
-        }
-    }
-}
 
 private struct AppleProviderSection: View {
     var isConfigured: Bool
