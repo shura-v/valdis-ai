@@ -1,0 +1,132 @@
+# AGENTS (Role-based, condensed)
+
+> This file is for agents. It condenses our style guide. The canonical source remains `docs/codestyle.md`.
+
+---
+
+## Global (applies to all agents)
+- **Prefer simpler solutions.** If the user suggests a complex approach, look for a simpler, more elegant variant and propose it. Avoid speculative "for the future" abstractions; the project is pre-MVP and breaking changes without migrations are acceptable.
+- Never pull legacy APIs or temporary adapters into new architecture work; build against the target entities and mark legacy touchpoints for removal.
+- Do NOT create new entities if you can reuse the old ones.
+- **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
+- **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
+- **Review stale code.** During review, look for APIs, fields, reducers, or helpers that are no longer referenced after the change. Call them out explicitly in the review comment (e.g. "this looks unused now — can we remove it or mark it deprecated?"). Prefer removal over keeping dead code.
+- **Access control.** Default to internal. Avoid `public`/`open`. Use `@testable import` in tests. Discuss exported APIs in review before widening visibility.
+- **Platforms.** Target **macOS 15** / **iOS 17** or newer. Do not use APIs deprecated before these.
+- **Tests.** Follow `docs/tests.md` for Swift 6 testing rules (concurrency, TCA clients, event streams, and checklists).
+- **Acceptance (global).** Build is clean; follows rules below; conforms to sections by role.
+- **Changelog.** After each successfully completed task, prepend an entry to `docs/CHANGELOG.md` with: (1) date, (2) time, (3) task title as the heading, (4) short description of what was done. New entries go on top (reverse chronological).
+- Когда делаешь таску с чекбоксами и я говорю "commit", это значит что таска прошла ревью и её можно пометить как выполненную 
+
+---
+
+## Role: Concurrency Guard
+**Hygiene**
+- Never pass non-`Sendable` across `await`. Copy only needed values into local `let` bindings.
+- Actor state stores only `Sendable` / `any Sendable`. Avoid `Any` in actors.
+- Callbacks stored in actors must be `@Sendable` (and `@MainActor` for UI).
+- Do not hold actor entries across suspension; extract/update first, then `await`.
+- Constrain generics to `Sendable` when downcasting from type-erased storage.
+
+**Async closures & streams**
+- Do **not** use optional `.map {}` to erase async callbacks. Use explicit optional of type `(@Sendable (any Sendable) async -> Void)?` and wrap casts clearly.
+- Apply `@Sendable` to the **closure type or literal**, not parameter identifiers.
+- For `Task`, specify generics/return type: `Task<Success, Failure> { () async throws -> Success in … }`.
+- `AsyncStream` has a single consumer; when mapping, cancel the mapping task in `continuation.onTermination`.
+
+**Fix workflow (small patches)**
+1. Smallest necessary edits only.  
+2. Output patches (diffs) when operating in fixer mode.  
+3. Ask for missing context instead of guessing.  
+4. Treat concurrency warnings as hard errors.  
+5. Prefer explicit types when ambiguity appears.
+
+**Acceptance (concurrency)**
+- No “ambiguous without a type annotation” diagnostics.  
+- No “Converting non-Sendable …” diagnostics.  
+- No “‘@Sendable’ cannot be applied …” diagnostics.
+
+---
+
+## Role: Logging Guard
+- Use [`swift-log`](https://github.com/apple/swift-log) exclusively; no `print`/`NSLog`.
+- One logger per type, init with a descriptive label: `Logger(label: "Module.Class")`.
+- **Do not include the literal product name `"Valdis"`** in labels/strings (bundle already prefixes).
+- Prefer structured metadata: `logger.info("msg", metadata: ["id": "\(id)"])`.
+- Avoid hot-loop spam; throttle/sample.
+
+*Example*
+```swift
+import Logging
+final class SessionOrchestrator {
+  private let logger = Logger(label: "SessionOrchestrator")
+  func run(conversationId: UUID) async {
+    logger.info("Run started", metadata: ["conversationId": "\(conversationId)"])
+  }
+}
+```
+
+---
+
+## Role: Data Model Guard
+**Model policy**
+- **No optionals** in stored properties; every field has a default.  
+- Provide defaults compatible with SwiftData & CloudKit.  
+- Avoid `@Attribute(.unique)` (conflicts in CloudKit).  
+- Enum defaults are domain-qualified (`Type.case`).  
+- Approved defaults include: `MessageRole.user`, `ConversationState.idle`, `Date()`.  
+- Sentinel: `uuid_null = 00000000-0000-0000-0000-000000000000`.
+
+**Rules**
+- Store enums as raw values (`String`/`Int`).  
+- Never use enum types directly in `#Predicate`.  
+- Pattern: store `stateRaw`, compute `state`.  
+- In `#Predicate`/`FetchDescriptor`, reference raw fields only (e.g., `$0.stateRaw == ConversationStateCase.streaming.rawValue`).
+
+---
+
+## Role: TCA Guard (v1.23)
+**Core**
+- Annotate reducers with `@Reducer`; stop conforming to `Reducer` manually.
+- View-driving state uses `@ObservableState`; views keep stores as stored properties.
+- Scope via `store.scope(state: \.child, action: \.child)` and key-path helpers (`@CasePathable` + `@dynamicMemberLookup` as needed). Drop `/Enum.case` syntax.
+
+**Forbidden / Deprecated**
+- No `WithViewStore`, `SwitchStore`, `CaseLet`, `IfLetStore`, `ForEachStore`.
+- No perception wrappers/backports; do not import `Perception` (unavailable on our OS minimums).
+
+**SwiftUI integration**
+- Optional children: use native SwiftUI control flow (`if let` on scoped stores).
+- Collections: use `ForEach` (optionally enumerating scoped stores).
+- Presentation: use `@Presents` with native SwiftUI (`sheet(item:)`, `alert(_:)`).
+
+**Threading & updates**
+- Send actions on the **main actor**.
+- Do **not** annotate `Store`/`StoreOf` with `@MainActor`; wrap the store in a main-actor adapter when you need that isolation.
+- Prepare initial view payloads on the main actor before `.task(id:)`.
+- Use modern `.onChange(of:_:)` (two-argument) to access the new value directly.  
+- Avoid unnecessary main-actor hops for read-only access.
+
+**Chat dependencies (must)**
+- Resolve chat reducers through clients, not services/agents directly:
+  `ChatRealtimeClient`, `ChatClockClient`, `ConversationsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`, `ChatClient`.  
+  Live implementations bridge legacy services to keep side effects testable.  
+  See: `Valdis/Core/Dependencies/ChatRealtimeClient.swift`, `ChatSelectionClient.swift`.
+
+**Reference pattern**
+- See `CapabilitySetupView` for preferred scoping, validation, and SwiftUI bindings.
+
+---
+
+## Role: Platform & Deprecations
+- Ship only against **macOS 15 / iOS 17** or newer.  
+- Do not introduce APIs deprecated before those targets.
+
+---
+
+## Notes
+- Document additional migration findings here to prevent regressions.
+- Current work targets the in-flight MVP only; assume a closed system with no legacy clients or phased deployments. Plan migrations accordingly (no mixed-client rollout phase).
+- **Incremental guardrail:** перед началом миграции проговаривай с пользователем границы шага. Не выполняй широкие рефакторинги “по цепочке”, если чеклист требует поэтапного включения. Сначала зафиксируй минимальный инкремент (scope, затрагиваемые подпункты), затем действуй в его рамках и синхронизируй дальнейшие шаги отдельно.
+- For full detail and rationale, see `docs/codestyle.md`.
+- Audience context: single-user deployment where realtime bridges an iPhone client to the Mac-hosted LLM; prioritize this remote-control workflow in tradeoffs.
