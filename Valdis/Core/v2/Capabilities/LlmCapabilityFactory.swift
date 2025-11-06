@@ -1,17 +1,17 @@
 import Foundation
 
 struct LlmCapabilityFactory: Sendable {
-    var make: @Sendable (_ descriptor: ProviderDescriptor) async throws -> LlmCapability
+    var make: @Sendable (_ snapshot: ProviderSnapshot) async throws -> LlmCapability
 
-    init(make: @escaping @Sendable (_ descriptor: ProviderDescriptor) async throws -> LlmCapability) {
+    init(make: @escaping @Sendable (_ snapshot: ProviderSnapshot) async throws -> LlmCapability) {
         self.make = make
     }
 }
 
 extension LlmCapabilityFactory {
-    static let unsupported = Self { descriptor in
+    static let unsupported = Self { snapshot in
         throw ProviderError.capabilityUnavailable(
-            "No LLM capability registered for kind \(descriptor.kind.rawValue)"
+            "No LLM capability registered for kind \(snapshot.kind.rawValue)"
         )
     }
 
@@ -21,15 +21,15 @@ extension LlmCapabilityFactory {
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init
     ) -> Self {
-        Self { descriptor in
-            guard descriptor.kind == .ollama else {
+        Self { snapshot in
+            guard snapshot.kind == .ollama else {
                 throw ProviderError.capabilityUnavailable(
                     "Ollama HTTP capability requires kind .ollama"
                 )
             }
 
             return OllamaLlmCapability(
-                descriptor: descriptor,
+                snapshot: snapshot,
                 keychain: keychain,
                 networkClient: networkClient,
                 dateProvider: dateProvider,
@@ -53,25 +53,25 @@ extension LlmCapabilityFactory {
             uuidProvider: uuidProvider
         )
 
-        return Self { descriptor in
-            switch descriptor.connectionType {
+        return Self { snapshot in
+            switch snapshot.connectionType {
             case .http:
-                switch descriptor.kind {
+                switch snapshot.kind {
                 case .ollama:
-                    return try await ollamaHTTPFactory.make(descriptor)
+                    return try await ollamaHTTPFactory.make(snapshot)
                 default:
                     throw ProviderError.capabilityUnavailable(
-                        "No HTTP LLM capability registered for kind \(descriptor.kind.rawValue)"
+                        "No HTTP LLM capability registered for kind \(snapshot.kind.rawValue)"
                     )
                 }
             case .serverBacked:
                 do {
                     let transport = try transportFactory.makeTransport(
-                        descriptor: descriptor,
-                        connectionType: descriptor.connectionType
+                        snapshot: snapshot,
+                        connectionType: snapshot.connectionType
                     )
                     return try ServerBackedLlmCapability(
-                        descriptor: descriptor,
+                        snapshot: snapshot,
                         transport: transport,
                         policy: policy,
                         dateProvider: dateProvider,
@@ -79,12 +79,12 @@ extension LlmCapabilityFactory {
                     )
                 } catch {
                     throw ProviderError.capabilityUnavailable(
-                        "Failed to create server-backed LLM capability for kind \(descriptor.kind.rawValue): \(error)"
+                        "Failed to create server-backed LLM capability for kind \(snapshot.kind.rawValue): \(error)"
                     )
                 }
             case .onDevice:
                 throw ProviderError.capabilityUnavailable(
-                    "No on-device LLM capability registered for kind \(descriptor.kind.rawValue)"
+                    "No on-device LLM capability registered for kind \(snapshot.kind.rawValue)"
                 )
             }
         }

@@ -6,10 +6,10 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
     func testLifecycleFlushesAfterHydration() async throws {
         let facet = TestConversationsFacet()
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let snapshot = makeServerSnapshot()
         let policy = SessionPolicy(eventBufferLimit: 4)
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: policy,
             clock: ContinuousClock()
@@ -49,10 +49,10 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
     func testLifecycleRecomputesQueuesAfterFlush() async throws {
         let facet = TestConversationsFacet()
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let snapshot = makeServerSnapshot()
         let policy = SessionPolicy(eventBufferLimit: 4)
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: policy,
             clock: ContinuousClock()
@@ -69,11 +69,11 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         let conversationID = UUID()
         let facet = TestConversationsFacet(editFailures: [conversationID: 1])
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let snapshot = makeServerSnapshot()
         let retry = SessionPolicy.RetryPolicy(step: .zero, maximumDelay: .zero, maximumAttempts: 1)
         let policy = SessionPolicy(retryPolicy: retry)
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: policy,
             clock: ContinuousClock()
@@ -122,10 +122,10 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         let secondConversation = UUID()
         let facet = TestConversationsFacet()
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let snapshot = makeServerSnapshot()
         let policy = SessionPolicy()
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: policy,
             clock: ContinuousClock()
@@ -168,11 +168,11 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         let conversationID = UUID()
         let facet = TestConversationsFacet(alwaysFailEdit: [conversationID])
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let snapshot = makeServerSnapshot()
         let retry = SessionPolicy.RetryPolicy(step: .zero, maximumDelay: .zero, maximumAttempts: 2)
         let policy = SessionPolicy(retryPolicy: retry)
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: policy,
             clock: ContinuousClock(),
@@ -194,6 +194,16 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         XCTAssertEqual(warning.metadata["conversationId"], .string(conversationID.uuidString))
         XCTAssertEqual(warning.metadata["operation"], .string("edit"))
     }
+}
+
+private func makeServerSnapshot() -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: UUID(),
+        capability: .llm,
+        kind: .serverBacked,
+        label: "Server-backed",
+        baseURL: ""
+    )
 }
 
 private actor StepRecorder {

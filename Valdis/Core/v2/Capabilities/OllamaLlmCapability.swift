@@ -22,16 +22,16 @@ final actor OllamaLlmCapability: LlmCapability {
     }
 
     private struct LogMetadataContext: Sendable {
-        let descriptor: ProviderDescriptor
+        let snapshot: ProviderSnapshot
         let conversationID: UUID?
         let responseID: UUID?
 
         init(
-            descriptor: ProviderDescriptor,
+            snapshot: ProviderSnapshot,
             conversationID: UUID? = nil,
             responseID: UUID? = nil
         ) {
-            self.descriptor = descriptor
+            self.snapshot = snapshot
             self.conversationID = conversationID
             self.responseID = responseID
         }
@@ -44,10 +44,10 @@ final actor OllamaLlmCapability: LlmCapability {
             if let responseID {
                 metadata["responseId"] = .string(responseID.uuidString)
             }
-            metadata["providerKind"] = .string(descriptor.kind.rawValue)
-            metadata["connectionType"] = .string(descriptor.connectionType.rawValue)
-            if descriptor.baseURL.isEmpty == false {
-                metadata["baseURL"] = .string(descriptor.baseURL)
+            metadata["providerKind"] = .string(snapshot.kind.rawValue)
+            metadata["connectionType"] = .string(snapshot.connectionType.rawValue)
+            if snapshot.baseURL.isEmpty == false {
+                metadata["baseURL"] = .string(snapshot.baseURL)
             }
             return metadata
         }
@@ -75,7 +75,7 @@ final actor OllamaLlmCapability: LlmCapability {
         case failed(message: String)
     }
 
-    private let descriptor: ProviderDescriptor
+    private let snapshot: ProviderSnapshot
     private let keychain: KeychainClient
     private let networkClient: NetworkClient
     private let dateProvider: @Sendable () -> Date
@@ -86,13 +86,13 @@ final actor OllamaLlmCapability: LlmCapability {
     private var responseTasks: [UUID: Task<InferenceComputationOutcome, Never>] = [:]
 
     init(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         keychain: KeychainClient = .live,
         networkClient: NetworkClient = .live(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init
     ) {
-        self.descriptor = descriptor
+        self.snapshot = snapshot
         self.keychain = keychain
         self.networkClient = networkClient
         self.dateProvider = dateProvider
@@ -118,14 +118,14 @@ final actor OllamaLlmCapability: LlmCapability {
 private extension OllamaLlmCapability {
     func performListModels(_ request: LlmModelListRequest) async throws -> [String] {
         try Task.checkCancellation()
-        let context = LogMetadataContext(descriptor: descriptor)
+        let context = LogMetadataContext(snapshot: snapshot)
         logger.debug("Listing models", metadata: context.metadata())
 
         guard let urlRequest = Self.makeRequest(
-            baseURL: descriptor.baseURL,
+            baseURL: snapshot.baseURL,
             path: "/api/tags",
-            authKind: descriptor.authKind,
-            credentials: descriptor.authCredentials,
+            authKind: snapshot.authKind,
+            credentials: snapshot.authCredentials,
             keychain: keychain
         ) else {
             throw URLError(.badURL)
@@ -150,7 +150,7 @@ private extension OllamaLlmCapability {
     func performCreateResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         try Task.checkCancellation()
         let requestContext = LogMetadataContext(
-            descriptor: descriptor,
+            snapshot: snapshot,
             conversationID: request.conversationID,
             responseID: request.responseID
         )
@@ -174,7 +174,7 @@ private extension OllamaLlmCapability {
         let task = Task<InferenceComputationOutcome, Never> {
             do {
                 guard let generateRequest = Self.makeRequest(
-                    baseURL: descriptor.baseURL,
+                    baseURL: snapshot.baseURL,
                     path: "/api/generate",
                     method: "POST",
                     body: try JSONEncoder().encode(
@@ -184,8 +184,8 @@ private extension OllamaLlmCapability {
                         )
                     ),
                     timeout: 600,
-                    authKind: descriptor.authKind,
-                    credentials: descriptor.authCredentials,
+                    authKind: snapshot.authKind,
+                    credentials: snapshot.authCredentials,
                     keychain: keychain
                 ) else {
                     throw URLError(.badURL)
@@ -280,8 +280,8 @@ private extension OllamaLlmCapability {
                 error: RealtimeErrorPayload(
                     message: message,
                     details: [
-                        "providerKind": descriptor.kind.rawValue,
-                        "connectionType": descriptor.connectionType.rawValue
+                        "providerKind": snapshot.kind.rawValue,
+                        "connectionType": snapshot.connectionType.rawValue
                     ]
                 ),
                 updatedAt: dateProvider()

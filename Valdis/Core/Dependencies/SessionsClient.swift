@@ -287,9 +287,20 @@ extension SessionResolver {
         descriptor: ProviderDescriptor,
         _ body: @escaping @Sendable (LlmSession) async throws -> R
     ) async throws -> R {
-        let capability = try await llmFactory.make(descriptor)
+        let snapshot = ProviderSnapshot(
+            id: descriptor.id,
+            capability: .llm,
+            kind: descriptor.kind,
+            label: descriptor.kind.label,
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            credentials: descriptor.credentials,
+            updatedAt: .now
+        )
+        let capability = try await llmFactory.make(snapshot)
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: policy
         )

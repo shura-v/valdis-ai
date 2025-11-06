@@ -11,18 +11,18 @@ final actor ServerBackedLlmCapability: LlmCapability {
     }
 
     private struct LogMetadataContext: Sendable {
-        let descriptor: ProviderDescriptor
+        let snapshot: ProviderSnapshot
         let conversationID: UUID?
         let responseID: UUID?
         let commandID: UUID?
 
         init(
-            descriptor: ProviderDescriptor,
+            snapshot: ProviderSnapshot,
             conversationID: UUID? = nil,
             responseID: UUID? = nil,
             commandID: UUID? = nil
         ) {
-            self.descriptor = descriptor
+            self.snapshot = snapshot
             self.conversationID = conversationID
             self.responseID = responseID
             self.commandID = commandID
@@ -39,16 +39,16 @@ final actor ServerBackedLlmCapability: LlmCapability {
             if let commandID {
                 metadata["commandId"] = .string(commandID.uuidString)
             }
-            metadata["providerKind"] = .string(descriptor.kind.rawValue)
-            metadata["connectionType"] = .string(descriptor.connectionType.rawValue)
-            if descriptor.baseURL.isEmpty == false {
-                metadata["baseURL"] = .string(descriptor.baseURL)
+            metadata["providerKind"] = .string(snapshot.kind.rawValue)
+            metadata["connectionType"] = .string(snapshot.connectionType.rawValue)
+            if snapshot.baseURL.isEmpty == false {
+                metadata["baseURL"] = .string(snapshot.baseURL)
             }
             return metadata
         }
     }
 
-    private let descriptor: ProviderDescriptor
+    private let snapshot: ProviderSnapshot
     private let transport: any TransportConnection
     private let policy: SessionPolicy
     private let dateProvider: @Sendable () -> Date
@@ -66,14 +66,14 @@ final actor ServerBackedLlmCapability: LlmCapability {
     private var isClosing = false
 
     init(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         transport: any TransportConnection,
         policy: SessionPolicy = SessionPolicy(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
         logger: Logger = Logger(label: "Capabilities.ServerBackedLlmCapability")
     ) throws {
-        self.descriptor = descriptor
+        self.snapshot = snapshot
         self.policy = policy
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
@@ -82,7 +82,7 @@ final actor ServerBackedLlmCapability: LlmCapability {
 
         provisioning = ServerBackedModelProvisioning(transport: transport)
         conversations = ServerBackedConversationsFacet(
-            descriptor: descriptor,
+            snapshot: snapshot,
             transport: transport,
             uuidProvider: uuidProvider,
             logger: logger
@@ -119,7 +119,7 @@ private extension ServerBackedLlmCapability {
             throw ProviderError.operationFailed("Model list already pending for \(request.requestID)")
         }
 
-        let context = LogMetadataContext(descriptor: descriptor, commandID: request.requestID)
+        let context = LogMetadataContext(snapshot: snapshot, commandID: request.requestID)
 
         return try await withCheckedThrowingContinuation { continuation in
             modelContinuations[request.requestID] = continuation
@@ -134,7 +134,7 @@ private extension ServerBackedLlmCapability {
         try Task.checkCancellation()
 
         let context = LogMetadataContext(
-            descriptor: descriptor,
+            snapshot: snapshot,
             conversationID: request.conversationID,
             responseID: request.responseID,
             commandID: request.requestID
@@ -169,7 +169,7 @@ private extension ServerBackedLlmCapability {
 
         let cancellationCommandID = uuidProvider()
         let context = LogMetadataContext(
-            descriptor: descriptor,
+            snapshot: snapshot,
             conversationID: cancellation.conversationID,
             responseID: cancellation.responseID,
             commandID: cancellationCommandID

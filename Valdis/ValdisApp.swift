@@ -129,16 +129,16 @@ struct ValdisApp: App {
             let sessionPolicy = SessionPolicy()
             let sessionRegistry = LegacySessionRegistry()
             let transportFactory = TransportFactory(
-                serverBackedRemote: { descriptor in
+                serverBackedRemote: { snapshot in
                     try ServerBackedWebSocketConnection(
-                        descriptor: descriptor,
+                        snapshot: snapshot,
                         policy: sessionPolicy,
                         keychain: .live
                     )
                 },
-                serverBackedOnDevice: { descriptor in
+                serverBackedOnDevice: { snapshot in
                     try ServerBackedWebSocketConnection(
-                        descriptor: descriptor,
+                        snapshot: snapshot,
                         policy: sessionPolicy,
                         keychain: .live
                     )

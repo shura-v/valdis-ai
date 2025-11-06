@@ -1035,7 +1035,6 @@ private extension CapabilitySessionRegistry {
 
     func ensureLlmConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
-            let descriptor = legacyDescriptor(from: snapshot)
             if var current = llmConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
@@ -1049,7 +1048,7 @@ private extension CapabilitySessionRegistry {
                 return
             }
             await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-            await startLlmConnection(snapshot: snapshot, descriptor: descriptor)
+            await startLlmConnection(snapshot: snapshot)
         } else {
             await teardownLlmConnection(reason: .selectionChanged)
         }
@@ -1104,7 +1103,7 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    func startLlmConnection(snapshot: ProviderSnapshot, descriptor: ProviderDescriptor) async {
+    func startLlmConnection(snapshot: ProviderSnapshot) async {
         let connectionId = UUID()
         publish(.activeProviderChanged(capability: .llm, provider: snapshot))
         await updateState(for: .llm) { state in
@@ -1117,9 +1116,9 @@ private extension CapabilitySessionRegistry {
         let llmFactory = self.llmFactory
         let policy = self.policy
         let task = Task<LlmSession, Error> {
-            let capability = try await llmFactory.make(descriptor)
+            let capability = try await llmFactory.make(snapshot)
             return LlmSession(
-                descriptor: descriptor,
+                snapshot: snapshot,
                 capability: capability,
                 policy: policy
             )

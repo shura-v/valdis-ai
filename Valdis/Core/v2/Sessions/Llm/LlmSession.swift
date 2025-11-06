@@ -2,7 +2,7 @@ import Foundation
 import Logging
 
 actor LlmSession {
-    private let descriptor: ProviderDescriptor
+    private let snapshot: ProviderSnapshot
     private let capability: LlmCapability
     private let policy: SessionPolicy
     private let conversationAuthority: ConversationAuthority
@@ -10,17 +10,17 @@ actor LlmSession {
     private let conversationQueue: ConversationOperationQueue?
 
     init(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         capability: LlmCapability,
         policy: SessionPolicy,
         clock: some Clock<Duration> = ContinuousClock(),
         logger: Logger = Logger(label: "Sessions.LlmSession")
     ) {
-        self.descriptor = descriptor
+        self.snapshot = snapshot
         self.capability = capability
         self.policy = policy
 
-        let authority = descriptor.conversationAuthority
+        let authority = snapshot.conversationAuthority
         conversationAuthority = authority
 
         if authority.requiresQueueing {
@@ -37,8 +37,8 @@ actor LlmSession {
                 logger.warning(
                     "Server-backed provider missing conversations facet",
                     metadata: [
-                        "providerKind": .string(descriptor.kind.rawValue),
-                        "baseURL": .string(descriptor.baseURL)
+                        "providerKind": .string(snapshot.kind.rawValue),
+                        "baseURL": .string(snapshot.baseURL)
                     ]
                 )
             }

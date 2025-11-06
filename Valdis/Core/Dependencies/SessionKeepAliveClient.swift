@@ -118,19 +118,31 @@ private actor SessionKeepAliveManager {
             return
         }
 
+        let snapshot = ProviderSnapshot(
+            id: descriptor.id,
+            capability: .llm,
+            kind: descriptor.kind,
+            label: descriptor.kind.label,
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            credentials: descriptor.credentials,
+            updatedAt: .now
+        )
+
         let creationTask = Task<LlmSession, Error> { [registry, capabilityFactory, policy, logger] in
             do {
                 let session = try await registry.acquire(
                     key: key,
                     create: {
-                        let capability = try await capabilityFactory.make(descriptor)
+                        let capability = try await capabilityFactory.make(snapshot)
                         return LlmSession(
-                            descriptor: descriptor,
+                            snapshot: snapshot,
                             capability: capability,
                             policy: policy
                         )
                     },
-                    onTeardown: { session in
+                    onTeardown: { (session: LlmSession) in
                         await session.teardown()
                     }
                 )

@@ -5,13 +5,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
     func testCreateResponseReturnsCompletedResult() async throws {
         let policy = SessionPolicy(eventBufferLimit: 8)
         let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://example.com"
-        )
+        let snapshot = makeServerBackedSnapshot(baseURL: "https://example.com")
         let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
+            snapshot: snapshot,
             transport: transport,
             policy: policy,
             dateProvider: { Date(timeIntervalSince1970: 1) },
@@ -97,12 +93,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
     func testCreateResponseReturnsFailedResult() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked
-        )
+        let snapshot = makeServerBackedSnapshot()
         let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
+            snapshot: snapshot,
             transport: transport,
             policy: policy
         )
@@ -142,12 +135,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
     func testCreateResponseReturnsCancelledResult() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked
-        )
+        let snapshot = makeServerBackedSnapshot()
         let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
+            snapshot: snapshot,
             transport: transport,
             policy: policy
         )
@@ -185,12 +175,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
     func testCancelResponseSendsTransportCancellation() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked
-        )
+        let snapshot = makeServerBackedSnapshot()
         let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
+            snapshot: snapshot,
             transport: transport,
             policy: policy
         )
@@ -232,12 +219,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
     func testListModelsReturnsModels() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked
-        )
+        let snapshot = makeServerBackedSnapshot()
         let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
+            snapshot: snapshot,
             transport: transport,
             policy: policy
         )
@@ -272,12 +256,9 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
     func testConversationsFacetUsesTransportCommands() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked
-        )
+        let snapshot = makeServerBackedSnapshot()
         let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
+            snapshot: snapshot,
             transport: transport,
             policy: policy
         )
@@ -311,6 +292,24 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 }
 
 // MARK: - Helpers
+
+private func makeServerBackedSnapshot(
+    baseURL: String = "",
+    authKind: AuthKind = .none,
+    keychainRef: String = "",
+    credentials: String? = nil
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: UUID(),
+        capability: .llm,
+        kind: .serverBacked,
+        label: "Server-backed",
+        baseURL: baseURL,
+        authKind: authKind,
+        keychainRef: keychainRef,
+        credentials: credentials
+    )
+}
 
 private final class TestWebSocketTransport: WebSocketConnection {
     let policy: SessionPolicy
