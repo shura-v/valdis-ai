@@ -13,10 +13,9 @@ final class SetupSessionsClientTests: XCTestCase {
             keychainRef: "",
             updatedAt: .init()
         )
-        let descriptor = makeDescriptor(from: provider)
         let capability = TestLlmCapability(models: ["phi", "llama"])
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: provider,
             capability: capability,
             policy: SessionPolicy()
         )

@@ -1,7 +1,7 @@
 import Foundation
 import Logging
 
-/// Resolves concrete transport adapters for a provider descriptor while keeping the
+/// Resolves concrete transport adapters for a provider snapshot while keeping the
 /// supported strategy matrix in sync with the migration plan.
 ///
 /// - `serverBacked × remote` → WebSocket transport with heartbeats and queue flush.
@@ -10,9 +10,9 @@ import Logging
 /// - `http × (onDevice | remote)` → Stateless REST executor performing linear retries.
 /// - `onDevice × (inApp | onDevice)` → Local executor without reconnects or retries.
 struct TransportFactory {
-    typealias WebSocketBuilder = @Sendable (_ descriptor: ProviderDescriptor) throws -> any WebSocketConnection
-    typealias RestBuilder = @Sendable (_ descriptor: ProviderDescriptor) throws -> any RestConnection
-    typealias LocalBuilder = @Sendable (_ descriptor: ProviderDescriptor) throws -> any LocalExecutor
+    typealias WebSocketBuilder = @Sendable (_ snapshot: ProviderSnapshot) throws -> any WebSocketConnection
+    typealias RestBuilder = @Sendable (_ snapshot: ProviderSnapshot) throws -> any RestConnection
+    typealias LocalBuilder = @Sendable (_ snapshot: ProviderSnapshot) throws -> any LocalExecutor
 
     private let serverBackedRemote: WebSocketBuilder?
     private let serverBackedOnDevice: WebSocketBuilder?
@@ -35,31 +35,31 @@ struct TransportFactory {
     }
 
     func makeTransport(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         connectionType: ConnectionType
     ) throws -> any TransportConnection {
-        let storageKind = descriptor.storageKind
+        let storageKind = snapshot.storageKind
         switch connectionType {
         case .serverBacked:
             if storageKind.isOnDevice {
                 if let serverBackedOnDevice {
-                    return try serverBackedOnDevice(descriptor)
+                    return try serverBackedOnDevice(snapshot)
                 }
                 if let serverBackedRemote {
-                    return try serverBackedRemote(descriptor)
+                    return try serverBackedRemote(snapshot)
                 }
             } else if let serverBackedRemote {
-                return try serverBackedRemote(descriptor)
+                return try serverBackedRemote(snapshot)
             }
 
         case .http:
             if let http {
-                return try http(descriptor)
+                return try http(snapshot)
             }
 
         case .onDevice:
             if let onDevice {
-                return try onDevice(descriptor)
+                return try onDevice(snapshot)
             }
         }
 

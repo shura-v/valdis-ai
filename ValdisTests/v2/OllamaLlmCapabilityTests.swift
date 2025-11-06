@@ -8,7 +8,13 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         """.data(using: .utf8)!
 
         let capability = OllamaLlmCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost"),
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .llm,
+                kind: .ollama,
+                label: "Test Ollama",
+                baseURL: "http://localhost"
+            ),
             networkClient: .init(
                 data: { request in
                     XCTAssertEqual(request.url?.path, "/api/tags")
@@ -41,14 +47,20 @@ final class OllamaLlmCapabilityTests: XCTestCase {
     }
 
     func testCreateResponseReturnsCompletedResult() async throws {
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost")
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
         let chunks: [Data] = [
             #"{"response":"Hello"}"#.data(using: .utf8)!,
             #"{"response":" world","done":true}"#.data(using: .utf8)!
         ]
 
         let capability = OllamaLlmCapability(
-            descriptor: descriptor,
+            snapshot: snapshot,
             networkClient: .init(
                 data: { _ in
                     XCTFail("listModels should not be called")
@@ -110,9 +122,15 @@ final class OllamaLlmCapabilityTests: XCTestCase {
     }
 
     func testCreateResponseCancellationReturnsCancelledResult() async throws {
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://localhost")
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
         let capability = OllamaLlmCapability(
-            descriptor: descriptor,
+            snapshot: snapshot,
             networkClient: .init(
                 data: { _ in
                     XCTFail("listModels should not be called")
@@ -180,10 +198,12 @@ final class OllamaLlmCapabilityTests: XCTestCase {
     }
 
     func testLiveFactoryReturnsOllamaCapabilityForHTTPDescriptor() async throws {
-        let descriptor = ProviderDescriptor(
+        let snapshot = ProviderSnapshot(
             id: UUID(),
+            capability: .llm,
             kind: .ollama,
-            baseURL: "http://localhost",
+            label: "Test Ollama",
+            baseURL: "http://localhost"
         )
 
         let fallbackURL = URL(string: "http://localhost")!
@@ -216,22 +236,24 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             transportFactory: TransportFactory(http: { _ in StubRestConnection() })
         )
 
-        let capability = try await factory.make(descriptor)
+        let capability = try await factory.make(snapshot)
         XCTAssertTrue(capability is OllamaLlmCapability)
     }
 
     func testLiveFactoryReturnsServerBackedCapability() async throws {
-        let descriptor = ProviderDescriptor(
+        let snapshot = ProviderSnapshot(
             id: UUID(),
+            capability: .llm,
             kind: .serverBacked,
-            baseURL: "wss://example.com",
+            label: "Server-backed",
+            baseURL: "wss://example.com"
         )
 
         let factory = LlmCapabilityFactory.live(
             transportFactory: TransportFactory(serverBackedRemote: { _ in StubWebSocketConnection() })
         )
 
-        let capability = try await factory.make(descriptor)
+        let capability = try await factory.make(snapshot)
         XCTAssertTrue(capability is ServerBackedLlmCapability)
     }
 }

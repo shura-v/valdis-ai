@@ -3,7 +3,7 @@ import XCTest
 
 final class CapabilitySessionRegistryTests: XCTestCase {
     func testUpdateSelectionCreatesSessionsOncePerCapability() async throws {
-        let llmRecorder = InvocationRecorder<ProviderDescriptor>()
+        let llmRecorder = InvocationRecorder<ProviderSnapshot>()
         let sttRecorder = InvocationRecorder<ProviderDescriptor>()
         let ttsRecorder = InvocationRecorder<ProviderDescriptor>()
 
@@ -11,8 +11,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { descriptor in
-                await llmRecorder.record(descriptor)
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await llmRecorder.record(snapshot)
                 return TestLlmCapability()
             },
             sttFactory: SttCapabilityFactory { descriptor in
@@ -61,13 +61,13 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     }
 
     func testClearingSelectionResetsCapability() async throws {
-        let recorder = InvocationRecorder<ProviderDescriptor>()
+        let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { descriptor in
-                await recorder.record(descriptor)
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await recorder.record(snapshot)
                 return TestLlmCapability()
             },
             sttFactory: .unsupported,
@@ -98,13 +98,13 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     }
 
     func testChangingDescriptorRecreatesSession() async throws {
-        let recorder = InvocationRecorder<ProviderDescriptor>()
+        let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { descriptor in
-                await recorder.record(descriptor)
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await recorder.record(snapshot)
                 return TestLlmCapability()
             },
             sttFactory: .unsupported,
@@ -127,18 +127,18 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         await assertRecorderCount(recorder, equals: 2)
 
         let values = await recorder.values()
-        XCTAssertEqual(values.first, first)
-        XCTAssertEqual(values.last, second)
+        XCTAssertEqual(values.first, firstSnapshot)
+        XCTAssertEqual(values.last, secondSnapshot)
     }
 
     func testResetAfterFailureRecreatesSession() async throws {
-        let recorder = InvocationRecorder<ProviderDescriptor>()
+        let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { descriptor in
-                await recorder.record(descriptor)
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await recorder.record(snapshot)
                 return TestLlmCapability()
             },
             sttFactory: .unsupported,
@@ -162,18 +162,18 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         _ = try await registry.llmSession()
 
         await assertRecorderCount(recorder, equals: 2)
-        let recordedDescriptors = await recorder.values()
-        XCTAssertEqual(recordedDescriptors.last, descriptor)
+        let recordedSnapshots = await recorder.values()
+        XCTAssertEqual(recordedSnapshots.last, snapshot)
     }
 
     func testMultipleResetsRecreateSessionEachTime() async throws {
-        let recorder = InvocationRecorder<ProviderDescriptor>()
+        let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { descriptor in
-                await recorder.record(descriptor)
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await recorder.record(snapshot)
                 return TestLlmCapability()
             },
             sttFactory: .unsupported,
@@ -199,9 +199,9 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         _ = try await registry.llmSession()
         await assertRecorderCount(recorder, equals: 3)
 
-        let descriptors = await recorder.values()
-        XCTAssertEqual(descriptors.count, 3)
-        XCTAssertTrue(descriptors.allSatisfy { $0 == descriptor })
+        let snapshots = await recorder.values()
+        XCTAssertEqual(snapshots.count, 3)
+        XCTAssertTrue(snapshots.allSatisfy { $0 == snapshot })
     }
 
     func testLlmLeaseProvidesStateAndToken() async throws {
@@ -536,6 +536,7 @@ private func makeSnapshot(
         baseURL: descriptor.baseURL,
         authKind: descriptor.authKind,
         keychainRef: descriptor.keychainRef,
+        credentials: descriptor.credentials,
         updatedAt: updatedAt
     )
 }

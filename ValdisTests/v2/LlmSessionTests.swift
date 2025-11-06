@@ -5,9 +5,15 @@ import XCTest
 final class LlmSessionTests: XCTestCase {
     func testCommandsDelegateToCapability() async throws {
         let capability = TestLlmCapability()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server-backed",
+            baseURL: ""
+        )
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: SessionPolicy(eventBufferLimit: 8)
         )

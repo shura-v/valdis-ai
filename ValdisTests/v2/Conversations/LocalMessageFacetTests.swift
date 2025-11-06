@@ -539,16 +539,8 @@ private func makeInferenceSessionsStub(session: SessionState) -> InferenceSessio
 
 private func makeTestLlmSession(for state: SessionState) -> LlmSession {
     let provider = state.provider ?? makeProviderSnapshot()
-    let descriptor = ProviderDescriptor(
-        id: provider.id,
-        kind: provider.kind,
-        baseURL: provider.baseURL,
-        keychainRef: provider.keychainRef,
-        credentials: nil,
-        authKind: provider.authKind
-    )
     return LlmSession(
-        descriptor: descriptor,
+        snapshot: provider,
         capability: TestLlmCapability(),
         policy: SessionPolicy()
     )
