@@ -81,21 +81,22 @@ private struct StubCapability: LlmCapability {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
-    func listModels(_ request: LlmModelListRequest) async throws {
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
         _ = request
+        return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws {
-        _ = request
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         _ = cancellation
-    }
-
-    func events() -> AsyncStream<LlmSessionEvent> {
-        AsyncStream { continuation in
-            continuation.finish()
-        }
     }
 }

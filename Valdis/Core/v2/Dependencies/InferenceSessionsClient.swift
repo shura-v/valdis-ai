@@ -10,11 +10,10 @@ struct InferenceSessionsClient: Sendable {
         @Sendable (
             _ capability: Capability,
             _ connectionId: UUID?,
-            _ body: @Sendable @escaping (LlmSession) async throws -> Void
+            _ body: @Sendable @escaping (SessionLease<LlmSession>) async throws -> Void
         ) async throws -> Void
-    var runInference: @Sendable (_ command: InferenceCommand) async throws -> Void
+    var runInference: @Sendable (_ command: InferenceCommand) async throws -> LlmResponseResult
     var cancelInference: @Sendable (_ cancellation: InferenceCancellation) async throws -> Void
-    var eventsStream: @Sendable (_ capability: Capability, _ connectionId: UUID?) -> AsyncStream<LlmSessionEvent>
     var addBeforeDisconnectHook:
         @Sendable (
             _ capability: Capability,
@@ -29,9 +28,8 @@ extension InferenceSessionsClient {
         current: { _ in nil },
         observeStream: { _, _ in AsyncStream { $0.finish() } },
         withSession: { _, _, _ in },
-        runInference: { _ in },
+        runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
         cancelInference: { _ in },
-        eventsStream: { _, _ in AsyncStream { $0.finish() } },
         addBeforeDisconnectHook: { _, _, _ in nil },
         removeBeforeDisconnectHook: { _ in }
     )
@@ -40,14 +38,10 @@ extension InferenceSessionsClient {
         observeStream(capability, replayCurrent)
     }
 
-    func events(_ capability: Capability, connectionId: UUID? = nil) -> AsyncStream<LlmSessionEvent> {
-        eventsStream(capability, connectionId)
-    }
-
     func withActiveSession(
         capability: Capability,
         connectionId: UUID? = nil,
-        _ body: @Sendable @escaping (LlmSession) async throws -> Void
+        _ body: @Sendable @escaping (SessionLease<LlmSession>) async throws -> Void
     ) async throws {
         try await withSession(capability, connectionId, body)
     }
@@ -55,15 +49,35 @@ extension InferenceSessionsClient {
     func withActiveSession<R: Sendable>(
         capability: Capability,
         connectionId: UUID? = nil,
-        _ body: @Sendable @escaping (LlmSession) async throws -> R
+        _ body: @Sendable @escaping (SessionLease<LlmSession>) async throws -> R
     ) async throws -> R {
         let box = InferenceSessionResultBox<R>()
-        try await withSession(capability, connectionId) { session in
+        try await withSession(capability, connectionId) { lease in
             await box.run {
-                try await body(session)
+                try await body(lease)
             }
         }
         return try await box.resolve(capability: capability)
+    }
+
+    func withActiveLlmSession(
+        capability: Capability,
+        connectionId: UUID? = nil,
+        _ body: @Sendable @escaping (LlmSession) async throws -> Void
+    ) async throws {
+        try await withActiveSession(capability: capability, connectionId: connectionId) { lease in
+            try await body(lease.session)
+        }
+    }
+
+    func withActiveLlmSession<R: Sendable>(
+        capability: Capability,
+        connectionId: UUID? = nil,
+        _ body: @Sendable @escaping (LlmSession) async throws -> R
+    ) async throws -> R {
+        try await withActiveSession(capability: capability, connectionId: connectionId) { lease in
+            try await body(lease.session)
+        }
     }
 }
 
@@ -78,17 +92,14 @@ extension InferenceSessionsClient {
             return AsyncStream { continuation in continuation.finish() }
         },
         withSession: { capability, _, _ in
-            XCTFail("InferenceSessionsClient.withActiveSession(\(capability)) is unimplemented")
+            XCTFail("InferenceSessionsClient.withSession(\(capability)) is unimplemented")
         },
         runInference: { _ in
             XCTFail("InferenceSessionsClient.runInference is unimplemented")
+            throw InferenceSessionsError.sessionUnavailable(.llm)
         },
         cancelInference: { _ in
             XCTFail("InferenceSessionsClient.cancelInference is unimplemented")
-        },
-        eventsStream: { capability, _ in
-            XCTFail("InferenceSessionsClient.events(\(capability)) is unimplemented")
-            return AsyncStream { continuation in continuation.finish() }
         },
         addBeforeDisconnectHook: { capability, _, _ in
             XCTFail("InferenceSessionsClient.addBeforeDisconnectHook(\(capability)) is unimplemented")
@@ -128,12 +139,6 @@ extension InferenceSessionsClient {
             cancelInference: { cancellation in
                 try await implementation.cancel(cancellation: cancellation)
             },
-            eventsStream: { capability, connectionId in
-                implementation.events(
-                    capability: capability,
-                    connectionId: connectionId
-                )
-            },
             addBeforeDisconnectHook: { capability, connectionId, handler in
                 await implementation.addBeforeDisconnectHook(
                     capability: capability,
@@ -156,29 +161,41 @@ private extension InferenceSessionsClient {
         func withSession(
             capability: Capability,
             connectionId: UUID?,
-            body: @Sendable @escaping (LlmSession) async throws -> Void
+            body: @Sendable @escaping (SessionLease<LlmSession>) async throws -> Void
         ) async throws {
             guard capability == .llm else {
                 throw InferenceSessionsError.unsupportedCapability(capability)
             }
 
-            let box = InferenceSessionResultBox<Void>()
-            await capabilitySessions.withLlmSession(connectionId) { session in
-                await box.run {
-                    try await body(session)
+            do {
+                try await capabilitySessions.withLlmLease(connectionId) { lease in
+                    try await body(lease)
                 }
+            } catch let registryError as CapabilitySessionRegistryError {
+                logger.warning(
+                    "Failed to acquire LLM session lease",
+                    metadata: [
+                        "capability": .string(capability.rawValue),
+                        "error": .string(String(describing: registryError))
+                    ]
+                )
+                throw InferenceSessionsError.sessionUnavailable(capability)
             }
-            _ = try await box.resolve(capability: capability)
         }
 
-        func run(command: InferenceCommand) async throws {
+        func run(command: InferenceCommand) async throws -> LlmResponseResult {
             try validate(state: command.sessionState)
+            let box = InferenceSessionResultBox<LlmResponseResult>()
             try await withSession(
                 capability: command.sessionState.capability,
                 connectionId: command.sessionState.connectionId
-            ) { session in
-                try await session.createResponse(command.request)
+            ) { lease in
+                try validate(state: lease.state)
+                await box.run {
+                    try await lease.session.createResponse(command.request)
+                }
             }
+            return try await box.resolve(capability: command.sessionState.capability)
         }
 
         func cancel(cancellation: InferenceCancellation) async throws {
@@ -186,46 +203,14 @@ private extension InferenceSessionsClient {
             try await withSession(
                 capability: cancellation.sessionState.capability,
                 connectionId: cancellation.sessionState.connectionId
-            ) { session in
-                try await session.cancelResponse(
+            ) { lease in
+                try validate(state: lease.state)
+                try await lease.session.cancelResponse(
                     LlmResponseCancellation(
                         conversationID: cancellation.conversationID,
                         responseID: cancellation.responseID
                     )
                 )
-            }
-        }
-
-        func events(
-            capability: Capability,
-            connectionId: UUID?
-        ) -> AsyncStream<LlmSessionEvent> {
-            guard capability == .llm else {
-                return AsyncStream { continuation in continuation.finish() }
-            }
-
-            return AsyncStream { continuation in
-                let flag = InvocationFlag()
-                let task = Task {
-                    await capabilitySessions.withLlmSession(connectionId) { session in
-                        await flag.markInvoked()
-                        let stream = await session.events()
-                        for await event in stream {
-                            guard Task.isCancelled == false else { return }
-                            continuation.yield(event)
-                        }
-                        continuation.finish()
-                    }
-
-                    let didInvoke = await flag.wasInvoked()
-                    if didInvoke == false {
-                        continuation.finish()
-                    }
-                }
-
-                continuation.onTermination = { _ in
-                    task.cancel()
-                }
             }
         }
 
@@ -268,18 +253,6 @@ private extension InferenceSessionsClient {
                 throw InferenceSessionsError.sessionUnavailable(state.capability)
             }
         }
-    }
-}
-
-private actor InvocationFlag {
-    private var invoked = false
-
-    func markInvoked() {
-        invoked = true
-    }
-
-    func wasInvoked() -> Bool {
-        invoked
     }
 }
 

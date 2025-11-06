@@ -2,87 +2,65 @@ import XCTest
 @testable import Valdis
 
 final class InferenceContextStoreTests: XCTestCase {
-    func testStoresConnectionMetadataAlongsideInference() async {
+    func testStoresActiveInference() async {
         let store = InferenceContextStore()
         let conversationId = UUID()
-        let connectionId = UUID()
         let inferenceId = UUID()
 
         await store.setActive(
             conversationId: conversationId,
-            inferenceId: inferenceId,
-            connectionId: connectionId
+            inferenceId: inferenceId
         )
 
-        let storedConnection = await store.activeConnectionId(for: conversationId)
         let storedInference = await store.activeInferenceId(for: conversationId)
 
-        XCTAssertEqual(storedConnection, connectionId)
         XCTAssertEqual(storedInference, inferenceId)
+        let hasActive = await store.hasActiveInference(for: conversationId)
+        XCTAssertTrue(hasActive)
     }
 
-    func testCancelAllRemovesTrackedConversations() async {
-        let store = InferenceContextStore()
-        let connectionId = UUID()
-        let firstConversation = UUID()
-        let secondConversation = UUID()
-
-        await store.setActive(
-            conversationId: firstConversation,
-            inferenceId: UUID(),
-            connectionId: connectionId
-        )
-        await store.setActive(
-            conversationId: secondConversation,
-            inferenceId: UUID(),
-            connectionId: connectionId
-        )
-
-        await store.cancelAll(connectionId: connectionId)
-
-        let conversations = await store.conversations(for: connectionId)
-        let firstActive = await store.activeInferenceId(for: firstConversation)
-        let secondActive = await store.activeInferenceId(for: secondConversation)
-
-        XCTAssertTrue(conversations.isEmpty)
-        XCTAssertNil(firstActive)
-        XCTAssertNil(secondActive)
-    }
-
-    func testCancelMatchingConnection() async {
+    func testCancelClearsConversation() async {
         let store = InferenceContextStore()
         let conversationId = UUID()
-        let originalConnection = UUID()
-        let replacementConnection = UUID()
 
         await store.setActive(
             conversationId: conversationId,
-            inferenceId: UUID(),
-            connectionId: originalConnection
+            inferenceId: UUID()
         )
 
-        let removed = await store.cancel(
-            conversationId: conversationId,
-            matching: originalConnection
-        )
+        await store.cancel(conversationId: conversationId)
 
-        XCTAssertTrue(removed)
-        let connectionAfterRemoval = await store.activeConnectionId(for: conversationId)
-        XCTAssertNil(connectionAfterRemoval)
+        let hasActive = await store.hasActiveInference(for: conversationId)
+        XCTAssertFalse(hasActive)
+        let clearedInference = await store.activeInferenceId(for: conversationId)
+        XCTAssertNil(clearedInference)
+    }
+
+    func testClearRemovesMatchingInferenceOnly() async {
+        let store = InferenceContextStore()
+        let conversationId = UUID()
+        let tracked = UUID()
+        let other = UUID()
 
         await store.setActive(
             conversationId: conversationId,
-            inferenceId: UUID(),
-            connectionId: replacementConnection
+            inferenceId: tracked
         )
 
-        let skipped = await store.cancel(
+        let skipped = await store.clear(
             conversationId: conversationId,
-            matching: originalConnection
+            inferenceId: other
         )
-
         XCTAssertFalse(skipped)
-        let connectionAfterSkip = await store.activeConnectionId(for: conversationId)
-        XCTAssertEqual(connectionAfterSkip, replacementConnection)
+        let stillTracked = await store.activeInferenceId(for: conversationId)
+        XCTAssertEqual(stillTracked, tracked)
+
+        let removed = await store.clear(
+            conversationId: conversationId,
+            inferenceId: tracked
+        )
+        XCTAssertTrue(removed)
+        let cleared = await store.activeInferenceId(for: conversationId)
+        XCTAssertNil(cleared)
     }
 }

@@ -29,6 +29,7 @@ final class HistoryClientStateTests: XCTestCase {
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
             withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
@@ -107,6 +108,7 @@ final class HistoryClientStateTests: XCTestCase {
                 return stream.stream
             },
             withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
@@ -270,6 +272,7 @@ final class HistoryClientStateTests: XCTestCase {
                 return stream.stream
             },
             withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },

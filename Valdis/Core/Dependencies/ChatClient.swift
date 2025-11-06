@@ -15,7 +15,7 @@ struct ChatClient: Sendable {
         _ itemsEvent: ConversationItemsCreateEvent,
         _ responseEvent: ConversationResponseCreateEvent,
         _ currentConnectionId: UUID?
-    ) async throws -> Void
+    ) async throws -> Task<LlmResponseResult, Error>
 
     var cancelActive: @Sendable (
         _ conversationID: UUID?,
@@ -23,8 +23,6 @@ struct ChatClient: Sendable {
     ) async -> Void
 
     var cancelAllForConnection: @Sendable (_ currentConnectionId: UUID) async -> Void
-
-    var registerTerminalEvent: @Sendable (_ event: LlmSessionEvent) async -> Void
 
     var requiresConnection: @Sendable (_ conversationID: UUID) async -> Bool
 
@@ -47,15 +45,15 @@ extension ChatClient {
         },
         submit: { _, _, _ in
             XCTFail("ChatClient.submit is unimplemented")
+            return Task<LlmResponseResult, Error> {
+                throw CancellationError()
+            }
         },
         cancelActive: { _, _ in
             XCTFail("ChatClient.cancelActive is unimplemented")
         },
         cancelAllForConnection: { _ in
             XCTFail("ChatClient.cancelAllForConnection is unimplemented")
-        },
-        registerTerminalEvent: { event in
-            XCTFail("ChatClient.registerTerminalEvent is unimplemented: \(event)")
         },
         requiresConnection: { _ in
             XCTFail("ChatClient.requiresConnection is unimplemented")
@@ -70,10 +68,19 @@ extension ChatClient {
 extension ChatClient {
     static let testValue = Self(
         setConversationContext: { _, _, _ in },
-        submit: { _, _, _ in },
+        submit: { _, _, _ in
+            Task {
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
+                    )
+                )
+            }
+        },
         cancelActive: { _, _ in },
         cancelAllForConnection: { _ in },
-        registerTerminalEvent: { _ in },
         requiresConnection: { _ in false },
         reset: {}
     )
@@ -99,7 +106,7 @@ extension ChatClient {
             },
             submit: { itemsEvent, responseEvent, currentConnectionId in
                 do {
-                    try await coordinator.submit(
+                    return try await coordinator.submit(
                         itemsEvent: itemsEvent,
                         responseEvent: responseEvent,
                         currentConnectionId: currentConnectionId
@@ -118,9 +125,6 @@ extension ChatClient {
             },
             cancelAllForConnection: { currentConnectionId in
                 await coordinator.cancelAll(currentConnectionId: currentConnectionId)
-            },
-            registerTerminalEvent: { event in
-                await coordinator.register(event: event)
             },
             requiresConnection: { conversationID in
                 await coordinator.requiresConnection(conversationID: conversationID)
@@ -144,6 +148,7 @@ private actor ChatCoordinator {
         var provider: ProviderSnapshot
         var session: SessionState?
         var connectionID: UUID?
+        var task: Task<LlmResponseResult, Error>?
         var isCancelling: Bool = false
     }
 
@@ -188,13 +193,33 @@ private actor ChatCoordinator {
         itemsEvent: ConversationItemsCreateEvent,
         responseEvent: ConversationResponseCreateEvent,
         currentConnectionId: UUID?
-    ) async throws {
+    ) async throws -> Task<LlmResponseResult, Error> {
         try Task.checkCancellation()
 
-        guard itemsEvent.items.isEmpty == false else { return }
+        guard itemsEvent.items.isEmpty == false else {
+            return Task {
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: itemsEvent.conversation_id,
+                        responseID: responseEvent.response_id,
+                        updatedAt: date()
+                    )
+                )
+            }
+        }
 
         let prompt = composePrompt(from: itemsEvent.items)
-        guard prompt.isEmpty == false else { return }
+        guard prompt.isEmpty == false else {
+            return Task {
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: itemsEvent.conversation_id,
+                        responseID: responseEvent.response_id,
+                        updatedAt: date()
+                    )
+                )
+            }
+        }
 
         guard let context = contexts[itemsEvent.conversation_id] else {
             throw ChatCoordinatorError.missingDescriptor(conversationID: itemsEvent.conversation_id)
@@ -214,19 +239,6 @@ private actor ChatCoordinator {
             context: context
         )
 
-        if let existing = activeResponse(for: itemsEvent.conversation_id) {
-            await cancel(response: existing)
-        }
-
-        logger.debug(
-            "response.create.dispatch",
-            metadata: [
-                "conversationId": .string(itemsEvent.conversation_id.uuidString),
-                "responseId": .string(responseEvent.response_id.uuidString),
-                "requestId": .string(itemsEvent.request_id.uuidString)
-            ]
-        )
-
         let request = LlmInferenceRequest(
             conversationID: itemsEvent.conversation_id,
             responseID: responseEvent.response_id,
@@ -238,11 +250,7 @@ private actor ChatCoordinator {
             params: responseEvent.params
         )
 
-        try await withSession(state: sessionState) { session in
-            try await session.createResponse(request)
-        }
-
-        storeActiveResponse(
+        let active = storeActiveResponse(
             conversationID: itemsEvent.conversation_id,
             responseID: responseEvent.response_id,
             provider: context.provider,
@@ -250,13 +258,35 @@ private actor ChatCoordinator {
             connectionID: currentConnectionId
         )
 
-        logger.debug(
-            "response.create.dispatched",
-            metadata: [
-                "conversationId": .string(itemsEvent.conversation_id.uuidString),
-                "responseId": .string(responseEvent.response_id.uuidString)
-            ]
-        )
+        let inferenceSessions = self.inferenceSessions
+        let conversationID = itemsEvent.conversation_id
+        let responseID = responseEvent.response_id
+
+        let task = Task<LlmResponseResult, Error> { [weak self] in
+            let command = InferenceCommand(
+                sessionState: sessionState,
+                request: request
+            )
+            do {
+                let result = try await inferenceSessions.runInference(command)
+                await self?.clear(conversationID: conversationID, responseID: responseID)
+                return result
+            } catch {
+                await self?.clear(conversationID: conversationID, responseID: responseID)
+                throw error
+            }
+        }
+
+        if var stored = responses[responseEvent.response_id] {
+            stored.task = task
+            responses[responseEvent.response_id] = stored
+        } else {
+            var updated = active
+            updated.task = task
+            responses[responseEvent.response_id] = updated
+        }
+
+        return task
     }
 
     func cancel(
@@ -287,48 +317,6 @@ private actor ChatCoordinator {
         await cancel(conversationID: nil, currentConnectionId: currentConnectionId)
     }
 
-    func register(event: LlmSessionEvent) {
-        switch event {
-        case let .responseCompleted(payload):
-            logger.debug(
-                "response.completed",
-                metadata: [
-                    "conversationId": .string(payload.conversationID.uuidString),
-                    "responseId": .string(payload.responseID.uuidString)
-                ]
-            )
-            clear(conversationID: payload.conversationID, responseID: payload.responseID)
-        case let .responseFailed(payload):
-            logger.debug(
-                "response.failed",
-                metadata: [
-                    "conversationId": .string(payload.conversationID.uuidString),
-                    "responseId": .string(payload.responseID.uuidString)
-                ]
-            )
-            clear(conversationID: payload.conversationID, responseID: payload.responseID)
-        case let .responseCancelled(payload):
-            logger.debug(
-                "response.cancelled",
-                metadata: [
-                    "conversationId": .string(payload.conversationID.uuidString),
-                    "responseId": .string(payload.responseID.uuidString)
-                ]
-            )
-            clear(conversationID: payload.conversationID, responseID: payload.responseID)
-        case let .responseCreated(payload):
-            logger.debug(
-                "response.created",
-                metadata: [
-                    "conversationId": .string(payload.conversationID.uuidString),
-                    "responseId": .string(payload.responseID.uuidString)
-                ]
-            )
-        default:
-            break
-        }
-    }
-
     func requiresConnection(conversationID: UUID) async -> Bool {
         guard let context = contexts[conversationID] else { return true }
 
@@ -343,9 +331,14 @@ private actor ChatCoordinator {
 
     func reset() {
         contexts.removeAll()
-        activeResponses.removeAll()
+        let pendingResponses = responses
         responses.removeAll()
+        activeResponses.removeAll()
         responsesByConnection.removeAll()
+
+        for response in pendingResponses.values {
+            response.task?.cancel()
+        }
     }
 }
 
@@ -390,147 +383,26 @@ private extension ChatCoordinator {
 
         var stored = response
         stored.isCancelling = true
+        stored.task?.cancel()
         responses[response.responseID] = stored
 
         do {
             let sessionState = try await resolveSessionState(for: response)
-            try await withSession(state: sessionState) { session in
-                let cancellation = LlmResponseCancellation(
-                    conversationID: conversationID,
-                    responseID: response.responseID
-                )
-
-                do {
-                    try await session.cancelResponse(cancellation)
-                } catch is CancellationError {
-                    return
-                }
-
-                Task { [conversationID, responseID = response.responseID, session] in
-                    let events = await session.events()
-                    await self.waitForTermination(
-                        conversationID: conversationID,
-                        responseID: responseID,
-                        events: events
-                    )
-                }
-            }
+            let cancellation = InferenceCancellation(
+                sessionState: sessionState,
+                conversationID: conversationID,
+                responseID: response.responseID
+            )
+            try await inferenceSessions.cancelInference(cancellation)
         } catch {
-            logger.warning(
-                "response.cancel.failed",
+            logger.error(
+                "Failed to cancel response",
                 metadata: [
                     "conversationId": .string(conversationID.uuidString),
                     "responseId": .string(response.responseID.uuidString),
                     "error": .string(String(describing: error))
                 ]
             )
-            clear(conversationID: conversationID, responseID: response.responseID)
-        }
-    }
-
-    private func removeConnectionMapping(for response: ActiveResponse) {
-        guard let connectionID = response.connectionID else { return }
-        guard var set = responsesByConnection[connectionID] else { return }
-        set.remove(response.responseID)
-        if set.isEmpty {
-            responsesByConnection.removeValue(forKey: connectionID)
-        } else {
-            responsesByConnection[connectionID] = set
-        }
-    }
-
-    private func waitForTermination(
-        conversationID: UUID,
-        responseID: UUID,
-        events: AsyncStream<LlmSessionEvent>
-    ) async {
-        var iterator = events.makeAsyncIterator()
-        var handled = false
-        while Task.isCancelled == false,
-              let event = await iterator.next() {
-            if let terminal = handleIfTerminal(
-                event,
-                conversationID: conversationID,
-                responseID: responseID
-            ) {
-                handled = true
-                handleTerminationEvent(
-                    terminal,
-                    conversationID: conversationID,
-                    responseID: responseID
-                )
-                break
-            }
-        }
-
-        if handled == false {
-            clear(conversationID: conversationID, responseID: responseID)
-        }
-    }
-
-    private func handleIfTerminal(
-        _ event: LlmSessionEvent,
-        conversationID: UUID,
-        responseID: UUID
-    ) -> LlmSessionEvent? {
-        switch event {
-        case .responseCancelled,
-             .responseCompleted,
-             .responseFailed:
-            return event
-
-        case let .responseCreated(payload)
-            where payload.conversationID == conversationID && payload.responseID == responseID:
-            return event
-
-        case .error:
-            return event
-
-        default:
-            return nil
-        }
-    }
-
-    private func handleTerminationEvent(
-        _ event: LlmSessionEvent,
-        conversationID: UUID,
-        responseID: UUID
-    ) {
-        switch event {
-        case .responseCancelled,
-             .responseCompleted,
-             .responseFailed,
-             .error:
-            clear(conversationID: conversationID, responseID: responseID)
-        default:
-            break
-        }
-    }
-
-    private func storeActiveResponse(
-        conversationID: UUID,
-        responseID: UUID,
-        provider: ProviderSnapshot,
-        session: SessionState,
-        connectionID: UUID?
-    ) {
-        contexts[conversationID]?.session = session
-
-        let response = ActiveResponse(
-            responseID: responseID,
-            conversationID: conversationID,
-            provider: provider,
-            session: session,
-            connectionID: connectionID,
-            isCancelling: false
-        )
-
-        responses[responseID] = response
-        activeResponses[conversationID] = responseID
-        if let connectionID {
-            var set = responsesByConnection[connectionID] ?? []
-            set.insert(responseID)
-            responsesByConnection[connectionID] = set
         }
     }
 
@@ -539,58 +411,31 @@ private extension ChatCoordinator {
         context: ConversationContext
     ) async throws -> SessionState {
         if let session = context.session {
-            try validate(
-                session: session,
-                provider: context.provider,
-                conversationID: conversationID
-            )
+            try validate(session: session, provider: context.provider, conversationID: conversationID)
             return session
         }
 
-        if let current = await capabilitySessions.current(.llm) {
-            try validate(
-                session: current,
-                provider: context.provider,
-                conversationID: conversationID
-            )
-            contexts[conversationID]?.session = current
-            return current
+        guard let state = await capabilitySessions.current(.llm) else {
+            throw ChatCoordinatorError.sessionUnavailable(conversationID: conversationID)
         }
 
-        throw ChatCoordinatorError.sessionUnavailable(conversationID: conversationID)
+        try validate(session: state, provider: context.provider, conversationID: conversationID)
+        contexts[conversationID]?.session = state
+        return state
     }
 
     private func resolveSessionState(for response: ActiveResponse) async throws -> SessionState {
         if let session = response.session {
-            try validate(
-                session: session,
-                provider: response.provider,
-                conversationID: response.conversationID
-            )
             return session
         }
 
-        if let context = contexts[response.conversationID] {
-            let state = try await resolveSessionState(
-                conversationID: response.conversationID,
-                context: context
-            )
-            responses[response.responseID]?.session = state
-            return state
+        guard let state = await capabilitySessions.current(.llm) else {
+            throw ChatCoordinatorError.sessionUnavailable(conversationID: response.conversationID)
         }
-
-        if let current = await capabilitySessions.current(.llm) {
-            try validate(
-                session: current,
-                provider: response.provider,
-                conversationID: response.conversationID
-            )
-            contexts[response.conversationID]?.session = current
-            responses[response.responseID]?.session = current
-            return current
-        }
-
-        throw ChatCoordinatorError.sessionUnavailable(conversationID: response.conversationID)
+        try validate(session: state, provider: response.provider, conversationID: response.conversationID)
+        contexts[response.conversationID]?.session = state
+        responses[response.responseID]?.session = state
+        return state
     }
 
     private func validate(
@@ -598,38 +443,83 @@ private extension ChatCoordinator {
         provider: ProviderSnapshot,
         conversationID: UUID
     ) throws {
-        guard let linked = session.provider else {
+        guard let sessionProvider = session.provider else {
             throw ChatCoordinatorError.sessionUnavailable(conversationID: conversationID)
         }
 
-        guard linked.id == provider.id else {
+        guard sessionProvider.id == provider.id else {
             throw ChatCoordinatorError.providerMismatch(
                 conversationID: conversationID,
                 expected: provider.id,
-                actual: linked.id
+                actual: sessionProvider.id
             )
         }
 
         guard session.phase == .connected else {
             throw ChatCoordinatorError.sessionNotConnected(conversationID: conversationID)
         }
+    }
 
-        if session.requiresConnection && session.connectionId == nil {
-            throw ChatCoordinatorError.sessionUnavailable(conversationID: conversationID)
+    private func storeActiveResponse(
+        conversationID: UUID,
+        responseID: UUID,
+        provider: ProviderSnapshot,
+        session: SessionState?,
+        connectionID: UUID?
+    ) -> ActiveResponse {
+        if let existingId = activeResponses[conversationID],
+           let existing = responses[existingId] {
+            Task {
+                await cancel(response: existing)
+            }
+        }
+
+        let response = ActiveResponse(
+            responseID: responseID,
+            conversationID: conversationID,
+            provider: provider,
+            session: session,
+            connectionID: connectionID,
+            task: nil
+        )
+
+        activeResponses[conversationID] = responseID
+        responses[responseID] = response
+        addConnectionMapping(for: response)
+        return response
+    }
+
+    private func addConnectionMapping(for response: ActiveResponse) {
+        guard let connectionID = response.connectionID else { return }
+        var set = responsesByConnection[connectionID] ?? Set()
+        set.insert(response.responseID)
+        responsesByConnection[connectionID] = set
+    }
+
+    private func removeConnectionMapping(for response: ActiveResponse) {
+        guard let connectionID = response.connectionID else { return }
+        var set = responsesByConnection[connectionID] ?? Set()
+        set.remove(response.responseID)
+        if set.isEmpty {
+            responsesByConnection.removeValue(forKey: connectionID)
+        } else {
+            responsesByConnection[connectionID] = set
         }
     }
 
-    private func withSession<R: Sendable>(
-        state: SessionState,
-        _ operation: @Sendable @escaping (LlmSession) async throws -> R
-    ) async throws -> R {
-        let box = InferenceSessionResultBox<R>()
-        await capabilitySessions.withLlmSession(state.connectionId) { session in
-            await box.run {
-                try await operation(session)
-            }
-        }
-        return try await box.resolve(capability: state.capability)
+    private func date() -> Date { Date() }
+}
+
+private enum ChatClientKey: DependencyKey {
+    static let liveValue = ChatClient.unimplemented
+    static let testValue = ChatClient.testValue
+    static let previewValue = ChatClient.testValue
+}
+
+extension DependencyValues {
+    var chat: ChatClient {
+        get { self[ChatClientKey.self] }
+        set { self[ChatClientKey.self] = newValue }
     }
 }
 
@@ -642,51 +532,27 @@ private extension ChatClientError {
             self = .mismatchedEnvelope
         case let .missingCorrelation(messageID):
             self = .missingCorrelation(messageID: messageID)
-        case let .sessionUnavailable(conversationID: conversationID):
+        case let .sessionUnavailable(conversationID):
             self = .sessionUnavailable(conversationID: conversationID)
-        case let .providerMismatch(conversationID: conversationID, expected: expected, actual: actual):
+        case let .providerMismatch(conversationID, expected, actual):
             self = .providerMismatch(
                 conversationID: conversationID,
                 expectedProvider: expected,
                 actualProvider: actual
             )
-        case let .sessionNotConnected(conversationID: conversationID):
+        case let .sessionNotConnected(conversationID):
             self = .sessionNotConnected(conversationID: conversationID)
         }
     }
 
     init(_ error: InferenceSessionsError, conversationID: UUID) {
         switch error {
-        case .unsupportedCapability,
-             .providerUnavailable,
-             .sessionUnavailable:
+        case .sessionUnavailable:
             self = .sessionUnavailable(conversationID: conversationID)
         case .sessionNotConnected:
             self = .sessionNotConnected(conversationID: conversationID)
+        case .providerUnavailable, .unsupportedCapability:
+            self = .sessionUnavailable(conversationID: conversationID)
         }
-    }
-}
-
-private enum ChatClientKey: DependencyKey {
-    static var liveValue: ChatClient {
-        let dependencies = LiveDependencies()
-        return .live(
-            capabilitySessions: dependencies.capabilitySessions,
-            inferenceSessions: dependencies.inferenceSessions
-        )
-    }
-
-    static var testValue: ChatClient { .testValue }
-}
-
-private struct LiveDependencies {
-    @Dependency(\.capabilitySessions) var capabilitySessions
-    @Dependency(\.inferenceSessions) var inferenceSessions
-}
-
-extension DependencyValues {
-    var chat: ChatClient {
-        get { self[ChatClientKey.self] }
-        set { self[ChatClientKey.self] = newValue }
     }
 }

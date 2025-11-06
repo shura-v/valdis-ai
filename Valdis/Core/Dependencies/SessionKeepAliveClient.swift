@@ -307,12 +307,10 @@ private extension SessionKeepAliveManager {
         )
     }
 
-    func startListener(for session: LlmSession) -> Task<Void, Never> {
+    func startListener(for _: LlmSession) -> Task<Void, Never> {
         Task {
-            let stream = await session.events()
-            var iterator = stream.makeAsyncIterator()
-            while Task.isCancelled == false, let _ = await iterator.next() {
-                // Keep the underlying stream active without side effects.
+            while Task.isCancelled == false {
+                try? await Task.sleep(nanoseconds: 250_000_000)
             }
         }
     }

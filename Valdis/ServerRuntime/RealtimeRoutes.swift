@@ -107,7 +107,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
 
         let request = LocalMessageRequest(
-            provider: provider,
+            session: nil,
             conversationID: conversationId,
             items: [],
             model: event.model,
@@ -307,7 +307,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
 
         let request = LocalMessageRequest(
-            provider: provider,
+            session: nil,
             conversationID: conversationId,
             items: event.items,
             model: nil,

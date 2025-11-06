@@ -107,32 +107,27 @@ private final class TestLlmCapability: LlmCapability, @unchecked Sendable {
     nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
 
     private let models: [String]
-    private let stream: AsyncStream<LlmSessionEvent>
-    private let continuation: AsyncStream<LlmSessionEvent>.Continuation
 
     init(models: [String]) {
         self.models = models
-        (stream, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws {
-        continuation.yield(
-            .providerTagsResponse(
-                ProviderTagsResponseEvent(
-                    requestID: request.requestID.uuidString,
-                    models: models.map { .init(id: $0) }
-                )
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return models
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
             )
         )
-        continuation.finish()
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws {}
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}
-
-    nonisolated func events() -> AsyncStream<LlmSessionEvent> {
-        stream
-    }
 }
 
 private final class TestTtsCapability: TtsCapability, @unchecked Sendable {
@@ -183,6 +178,7 @@ private extension CapabilitySessionsClient {
     static func capturing(
         current: @escaping @Sendable (Capability) async -> SessionState?,
         withLlmSession: @escaping @Sendable (UUID?, @Sendable (LlmSession) async -> Void) async -> Void,
+        withLlmLease: @escaping @Sendable (UUID?, @Sendable (SessionLease<LlmSession>) async throws -> Void) async throws -> Void = { _, _ in },
         withSttSession: @escaping @Sendable (UUID?, @Sendable (SttSession) async -> Void) async -> Void = { _, _ in },
         withTtsSession: @escaping @Sendable (UUID?, @Sendable (TtsSession) async -> Void) async -> Void = { _, _ in }
     ) -> CapabilitySessionsClient {
@@ -190,6 +186,7 @@ private extension CapabilitySessionsClient {
             current: current,
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withLlmSession: withLlmSession,
+            withLlmLease: withLlmLease,
             withSttSession: withSttSession,
             withTtsSession: withTtsSession,
             withHistorySession: { _, _ in },

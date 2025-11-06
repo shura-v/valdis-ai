@@ -34,7 +34,8 @@ The state registry streams `SessionState` values via `observe(capability:replayC
 
 ### Current Consumers
 
-- `InferenceContextStore` + `LocalMessageFacet` cancel local in-flight work based on `connectionId`.
+- `InferenceContextStore` + `LocalMessageFacet` no longer track `connectionId`;
+  local inference keeps running even if the originating connection drops.
 - `ChatClient` registers per-connection cancellation so server-backed responses are cleaned up on disconnect.
 - Setup flows use hooks to release temporary sessions when the capability UI is dismissed.
 
@@ -61,4 +62,3 @@ The state registry streams `SessionState` values via `observe(capability:replayC
 
 - Add a short changelog entry whenever session responsibilities shift (new hooks, API shape, removal of legacy registries).
 - Cross-link new architecture notes (history pipeline, realtime, keep-alive) once those documents live under the same directory.
-
