@@ -18,6 +18,7 @@ struct ChatConversationView: View {
                     content
                         .id(Self.bottomAnchor)
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.top, 16)
 
                 #if os(iOS)
@@ -26,7 +27,6 @@ struct ChatConversationView: View {
                     .overlayScrollbars()
                 #endif
             }
-            .frame(maxWidth: .infinity)
             .onAppear {
                 self.proxy = proxy
             }
@@ -35,9 +35,9 @@ struct ChatConversationView: View {
 
     var content: some View {
         Group {
-            messageList
-
             switch assistantMode {
+            case .idle:
+                messageList
             case .loading:
                 HStack(spacing: 8) {
                     ProgressView()
@@ -57,8 +57,6 @@ struct ChatConversationView: View {
                 }
                 .foregroundStyle(.red)
                 .font(.system(size: 15))
-            default:
-                EmptyView()
             }
         }
         .appConversationMaxWidth()

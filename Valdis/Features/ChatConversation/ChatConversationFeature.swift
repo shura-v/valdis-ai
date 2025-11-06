@@ -35,7 +35,7 @@ struct ChatConversationFeature {
 
         var mode: Mode
         var activeConversationId: UUID?
-        var activeDescriptor: ProviderDescriptor?
+        var activeProvider: ProviderSnapshot?
         var bufferedMessages: [UUID: BufferedMessage]
         var nextBufferedOrder: Int
         var isSessionConnected: Bool
@@ -47,7 +47,7 @@ struct ChatConversationFeature {
         init(
             mode: Mode = .idle,
             activeConversationId: UUID? = nil,
-            activeDescriptor: ProviderDescriptor? = nil,
+            activeProvider: ProviderSnapshot? = nil,
             bufferedMessages: [UUID: BufferedMessage] = [:],
             nextBufferedOrder: Int = 0,
             isSessionConnected: Bool = false,
@@ -58,7 +58,7 @@ struct ChatConversationFeature {
         ) {
             self.mode = mode
             self.activeConversationId = activeConversationId
-            self.activeDescriptor = activeDescriptor
+            self.activeProvider = activeProvider
             self.bufferedMessages = bufferedMessages
             self.nextBufferedOrder = nextBufferedOrder
             self.isSessionConnected = isSessionConnected
@@ -95,7 +95,7 @@ struct ChatConversationFeature {
         case _historySyncFinished(UUID, HistorySyncStatus)
         case _startSession(
             conversationId: UUID,
-            descriptor: ProviderDescriptor,
+            provider: ProviderSnapshot,
             startup: SessionStartup?
         )
         case _localSubmissionFinished(UUID, [UUID])
@@ -141,11 +141,11 @@ struct ChatConversationFeature {
             case let .setActiveConversation(id):
                 let previousConversationId = state.activeConversationId
                 let isSameConversation = previousConversationId == id
-                let descriptorWasNil = state.activeDescriptor == nil
+                let providerWasNil = state.activeProvider == nil
                 let wasConnected = state.isSessionConnected
                 let shouldBootstrap = id != nil && (
                     isSameConversation == false ||
-                        descriptorWasNil ||
+                        providerWasNil ||
                         wasConnected == false
                 )
 
@@ -155,9 +155,9 @@ struct ChatConversationFeature {
 
                 state.activeConversationId = id
                 if id == nil {
-                    state.activeDescriptor = nil
+                    state.activeProvider = nil
                 }
-                if id == nil || (shouldBootstrap && descriptorWasNil) {
+                if id == nil || (shouldBootstrap && providerWasNil) {
                     state.hasRequestedPrimarySync = false
                 }
                 state.isSessionConnected = false
@@ -206,7 +206,7 @@ struct ChatConversationFeature {
                     state.mode = .loading
                     state.isSessionConnected = false
                     state.hasRequestedPrimarySync = false
-                    state.activeDescriptor = nil
+                    state.activeProvider = nil
                     state.isFlushInFlight = false
                     state.connectionState = .connecting
                 }
@@ -255,14 +255,6 @@ struct ChatConversationFeature {
                             return
                         }
 
-                        let descriptor = ProviderDescriptor(
-                            id: provider.id,
-                            kind: provider.kind,
-                            baseURL: provider.baseURL,
-                            keychainRef: provider.keychainRef,
-                            credentials: nil,
-                            authKind: provider.authKind
-                        )
                         let authority = provider.conversationAuthority
 
                         if authority.isServerBacked {
@@ -298,7 +290,7 @@ struct ChatConversationFeature {
                             await send(
                                 ._startSession(
                                     conversationId: createdConversationID,
-                                    descriptor: descriptor,
+                                    provider: provider,
                                     startup: startup
                                 )
                             )
@@ -377,8 +369,8 @@ struct ChatConversationFeature {
                     return .none
 
                 case .skipped:
-                    if let descriptor = state.activeDescriptor,
-                       descriptor.conversationAuthority.isServerBacked == false {
+                    if let provider = state.activeProvider,
+                       provider.conversationAuthority.isServerBacked == false {
                         state.historyPhase = .idle
                         if case .error = state.mode {
                             // Preserve existing error state until explicit retry.
@@ -395,15 +387,15 @@ struct ChatConversationFeature {
             case let .sessionEvent(event):
                 return handleSessionEvent(event, state: &state)
 
-            case let ._startSession(conversationId, descriptor, startup):
+            case let ._startSession(conversationId, provider, startup):
                 guard state.activeConversationId == conversationId else { return .none }
-                if state.activeDescriptor != descriptor {
+                if state.activeProvider != provider {
                     state.hasRequestedPrimarySync = false
                 }
-                state.activeDescriptor = descriptor
+                state.activeProvider = provider
                 state.connectionState = .connecting
                 var effects: [Effect<Action>] = []
-                if descriptor.conversationAuthority.isServerBacked == false {
+                if provider.conversationAuthority.isServerBacked == false {
                     state.historyPhase = .idle
                     effects.append(.cancel(id: CancelID.historySync(conversationId)))
                     effects.append(flushBufferedIfNeeded(state: &state, conversationId: conversationId))
@@ -411,7 +403,7 @@ struct ChatConversationFeature {
                 effects.append(
                     sessionSubscriptionEffect(
                     conversationId: conversationId,
-                    descriptor: descriptor,
+                    provider: provider,
                     startup: startup
                 )
                 )
@@ -479,7 +471,7 @@ struct ChatConversationFeature {
                 }
                 if state.activeConversationId == conversationId {
                     state.activeConversationId = nil
-                    state.activeDescriptor = nil
+                    state.activeProvider = nil
                     state.mode = .error(message)
                     state.isSessionConnected = false
                     state.hasRequestedPrimarySync = false
@@ -502,18 +494,10 @@ struct ChatConversationFeature {
             let selectionContext = await chatSelection.llmContext()
             if let provider = selectionContext.provider {
                 guard Task.isCancelled == false else { return }
-                let descriptor = ProviderDescriptor(
-                    id: provider.id,
-                    kind: provider.kind,
-                    baseURL: provider.baseURL,
-                    keychainRef: provider.keychainRef,
-                    credentials: nil,
-                    authKind: provider.authKind
-                )
                 await send(
                     ._startSession(
                         conversationId: conversationId,
-                        descriptor: descriptor,
+                        provider: provider,
                         startup: nil
                     )
                 )
@@ -535,7 +519,7 @@ struct ChatConversationFeature {
 
     private func sessionSubscriptionEffect(
         conversationId _: UUID,
-        descriptor: ProviderDescriptor,
+        provider: ProviderSnapshot,
         startup: SessionStartup?
     ) -> Effect<Action> {
         let startupOperations = startup?.queueOperations ?? []
@@ -545,7 +529,7 @@ struct ChatConversationFeature {
                 try await capabilitySessions.withLlmLease(nil) { lease in
                     let session = lease.session
                     if let providerID = lease.state.provider?.id,
-                       providerID != descriptor.id {
+                       providerID != provider.id {
                         throw ProviderError.operationFailed("Mismatched provider for lease")
                     }
 
@@ -555,7 +539,7 @@ struct ChatConversationFeature {
                         }
                     }
 
-                    if descriptor.conversationAuthority.requiresQueueing {
+                    if provider.conversationAuthority.requiresQueueing {
                         let flushResult = try await session.performServerBackedLifecycle(
                             attach: {},
                             hydrate: {}
@@ -598,7 +582,7 @@ struct ChatConversationFeature {
 
                 let providerId = state.provider?.id
 
-                if providerId == descriptor.id {
+                if providerId == provider.id {
                     if lastPhase != .connected, state.phase == .connected {
                         await send(.sessionEvent(.connected))
                     } else if state.phase == .failed {
@@ -613,7 +597,7 @@ struct ChatConversationFeature {
                         )
                         await send(.sessionEvent(.disconnected(disconnection)))
                     }
-                } else if lastProviderId == descriptor.id {
+                } else if lastProviderId == provider.id {
                     let disconnection = RealtimeSessionDisconnection(
                         reason: "Provider changed",
                         willRetry: false
@@ -645,7 +629,7 @@ struct ChatConversationFeature {
                 effects.append(.send(.delegate(.requestPrimarySync)))
             }
             if let conversationId = state.activeConversationId {
-                let shouldSyncHistory = state.activeDescriptor?.conversationAuthority.isServerBacked ?? true
+                let shouldSyncHistory = state.activeProvider?.conversationAuthority.isServerBacked ?? true
                 if shouldSyncHistory {
                     state.historyPhase = .syncing
                     effects.append(historySyncEffect(conversationId: conversationId))
@@ -719,8 +703,8 @@ struct ChatConversationFeature {
            }
             var effects: [Effect<Action>] = []
             if item.role == .user,
-               let descriptor = state.activeDescriptor,
-               descriptor.conversationAuthority.isServerBacked {
+               let provider = state.activeProvider,
+               provider.conversationAuthority.isServerBacked {
                 effects.append(
                     .run { [chatClient] _ in
                         await chatClient.cancelActive(
@@ -947,8 +931,8 @@ private extension ChatConversationFeature {
         guard state.bufferedMessages.values.contains(where: { $0.conversationId == conversationId }) == false else {
             return .none
         }
-        guard let descriptor = state.activeDescriptor,
-              descriptor.conversationAuthority.isServerBacked else {
+        guard let providerSnapshot = state.activeProvider,
+              providerSnapshot.conversationAuthority.isServerBacked else {
             return .none
         }
 
@@ -959,7 +943,7 @@ private extension ChatConversationFeature {
             chatSelection,
             serverBackedMessageFacet,
             uuid,
-            descriptor,
+            providerSnapshot,
             chatClient,
             isSessionConnected,
             conversationId
@@ -992,12 +976,12 @@ private extension ChatConversationFeature {
                     return
                 }
 
-                guard provider.id == descriptor.id else {
+                guard provider.id == providerSnapshot.id else {
                     resumeLogger.debug(
                         "history_resume_skipped_descriptor_mismatch",
                         metadata: [
                             "conversation_id": .string(conversationId.uuidString.lowercased()),
-                            "expected_provider": .string(descriptor.id.uuidString.lowercased()),
+                            "expected_provider": .string(providerSnapshot.id.uuidString.lowercased()),
                             "actual_provider": .string(provider.id.uuidString.lowercased())
                         ]
                     )

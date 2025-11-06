@@ -167,7 +167,9 @@ private func makeChatClientEnvironment(
         withTtsSession: { _, _ in },
         withHistorySession: { _, _ in },
         addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in }
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        reset: { _ in }
     )
 
     let probe = InferenceSessionsProbe()

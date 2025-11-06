@@ -145,9 +145,9 @@
 
 #### D6 – Realtime и отправка сообщений
 - [x] Удалить `SessionsClient` из `Valdis/ServerRuntime/RealtimeRoutes.swift`: `provider.probe`/`provider.tags` используют `CapabilitySessionsClient`, локальные запросы создают `LocalMessageRequest` с `ProviderSnapshot`.
-- [ ] Переписать realtime хендлеры `conversation.response.create`/`conversation.items.create`, чтобы они запрашивали `ProviderSnapshot`/`SessionState` у selection/registry и работали с новым API; синхронизировать с `BeforeDisconnectRegistry`.
-- [ ] Обновить `Valdis/Features/ChatConversation/ChatConversationFeature.swift` и связанные эффекты: отказаться от `ProviderDescriptor`, ориентироваться на `SessionState.requiresConnection`, использовать новые клиенты для локального и server-backed отправления.
-- [ ] Проверить прочие entrypoints (например, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift` ingestion из realtime) на отсутствие скрытых зависимостей от descriptor.
+- [x] Переписать realtime хендлеры `conversation.response.create`/`conversation.items.create`, чтобы они запрашивали `ProviderSnapshot`/`SessionState` у selection/registry и работали с новым API; синхронизировать с `BeforeDisconnectRegistry`.
+- [x] Обновить `Valdis/Features/ChatConversation/ChatConversationFeature.swift` и связанные эффекты: отказаться от `ProviderDescriptor`, ориентироваться на `SessionState.requiresConnection`, использовать новые клиенты для локального и server-backed отправления.
+- [x] Проверить прочие entrypoints (например, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift` ingestion из realtime) на отсутствие скрытых зависимостей от descriptor.
 
 #### D7 – Тесты и документация
 - [ ] Обновить существующие тесты под новые контракты (`ValdisTests/v2/Conversations/LocalMessageFacetTests.swift`, `ValdisTests/v2/Chat/ChatClientTests.swift`, `ValdisTests/v2/Conversations/ServerBackedMessageFacetTests.swift`, `ValdisTests/RealtimeRoutesTests.swift`, `ValdisTests/v2/Chat/ChatConversationFeatureTests.swift`), добавить кейсы на cancel по before-disconnect и повторный submit после reconnect.
@@ -179,6 +179,21 @@
 - [ ] Пройтись по тестам: обновить snapshots, добавить покрытия на `beforeDisconnect` и события смены режима.
 - [x] Удалить ненужные клиенты (`SessionsClient`, временные state поля в фичах) — `SessionsClient` удалён; оставшиеся state-поля пересмотрим в Stage E.
 - [ ] Обновить документацию (architecture, setup guides) по окончательному состоянию.
+
+### Stage Z – Legacy session removal
+- [ ] Выпилить прямые обращения к `selection.llm`/`selection.llmProvider` в UI, realtime и setup-экранах; заменить на источники `CapabilitySessionsClient`/`InferenceSessionsClient`.
+- [ ] Удалить `SelectionContext` из DI-графа realtime-сервера и сервисов, которые полагаются на legacy guard'ы (`RealtimeRoutes`, `RealtimeServerRunner`, `LocalMessageFacet`).
+- [ ] Перенести остаточные проверки готовности провайдера на `SessionState`/`ProviderSnapshot`, убрать временные адаптеры между selection и registry.
+- [ ] Пройтись по коду и тестам, удалив `ProviderDescriptor` и API legacy-сессий; обновить фикстуры и документацию.
+- [ ] Очистить `CapabilitySessionRegistry`: убрать fallback к selection, удалить временные методы/события и зафиксировать финальную публичную поверхность.
+- [x] Обогатить `StorageSelectionClient` чтением снапшотов/потоков и на его базе реализовать `SetupSelectionClient`, чтобы Setup/UI получали выбор без `SelectionContext`.
+- Финальный чеклист:
+    1. Завершить перенос UI и realtime на `CapabilitySessionsClient`/`InferenceSessionsClient`, убедиться, что нет прямых обращений к `SelectionContext`.
+    2. Удалить `SelectionContextProvider` как источник правды для сессий, перевести сторожевые сервисы на `SessionState`.
+    3. Перенести модульные и интеграционные тесты на новые клиенты, зафиксировать покрытие перехода.
+    4. Удалить оставшиеся вспомогательные адаптеры между selection и registry, подчистить DI и CapabilitySessionRegistryClient.
+    5. Финально очистить `CapabilitySessionRegistry`: убрать ссылки на `SelectionContext`, временные guard'ы и события, перевести клиентов на чистый `SessionState`.
+    6. Провести завершающий прогон setup/runtime, убедившись, что StorageSelectionClient покрывает чтение/запись и CapSessionRegistry не содержит легаси API.
 
 ## Open questions
 - Нужно ли ретранслировать `mode` до уровня UI через Dependencies, или достаточно expose на сессии?

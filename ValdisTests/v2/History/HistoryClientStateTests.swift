@@ -34,7 +34,9 @@ final class HistoryClientStateTests: XCTestCase {
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
         )
 
         let makeHistoryClient: () -> HistoryClient = {
@@ -113,7 +115,9 @@ final class HistoryClientStateTests: XCTestCase {
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
         )
 
         let realtimeRecorder = await MainActor.run { ChatRealtimeRecorder() }
@@ -277,7 +281,9 @@ final class HistoryClientStateTests: XCTestCase {
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
         )
 
         let realtimeRecorder = await MainActor.run { ChatRealtimeRecorder() }

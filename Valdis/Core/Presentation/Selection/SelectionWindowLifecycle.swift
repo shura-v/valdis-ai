@@ -29,7 +29,7 @@ final class SelectionWindowLifecycle: ObservableObject {
 
     func applyCapabilitySelection(
         _ selection: CapabilitySessionSelection,
-        using capabilitySessions: CapabilitySessionRegistryClient,
+        using capabilitySessions: CapabilitySessionsClient,
         logger: Logger
     ) {
         capabilitySessionTask?.cancel()

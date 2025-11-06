@@ -45,6 +45,8 @@ struct ValdisApp: App {
     private let inferenceSessionsClient: InferenceSessionsClient
     private let historySyncStateClient: HistorySyncStateClient
     private let historyClient: HistoryClient
+    private let setupSessionsClient: SetupSessionsClient
+    private let setupSelectionClient: SetupSelectionClient
     private let sessionKeepAliveClient: SessionKeepAliveClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
@@ -178,12 +180,19 @@ struct ValdisApp: App {
             )
             self.inferenceSessionsClient = inferenceSessionsClient
             let appleTTSVoicesClient = AppleTTSVoicesClient.live()
+            let storageClient = StorageClient.live(storage: storage)
+            let setupSelectionClient = SetupSelectionClient.live(
+                storageSelections: storageClient.selections,
+                providerInstances: storageClient.providerInstances
+            )
             let setupSessionsClient = SetupSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
                 sessionPolicy: sessionPolicy,
                 appleVoices: appleTTSVoicesClient,
                 logger: Logger(label: "App.SetupSessionsClient")
             )
+            self.setupSessionsClient = setupSessionsClient
+            self.setupSelectionClient = setupSelectionClient
             let sessionKeepAliveClient = SessionKeepAliveClient.live(
                 registry: sessionRegistry,
                 capabilityFactory: llmCapabilityFactory,
@@ -191,11 +200,11 @@ struct ValdisApp: App {
                 sessionEvents: capabilitySessionRegistryClient.events
             )
             self.sessionKeepAliveClient = sessionKeepAliveClient
-            let storageClient = StorageClient.live(storage: storage)
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
                 SetupHealthCheckFeature()
             } withDependencies: {
                 $0.setupSessions = setupSessionsClient
+                $0.setupSelection = setupSelectionClient
             }
             _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
 
@@ -282,7 +291,6 @@ struct ValdisApp: App {
             let realtimeRoutes = RealtimeRoutes(
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
-                selection: selection,
                 localMessageFacet: .live(facet: localMessageFacetActor)
             )
             Task {
@@ -294,7 +302,8 @@ struct ValdisApp: App {
             let serverRunner = RealtimeServerRunner(
                 serverManager: realtimeServerManager,
                 settingsStore: appSettingsStore,
-                selection: selection
+                storageSelections: storageClient.selections,
+                providerInstances: storageClient.providerInstances
             )
 
             let chatRootStore = Store(
@@ -311,11 +320,16 @@ struct ValdisApp: App {
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.appSettings = .live(store: appSettingsStore)
-                $0.chatSelection = .live(selection: selection)
+                $0.chatSelection = .live(
+                    capabilitySessions: capabilitySessionsClient,
+                    snapshot: { await storageClient.selections.snapshot(.llm) },
+                    providerLookup: { await storageClient.providerInstances.snapshot($0) }
+                )
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.inferenceSessions = inferenceSessionsClient
                 $0.setupSessions = setupSessionsClient
+                $0.setupSelection = setupSelectionClient
                 $0.sessionKeepAlive = sessionKeepAliveClient
                 $0.chat = chatClient
                 $0.storageClient = storageClient
@@ -349,6 +363,7 @@ struct ValdisApp: App {
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
+                $0.setupSelection = setupSelectionClient
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
@@ -370,6 +385,7 @@ struct ValdisApp: App {
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
+                $0.setupSelection = setupSelectionClient
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
@@ -382,6 +398,7 @@ struct ValdisApp: App {
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
+                $0.setupSelection = setupSelectionClient
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
 
@@ -394,6 +411,7 @@ struct ValdisApp: App {
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
+                $0.setupSelection = setupSelectionClient
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
             _capabilitySetupStores = StateObject(
@@ -435,27 +453,27 @@ struct ValdisApp: App {
     @MainActor var body: some Scene {
         #if os(macOS)
             Window(appName, id: appIdentifier) {
-                applyAppEnvironment(
+                applyAppEnvironment {
                     RootView(appSettingsStore: appSettingsStore)
                         .frame(minWidth: 600, minHeight: 400)
-                )
+                }
             }
             Settings {
-                applyAppEnvironment(
+                applyAppEnvironment {
                     SetupTabsView(appSettingsStore: appSettingsStore)
-                )
+                }
                 .frame(minWidth: 600, minHeight: 520)
             }
         #else
             WindowGroup(appName, id: appIdentifier) {
-                applyAppEnvironment(
+                applyAppEnvironment {
                     RootView(appSettingsStore: appSettingsStore)
                         .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
                             NavigationStack {
-                                applyAppEnvironment(
+                                applyAppEnvironment {
                                     SetupTabsView(appSettingsStore: appSettingsStore)
                                         .presentationDetents([.medium, .large])
-                                )
+                                }
                                 .navigationTitle("Assemble the squad")
                                 .navigationBarTitleDisplayMode(.inline)
                                 .toolbar {
@@ -465,13 +483,15 @@ struct ValdisApp: App {
                                 }
                             }
                         }
-                )
+                }
             }
         #endif
     }
 
     @ViewBuilder
-    private func applyAppEnvironment<Content: View>(_ content: Content) -> some View {
+    private func applyAppEnvironment<Content: View>(
+        @ViewBuilder _ content: () -> Content
+    ) -> some View {
         withDependencies {
             $0.chatRealtime = .live(agent: realtimeAgent)
             $0.legacyCapabilitySessions = capabilitySessionRegistryClient
@@ -480,13 +500,18 @@ struct ValdisApp: App {
             $0.historySyncStateClient = historySyncStateClient
             $0.history = historyClient
             $0.sessionKeepAlive = sessionKeepAliveClient
+            $0.setupSessions = setupSessionsClient
+            $0.setupSelection = setupSelectionClient
         } operation: {
             SelectionContextProvider(runInitEnvironment: {
                 await selectionBootstrapper.bootstrapSelectionsIfNeeded()
             }) {
-                content
+                content()
             }
         }
+        .environment(\.setupSessionsClient, setupSessionsClient)
+        .environment(\.setupSelectionClient, setupSelectionClient)
+        .environment(\.capabilitySessionsClient, capabilitySessionsClient)
         .onAppear {
             environmentCoordinator.handleAppear()
         }

@@ -8,12 +8,48 @@
 import Foundation
 import SwiftData
 
-
 @ModelActor
 actor RoleSelectionRepo {
+    private typealias Observer = AsyncStream<RoleSelectionRecord?>.Continuation
+
+    private var observers: [Capability: [UUID: Observer]] = [:]
+
     private func get(capability: Capability) -> RoleSelection? {
         let fd = FetchDescriptor<RoleSelection>(predicate: #Predicate { $0.capabilityRaw == capability.rawValue })
         return (try? modelContext.fetch(fd))?.first
+    }
+
+    func observe(capability: Capability, replayCurrent: Bool) -> AsyncStream<RoleSelectionRecord?> {
+        AsyncStream { continuation in
+            let token = UUID()
+            var capabilityObservers = observers[capability] ?? [:]
+            capabilityObservers[token] = continuation
+            observers[capability] = capabilityObservers
+
+            if replayCurrent {
+                continuation.yield(snapshot(capability: capability))
+            }
+
+            continuation.onTermination = { [weak self] _ in
+                Task {
+                    await self?.removeObserver(capability: capability, token: token)
+                }
+            }
+        }
+    }
+
+    private func removeObserver(capability: Capability, token: UUID) {
+        guard var capabilityObservers = observers[capability] else { return }
+        capabilityObservers[token] = nil
+        observers[capability] = capabilityObservers.isEmpty ? nil : capabilityObservers
+    }
+
+    private func notifyObservers(capability: Capability) {
+        guard let capabilityObservers = observers[capability], capabilityObservers.isEmpty == false else { return }
+        let record = snapshot(capability: capability)
+        for continuation in capabilityObservers.values {
+            continuation.yield(record)
+        }
     }
 
     func snapshot(capability: Capability) -> RoleSelectionRecord? {
@@ -26,7 +62,7 @@ actor RoleSelectionRepo {
             updatedAt: model.updatedAt
         )
     }
-    
+
     func apply(
         capability: Capability,
         instanceId: UUID,
@@ -41,7 +77,7 @@ actor RoleSelectionRepo {
                 rs.paramsJSON = Data()
             } else if let p = params {
                 rs.setParams(p)
-            } 
+            }
             rs.touch()
             try? modelContext.save()
         } else {
@@ -58,6 +94,8 @@ actor RoleSelectionRepo {
             modelContext.insert(rs)
             try? modelContext.save()
         }
+
+        notifyObservers(capability: capability)
     }
 }
 

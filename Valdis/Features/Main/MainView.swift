@@ -6,6 +6,7 @@
 //
 
 import ComposableArchitecture
+import Dependencies
 import SwiftUI
 
 struct MainView: View {
@@ -13,13 +14,14 @@ struct MainView: View {
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var healthCheckStore: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
-    @EnvironmentObject private var selection: SelectionContext
+    @Environment(\.capabilitySessionsClient) private var capabilitySessions
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var isSidebarPresented: Bool = false
     @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
     @State private var isHealthCheckPresented: Bool = false
     @State private var chatInteraction: ChatAudioInteraction = .text
+    @State private var llmSessionState: SessionState?
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -39,6 +41,13 @@ struct MainView: View {
         .setupHealthOverlay(isPresented: $isHealthCheckPresented, store: healthCheckStore)
         .onAppear {
             isHealthCheckPresented = true
+        }
+        .task {
+            for await state in capabilitySessions.observe(.llm) {
+                await MainActor.run {
+                    llmSessionState = state
+                }
+            }
         }
     }
 
@@ -182,7 +191,7 @@ struct MainView: View {
     }
 
     private var isServerBackedReconnectActive: Bool {
-        guard selection.llmProvider?.conversationAuthority.isServerBacked == true else {
+        guard llmSessionState?.provider?.conversationAuthority.isServerBacked == true else {
             return false
         }
 

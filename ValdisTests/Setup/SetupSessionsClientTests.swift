@@ -176,7 +176,9 @@ private extension CapabilitySessionsClient {
             withTtsSession: withTtsSession,
             withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
         )
     }
 }
