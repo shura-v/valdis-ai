@@ -258,7 +258,8 @@ extension SessionResolver {
     ) async throws -> URL {
         try Task.checkCancellation()
 
-        let capability = try await sttFactory.make(descriptor)
+        let snapshot = makeSnapshot(from: descriptor, capability: .stt)
+        let capability = try await sttFactory.make(snapshot)
         guard let provisioning = capability.modelProvisioning else {
             throw ProviderError.capabilityUnavailable("STT capability does not support provisioning")
         }
@@ -287,17 +288,7 @@ extension SessionResolver {
         descriptor: ProviderDescriptor,
         _ body: @escaping @Sendable (LlmSession) async throws -> R
     ) async throws -> R {
-        let snapshot = ProviderSnapshot(
-            id: descriptor.id,
-            capability: .llm,
-            kind: descriptor.kind,
-            label: descriptor.kind.label,
-            baseURL: descriptor.baseURL,
-            authKind: descriptor.authKind,
-            keychainRef: descriptor.keychainRef,
-            credentials: descriptor.credentials,
-            updatedAt: .now
-        )
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
         let capability = try await llmFactory.make(snapshot)
         let session = LlmSession(
             snapshot: snapshot,
@@ -318,9 +309,10 @@ extension SessionResolver {
         descriptor: ProviderDescriptor,
         _ body: @escaping @Sendable (SttSession) async throws -> R
     ) async throws -> R {
-        let capability = try await sttFactory.make(descriptor)
+        let snapshot = makeSnapshot(from: descriptor, capability: .stt)
+        let capability = try await sttFactory.make(snapshot)
         let session = SttSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: policy
         )
@@ -338,9 +330,10 @@ extension SessionResolver {
         descriptor: ProviderDescriptor,
         _ body: @escaping @Sendable (TtsSession) async throws -> R
     ) async throws -> R {
-        let capability = try await ttsFactory.make(descriptor)
+        let snapshot = makeSnapshot(from: descriptor, capability: .tts)
+        let capability = try await ttsFactory.make(snapshot)
         let session = TtsSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: policy
         )
@@ -480,6 +473,23 @@ extension SessionResolver {
             }
         }
         throw ProviderError.operationFailed("Provisioning finished without completion")
+    }
+
+    fileprivate func makeSnapshot(
+        from descriptor: ProviderDescriptor,
+        capability: Capability
+    ) -> ProviderSnapshot {
+        ProviderSnapshot(
+            id: descriptor.id,
+            capability: capability,
+            kind: descriptor.kind,
+            label: descriptor.kind.label,
+            baseURL: descriptor.baseURL,
+            authKind: descriptor.authKind,
+            keychainRef: descriptor.keychainRef,
+            credentials: descriptor.credentials,
+            updatedAt: .now
+        )
     }
 }
 
