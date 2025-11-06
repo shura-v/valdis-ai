@@ -204,6 +204,99 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(descriptors.allSatisfy { $0 == descriptor })
     }
 
+    func testLlmLeaseProvidesStateAndToken() async throws {
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
+            policy: policy
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        _ = try await registry.llmSession()
+
+        for _ in 0..<10 {
+            let state = await sessionRegistry.currentState(for: .llm)
+            if state.phase == .connected { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        let firstToken = try await registry.withLlmLease(connectionId: nil) { lease in
+            XCTAssertEqual(lease.state.capability, .llm)
+            XCTAssertEqual(lease.state.provider?.id, snapshot.id)
+            XCTAssertEqual(lease.token.capability, .llm)
+            XCTAssertEqual(lease.token.connectionId, lease.state.connectionId)
+            XCTAssertEqual(lease.state.phase, .connected)
+            return lease.token
+        }
+
+        let secondToken = try await registry.withLlmLease(connectionId: firstToken.connectionId) { lease in
+            XCTAssertEqual(lease.state.provider?.id, snapshot.id)
+            return lease.token
+        }
+
+        XCTAssertNotEqual(firstToken.leaseId, secondToken.leaseId)
+    }
+
+    func testLeaseBarrierWaitsBeforeSwitchingProvider() async throws {
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
+            policy: policy
+        )
+
+        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
+        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        _ = try await registry.llmSession()
+
+        let connected = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.phase == .connected && state.provider?.id == snapshot.id
+        }
+        XCTAssertTrue(connected)
+
+        let gate = LeaseGate()
+        let leaseTask = Task {
+            try await registry.withLlmLease(connectionId: nil) { _ in
+                await gate.markHeld()
+                await gate.waitForRelease()
+            }
+        }
+
+        await gate.waitUntilHeld()
+
+        let teardownTask = Task {
+            try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
+        }
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        let midState = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(midState.phase, .connected)
+
+        await gate.release()
+
+        try await leaseTask.value
+        try await teardownTask.value
+
+        let idle = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.provider == nil && state.phase == .idle
+        }
+        XCTAssertTrue(idle)
+    }
+
     func testPeriodicProbeRunsForConnectedSession() async throws {
         let capability = CountingLlmCapability()
         let policy = SessionPolicy(periodicProbeInterval: .milliseconds(50))
@@ -463,6 +556,52 @@ private actor InvocationRecorder<Value: Sendable> {
     }
 }
 
+private actor LeaseGate {
+    private var holdWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+    private var holdCount = 0
+    private var isReleased = false
+
+    func waitUntilHeld() async {
+        if holdCount > 0 {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            holdWaiters.append(continuation)
+        }
+    }
+
+    func markHeld() {
+        guard isReleased == false else { return }
+        holdCount += 1
+        for continuation in holdWaiters {
+            continuation.resume()
+        }
+        holdWaiters.removeAll()
+    }
+
+    func waitForRelease() async {
+        if isReleased {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            releaseWaiters.append(continuation)
+        }
+    }
+
+    func release() {
+        guard isReleased == false else { return }
+        isReleased = true
+        if holdCount > 0 {
+            holdCount -= 1
+        }
+        for continuation in releaseWaiters {
+            continuation.resume()
+        }
+        releaseWaiters.removeAll()
+    }
+}
+
 private func awaitState(
     _ registry: CapabilitySessionStateRegistry,
     capability: Capability,
@@ -521,18 +660,23 @@ private final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
         storage = Storage(failureIndices: failureIndices)
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws {
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
         try await storage.registerCall()
+        return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws {}
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
 
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}
-
-    func events() -> AsyncStream<LlmSessionEvent> {
-        AsyncStream { continuation in
-            continuation.finish()
-        }
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
     }
 
     func count() async -> Int {
@@ -544,13 +688,23 @@ private struct TestLlmCapability: LlmCapability {
     var modelProvisioning: ModelProvisioning? { nil }
     var conversationsFacet: LlmConversationsFacet? { nil }
 
-    func listModels(_ request: LlmModelListRequest) async throws {}
-    func createResponse(_ request: LlmInferenceRequest) async throws {}
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}
-    func events() -> AsyncStream<LlmSessionEvent> {
-        AsyncStream { continuation in
-            continuation.finish()
-        }
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return []
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
     }
 }
 

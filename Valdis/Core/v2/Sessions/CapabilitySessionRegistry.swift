@@ -171,6 +171,11 @@ actor CapabilitySessionRegistry {
         var requiresConnection: Bool
     }
 
+    private struct LeaseWaiter {
+        var connectionId: UUID?
+        var continuation: CheckedContinuation<Void, Never>
+    }
+
     private struct HistoryConnectionEntry: Sendable {
         var snapshot: ProviderSnapshot
         var connectionId: UUID
@@ -199,6 +204,9 @@ actor CapabilitySessionRegistry {
     private var disconnectingHistoryConnections: [UUID: HistoryConnectionEntry] = [:]
     private var historySelectionSnapshot: ProviderSnapshot?
     private var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
+    private var leaseWaiters: [Capability: [LeaseWaiter]] = [:]
+    private var leaseBarrierCounts: [Capability: Int] = [:]
+    private var activeLeases: [Capability: [UUID: SessionLeaseToken]] = [:]
 
     init(
         sessionRegistry: CapabilitySessionStateRegistry = CapabilitySessionStateRegistry(),
@@ -325,6 +333,24 @@ actor CapabilitySessionRegistry {
     func withLlmSession(connectionId: UUID?, _ body: @Sendable (LlmSession) async -> Void) async {
         guard let session = await sessionForLlm(connectionId: connectionId) else { return }
         await body(session)
+    }
+
+    func withLlmLease<R>(
+        connectionId: UUID?,
+        _ body: @Sendable (SessionLease<LlmSession>) async throws -> R
+    ) async throws -> R {
+        guard let lease = await makeLlmLease(connectionId: connectionId) else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+        }
+
+        do {
+            let result = try await body(lease)
+            removeLease(lease.token)
+            return result
+        } catch {
+            removeLease(lease.token)
+            throw error
+        }
     }
 
     func withSttSession(connectionId: UUID?, _ body: @Sendable (SttSession) async -> Void) async {
@@ -637,6 +663,77 @@ extension CapabilitySessionRegistry {
 }
 
 private extension CapabilitySessionRegistry {
+    func hasActiveLease(capability: Capability, connectionId: UUID?) -> Bool {
+        guard let tokens = activeLeases[capability] else { return false }
+        if let connectionId {
+            return tokens.values.contains { $0.connectionId == connectionId }
+        }
+        return tokens.isEmpty == false
+    }
+
+    func notifyLeaseWaiters(for capability: Capability) {
+        guard var waiters = leaseWaiters[capability], waiters.isEmpty == false else { return }
+        var remaining: [LeaseWaiter] = []
+        for waiter in waiters {
+            if hasActiveLease(capability: capability, connectionId: waiter.connectionId) == false {
+                waiter.continuation.resume()
+            } else {
+                remaining.append(waiter)
+            }
+        }
+        if remaining.isEmpty {
+            leaseWaiters.removeValue(forKey: capability)
+        } else {
+            leaseWaiters[capability] = remaining
+        }
+    }
+
+    func incrementLeaseBarrier(for capability: Capability) {
+        leaseBarrierCounts[capability, default: 0] += 1
+    }
+
+    func decrementLeaseBarrier(for capability: Capability) {
+        guard let current = leaseBarrierCounts[capability] else { return }
+        if current <= 1 {
+            leaseBarrierCounts.removeValue(forKey: capability)
+        } else {
+            leaseBarrierCounts[capability] = current - 1
+        }
+    }
+
+    func registerLease(_ token: SessionLeaseToken) {
+        var capabilityLeases = activeLeases[token.capability] ?? [:]
+        capabilityLeases[token.leaseId] = token
+        activeLeases[token.capability] = capabilityLeases
+    }
+
+    func removeLease(_ token: SessionLeaseToken) {
+        guard var capabilityLeases = activeLeases[token.capability] else { return }
+        capabilityLeases.removeValue(forKey: token.leaseId)
+        if capabilityLeases.isEmpty {
+            activeLeases.removeValue(forKey: token.capability)
+        } else {
+            activeLeases[token.capability] = capabilityLeases
+        }
+        notifyLeaseWaiters(for: token.capability)
+    }
+
+    func awaitLeaseBarrier(capability: Capability, connectionId: UUID?) async {
+        incrementLeaseBarrier(for: capability)
+        defer { decrementLeaseBarrier(for: capability) }
+
+        guard hasActiveLease(capability: capability, connectionId: connectionId) else {
+            return
+        }
+
+        await withCheckedContinuation { continuation in
+            let waiter = LeaseWaiter(connectionId: connectionId, continuation: continuation)
+            var waiters = leaseWaiters[capability] ?? []
+            waiters.append(waiter)
+            leaseWaiters[capability] = waiters
+        }
+    }
+
     func addObserver(
         id: UUID,
         continuation: AsyncStream<CapabilitySessionRegistryEvent>.Continuation
@@ -773,6 +870,38 @@ private extension CapabilitySessionRegistry {
         }
 
         return nil
+    }
+
+    private func makeLlmLease(connectionId: UUID?) async -> SessionLease<LlmSession>? {
+        if leaseBarrierCounts[.llm] != nil {
+            return nil
+        }
+        let entry: ConnectionEntry<LlmSession>?
+        if let connectionId {
+            if let disconnecting = disconnectingLlmConnections[connectionId] {
+                entry = disconnecting
+            } else if let current = llmConnection, current.connectionId == connectionId {
+                entry = current
+            } else {
+                entry = nil
+            }
+        } else {
+            entry = llmConnection
+        }
+
+        guard let entry else { return nil }
+        guard let session = await resolveSession(from: entry) else { return nil }
+
+        var state = await sessionStateRegistry.currentState(for: .llm)
+        state.connectionId = entry.connectionId
+        state.provider = entry.snapshot
+
+        let token = SessionLeaseToken(
+            capability: .llm,
+            connectionId: entry.connectionId
+        )
+        registerLease(token)
+        return SessionLease(session: session, state: state, token: token)
     }
 
     func markConnectionReady(capability: Capability, connectionId: UUID) async {
@@ -1393,6 +1522,7 @@ private extension CapabilitySessionRegistry {
 
     func teardownLlmConnection(reason: SessionDisconnectReason, transitioningToNewProvider: Bool = false) async {
         guard let entry = llmConnection else { return }
+        await awaitLeaseBarrier(capability: .llm, connectionId: entry.connectionId)
         if let historyEntry = historyConnection, historyEntry.connectionId == entry.connectionId {
             await teardownHistoryConnection(reason: reason, transitioningToNewProvider: transitioningToNewProvider)
         }
@@ -1447,6 +1577,7 @@ private extension CapabilitySessionRegistry {
 
     func teardownSttConnection(reason: SessionDisconnectReason, transitioningToNewProvider: Bool = false) async {
         guard let entry = sttConnection else { return }
+        await awaitLeaseBarrier(capability: .stt, connectionId: entry.connectionId)
         sttConnection = nil
         let connectionId = entry.connectionId
         let shouldAwaitHooks = reason != .networkLost
@@ -1498,6 +1629,7 @@ private extension CapabilitySessionRegistry {
 
     func teardownTtsConnection(reason: SessionDisconnectReason, transitioningToNewProvider: Bool = false) async {
         guard let entry = ttsConnection else { return }
+        await awaitLeaseBarrier(capability: .tts, connectionId: entry.connectionId)
         ttsConnection = nil
         let connectionId = entry.connectionId
         let shouldAwaitHooks = reason != .networkLost

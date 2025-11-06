@@ -10,7 +10,7 @@
 Клиент строится поверх `CapabilitySessionsClient` и предоставляет:
 - `current(_ capability: Capability) async -> SessionState?` — снапшот состояния.
 - `observe(_ capability: Capability, replayCurrent: Bool) -> AsyncStream<SessionState>` — стрим фаз подключения.
-- `withActiveSession(capability: Capability, connectionId: UUID?, _ body: (LlmSession) async throws -> R) async rethrows -> R` — доступ к активной LLM-сессии, включая reuse server-backed очереди.
+- `withActiveSession(capability: Capability, connectionId: UUID?, _ body: (SessionLease<LlmSession>) async throws -> R) async rethrows -> R` — доступ к активной LLM-сессии вместе с зафиксированным `SessionState` и guard-токеном.
 - `runInference(_ request: InferenceCommand) async throws` — универсальная точка для запуска ответа; реализует маршрутизацию в зависимости от authority (`local/server`).
 - `cancelInference(conversationID: UUID, responseID: UUID?) async` — отменяет активный ответ, учитывая connectionId и before-disconnect контекст.
 - `events(capability: Capability) -> AsyncStream<LlmSessionEvent>` — подписка на события активной сессии без прямого использования Legacy registry.

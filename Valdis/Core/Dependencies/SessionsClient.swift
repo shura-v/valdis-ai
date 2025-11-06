@@ -197,25 +197,8 @@ extension SessionResolver {
     }
 
     fileprivate func listModels(descriptor: ProviderDescriptor) async throws -> [String] {
-        try await withLlmSession(descriptor: descriptor) { session in
-            let requestID = UUID()
-            let stream = await session.events()
-
-            do {
-                try await session.listModels(LlmModelListRequest(requestID: requestID))
-                let models = try await self.withTimeout(
-                    duration: self.policy.requestTimeout,
-                    message: "Timed out waiting for remote model list"
-                ) {
-                    try await self.waitForModelList(
-                        stream: stream,
-                        requestID: requestID
-                    )
-                }
-                return models
-            } catch {
-                throw error
-            }
+        return try await withLlmSession(descriptor: descriptor) { session in
+            try await session.listModels(LlmModelListRequest(requestID: UUID()))
         }
     }
 

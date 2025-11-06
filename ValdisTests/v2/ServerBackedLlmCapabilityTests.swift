@@ -2,23 +2,21 @@
 import XCTest
 
 final class ServerBackedLlmCapabilityTests: XCTestCase {
-    func testHappyPathStream() async throws {
+    func testCreateResponseReturnsCompletedResult() async throws {
         let policy = SessionPolicy(eventBufferLimit: 8)
         let transport = TestWebSocketTransport(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
             kind: .serverBacked,
-            baseURL: "https://example.com",
+            baseURL: "https://example.com"
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
             transport: transport,
             policy: policy,
-            dateProvider: { Date(timeIntervalSince1970: 0) },
+            dateProvider: { Date(timeIntervalSince1970: 1) },
             uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000001")! }
         )
-
-        var iterator = capability.events().makeAsyncIterator()
 
         let conversationID = UUID(uuidString: "00000000-0000-0000-0000-000000000010")!
         let responseID = UUID(uuidString: "00000000-0000-0000-0000-000000000011")!
@@ -32,62 +30,48 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             prompt: "Hello",
             modelID: "gpt-test"
         )
-        try await capability.createResponse(request)
 
-        let first = await iterator.next()
-        let second = await iterator.next()
-        XCTAssertEqual(first, .connected)
-        if case let .responseCreated(created)? = second {
-            XCTAssertEqual(created.conversationID, request.conversationID)
-            XCTAssertEqual(created.responseID, request.responseID)
-            XCTAssertEqual(created.model, request.modelID)
-        } else {
-            XCTFail("Expected responseCreated event")
-        }
+        async let result = capability.createResponse(request)
+        try await Task.sleep(nanoseconds: 10_000_000)
 
-        let messageEnvelope = try! RealtimeEventEnvelope(
+        let messageEnvelope = try RealtimeEventEnvelope(
             ConversationItemAddedEvent(
                 conversationID: request.conversationID,
                 messageID: UUID(uuidString: "00000000-0000-0000-0000-000000000012")!,
                 seq: 0,
                 role: .assistant,
                 text: "world",
-                createdAt: Date(timeIntervalSince1970: 1),
-                updatedAt: Date(timeIntervalSince1970: 1)
+                createdAt: Date(timeIntervalSince1970: 2),
+                updatedAt: Date(timeIntervalSince1970: 2)
             )
         )
         await transport.yield(.message(messageEnvelope))
 
-        let completionEnvelope = try! RealtimeEventEnvelope(
+        let completionEnvelope = try RealtimeEventEnvelope(
             ConversationResponseCompletedEvent(
                 conversationID: request.conversationID,
                 responseID: request.responseID,
-                updatedAt: Date(timeIntervalSince1970: 2)
+                updatedAt: Date(timeIntervalSince1970: 3)
             )
         )
         await transport.yield(.message(completionEnvelope))
 
-        let third = await iterator.next()
-        let fourth = await iterator.next()
-
-        if case let .conversationItemAdded(message)? = third {
-            XCTAssertEqual(message.text, "world")
-        } else {
-            XCTFail("Expected messageCreated event")
+        let outcome = try await result
+        guard case let .completed(message, completion) = outcome else {
+            XCTFail("Expected completed result, got \(outcome)")
+            return
         }
 
-        if case let .responseCompleted(completed)? = fourth {
-            XCTAssertEqual(completed.responseID, request.responseID)
-        } else {
-            XCTFail("Expected responseCompleted event")
-        }
+        XCTAssertEqual(message.conversationID, conversationID)
+        XCTAssertEqual(message.role, .assistant)
+        XCTAssertEqual(message.text, "world")
+        XCTAssertEqual(completion.conversationID, conversationID)
+        XCTAssertEqual(completion.responseID, responseID)
 
-        let recordedCommands = await transport.recordedCommands()
-        XCTAssertEqual(recordedCommands.count, 2)
+        let commands = await transport.recordedCommands()
+        XCTAssertEqual(commands.count, 2)
 
-        let itemsCommand = recordedCommands[0]
-        XCTAssertEqual(itemsCommand.id, request.responseID)
-        guard case let .realtime(itemsEnvelope) = itemsCommand.payload else {
+        guard case let .realtime(itemsEnvelope) = commands[0].payload else {
             XCTFail("Expected realtime payload")
             return
         }
@@ -97,9 +81,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(itemsPayload.items, request.items)
         XCTAssertEqual(itemsPayload.request_id, request.requestID)
 
-        let responseCommand = recordedCommands[1]
-        XCTAssertEqual(responseCommand.id, request.responseID)
-        guard case let .realtime(responseEnvelope) = responseCommand.payload else {
+        guard case let .realtime(responseEnvelope) = commands[1].payload else {
             XCTFail("Expected realtime payload")
             return
         }
@@ -112,12 +94,12 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(responsePayload.request_id, request.requestID)
     }
 
-    func testTransportErrorFinishesStream() async throws {
+    func testCreateResponseReturnsFailedResult() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
-            kind: .serverBacked,
+            kind: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
@@ -125,35 +107,44 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             policy: policy
         )
 
-        var iterator = capability.events().makeAsyncIterator()
-
-        await transport.yield(
-            .failure(
-                RealtimeSessionFailure(
-                    error: RealtimeErrorPayload(message: "boom")
-                )
-            )
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: UUID(),
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
+            prompt: "Hello",
+            modelID: "gpt-test"
         )
 
-        let first = await iterator.next()
-        let second = await iterator.next()
-        XCTAssertEqual(first, .connected)
-        if case let .error(error)? = second {
-            XCTAssertEqual(error.message, "boom")
-        } else {
-            XCTFail("Expected error event")
-        }
+        async let result = capability.createResponse(request)
+        try await Task.sleep(nanoseconds: 10_000_000)
 
-        let finished = await iterator.next()
-        XCTAssertNil(finished)
+        let failureEnvelope = try RealtimeEventEnvelope(
+            ConversationResponseFailedEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                error: RealtimeErrorPayload(message: "boom"),
+                updatedAt: Date()
+            )
+        )
+        await transport.yield(.message(failureEnvelope))
+
+        let outcome = try await result
+        guard case let .failed(payload) = outcome else {
+            XCTFail("Expected failed result, got \(outcome)")
+            return
+        }
+        XCTAssertEqual(payload.responseID, request.responseID)
+        XCTAssertEqual(payload.error.message, "boom")
     }
 
-    func testReconnectEvents() async throws {
+    func testCreateResponseReturnsCancelledResult() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
-            kind: .serverBacked,
+            kind: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
@@ -161,26 +152,121 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
             policy: policy
         )
 
-        var iterator = capability.events().makeAsyncIterator()
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: UUID(),
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
+            prompt: "Hello",
+            modelID: "gpt-test"
+        )
 
-        await transport.yield(
-            .disconnected(
-                RealtimeSessionDisconnection(reason: "timeout", willRetry: true)
+        async let result = capability.createResponse(request)
+        try await Task.sleep(nanoseconds: 10_000_000)
+
+        let cancelledEnvelope = try RealtimeEventEnvelope(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
             )
         )
-        await transport.yield(.connected)
+        await transport.yield(.message(cancelledEnvelope))
 
-        _ = await iterator.next()
-        let second = await iterator.next()
-        let third = await iterator.next()
-
-        if case let .disconnected(disconnect)? = second {
-            XCTAssertEqual(disconnect.reason, "timeout")
-            XCTAssertTrue(disconnect.willRetry)
-        } else {
-            XCTFail("Expected disconnected event")
+        let outcome = try await result
+        guard case let .cancelled(payload) = outcome else {
+            XCTFail("Expected cancelled result, got \(outcome)")
+            return
         }
-        XCTAssertEqual(third, .connected)
+        XCTAssertEqual(payload.responseID, request.responseID)
+    }
+
+    func testCancelResponseSendsTransportCancellation() async throws {
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let transport = TestWebSocketTransport(policy: policy)
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked
+        )
+        let capability = try ServerBackedLlmCapability(
+            descriptor: descriptor,
+            transport: transport,
+            policy: policy
+        )
+
+        let request = LlmInferenceRequest(
+            conversationID: UUID(),
+            responseID: UUID(),
+            requestID: UUID(),
+            replyToMessageID: UUID(),
+            items: [ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())],
+            prompt: "Hello",
+            modelID: "gpt-test"
+        )
+
+        async let task = capability.createResponse(request)
+        try await Task.sleep(nanoseconds: 10_000_000)
+
+        try await capability.cancelResponse(
+            LlmResponseCancellation(
+                conversationID: request.conversationID,
+                responseID: request.responseID
+            )
+        )
+
+        let cancelled = await transport.cancelled()
+        XCTAssertTrue(cancelled.contains(.command(request.requestID)))
+
+        let cancelledEnvelope = try RealtimeEventEnvelope(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+        await transport.yield(.message(cancelledEnvelope))
+        _ = try await task
+    }
+
+    func testListModelsReturnsModels() async throws {
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let transport = TestWebSocketTransport(policy: policy)
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked
+        )
+        let capability = try ServerBackedLlmCapability(
+            descriptor: descriptor,
+            transport: transport,
+            policy: policy
+        )
+
+        let models = ["model-a", "model-b"]
+        let identifier = UUID()
+        let responseEnvelope = try RealtimeEventEnvelope(
+            ProviderTagsResponseEvent(
+                requestID: identifier.uuidString,
+                models: models.map { .init(id: $0) }
+            )
+        )
+
+        async let list = capability.listModels(LlmModelListRequest(requestID: identifier))
+        try await Task.sleep(nanoseconds: 10_000_000)
+        await transport.yield(.message(responseEnvelope))
+
+        let result = try await list
+        XCTAssertEqual(result, models)
+
+        let commands = await transport.recordedCommands()
+        XCTAssertEqual(commands.count, 1)
+        guard case let .realtime(envelope) = commands[0].payload else {
+            XCTFail("Expected realtime payload")
+            return
+        }
+        XCTAssertEqual(envelope.type, .providerTagsRequest)
+        let payload = try XCTUnwrap(envelope.decode(ProviderTagsRequestEvent.self))
+        XCTAssertEqual(payload.request_id, identifier.uuidString)
     }
 
     func testConversationsFacetUsesTransportCommands() async throws {
@@ -188,7 +274,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let transport = TestWebSocketTransport(policy: policy)
         let descriptor = ProviderDescriptor(
             id: UUID(),
-            kind: .serverBacked,
+            kind: .serverBacked
         )
         let capability = try ServerBackedLlmCapability(
             descriptor: descriptor,
@@ -222,53 +308,6 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         let deletePayload = try XCTUnwrap(deleteEnvelope.decode(ConversationDeleteRequestEvent.self))
         XCTAssertEqual(deletePayload.conversation_id, conversationID)
     }
-
-    func testListModelsEmitsResponseEvent() async throws {
-        let policy = SessionPolicy(eventBufferLimit: 4)
-        let transport = TestWebSocketTransport(policy: policy)
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-        )
-        let capability = try ServerBackedLlmCapability(
-            descriptor: descriptor,
-            transport: transport,
-            policy: policy
-        )
-
-        let models = ["model-a", "model-b"]
-        let identifier = UUID()
-        let responseEnvelope = try! RealtimeEventEnvelope(
-            ProviderTagsResponseEvent(
-                requestID: identifier.uuidString,
-                models: models.map { .init(id: $0) }
-            )
-        )
-
-        var iterator = capability.events().makeAsyncIterator()
-
-        try await capability.listModels(LlmModelListRequest(requestID: identifier))
-
-        await transport.yield(.message(responseEnvelope))
-
-        let commands = await transport.recordedCommands()
-        XCTAssertEqual(commands.count, 1)
-        guard case let .realtime(envelope) = commands[0].payload else {
-            XCTFail("Expected model list command envelope")
-            return
-        }
-        XCTAssertEqual(envelope.type, .providerTagsRequest)
-        let payload = try XCTUnwrap(envelope.decode(ProviderTagsRequestEvent.self))
-        XCTAssertEqual(payload.request_id, identifier.uuidString)
-
-        _ = await iterator.next()
-        let next = await iterator.next()
-        if case let .providerTagsResponse(event)? = next {
-            XCTAssertEqual(event.models.map(\.id), models)
-        } else {
-            XCTFail("Expected provider model list response")
-        }
-    }
 }
 
 // MARK: - Helpers
@@ -276,13 +315,11 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
 private final class TestWebSocketTransport: WebSocketConnection {
     let policy: SessionPolicy
 
-    // Иммутабельные: безопасно отдавать из sync-методов
     private let eventStream: AsyncStream<RealtimeSessionEvent>
     private let eventContinuation: AsyncStream<RealtimeSessionEvent>.Continuation
     private let provisioningStream: AsyncStream<ProvisionEvent>
     private let provisioningContinuation: AsyncStream<ProvisionEvent>.Continuation
 
-    // Вся мутируемая часть — за актором
     private actor State {
         var commands: [TransportCommand] = []
         var cancellations: [TransportCancellation] = []
@@ -309,8 +346,6 @@ private final class TestWebSocketTransport: WebSocketConnection {
         self.provisioningContinuation = provisioningPair.continuation
     }
 
-    // MARK: - WebSocketConnection
-
     func send(_ command: TransportCommand) async throws {
         await state.appendCommand(command)
     }
@@ -324,11 +359,8 @@ private final class TestWebSocketTransport: WebSocketConnection {
     }
 
     func cancel(id: TransportCancellation) {
-        // протокол sync — фиксируем отмену асинхронно
         Task { await state.appendCancellation(id) }
     }
-
-    // MARK: - Test helpers
 
     func yield(_ event: RealtimeSessionEvent) async {
         eventContinuation.yield(event)

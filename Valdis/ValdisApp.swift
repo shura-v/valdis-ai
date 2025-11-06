@@ -145,8 +145,7 @@ struct ValdisApp: App {
                 }
             )
             let llmCapabilityFactory = LlmCapabilityFactory.live(
-                transportFactory: transportFactory,
-                eventBufferLimit: sessionPolicy.eventBufferLimit
+                transportFactory: transportFactory
             )
             let sttCapabilityFactory = SttCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit
@@ -230,9 +229,6 @@ struct ValdisApp: App {
             )
 
             let inferenceRunner = InferenceRunner(
-                sessionRegistry: sessionRegistry,
-                capabilityFactory: llmCapabilityFactory,
-                sessionPolicy: sessionPolicy,
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
                 inferenceStore: inferenceStore,

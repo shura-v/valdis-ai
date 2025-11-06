@@ -35,12 +35,16 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
             cancelActive: { _, _ in
                 await cancellationProbe.mark()
             },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -265,10 +269,14 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -395,7 +403,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -502,7 +509,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -588,10 +594,14 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -638,10 +648,12 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await store.send(.flushBufferedMessages) { state in
             state.isFlushInFlight = true
+            state.mode = .loading
         }
 
         await store.receive(._flushDeferred(conversationID)) { state in
             state.isFlushInFlight = false
+            state.mode = .idle
         }
 
         await store.finish()
@@ -753,10 +765,14 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -886,10 +902,14 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1019,10 +1039,14 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1172,10 +1196,14 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1221,6 +1249,21 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
 
         await store.finish()
+    }
+}
+
+private func cancelledInferenceTask(
+    itemsEvent: ConversationItemsCreateEvent,
+    responseEvent: ConversationResponseCreateEvent
+) -> Task<LlmResponseResult, Error> {
+    Task {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: itemsEvent.conversation_id,
+                responseID: responseEvent.response_id,
+                updatedAt: Date()
+            )
+        )
     }
 }
 

@@ -286,29 +286,32 @@ private actor TestConversationsFacet: LlmConversationsFacet {
 }
 
 private actor QueueTestLlmCapability: @preconcurrency LlmCapability {
-    private let stream: AsyncStream<LlmSessionEvent>
-    private let continuation: AsyncStream<LlmSessionEvent>.Continuation
     private let facet: LlmConversationsFacet
 
     init(conversationsFacet: LlmConversationsFacet) {
-        let pair = AsyncStream<LlmSessionEvent>.makeStream(bufferingPolicy: .unbounded)
-        stream = pair.stream
-        continuation = pair.continuation
         facet = conversationsFacet
-        continuation.finish()
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { facet }
 
-    func listModels(_ request: LlmModelListRequest) async throws {}
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return []
+    }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws {}
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
 
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}
-
-    func events() -> AsyncStream<LlmSessionEvent> {
-        stream
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
     }
 }
 

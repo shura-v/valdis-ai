@@ -115,7 +115,7 @@
 #### D3 – Инфраструктура и зависимости
 - **Новые клиенты**
 - [x] Реализовать `InferenceSessionsClient` поверх `CapabilitySessionsClient` (`Valdis/Core/v2/Dependencies/InferenceSessionsClient.swift`): `current/observe`, `withActiveSession`, `runInference`, `cancel`, `events`, `addBeforeDisconnectHook`; API работает с `ProviderSnapshot`/`SessionState`.
-- [ ] Удалить `ProviderDescriptor` из инфраструктурных моделей/клиентов inference-слоя (новые типы запросов, структуры команд) и заменить на `ProviderSnapshot`/поля из `SessionState`.
+- [x] Удалить `ProviderDescriptor` из инфраструктурных моделей/клиентов inference-слоя (новые типы запросов, структуры команд) и заменить на `ProviderSnapshot`/поля из `SessionState`.
 - **Dependency wiring**
 - [x] Обновить `Valdis/ValdisApp.swift` и `DependencyValues` так, чтобы `LocalMessageFacet`, `InferenceRunner`, `ServerBackedMessageFacet`, `ChatClient` получали `InferenceSessionsClient`/`CapabilitySessionsClient`.
 - [x] Перевести `RealtimeDependencies`/`RealtimeContext` на новые зависимости; интерфейс `RealtimeRoutes` можно упростить/поменять, если итоговый контракт станет чище.
@@ -125,14 +125,14 @@
 #### D4 – Локальный inference
 - **Контракты**
 - [x] Заменить поле `descriptor` на `ProviderSnapshot`/`SessionState` в `LocalMessageRequest` и `InferenceRequest`; обновить все вызовы (`Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `Valdis/ServerRuntime/RealtimeRoutes.swift`, тесты) и убрать `ProviderDescriptor.init(snapshot:)`.
-- [x] Расширить `InferenceContextStore`/`LocalMessageFacet` метаданными `connectionId`, чтобы `beforeDisconnect` мог отменять активные задания.
+- [x] Расширить `InferenceContextStore`/`LocalMessageFacet` метаданными `connectionId`, чтобы `beforeDisconnect` мог отменять активные задания (в Stage D5 эта связка упразднена — месть см. `docs/inference.md`).
 - **Реализация**
-- [ ] Переписать `LocalMessageFacet` на `InferenceSessionsClient`: запуск `submit/startResponse` использует `SessionState`, регистрирует `beforeDisconnect` hook, очищает `InferenceContextStore` при disconnect, не держит дубликаты состояния.
-- [ ] Ввести атомарный lease API для LLM: `InferenceSessionsClient.withActiveSession` закрепляет текущую сессию и возвращает снапшот + guard токен, исключая расхождения между `current` и фактической работой.
-- [ ] Обеспечить, что все entrypoint'ы получают сессию через lease, без прямого `current(.llm)`; добавляем проверки id/version и fallback, если сессия уже сменена.
-- [ ] Реализовать барьер переключения провайдеров: `CapabilitySessionRegistry` дожидается завершения активных lease (или отменяет их контролируемо), прежде чем поднимать новую сессию.
-- [ ] После появления lease/барьеров убрать зависимость `LocalMessageRequest`/`InferenceRequest` от явного `ProviderSnapshot`, опираясь на контекст, возвращаемый клиентом.
-- [ ] Обновить `InferenceRunner` для работы через `CapabilitySessionsClient.withLlmSession`: убрать `SessionKey`/`registry.acquire`, запускать event-loop через новый клиент, корректно обрабатывать `SessionState` переходы и обеспечивать повторный запуск после ошибок.
+- [x] Переписать `LocalMessageFacet` на `InferenceSessionsClient`: запуск `submit/startResponse` использует `SessionState`, регистрирует `beforeDisconnect` hook, очищает `InferenceContextStore` при disconnect, не держит дубликаты состояния.
+- [x] Ввести атомарный lease API для LLM: `InferenceSessionsClient.withActiveSession` закрепляет текущую сессию и возвращает снапшот + guard токен, исключая расхождения между `current` и фактической работой.
+- [x] Обеспечить, что все entrypoint'ы получают сессию через lease, без прямого `current(.llm)`; добавляем проверки id/version и fallback, если сессия уже сменена.
+- [x] Реализовать барьер переключения провайдеров: `CapabilitySessionRegistry` дожидается завершения активных lease (или отменяет их контролируемо), прежде чем поднимать новую сессию.
+- [x] После появления lease/барьеров убрать зависимость `LocalMessageRequest`/`InferenceRequest` от явного `ProviderSnapshot`, опираясь на контекст, возвращаемый клиентом.
+- [x] Обновить `InferenceRunner` для работы через `CapabilitySessionsClient.withLlmSession`: убрать `SessionKey`/`registry.acquire`, запускать event-loop через новый клиент, корректно обрабатывать `SessionState` переходы и обеспечивать повторный запуск после ошибок.
 
 #### D5 – Server-backed inference и ChatClient
 - **Контракты и клиенты**
@@ -141,6 +141,7 @@
 - **ServerBackedMessageFacet**
 - [x] Обновить `ServerBackedMessageFacet` для работы с новым `ChatClient`: убрать `setConversationDescriptor`, использовать `ProviderSnapshot`, прокидывать `connectionId`/`SessionState`, регистрировать cancel при disconnect и приоритетно очищать temp history.
 - [x] Пересобрать обработку temp history/queue так, чтобы она не зависела от legacy `SessionKey`; убедиться, что повторные submit не дублируют cancel.
+- [x] Обсудить реконнекты и `connectionId` вместе с управлением инференсом; финальное решение задокументировано в `docs/inference.md`.
 
 #### D6 – Realtime и отправка сообщений
 - [ ] Удалить `SessionsClient` из `Valdis/ServerRuntime/RealtimeRoutes.swift`: `provider.probe`/`provider.tags` используют `InferenceSessionsClient`/`CapabilitySessionsClient`, локальные запросы создают `LocalMessageRequest` с `ProviderSnapshot`.

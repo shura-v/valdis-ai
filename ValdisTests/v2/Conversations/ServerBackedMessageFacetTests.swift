@@ -228,7 +228,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             submit: { _, _, _ in throw CancellationError() },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -291,7 +290,17 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: itemsEvent.conversation_id,
+                            responseID: responseEvent.response_id,
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { conversationID, connectionID in
                 await cancellationRecorder.record(
                     conversationId: conversationID,
@@ -299,7 +308,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 )
             },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -308,9 +316,16 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
             withSession: { _, _, _ in },
-            runInference: { _ in },
+            runInference: { command in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: command.request.conversationID,
+                        responseID: command.request.responseID,
+                        updatedAt: Date()
+                    )
+                )
+            },
             cancelInference: { _ in },
-            eventsStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
             addBeforeDisconnectHook: { capability, connectionId, handler in
                 XCTAssertEqual(capability, .llm)
                 await handlerBox.store(handler)
@@ -397,7 +412,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -460,7 +474,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -625,10 +638,18 @@ private actor ChatClientRecorder {
                     responseEvent: responseEvent,
                     connectionID: connectionID
                 )
+                return Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: responseEvent.conversation_id,
+                            responseID: responseEvent.response_id,
+                            updatedAt: Date()
+                        )
+                    )
+                }
             },
             cancelActive: { _, _ in },
             cancelAllForConnection: { _ in },
-            registerTerminalEvent: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )

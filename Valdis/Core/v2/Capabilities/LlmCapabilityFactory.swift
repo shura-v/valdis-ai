@@ -18,7 +18,6 @@ extension LlmCapabilityFactory {
     static func ollamaHTTP(
         keychain: KeychainClient = .live,
         networkClient: OllamaLlmCapability.NetworkClient = .live(),
-        eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init
     ) -> Self {
@@ -33,7 +32,6 @@ extension LlmCapabilityFactory {
                 descriptor: descriptor,
                 keychain: keychain,
                 networkClient: networkClient,
-                eventBufferLimit: eventBufferLimit,
                 dateProvider: dateProvider,
                 uuidProvider: uuidProvider
             )
@@ -45,14 +43,12 @@ extension LlmCapabilityFactory {
         networkClient: OllamaLlmCapability.NetworkClient = .live(),
         transportFactory: TransportFactory = TransportFactory(),
         policy: SessionPolicy = SessionPolicy(),
-        eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         dateProvider: @escaping @Sendable () -> Date = Date.init,
         uuidProvider: @escaping @Sendable () -> UUID = UUID.init
     ) -> Self {
         let ollamaHTTPFactory = Self.ollamaHTTP(
             keychain: keychain,
             networkClient: networkClient,
-            eventBufferLimit: eventBufferLimit,
             dateProvider: dateProvider,
             uuidProvider: uuidProvider
         )

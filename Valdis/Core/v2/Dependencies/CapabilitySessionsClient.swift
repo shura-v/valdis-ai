@@ -7,6 +7,11 @@ struct CapabilitySessionsClient: Sendable {
     var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
     var withLlmSession:
         @Sendable (_ connectionId: UUID?, _ body: @Sendable (LlmSession) async -> Void) async -> Void
+    var withLlmLease:
+        @Sendable (
+            _ connectionId: UUID?,
+            _ body: @Sendable (SessionLease<LlmSession>) async throws -> Void
+        ) async throws -> Void
     var withSttSession:
         @Sendable (_ connectionId: UUID?, _ body: @Sendable (SttSession) async -> Void) async -> Void
     var withTtsSession:
@@ -32,6 +37,7 @@ extension CapabilitySessionsClient {
         current: { _ in nil },
         observeStream: { _, _ in AsyncStream { $0.finish() } },
         withLlmSession: { _, _ in },
+        withLlmLease: { _, _ in },
         withSttSession: { _, _ in },
         withTtsSession: { _, _ in },
         withHistorySession: { _, _ in },
@@ -52,6 +58,9 @@ extension CapabilitySessionsClient {
         },
         withLlmSession: { _, _ in
             XCTFail("CapabilitySessionsClient.withLlmSession is unimplemented")
+        },
+        withLlmLease: { _, _ in
+            XCTFail("CapabilitySessionsClient.withLlmLease is unimplemented")
         },
         withSttSession: { _, _ in
             XCTFail("CapabilitySessionsClient.withSttSession is unimplemented")
@@ -85,6 +94,13 @@ extension CapabilitySessionsClient {
             withLlmSession: { connectionId, body in
                 let contextualConnectionId = connectionIdFromContext(for: .llm)
                 await registry.withLlmSession(
+                    connectionId: connectionId ?? contextualConnectionId,
+                    body
+                )
+            },
+            withLlmLease: { connectionId, body in
+                let contextualConnectionId = connectionIdFromContext(for: .llm)
+                try await registry.withLlmLease(
                     connectionId: connectionId ?? contextualConnectionId,
                     body
                 )

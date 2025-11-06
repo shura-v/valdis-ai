@@ -7,36 +7,34 @@ This document captures the current shape of Valdis’s inference pipeline after 
 ## Top-Level Components
 
 - **CapabilitySessionsClient** – the authoritative façade over `CapabilitySessionRegistry`. It exposes `current`, `observe`, and `withLlmSession` and is now injected into every consumer that needs live LLM handles.
-- **InferenceSessionsClient** – the Stage D3 façade layered on top of `CapabilitySessionsClient`. It provides session access helpers plus convenience APIs for `runInference`, cancellation, events, and before-disconnect hooks. Local + realtime paths still lean on it only partially (see TODOs below).
-- **InferenceContextStore** – tracks active local inferences by `conversationId` and `connectionId`. After the recent work it stores connection metadata so disconnect hooks can cancel outstanding jobs safely.
+- **InferenceSessionsClient** – the Stage D3 façade layered on top of `CapabilitySessionsClient`. It provides session access helpers plus convenience APIs for `runInference`, cancellation, and before-disconnect hooks. Local + realtime paths still lean on it only partially (see TODOs below).
+- **InferenceContextStore** – tracks active local inferences by `conversationId`. Connection identifiers are being phased out; disconnect hooks now cancel by conversation only because inference is treated as fire-and-forget.
 - **LocalMessageFacet** – entry point for local inference submissions. It normalises messages, updates conversation state to `.streaming`, and delegates execution to `InferenceRunner`.
-- **InferenceRunner** – orchestrates the local LLM pipeline. It still acquires sessions through the legacy `LegacySessionRegistry` (Stage D4 migration pending), but now passes through provider/session metadata so higher layers keep a consistent view.
+- **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
 - **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and relies on `ChatClient` for transport.
 - **ChatClient** – unified client for server-backed inferences. After the Stage D5 rewrite it caches conversation context, uses `CapabilitySessionsClient.withLlmSession`, and translates coordinator/inference errors into `ChatClientError` so features can decide whether to retry, stay in `.sending`, or surface failures.
 - **Realtime layer (`RealtimeRoutes`, `LocalMessageFacet.cancelActiveForConnection`, etc.)** – wires websocket disconnects into before-disconnect hooks and facet cancellations. Routing still uses a mix of new/legacy helpers, but cancel-on-disconnect now propagates correctly for both local and server-backed flows.
 
 ## Local Inference Flow (current state)
 
-1. `ChatConversationFeature` builds a `LocalMessageRequest` with provider/session hints from selection state.
-2. `LocalMessageFacet.submit` ingests the messages, stores the originating `connectionId` in `InferenceContextStore`, flips the conversation to `.streaming`, and calls `startResponse`.
-3. `startResponse` resolves a `SessionState` in two steps:
-   - Prefer the explicit `request.session` (when the caller already looked up the active session).
-   - Fall back to `InferenceSessionsClient.current(.llm)` (still a plain `current` call; TODO: migrate to leases).
-4. The facet passes both `ProviderSnapshot` and `SessionState?` into `InferenceRunner`.
-5. `InferenceRunner` trims and validates the prompt, then acquires an LLM session through `LegacySessionRegistry.acquire` using a `ProviderDescriptor` derived from the snapshot. It cancels any previous local inference for the conversation, attaches the event stream task, and issues `session.createResponse`.
-6. Events from the session update messages/history through `InferenceRunner.consumeEvents`, and terminal events trigger cleanup in `InferenceContextStore`.
+1. `ChatConversationFeature` builds a `LocalMessageRequest` with conversation metadata and optional cached `SessionState`; provider details now come exclusively from the leased session.
+2. `LocalMessageFacet.submit` ingests the messages, records the active task in `InferenceContextStore`, flips the conversation to `.streaming`, and calls `startResponse`.
+3. `startResponse` acquires a lease via `InferenceSessionsClient.withActiveSession`, validating the returned `SessionState` against the provider before launching inference.
+4. The facet passes the leased `SessionState` into `InferenceRunner`.
+5. `InferenceRunner` trims and validates the prompt, runs the request via `CapabilitySessionsClient.withLlmSession` ↔ `InferenceSessionsClient.runInference`, and receives a single `LlmResponseResult`. If the underlying session has already transitioned, it reacquires the latest `SessionState` and transparently retries.
+6. The runner persists the terminal messages, updates conversation state, and clears `InferenceContextStore`. Cancellation paths clear the store even when the task is interrupted.
 
 ### Local Disconnect Handling
 
-- `InferenceContextStore` now records `connectionId` metadata. When realtime signals `beforeDisconnect`, `LocalMessageFacet.cancelActiveForConnection` checks the stored metadata and only resets conversations that still belong to the disconnecting connection, avoiding races with reconnects.
-- Remaining work: `LocalMessageFacet` still accesses `InferenceSessionsClient.current` directly, and `InferenceRunner` still owns the legacy session acquisition. TODOs D4.R1–D4.R5 track migrating these pieces onto `withActiveSession` leases and capability-level barriers.
-
+- Local inference no longer registers before-disconnect hooks. Requests continue
+  running even if the realtime connection drops; reconnecting clients fetch the
+  final response during history sync.
 ## Server-Backed Inference Flow (current state)
 
 1. `ChatConversationFeature` asks `ServerBackedMessageFacet` to `submit`. The facet already keeps conversation context (provider snapshot, last known session, connection id) and temp history keyed by `(conversation, connection)`.
 2. Before queueing a new request the facet checks for active responses and cancels duplicates without double-cancelling (Stage D5 queue rewrite).
 3. The facet uses the new `ChatClient.setConversationContext` API to cache `ProviderSnapshot` + `SessionState` for the conversation. Missing context defaults `requiresConnection` to `true`, preventing offline submits.
-4. `ChatClient.submit` wraps `CapabilitySessionsClient.withLlmSession` to grab a live session. It validates request envelopes, cancels previous active responses if needed, and calls `session.createResponse`.
+4. `ChatClient.submit` leases the active session via `InferenceSessionsClient.withActiveSession`, validates provider/connection metadata, cancels previous active responses if needed, and calls `session.createResponse`.
 5. Active responses are tracked per conversation and per connection so reconnect/disconnect hooks (`cancelAllForConnection`) can cooperate with realtime.
 6. `ChatClient` now normalises coordinator and inference session failures into `ChatClientError`. Transient session states (`sessionUnavailable`, `sessionNotConnected`) keep conversations in `.sending` so the feature can retry once the connection recovers; fatal errors still surface through `.error`.
 
@@ -54,9 +52,7 @@ This document captures the current shape of Valdis’s inference pipeline after 
 
 The following checklist items are still open and will change the pipeline once implemented:
 
-- **D3.R2** – Remove remaining `ProviderDescriptor` usage from infrastructure models (notably `InferenceRunner` and capability factories).
-- **D4.R1–R5** – Migrate local inference onto `InferenceSessionsClient.withSession` + lease/barrier API, then drop the explicit provider snapshot from `InferenceRequest`.
-- **D4.R6** – Rework `InferenceRunner` to depend solely on `CapabilitySessionsClient.withLlmSession`, eliminating `LegacySessionRegistry`.
+- **D3.R2** – Remove remaining `ProviderDescriptor` usage from capability factories.
 - **D6** – Move realtime routes off `SessionsClient`, thread `ProviderSnapshot`/`SessionState` through websocket handlers, and align `ChatConversationFeature`’s realtime ingestion path with the new clients.
 - **Testing (D7)** – Add integration coverage for cancel-on-disconnect, reconnect retries, and end-to-end realtime inference once the above migrations land.
 

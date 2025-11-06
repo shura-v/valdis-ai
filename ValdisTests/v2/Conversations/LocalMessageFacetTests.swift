@@ -11,6 +11,8 @@ final class LocalMessageFacetTests: XCTestCase {
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
         let inferenceStore = InferenceContextStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -18,14 +20,14 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 40)
+            promptBuilder: LocalPromptBuilder(historyLimit: 40),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
-        let provider = makeProviderSnapshot()
         let conversationID = UUID()
         let messageID = UUID()
         let request = LocalMessageRequest(
-            provider: provider,
+            session: session,
             conversationID: conversationID,
             items: [.init(text: "Hello", id: messageID)],
             model: "gemma",
@@ -48,6 +50,7 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.count, 1)
         XCTAssertEqual(recorded.first?.prompt, "User: Hello")
         XCTAssertEqual(recorded.first?.replyToMessageID, messageID)
+        XCTAssertEqual(recorded.first?.session, session)
 
         let emittedMessages = await eventEmitter.createdMessages
         XCTAssertEqual(emittedMessages.count, 1)
@@ -65,6 +68,8 @@ final class LocalMessageFacetTests: XCTestCase {
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
         let inferenceStore = InferenceContextStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -72,14 +77,14 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 40)
+            promptBuilder: LocalPromptBuilder(historyLimit: 40),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
-        let provider = makeProviderSnapshot()
         let conversationID = UUID()
         let messageID = UUID()
         let request = LocalMessageRequest(
-            provider: provider,
+            session: session,
             conversationID: conversationID,
             items: [.init(text: "Hello", id: messageID)],
             model: nil,
@@ -115,7 +120,7 @@ final class LocalMessageFacetTests: XCTestCase {
         )
 
         let request = LocalMessageRequest(
-            provider: makeProviderSnapshot(),
+            session: nil,
             conversationID: UUID(),
             items: [],
             model: nil,
@@ -138,6 +143,8 @@ final class LocalMessageFacetTests: XCTestCase {
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
         let inferenceStore = InferenceContextStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -145,14 +152,14 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 40)
+            promptBuilder: LocalPromptBuilder(historyLimit: 40),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
-        let provider = makeProviderSnapshot()
         let conversationID = UUID()
         let messageID = UUID()
         let ingestRequest = LocalMessageRequest(
-            provider: provider,
+            session: session,
             conversationID: conversationID,
             items: [.init(text: "Hello", id: messageID)],
             model: nil,
@@ -163,7 +170,7 @@ final class LocalMessageFacetTests: XCTestCase {
 
         let responseParams = LLMParams(maxContextMessages: 8)
         let startRequest = LocalMessageRequest(
-            provider: provider,
+            session: session,
             conversationID: conversationID,
             items: [],
             model: "llama",
@@ -186,6 +193,7 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.requestID, startRequest.requestID)
         XCTAssertEqual(recorded.first?.responseID, startRequest.responseID)
         XCTAssertEqual(recorded.first?.replyToMessageID, messageID)
+        XCTAssertEqual(recorded.first?.session, session)
 
         let states = await eventEmitter.stateChanges
         XCTAssertTrue(states.contains { $0.state == .streaming })
@@ -198,6 +206,8 @@ final class LocalMessageFacetTests: XCTestCase {
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
         let inferenceStore = InferenceContextStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -205,17 +215,17 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 40)
+            promptBuilder: LocalPromptBuilder(historyLimit: 40),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
         let conversationID = UUID()
         try await conversationRepo.create(id: conversationID, createdAt: localFacetFixedDate, state: .idle)
         _ = try await conversationRepo.delete(conversationID)
 
-        let provider = makeProviderSnapshot()
         let messageID = UUID()
         let request = LocalMessageRequest(
-            provider: provider,
+            session: session,
             conversationID: conversationID,
             items: [.init(text: "Hi again", id: messageID)],
             model: "gemma",
@@ -240,6 +250,8 @@ final class LocalMessageFacetTests: XCTestCase {
         let eventEmitter = TestEventEmitter()
         let runner = InferenceRunnerStub()
         let inferenceStore = InferenceContextStore()
+        let provider = makeProviderSnapshot()
+        let session = makeSessionState(provider: provider)
         let facet = LocalMessageFacet(
             conversationRepo: conversationRepo,
             messageRepo: messageRepo,
@@ -247,7 +259,8 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 10)
+            promptBuilder: LocalPromptBuilder(historyLimit: 10),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
         let conversationID = UUID()
@@ -278,9 +291,8 @@ final class LocalMessageFacetTests: XCTestCase {
         try await messageRepo.upsert(assistantReply)
 
         let messageID = UUID()
-        let provider = makeProviderSnapshot()
         let request = LocalMessageRequest(
-            provider: provider,
+            session: session,
             conversationID: conversationID,
             items: [.init(text: "What is my name?", id: messageID)],
             model: "gemma",
@@ -294,25 +306,28 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.count, 1)
         let expectedPrompt = "User: My name is Alice\n\nAssistant: Nice to meet you, Alice!\n\nUser: What is my name?"
         XCTAssertEqual(recorded.first?.prompt, expectedPrompt)
+        XCTAssertEqual(recorded.first?.session, session)
     }
 
     func testSubmitAcceptsServerBackedProvider() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let provider = makeProviderSnapshot(
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+        let session = makeSessionState(provider: provider)
         let facet = LocalMessageFacet(
             conversationRepo: storage.conversations,
             messageRepo: storage.messages,
             inferenceRunner: InferenceRunnerStub(),
             eventEmitter: TestEventEmitter(),
             inferenceStore: InferenceContextStore(),
-            dateProvider: DateProvider(now: { localFacetFixedDate })
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
-        let provider = makeProviderSnapshot(
-            kind: .serverBacked,
-            baseURL: "https://example.com"
-        )
         let request = LocalMessageRequest(
-            provider: provider,
+            session: session,
             conversationID: UUID(),
             items: [.init(text: "Hello", id: UUID())],
             model: "remote",
@@ -320,12 +335,105 @@ final class LocalMessageFacetTests: XCTestCase {
             source: .ui
         )
 
-        try await facet.submit(request)
-        let snapshot = try await storage.conversations.snapshot(request.conversationID)
-        XCTAssertNotNil(snapshot)
+        do {
+            try await facet.submit(request)
+            XCTFail("Expected server backed error")
+        } catch {
+            XCTAssertEqual(error as? LocalMessageFacetError, .serverBackedProvider(kind: .serverBacked))
+        }
     }
 
-    func testCancelActiveForConnectionClearsStoreAndResetsState() async throws {
+    func testStartResponseCompletesWithoutDisconnectHooks() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let inferenceStore = InferenceContextStore()
+        let provider = makeProviderSnapshot()
+        let connectionId = UUID()
+        let session = makeSessionState(provider: provider, connectionId: connectionId)
+        let hookRecorder = HookRecorder()
+        let inferenceSessions = InferenceSessionsClient(
+            current: { capability in
+                capability == .llm ? session : nil
+            },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { capability, _, body in
+                guard capability == .llm else { return }
+                let lease = SessionLease(
+                    session: makeTestLlmSession(for: session),
+                    state: session,
+                    token: SessionLeaseToken(capability: .llm, connectionId: connectionId)
+                )
+                try await body(lease)
+            },
+            runInference: { command in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: command.request.conversationID,
+                        responseID: command.request.responseID,
+                        updatedAt: Date()
+                    )
+                )
+            },
+            cancelInference: { _ in },
+            addBeforeDisconnectHook: { capability, providedConnectionId, handler in
+                await hookRecorder.recordAdd(capability: capability, connectionId: providedConnectionId, handler: handler)
+                return nil
+            },
+            removeBeforeDisconnectHook: { token in
+                await hookRecorder.recordRemoval(token)
+            }
+        )
+
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            inferenceSessions: inferenceSessions
+        )
+
+        let conversationID = UUID()
+        let messageID = UUID()
+        let ingestRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [.init(text: "Hello", id: messageID)],
+            model: nil,
+            params: nil,
+            source: .realtime(connectionId: connectionId)
+        )
+        try await facet.ingest(ingestRequest)
+
+        let startRequest = LocalMessageRequest(
+            session: session,
+            conversationID: conversationID,
+            items: [],
+            model: "llama",
+            params: nil,
+            source: .realtime(connectionId: connectionId),
+            replyTo: messageID,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+
+        try await facet.startResponse(startRequest)
+
+        let streamingSnapshot = try await conversationRepo.snapshot(conversationID)
+        XCTAssertEqual(streamingSnapshot?.state, .streaming)
+        let hasActive = await inferenceStore.hasActiveInference(for: conversationID)
+        XCTAssertFalse(hasActive)
+        let additionCount = await hookRecorder.additionsCount()
+        XCTAssertEqual(additionCount, 0)
+        let removalCount = await hookRecorder.removalsCount()
+        XCTAssertEqual(removalCount, 0)
+    }
+
+    func testCancelActiveForConnectionIsNoop() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
         let messageRepo = storage.messages
@@ -350,20 +458,17 @@ final class LocalMessageFacetTests: XCTestCase {
         let connectionId = UUID()
         await inferenceStore.setActive(
             conversationId: conversationId,
-            inferenceId: UUID(),
-            connectionId: connectionId
+            inferenceId: UUID()
         )
 
         await facet.cancelActiveForConnection(connectionId)
 
         let snapshot = try await conversationRepo.snapshot(conversationId)
-        XCTAssertEqual(snapshot?.state, .idle)
-
-        let storedConnection = await inferenceStore.activeConnectionId(for: conversationId)
-        XCTAssertNil(storedConnection)
-
-        let stateChanges = await eventEmitter.stateChanges
-        XCTAssertTrue(stateChanges.contains { $0.id == conversationId && $0.state == .idle })
+        XCTAssertEqual(snapshot?.state, .streaming)
+        let stillActive = await inferenceStore.hasActiveInference(for: conversationId)
+        XCTAssertTrue(stillActive)
+        let emittedStates = await eventEmitter.stateChanges
+        XCTAssertTrue(emittedStates.isEmpty)
     }
 }
 
@@ -384,6 +489,119 @@ private func makeProviderSnapshot(
         keychainRef: "kc.test",
         updatedAt: localFacetFixedDate
     )
+}
+
+private func makeSessionState(
+    provider: ProviderSnapshot,
+    connectionId: UUID? = UUID(),
+    phase: SessionPhase = .connected
+) -> SessionState {
+    SessionState(
+        capability: .llm,
+        connectionId: connectionId,
+        provider: provider,
+        phase: phase,
+        lastTransitionAt: localFacetFixedDate,
+        failure: nil
+    )
+}
+
+private func makeInferenceSessionsStub(session: SessionState) -> InferenceSessionsClient {
+    InferenceSessionsClient(
+        current: { capability in
+            capability == .llm ? session : nil
+        },
+        observeStream: { _, _ in AsyncStream { $0.finish() } },
+        withSession: { capability, _, body in
+            guard capability == .llm else { return }
+            let token = SessionLeaseToken(capability: .llm, connectionId: session.connectionId)
+            let lease = SessionLease(
+                session: makeTestLlmSession(for: session),
+                state: session,
+                token: token
+            )
+            try await body(lease)
+        },
+        runInference: { command in
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID,
+                    updatedAt: Date()
+                )
+            )
+        },
+        cancelInference: { _ in },
+        addBeforeDisconnectHook: { _, _, _ in nil },
+        removeBeforeDisconnectHook: { _ in }
+    )
+}
+
+private func makeTestLlmSession(for state: SessionState) -> LlmSession {
+    let provider = state.provider ?? makeProviderSnapshot()
+    let descriptor = ProviderDescriptor(
+        id: provider.id,
+        kind: provider.kind,
+        baseURL: provider.baseURL,
+        keychainRef: provider.keychainRef,
+        credentials: nil,
+        authKind: provider.authKind
+    )
+    return LlmSession(
+        descriptor: descriptor,
+        capability: TestLlmCapability(),
+        policy: SessionPolicy()
+    )
+}
+
+private actor HookRecorder {
+    private(set) var additions: [(Capability, UUID?)] = []
+    private(set) var removals: [DisconnectHookToken] = []
+
+    func recordAdd(
+        capability: Capability,
+        connectionId: UUID?,
+        handler: @escaping @Sendable () async -> Void
+    ) {
+        additions.append((capability, connectionId))
+        _ = handler
+    }
+
+    func recordRemoval(_ token: DisconnectHookToken) {
+        removals.append(token)
+    }
+
+    func additionsCount() -> Int {
+        additions.count
+    }
+
+    func removalsCount() -> Int {
+        removals.count
+    }
+}
+
+private struct TestLlmCapability: LlmCapability {
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return []
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
 }
 
 private actor InferenceRunnerStub: InferenceRunning {
