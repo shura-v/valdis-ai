@@ -4,7 +4,6 @@ import Logging
 
 final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
-    private let selection: SelectionContext
     private let realtime: RealtimeDependencies
     private let localMessageFacet: LocalMessageFacetClient
     private var realtimeContext: LlmRealtimeContext { realtime.context }
@@ -18,16 +17,16 @@ final class RealtimeRoutes: @unchecked Sendable {
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
     private let beforeDisconnectRegistry = BeforeDisconnectRegistry()
     private var inferenceDisconnectToken: UUID?
+    private var capabilityDisconnectToken: DisconnectHookToken?
+    private var capabilityDisconnectWatcher: Task<Void, Never>?
 
 
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
-        selection: SelectionContext,
         localMessageFacet: LocalMessageFacetClient
     ) {
         self.storage = storage
-        self.selection = selection
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
 
@@ -50,13 +49,28 @@ final class RealtimeRoutes: @unchecked Sendable {
             }
             self.inferenceDisconnectToken = token
         }
+
+        capabilityDisconnectWatcher = Task { [weak self] in
+            guard let self else { return }
+            let stream = self.capabilitySessions.observe(.llm)
+            for await state in stream {
+                await self.handleSessionStateChange(state)
+            }
+        }
     }
 
     deinit {
-        guard let token = inferenceDisconnectToken else { return }
-        Task { [beforeDisconnectRegistry] in
-            await beforeDisconnectRegistry.remove(token)
+        if let token = inferenceDisconnectToken {
+            Task { [beforeDisconnectRegistry] in
+                await beforeDisconnectRegistry.remove(token)
+            }
         }
+        if let capabilityDisconnectToken {
+            Task { [capabilitySessions] in
+                await capabilitySessions.removeBeforeDisconnectHook(capabilityDisconnectToken)
+            }
+        }
+        capabilityDisconnectWatcher?.cancel()
     }
 
     @MainActor
@@ -91,21 +105,16 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
         processedResponseRequestIDs[conversationId] = responseIds
 
-        guard selection.llmProvider != nil else {
-            await eventEmitter.sendError(
-                msg: "LLM provider not selected",
-                ws: nil,
-                connectionId: connectionId,
-                details: [
-                    "conversation_id": conversationId.uuidString,
-                    "type": RealtimeEventType.conversationResponseCreate.rawValue
-                ]
-            )
-            return
-        }
+        guard let sessionState = await validateActiveLlmState(
+            connectionId: connectionId,
+            eventType: .conversationResponseCreate,
+            conversationId: conversationId,
+            requestId: event.request_id,
+            responseId: event.response_id
+        ) else { return }
 
         let request = LocalMessageRequest(
-            session: nil,
+            session: sessionState,
             conversationID: conversationId,
             items: [],
             model: event.model,
@@ -291,21 +300,17 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
         processedItemRequestIDs[conversationId] = requestIDs
 
-        guard selection.llmProvider != nil else {
-            await eventEmitter.sendError(
-                msg: "LLM provider not selected",
-                ws: nil,
-                connectionId: connectionId,
-                details: [
-                    "conversation_id": conversationId.uuidString,
-                    "type": RealtimeEventType.conversationItemsCreate.rawValue
-                ]
-            )
-            return
-        }
+        guard let sessionState = await validateActiveLlmState(
+            connectionId: connectionId,
+            eventType: .conversationItemsCreate,
+            conversationId: conversationId,
+            requestId: event.request_id,
+            responseId: nil,
+            requireConnected: false
+        ) else { return }
 
         let request = LocalMessageRequest(
-            session: nil,
+            session: sessionState,
             conversationID: conversationId,
             items: event.items,
             model: nil,
@@ -647,9 +652,9 @@ final class RealtimeRoutes: @unchecked Sendable {
 
         switch capability {
         case .llm:
-            guard let providerSnapshot = selection.llmProvider else {
+            guard let state = await fetchConnectedLlmState(), let providerSnapshot = state.provider else {
                 await eventEmitter.sendError(
-                    msg: "LLM provider not selected",
+                    msg: "LLM provider not ready",
                     ws: ws,
                     connectionId: nil,
                     details: [
@@ -695,7 +700,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func handleTagsRequest(_ req: ProviderTagsRequestEvent, ws: WebSocket) async throws {
         do {
             let models: [String]
-            if let provider = selection.llmProvider {
+            if let state = await fetchConnectedLlmState(), let provider = state.provider {
                 let requestID = UUID(uuidString: req.request_id) ?? UUID()
                 models = try await fetchModelList(for: provider, requestID: requestID)
             } else {
@@ -730,6 +735,114 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
+    @MainActor
+    private func validateActiveLlmState(
+        connectionId: UUID,
+        eventType: RealtimeEventType,
+        conversationId: UUID,
+        requestId: UUID,
+        responseId: UUID?,
+        requireConnected: Bool = true
+    ) async -> SessionState? {
+        let result = await resolveActiveLlmState(requireConnected: requireConnected)
+        switch result {
+        case let .success(state):
+            return state
+        case let .failure(error):
+            var details: [String: String] = [
+                "conversation_id": conversationId.uuidString,
+                "type": eventType.rawValue,
+                "request_id": requestId.uuidString
+            ]
+            if let responseId {
+                details["response_id"] = responseId.uuidString
+            }
+            if case let .notReady(phase) = error {
+                details["phase"] = phase.rawValue
+            }
+            if case let .serverBackedProvider(kind) = error {
+                details["provider_kind"] = kind.rawValue
+            }
+            await eventEmitter.sendError(
+                msg: error.errorDescription ?? "LLM session unavailable",
+                ws: nil,
+                connectionId: connectionId,
+                details: details
+            )
+            return nil
+        }
+    }
+
+    private func resolveActiveLlmState(requireConnected: Bool) async -> Result<SessionState, ActiveLlmStateError> {
+        do {
+            var leaseState: SessionState?
+            try await capabilitySessions.withLlmLease(nil) { lease in
+                leaseState = lease.state
+            }
+            guard let state = leaseState else {
+                return .failure(.notSelected)
+            }
+            guard let provider = state.provider else {
+                return .failure(.notSelected)
+            }
+            guard provider.conversationAuthority.isServerBacked == false else {
+                return .failure(.serverBackedProvider(provider.providerKind))
+            }
+
+            if requireConnected {
+                guard state.phase == .connected else {
+                    return .failure(.notReady(state.phase))
+                }
+                guard provider.requiresConnection == false || state.connectionId != nil else {
+                    return .failure(.connectionRequired)
+                }
+            } else {
+                guard state.phase != .failed else {
+                    return .failure(.notReady(state.phase))
+                }
+            }
+            return .success(state)
+        } catch let error as CapabilitySessionRegistryError {
+            switch error {
+            case .capabilityNotConfigured:
+                return .failure(.notSelected)
+            }
+        } catch {
+            return .failure(.notSelected)
+        }
+    }
+
+    @MainActor
+    private func handleSessionStateChange(_ state: SessionState) async {
+        guard state.capability == .llm else { return }
+
+        if let token = capabilityDisconnectToken {
+            let shouldRemove =
+                state.phase != .connected ||
+                state.connectionId != token.connectionId
+            if shouldRemove {
+                capabilityDisconnectToken = nil
+                Task { [capabilitySessions] in
+                    await capabilitySessions.removeBeforeDisconnectHook(token)
+                }
+            } else {
+                return
+            }
+        }
+
+        guard state.phase == .connected, state.connectionId != nil else { return }
+
+        let action: @Sendable () async -> Void = { [weak self] in
+            guard let self else { return }
+            guard let context = CapabilitySessionDisconnectContext.current else { return }
+            await self.beforeDisconnectRegistry.notify(connectionId: context.token.connectionId)
+        }
+
+        if let token = await capabilitySessions.addBeforeDisconnectHook(.llm, action) {
+            capabilityDisconnectToken = token
+        }
+    }
+
     private func fetchModelList(
         for provider: ProviderSnapshot,
         requestID: UUID
@@ -760,6 +873,41 @@ final class RealtimeRoutes: @unchecked Sendable {
                     continuation.resume(throwing: error)
                 }
             }
+        }
+    }
+
+    private func fetchConnectedLlmState() async -> SessionState? {
+        do {
+            var leaseState: SessionState?
+            try await capabilitySessions.withLlmLease(nil) { lease in
+                leaseState = lease.state
+            }
+            guard let state = leaseState, state.phase == .connected else {
+                return nil
+            }
+            return state
+        } catch {
+            return nil
+        }
+    }
+}
+
+private enum ActiveLlmStateError: LocalizedError {
+    case notSelected
+    case notReady(SessionPhase)
+    case connectionRequired
+    case serverBackedProvider(ProviderKind)
+
+    var errorDescription: String? {
+        switch self {
+        case .notSelected:
+            return "LLM provider not selected."
+        case let .notReady(phase):
+            return "LLM session not ready (phase: \(phase.rawValue))."
+        case .connectionRequired:
+            return "LLM session requires an active realtime connection."
+        case let .serverBackedProvider(kind):
+            return "Provider \(kind.rawValue) is server-backed and must use the remote pipeline."
         }
     }
 }
