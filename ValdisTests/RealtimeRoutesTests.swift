@@ -162,6 +162,10 @@ private func makeSystem() async throws -> TestSystem {
     let clientHub = ClientHub()
     let eventEmitter = TestEventEmitter()
 
+    let selectionHarness = SelectionHarness()
+    let selectionContext = selectionHarness.contextValue()
+    let capabilitySessions = makeCapabilitySessions(selectionHarness: selectionHarness)
+
     let context = LlmRealtimeContext(
         conversationRepo: conversationRepo,
         messageRepo: messageRepo,
@@ -169,7 +173,7 @@ private func makeSystem() async throws -> TestSystem {
         idGenerator: .live,
         dateProvider: .live,
         eventEmitter: eventEmitter,
-        capabilitySessions: .noop,
+        capabilitySessions: capabilitySessions,
         inferenceSessions: .noop
     )
 
@@ -179,8 +183,6 @@ private func makeSystem() async throws -> TestSystem {
         context: context
     )
 
-    let selectionHarness = SelectionHarness()
-    let selectionContext = selectionHarness.contextValue()
     let facet = LocalMessageFacetStub()
     let client = await facet.client()
 
@@ -188,7 +190,6 @@ private func makeSystem() async throws -> TestSystem {
         storage: storage,
         realtimeDeps: realtimeDeps,
         selection: selectionContext,
-        sessions: .unimplemented,
         localMessageFacet: client
     )
 
@@ -240,23 +241,91 @@ private actor LocalMessageFacetStub {
     }
 
     private func handleIngest(_ request: LocalMessageRequest) async throws {
-        if let error = await injectedError {
+        if let error = injectedError {
             throw error
         }
-        await recordIngest(request)
+        recordIngest(request)
     }
 
     private func handleStart(_ request: LocalMessageRequest) async throws {
-        if let error = await injectedError {
+        if let error = injectedError {
             throw error
         }
-        await recordStart(request)
+        recordStart(request)
     }
 
     private func handleSubmit(_ request: LocalMessageRequest) async throws {
         try await handleIngest(request)
         try await handleStart(request)
     }
+}
+
+@MainActor
+private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> CapabilitySessionsClient {
+    let defaultModels = ["test-model"]
+
+    return CapabilitySessionsClient(
+        current: { capability in
+            guard capability == .llm else { return nil }
+            guard let provider = await selectionHarness.currentProvider() else { return nil }
+            return SessionState(
+                capability: .llm,
+                connectionId: UUID(),
+                provider: provider,
+                phase: .connected,
+                lastTransitionAt: Date(),
+                failure: nil
+            )
+        },
+        observeStream: { _, _ in AsyncStream { $0.finish() } },
+        withLlmSession: { _, _ in },
+        withLlmLease: { _, body in
+            guard let provider = await selectionHarness.currentProvider() else {
+                throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+            }
+            let session = LlmSession(
+                snapshot: provider,
+                capability: TestLlmCapability(models: defaultModels),
+                policy: SessionPolicy()
+            )
+            let state = SessionState(
+                capability: .llm,
+                connectionId: UUID(),
+                provider: provider,
+                phase: .connected,
+                lastTransitionAt: Date(),
+                failure: nil
+            )
+            let lease = SessionLease(
+                session: session,
+                state: state,
+                token: SessionLeaseToken(capability: .llm, connectionId: nil)
+            )
+            try await body(lease)
+        },
+        withSttSession: { _, _ in },
+        withTtsSession: { _, _ in },
+        withHistorySession: { _, _ in },
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in }
+    )
+}
+
+private struct TestLlmCapability: LlmCapability {
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    var models: [String]
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        models
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        throw CancellationError()
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}
 }
 
 private actor TestEventEmitter: RealtimeEventEmitting {
@@ -289,5 +358,9 @@ private final class SelectionHarness {
             baseURL: kind == .ollama ? "http://localhost" : ""
         )
         context.llmProvider = provider
+    }
+
+    func currentProvider() -> ProviderSnapshot? {
+        context.llmProvider
     }
 }

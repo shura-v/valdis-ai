@@ -10,7 +10,7 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 - **CapabilitySessionStateRegistry** – lightweight cache of `SessionState` snapshots. It mirrors the registry but focuses on structured state (`phase`, `provider`, `connectionId`, `requiresConnection`, metadata) that can be replayed to UI/features without yielding the actual capability session.
 - **CapabilitySessionsClient** – the public façade injected through `DependencyValues`. It combines the two registries: `current` and `observe` read from the state registry, while the various `with…Session` helpers proxy into the live registry. It also coordinates before-disconnect hooks via the state registry.
 - **CapabilitySessionDisconnectContext** – task-local context used when before-disconnect hooks invoke `CapabilitySessionsClient`. It allows helper code to reuse the connection identifier that triggered the hook without having to thread it through every API call.
-- **SessionsClient (legacy)** – still available for non-migrated features (mostly realtime). It wraps the legacy `LegacySessionRegistry` and produces `ProviderDescriptor` objects. Stage D6 tracks its removal from inference-orchestrated flows.
+- **SessionsClient (legacy, removed)** – the former façade over `LegacySessionRegistry` that produced `ProviderDescriptor`. All entry points now talk to `CapabilitySessionsClient`, so the legacy client has been deleted.
 - **InferenceSessionsClient** – the inference-specific façade layered on top of `CapabilitySessionsClient`. It adds helpers for LLM leasing (`withSession`), events, and inference command shims. See `./inference.md` for details on how inference flows depend on it today.
 
 ## SessionState Semantics
@@ -47,15 +47,15 @@ The state registry streams `SessionState` values via `observe(capability:replayC
 
 ### Common Pitfalls
 
-- **Relying solely on `current`** – the value can go stale quickly. Prefer leases/`withSession` when you need a live handle. Stage D4 will introduce explicit leasing helpers in `InferenceSessionsClient` to make this easier.
+- **Relying solely on `current`** – the value can go stale quickly. Prefer `with…Lease`/`withSession` when you need a live handle; leases already expose the current `SessionState`.
 - **Ignoring `requiresConnection`** – some providers can handle offline submits, others cannot. Always read `SessionState.requiresConnection` before attempting to enqueue work, especially on reconnect.
 - **Forgetting to clear hooks** – when a feature registers a hook per conversation or tab, ensure you call `removeBeforeDisconnectHook` during teardown to avoid leaking closures in long-lived registries.
 
 ## Migration & TODOs
 
-- **Lease API** – upcoming work (Stage D4) will add transactional leases on top of `CapabilitySessionsClient` so callers receive a `SessionState` + guard token while operating on a session. This will remove the remaining `current(.llm)` lookups in local inference.
+- **Lease API** – use `CapabilitySessionsClient.with…Lease` helpers to obtain both the session and its `SessionState`. This replaces old `current(.llm)` lookups across inference and realtime flows.
 - **ProviderDescriptor removal** – the registry still fabricates descriptors for legacy code paths. Once the lease API lands and realtime migrates, we can stop generating them and drop the legacy factories.
-- **Realtime rewrite (Stage D6)** – realtime routes currently combine `SessionsClient` and `CapabilitySessionsClient`. The plan is to move them fully onto `CapabilitySessionsClient`/`InferenceSessionsClient`, simplifying websocket lifecycle management.
+- **Realtime rewrite (Stage D6)** – realtime routes now rely exclusively on `CapabilitySessionsClient`/`InferenceSessionsClient`, so websocket lifecycle management follows the same lease semantics as the rest of the app.
 - **Documentation consolidation** – when `docs/architecture.md` is retired, fold the high-level orchestration overview into files under `docs/architecture/` and keep this note updated with each Stage D/E milestone.
 
 ## Updating This Document

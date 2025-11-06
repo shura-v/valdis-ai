@@ -78,8 +78,8 @@ For code-level conventions referenced throughout this guide, see
 ## Intent flow today
 
 1. Reducers receive strongly typed actions (e.g. “refresh TTS voices”) from SwiftUI.
-2. The reducer triggers the appropriate effect, resolves provider sessions via
-   `SessionsClient`, and performs the transport call.
+2. The reducer triggers the appropriate effect, leases the required capability via
+   `CapabilitySessionsClient` (usually through `SetupSessionsClient` helpers), and performs the transport call.
 3. Results stream back as reducer-defined response values so the rest of the feature
    can reuse its existing event-handling logic while still working purely through
    reducer actions.
@@ -92,14 +92,14 @@ inline instead of having to stub a global actor.
 
 ## Capability sessions and workflow clients
 
-`SessionsClient.live` now instantiates capability sessions directly via the
-v2 factories (`LlmCapabilityFactory`, `SttCapabilityFactory`, `TtsCapabilityFactory`).
-Each closure that features invoke spins up the matching session actor, waits for the
-domain event (`providerModelListResponse`, `SttSessionEvent.modelSupportResponse`,
-`TtsSessionEvent.voiceListResponse`, or provisioning progress), and tears the actor
-down once the result is delivered. This eliminates the legacy `SessionFactory` /
-`LLMProvider` stack while keeping reducers free of transport state and preserving
-buffered event handling. 【F:Valdis/Core/Dependencies/SessionsClient.swift†L1-L250】
+`SetupSessionsClient` now instantiates capability sessions directly via the
+v2 factories (`LlmCapabilityFactory`, `SttCapabilityFactory`, `TtsCapabilityFactory`)
+on top of `CapabilitySessionsClient`. Each helper spins up the matching session actor,
+waits for the domain event (`providerModelListResponse`,
+`SttSessionEvent.modelSupportResponse`, `TtsSessionEvent.voiceListResponse`,
+or provisioning progress), and tears the actor down once the result is delivered.
+This eliminates the legacy `SessionFactory` / `LLMProvider` stack while keeping
+reducers free of transport state and preserving buffered event handling.
 
 ### LLM capability factory
 
