@@ -25,18 +25,18 @@ final actor WhisperSttCapability: SttCapability {
     }
 
     private struct LogMetadataContext: Sendable {
-        let descriptor: ProviderDescriptor
+        let snapshot: ProviderSnapshot
 
-        init(descriptor: ProviderDescriptor) {
-            self.descriptor = descriptor
+        init(snapshot: ProviderSnapshot) {
+            self.snapshot = snapshot
         }
 
         func metadata(_ extra: Logger.Metadata = [:]) -> Logger.Metadata {
             var metadata = extra
-            metadata["providerKind"] = .string(descriptor.kind.rawValue)
-            metadata["connectionType"] = .string(descriptor.connectionType.rawValue)
-            if descriptor.baseURL.isEmpty == false {
-                metadata["baseURL"] = .string(descriptor.baseURL)
+            metadata["providerKind"] = .string(snapshot.kind.rawValue)
+            metadata["connectionType"] = .string(snapshot.connectionType.rawValue)
+            if snapshot.baseURL.isEmpty == false {
+                metadata["baseURL"] = .string(snapshot.baseURL)
             }
             return metadata
         }
@@ -116,7 +116,7 @@ final actor WhisperSttCapability: SttCapability {
         }
     }
 
-    private let descriptor: ProviderDescriptor
+    private let snapshot: ProviderSnapshot
     private let eventBufferLimit: Int
     private let logger = Logger(label: "Capabilities.WhisperSttCapability")
     private let service: ModelService
@@ -128,11 +128,11 @@ final actor WhisperSttCapability: SttCapability {
     private var pendingEvents: [SttSessionEvent] = []
 
     init(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         service: ModelService = .live
     ) {
-        self.descriptor = descriptor
+        self.snapshot = snapshot
         self.eventBufferLimit = eventBufferLimit
         self.service = service
         provisioning = WhisperModelProvisioning(service: service, logger: logger)
@@ -180,7 +180,7 @@ private extension WhisperSttCapability {
         } catch {
             logger.error(
                 "Failed to load Whisper model support",
-                metadata: LogMetadataContext(descriptor: descriptor).metadata([
+                metadata: LogMetadataContext(snapshot: snapshot).metadata([
                     "error": .string(String(describing: error))
                 ])
             )
@@ -191,7 +191,7 @@ private extension WhisperSttCapability {
     func performUnsupported(reason: String) throws {
         logger.warning(
             "Unsupported STT operation invoked",
-            metadata: LogMetadataContext(descriptor: descriptor).metadata([
+            metadata: LogMetadataContext(snapshot: snapshot).metadata([
                 "reason": .string(reason)
             ])
         )

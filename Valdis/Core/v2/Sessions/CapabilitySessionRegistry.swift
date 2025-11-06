@@ -764,17 +764,6 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    private func legacyDescriptor(from snapshot: ProviderSnapshot) -> ProviderDescriptor {
-        ProviderDescriptor(
-            id: snapshot.id,
-            kind: snapshot.kind,
-            baseURL: snapshot.baseURL,
-            keychainRef: snapshot.keychainRef,
-            credentials: nil,
-            authKind: snapshot.authKind
-        )
-    }
-
     private func normalizeHistorySnapshot(_ snapshot: ProviderSnapshot) -> ProviderSnapshot {
         guard snapshot.capability != .history else { return snapshot }
         return ProviderSnapshot(
@@ -1056,7 +1045,6 @@ private extension CapabilitySessionRegistry {
 
     func ensureSttConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
-            let descriptor = legacyDescriptor(from: snapshot)
             if var current = sttConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
@@ -1070,7 +1058,7 @@ private extension CapabilitySessionRegistry {
                 return
             }
             await teardownSttConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-            await startSttConnection(snapshot: snapshot, descriptor: descriptor)
+            await startSttConnection(snapshot: snapshot)
         } else {
             await teardownSttConnection(reason: .selectionChanged)
         }
@@ -1078,7 +1066,6 @@ private extension CapabilitySessionRegistry {
 
     func ensureTtsConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
-            let descriptor = legacyDescriptor(from: snapshot)
             if var current = ttsConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
@@ -1097,7 +1084,7 @@ private extension CapabilitySessionRegistry {
                 "baseURL": .string(snapshot.baseURL)
             ])
             await teardownTtsConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-            await startTtsConnection(snapshot: snapshot, descriptor: descriptor)
+            await startTtsConnection(snapshot: snapshot)
         } else {
             await teardownTtsConnection(reason: .selectionChanged)
         }
@@ -1141,7 +1128,7 @@ private extension CapabilitySessionRegistry {
         }
     }
 
-    func startSttConnection(snapshot: ProviderSnapshot, descriptor: ProviderDescriptor) async {
+    func startSttConnection(snapshot: ProviderSnapshot) async {
         let connectionId = UUID()
         publish(.activeProviderChanged(capability: .stt, provider: snapshot))
         await updateState(for: .stt) { state in
@@ -1154,9 +1141,9 @@ private extension CapabilitySessionRegistry {
         let sttFactory = self.sttFactory
         let policy = self.policy
         let task = Task<SttSession, Error> {
-            let capability = try await sttFactory.make(descriptor)
+            let capability = try await sttFactory.make(snapshot)
             return SttSession(
-                descriptor: descriptor,
+                snapshot: snapshot,
                 capability: capability,
                 policy: policy
             )
@@ -1193,7 +1180,7 @@ private extension CapabilitySessionRegistry {
         return try? await entry.sessionTask.value
     }
 
-    func startTtsConnection(snapshot: ProviderSnapshot, descriptor: ProviderDescriptor) async {
+    func startTtsConnection(snapshot: ProviderSnapshot) async {
         let connectionId = UUID()
         publish(.activeProviderChanged(capability: .tts, provider: snapshot))
         await updateState(for: .tts) { state in
@@ -1206,9 +1193,9 @@ private extension CapabilitySessionRegistry {
         let ttsFactory = self.ttsFactory
         let policy = self.policy
         let task = Task<TtsSession, Error> {
-            let capability = try await ttsFactory.make(descriptor)
+            let capability = try await ttsFactory.make(snapshot)
             return TtsSession(
-                descriptor: descriptor,
+                snapshot: snapshot,
                 capability: capability,
                 policy: policy
             )

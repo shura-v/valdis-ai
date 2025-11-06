@@ -52,10 +52,9 @@ final class SetupSessionsClientTests: XCTestCase {
             keychainRef: "",
             updatedAt: .init()
         )
-        let descriptor = makeDescriptor(from: provider)
         let capability = TestTtsCapability(voices: [TTSVoice(id: "ava", name: "Ava", language: "en-US")])
         let session = TtsSession(
-            descriptor: descriptor,
+            snapshot: provider,
             capability: capability,
             policy: SessionPolicy()
         )
@@ -86,19 +85,6 @@ final class SetupSessionsClientTests: XCTestCase {
         let callCount = await voicesStub.callCount()
         XCTAssertEqual(callCount, 1)
     }
-}
-
-// MARK: - Helpers
-
-private func makeDescriptor(from snapshot: ProviderSnapshot) -> ProviderDescriptor {
-    ProviderDescriptor(
-        id: snapshot.id,
-        kind: snapshot.kind,
-        baseURL: snapshot.baseURL,
-        keychainRef: snapshot.keychainRef,
-        credentials: nil,
-        authKind: snapshot.authKind
-    )
 }
 
 private final class TestLlmCapability: LlmCapability, @unchecked Sendable {

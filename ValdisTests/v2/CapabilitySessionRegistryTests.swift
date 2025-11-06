@@ -4,8 +4,8 @@ import XCTest
 final class CapabilitySessionRegistryTests: XCTestCase {
     func testUpdateSelectionCreatesSessionsOncePerCapability() async throws {
         let llmRecorder = InvocationRecorder<ProviderSnapshot>()
-        let sttRecorder = InvocationRecorder<ProviderDescriptor>()
-        let ttsRecorder = InvocationRecorder<ProviderDescriptor>()
+        let sttRecorder = InvocationRecorder<ProviderSnapshot>()
+        let ttsRecorder = InvocationRecorder<ProviderSnapshot>()
 
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
@@ -15,12 +15,12 @@ final class CapabilitySessionRegistryTests: XCTestCase {
                 await llmRecorder.record(snapshot)
                 return TestLlmCapability()
             },
-            sttFactory: SttCapabilityFactory { descriptor in
-                await sttRecorder.record(descriptor)
+            sttFactory: SttCapabilityFactory { snapshot in
+                await sttRecorder.record(snapshot)
                 return TestSttCapability()
             },
-            ttsFactory: TtsCapabilityFactory { descriptor in
-                await ttsRecorder.record(descriptor)
+            ttsFactory: TtsCapabilityFactory { snapshot in
+                await ttsRecorder.record(snapshot)
                 return TestTtsCapability()
             },
             historyFactory: HistoryCapabilityFactory { _ in

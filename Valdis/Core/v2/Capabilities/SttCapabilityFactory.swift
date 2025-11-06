@@ -1,17 +1,17 @@
 import Foundation
 
 struct SttCapabilityFactory: Sendable {
-    var make: @Sendable (_ descriptor: ProviderDescriptor) async throws -> SttCapability
+    var make: @Sendable (_ snapshot: ProviderSnapshot) async throws -> SttCapability
 
-    init(make: @escaping @Sendable (_ descriptor: ProviderDescriptor) async throws -> SttCapability) {
+    init(make: @escaping @Sendable (_ snapshot: ProviderSnapshot) async throws -> SttCapability) {
         self.make = make
     }
 }
 
 extension SttCapabilityFactory {
-    static let unsupported = Self { descriptor in
+    static let unsupported = Self { snapshot in
         throw ProviderError.capabilityUnavailable(
-            "No STT capability registered for kind \(descriptor.kind.rawValue)"
+            "No STT capability registered for kind \(snapshot.kind.rawValue)"
         )
     }
 
@@ -19,15 +19,15 @@ extension SttCapabilityFactory {
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         service: WhisperSttCapability.ModelService = .live
     ) -> Self {
-        Self { descriptor in
-            guard descriptor.kind == .whisper else {
+        Self { snapshot in
+            guard snapshot.kind == .whisper else {
                 throw ProviderError.capabilityUnavailable(
                     "Whisper capability requires kind .whisper"
                 )
             }
 
             return WhisperSttCapability(
-                descriptor: descriptor,
+                snapshot: snapshot,
                 eventBufferLimit: eventBufferLimit,
                 service: service
             )
@@ -43,13 +43,13 @@ extension SttCapabilityFactory {
             service: service
         )
 
-        return Self { descriptor in
-            switch (descriptor.kind, descriptor.connectionType) {
+        return Self { snapshot in
+            switch (snapshot.kind, snapshot.connectionType) {
             case (.whisper, .onDevice):
-                return try await whisper.make(descriptor)
+                return try await whisper.make(snapshot)
             default:
                 throw ProviderError.capabilityUnavailable(
-                    "No STT capability registered for kind \(descriptor.kind.rawValue)"
+                    "No STT capability registered for kind \(snapshot.kind.rawValue)"
                 )
             }
         }

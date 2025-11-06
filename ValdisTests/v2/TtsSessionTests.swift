@@ -5,9 +5,15 @@ import XCTest
 final class TtsSessionTests: XCTestCase {
     func testEventsForwardedAndErrorTerminatesStream() async throws {
         let capability = TestTtsCapability()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .apple)
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: ""
+        )
         let session = TtsSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: SessionPolicy(eventBufferLimit: 4)
         )
@@ -30,9 +36,15 @@ final class TtsSessionTests: XCTestCase {
 
     func testCommandsDelegateToCapability() async throws {
         let capability = TestTtsCapability()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .apple)
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: ""
+        )
         let session = TtsSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: SessionPolicy(eventBufferLimit: 4)
         )
