@@ -101,6 +101,8 @@ struct ChatConversationFeature {
         case _localSubmissionFinished(UUID, [UUID])
         case _serverSubmissionFinished(UUID, [UUID])
         case _flushDeferred(UUID)
+        case _flushResolved(UUID)
+        case _pruneBuffered(UUID, [UUID])
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
     }
@@ -452,6 +454,21 @@ struct ChatConversationFeature {
                 }
                 return .none
 
+            case let ._flushResolved(conversationId):
+                if state.activeConversationId == conversationId {
+                    state.mode = .idle
+                    state.isFlushInFlight = false
+                }
+                return .none
+
+            case let ._pruneBuffered(conversationId, messageIds):
+                let removable = Set(messageIds)
+                state.bufferedMessages = state.bufferedMessages.filter { id, buffered in
+                    guard buffered.conversationId == conversationId else { return true }
+                    return removable.contains(id) == false
+                }
+                return .none
+
             case ._localSubmissionFailed(_):
                 state.isFlushInFlight = false
                 return .none
@@ -789,19 +806,46 @@ struct ChatConversationFeature {
             chatSelection,
             localMessageFacet,
             serverBackedMessageFacet,
+            conversations,
+            messages,
             uuid
         ] send in
+            if let snapshot = try? await conversations.snapshot(conversationId) {
+                switch snapshot.state {
+                case .idle, .error:
+                    break
+                case .sending, .streaming:
+                    await send(._flushDeferred(conversationId))
+                    return
+                }
+            }
+
+            var pendingItems = items
+            if let stored = try? await messages.orderedMessages(conversationId) {
+                let persistedIds = Set(stored.map(\.id))
+                let completed = pendingItems.filter { persistedIds.contains($0.id) }
+                if completed.isEmpty == false {
+                    await send(._pruneBuffered(conversationId, completed.map(\.id)))
+                }
+                pendingItems = pendingItems.filter { persistedIds.contains($0.id) == false }
+            }
+
+            guard pendingItems.isEmpty == false else {
+                await send(._flushResolved(conversationId))
+                return
+            }
+
             let selectionContext = await chatSelection.llmContext()
             guard let provider = selectionContext.provider else { return }
             let selection = selectionContext.selection
-            let requestID = items.first?.id ?? uuid.next()
+            let requestID = pendingItems.first?.id ?? uuid.next()
             let responseID = uuid.next()
 
             if provider.conversationAuthority.isServerBacked == false {
                 let ingestRequest = LocalMessageRequest(
                     session: nil,
                     conversationID: conversationId,
-                    items: items,
+                    items: pendingItems,
                     params: selection?.params,
                     source: .ui
                 )
@@ -815,12 +859,12 @@ struct ChatConversationFeature {
                         model: selection?.resourceID,
                         params: selection?.params,
                         source: .ui,
-                        replyTo: items.last?.id,
+                        replyTo: pendingItems.last?.id,
                         requestID: requestID,
                         responseID: responseID
                     )
                     try await localMessageFacet.startResponse(responseRequest)
-                    let messageIds = items.map(\.id)
+                    let messageIds = pendingItems.map(\.id)
                     await send(
                         ._localSubmissionFinished(
                             conversationId,
@@ -845,7 +889,7 @@ struct ChatConversationFeature {
                 conversationID: conversationId,
                 requestID: requestID,
                 responseID: responseID,
-                items: items,
+                items: pendingItems,
                 model: selection?.resourceID ?? "",
                 params: selection?.params
             )
