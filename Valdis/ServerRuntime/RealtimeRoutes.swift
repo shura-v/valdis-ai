@@ -6,13 +6,13 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let storage: Storage
     private let selection: SelectionContext
     private let realtime: RealtimeDependencies
-    private let sessions: SessionsClient
     private let localMessageFacet: LocalMessageFacetClient
     private var realtimeContext: LlmRealtimeContext { realtime.context }
     private var eventEmitter: any RealtimeEventEmitting { realtime.context.eventEmitter }
     private var inferenceStore: InferenceContextStore { realtime.context.inferenceStore }
     private var clientHub: ClientHub { realtime.clientHub }
     private var socketStore: SocketStore { realtime.socketStore }
+    private var capabilitySessions: CapabilitySessionsClient { realtime.context.capabilitySessions }
     private let logger = Logger(label: "RealtimeRoutes")
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
@@ -24,13 +24,11 @@ final class RealtimeRoutes: @unchecked Sendable {
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
         selection: SelectionContext,
-        sessions: SessionsClient,
         localMessageFacet: LocalMessageFacetClient
     ) {
         self.storage = storage
         self.selection = selection
         self.realtime = realtimeDeps
-        self.sessions = sessions
         self.localMessageFacet = localMessageFacet
 
         Task<Void, Never> {
@@ -93,7 +91,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
         processedResponseRequestIDs[conversationId] = responseIds
 
-        guard let provider = selection.llmProvider else {
+        guard selection.llmProvider != nil else {
             await eventEmitter.sendError(
                 msg: "LLM provider not selected",
                 ws: nil,
@@ -293,7 +291,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
         processedItemRequestIDs[conversationId] = requestIDs
 
-        guard let provider = selection.llmProvider else {
+        guard selection.llmProvider != nil else {
             await eventEmitter.sendError(
                 msg: "LLM provider not selected",
                 ws: nil,
@@ -663,14 +661,8 @@ final class RealtimeRoutes: @unchecked Sendable {
             }
 
             do {
-                let descriptor = legacyDescriptor(from: providerSnapshot)
-                let session = try await sessions.resolveLLM(
-                    LLMSessionRequest(
-                        descriptor: descriptor,
-                        secretOverride: nil
-                    )
-                )
-                try await session.probeConnection()
+                let requestID = UUID(uuidString: req.request_id) ?? UUID()
+                _ = try await fetchModelList(for: providerSnapshot, requestID: requestID)
                 let out = ProviderProbeResponseEvent(
                     request_id: req.request_id,
                     capability: req.capability,
@@ -704,14 +696,8 @@ final class RealtimeRoutes: @unchecked Sendable {
         do {
             let models: [String]
             if let provider = selection.llmProvider {
-                let descriptor = legacyDescriptor(from: provider)
-                let session = try await sessions.resolveLLM(
-                    LLMSessionRequest(
-                        descriptor: descriptor,
-                        secretOverride: nil
-                    )
-                )
-                models = try await session.listModels()
+                let requestID = UUID(uuidString: req.request_id) ?? UUID()
+                models = try await fetchModelList(for: provider, requestID: requestID)
             } else {
                 models = []
             }
@@ -744,15 +730,37 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    private func legacyDescriptor(from snapshot: ProviderSnapshot) -> ProviderDescriptor {
-        ProviderDescriptor(
-            id: snapshot.id,
-            kind: snapshot.kind,
-            baseURL: snapshot.baseURL,
-            keychainRef: snapshot.keychainRef,
-            credentials: nil,
-            authKind: snapshot.authKind
-        )
+    private func fetchModelList(
+        for provider: ProviderSnapshot,
+        requestID: UUID
+    ) async throws -> [String] {
+        try await withCheckedThrowingContinuation { continuation in
+            Task {
+                do {
+                    try await capabilitySessions.withLlmLease(nil) { lease in
+                        guard let activeProvider = lease.state.provider else {
+                            continuation.resume(throwing: RealtimeRoutesError.sessionUnavailable)
+                            return
+                        }
+                        guard activeProvider.id == provider.id else {
+                            continuation.resume(
+                                throwing: RealtimeRoutesError.providerMismatch(
+                                    expected: provider.id,
+                                    actual: activeProvider.id
+                                )
+                            )
+                            return
+                        }
+                        let models = try await lease.session.listModels(
+                            LlmModelListRequest(requestID: requestID)
+                        )
+                        continuation.resume(returning: models)
+                    }
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
     }
 }
 
@@ -773,6 +781,20 @@ private actor BeforeDisconnectRegistry {
         guard handlers.isEmpty == false else { return }
         for handler in handlers.values {
             await handler(connectionId)
+        }
+    }
+}
+
+private enum RealtimeRoutesError: LocalizedError {
+    case sessionUnavailable
+    case providerMismatch(expected: UUID, actual: UUID)
+
+    var errorDescription: String? {
+        switch self {
+        case .sessionUnavailable:
+            return "LLM session is not available."
+        case let .providerMismatch(expected, actual):
+            return "Active LLM provider changed (expected \(expected.uuidString), received \(actual.uuidString))."
         }
     }
 }

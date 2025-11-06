@@ -177,12 +177,6 @@ struct ValdisApp: App {
                 logger: Logger(label: "App.InferenceSessionsClient")
             )
             self.inferenceSessionsClient = inferenceSessionsClient
-            let sessionsClient = SessionsClient.live(
-                llmFactory: llmCapabilityFactory,
-                sttFactory: sttCapabilityFactory,
-                ttsFactory: ttsCapabilityFactory,
-                policy: sessionPolicy
-            )
             let appleTTSVoicesClient = AppleTTSVoicesClient.live()
             let setupSessionsClient = SetupSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
@@ -289,7 +283,6 @@ struct ValdisApp: App {
                 storage: storage,
                 realtimeDeps: realtimeDependencies,
                 selection: selection,
-                sessions: sessionsClient,
                 localMessageFacet: .live(facet: localMessageFacetActor)
             )
             Task {
@@ -351,7 +344,6 @@ struct ValdisApp: App {
             let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {
                 CapabilitySelectionFeature()
             } withDependencies: {
-                $0.sessions = sessionsClient
                 $0.storageClient = storageClient
                 $0.appleTTSVoices = appleTTSVoicesClient
                 $0.legacyCapabilitySessions = capabilitySessionRegistryClient
@@ -372,7 +364,6 @@ struct ValdisApp: App {
             let llmSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .llm, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                $0.sessions = sessionsClient
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient
@@ -385,7 +376,6 @@ struct ValdisApp: App {
             let sttSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .stt, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                $0.sessions = sessionsClient
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient
@@ -398,7 +388,6 @@ struct ValdisApp: App {
             let ttsSetupStore = Store(initialState: CapabilitySetupFeature.State(capability: .tts, providerKind: nil, mode: .idle)) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                $0.sessions = sessionsClient
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient

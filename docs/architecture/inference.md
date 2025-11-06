@@ -53,13 +53,13 @@ This document captures the current shape of Valdis’s inference pipeline after 
 The following checklist items are still open and will change the pipeline once implemented:
 
 - **D3.R2** – Remove remaining `ProviderDescriptor` usage from capability factories.
-- **D6** – Move realtime routes off `SessionsClient`, thread `ProviderSnapshot`/`SessionState` through websocket handlers, and align `ChatConversationFeature`’s realtime ingestion path with the new clients.
+- **D6** – ✅ Realtime routes now operate directly on `CapabilitySessionsClient` leases, threading provider/session metadata through websocket handlers and keeping `ChatConversationFeature` aligned with the new clients.
 - **Testing (D7)** – Add integration coverage for cancel-on-disconnect, reconnect retries, and end-to-end realtime inference once the above migrations land.
 
 ## Usage Tips
 
 - When calling into the server-backed facet or chat client, always supply the latest `SessionState` if available. The clients will sanity-check that the provider still matches before using it.
-- For local inference, prefer fetching a session once (via `InferenceSessionsClient`) and passing it into `LocalMessageRequest.session` so the facet can avoid an extra `current` lookup. This also reduces the window for races until the lease API is ready.
+- For local inference, fetch a lease via `InferenceSessionsClient` and pass it into `LocalMessageRequest.session` so the facet can avoid additional `current` lookups and stick to the guarded `SessionState`.
 - Disconnect hooks should route through `InferenceContextStore` / `ChatClient.cancelAllForConnection` instead of touching repositories directly—the stores already guard against reentrancy.
 
 ## Updating This Document

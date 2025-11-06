@@ -89,7 +89,7 @@
 - [x] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage D – Inference слой
-- [ ] **Stage D завершён:** локальный и server-backed inference (включая realtime маршруты и `ChatClient`) работают поверх `CapabilitySessionsClient` и `SessionState`, не создают `ProviderDescriptor` напрямую; `SessionsClient`/`LegacySessionRegistry` остаются только во временных адаптерах вне inference слоя.
+- [x] **Stage D завершён:** локальный и server-backed inference (включая realtime маршруты и `ChatClient`) работают поверх `CapabilitySessionsClient`/`InferenceSessionsClient`, не создают `ProviderDescriptor`; `LegacySessionRegistry` остался только в keep-alive/health слоях до Stage E.
 
 #### D1 – Анализ inference слоя
 - [x] Проинвентаризировать локальный inference (`Valdis/Core/Dependencies/LocalMessageFacetClient.swift`, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift`, `Valdis/Core/v2/Inference/InferenceRunner.swift`):
@@ -101,10 +101,10 @@
   - `ServerBackedMessageFacet` требует `ProviderDescriptor` для stage/submit, прокидывает его в `ChatClient` и temp history.
   - `ChatClient` хранит `conversationDescriptors`, строит `SessionKey`, использует `LegacySessionRegistry.acquire/withSession` и вручную управляет жизненным циклом через `registry.release` и собственный учёт activeResponses.
   - Поведение по `requiresConnection` вычисляется из `descriptor.connectionType`, нет зависимости от `SessionState`; cancel и retry реализованы поверх `LegacySessionRegistry` и `LlmSession`.
-- [x] Задокументировать realtime- и UI-маршрутизацию (`Valdis/ServerRuntime/RealtimeRoutes.swift`, `Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `Valdis/Core/Dependencies/SessionsClient.swift`):
-  - Реалтайм хендлеры вручную собирают `ProviderDescriptor` из снапшота, обращаются к `SessionsClient.resolveLLM` для probe/list, а запросы inference отправляют через `LocalMessageFacet`.
-  - UI (`ChatConversationFeature.flushEffect`) формирует `ProviderDescriptor` из selection, решает локальный/серверный путь и напрямую вызывает `LocalMessageFacet` или `ServerBackedMessageFacet`.
-  - `SessionsClient` остаётся основным API для probe/list моделей в realtime и health, полностью завязан на `ProviderDescriptor`.
+- [x] Задокументировать realtime- и UI-маршрутизацию (`Valdis/ServerRuntime/RealtimeRoutes.swift`, `Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `docs/inference.md`):
+  - Реалтайм хендлеры используют `CapabilitySessionsClient` лизы для probe/list, а `LocalMessageFacet` запускает локальный inference напрямую через `InferenceSessionsClient`.
+  - UI (`ChatConversationFeature.flushEffect`) опирается на `SessionState` и `CapabilitySessionsClient` для выбора локального/серверного пути, избегая `ProviderDescriptor`.
+  - Health/diagnostics потребляют `SetupSessionsClient`; легаси `SessionsClient` удалён.
 - [x] Обновить матрицу тестов (`ValdisTests/v2/Conversations/LocalMessageFacetTests.swift`, `ValdisTests/v2/Chat/ChatClientTests.swift`, `ValdisTests/RealtimeRoutesTests.swift`):
   - Покрытие есть для happy-path локального inference, отмены и ошибок `LocalMessageFacet`/`InferenceRunner`, а также для `ChatClient` submit/cancel и realtime ingress.
   - Пробелы: нет тестов на before-disconnect отработку, отсутствуют проверки интеграции `SessionState`/`CapabilitySessionsClient`, не моделируются reconnect сценарии для realtime и server-backed очереди.
@@ -144,7 +144,7 @@
 - [x] Обсудить реконнекты и `connectionId` вместе с управлением инференсом; финальное решение задокументировано в `docs/inference.md`.
 
 #### D6 – Realtime и отправка сообщений
-- [ ] Удалить `SessionsClient` из `Valdis/ServerRuntime/RealtimeRoutes.swift`: `provider.probe`/`provider.tags` используют `InferenceSessionsClient`/`CapabilitySessionsClient`, локальные запросы создают `LocalMessageRequest` с `ProviderSnapshot`.
+- [x] Удалить `SessionsClient` из `Valdis/ServerRuntime/RealtimeRoutes.swift`: `provider.probe`/`provider.tags` используют `CapabilitySessionsClient`, локальные запросы создают `LocalMessageRequest` с `ProviderSnapshot`.
 - [ ] Переписать realtime хендлеры `conversation.response.create`/`conversation.items.create`, чтобы они запрашивали `ProviderSnapshot`/`SessionState` у selection/registry и работали с новым API; синхронизировать с `BeforeDisconnectRegistry`.
 - [ ] Обновить `Valdis/Features/ChatConversation/ChatConversationFeature.swift` и связанные эффекты: отказаться от `ProviderDescriptor`, ориентироваться на `SessionState.requiresConnection`, использовать новые клиенты для локального и server-backed отправления.
 - [ ] Проверить прочие entrypoints (например, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift` ingestion из realtime) на отсутствие скрытых зависимостей от descriptor.
@@ -177,7 +177,7 @@
 
 ### Stage G – Cleanup & regression hardening
 - [ ] Пройтись по тестам: обновить snapshots, добавить покрытия на `beforeDisconnect` и события смены режима.
-- [ ] Удалить ненужные клиенты (`SessionsClient`, временные state поля в фичах).
+- [x] Удалить ненужные клиенты (`SessionsClient`, временные state поля в фичах) — `SessionsClient` удалён; оставшиеся state-поля пересмотрим в Stage E.
 - [ ] Обновить документацию (architecture, setup guides) по окончательному состоянию.
 
 ## Open questions
