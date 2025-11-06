@@ -659,6 +659,320 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testFlushSkipsWhenConversationAlreadyStreaming() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let bufferedMessage = ChatConversationFeature.State.BufferedMessage(
+            id: messageID,
+            conversationId: conversationID,
+            payload: ConversationItemsCreateEvent.Item(text: "Hi", id: messageID),
+            order: 0,
+            createdAt: Date()
+        )
+
+        let conversationsClient = ConversationsClient(
+            importConversation: { _ in },
+            importConversations: { _ in },
+            create: { _, _, _ in UUID() },
+            createWithId: { _, _, _, _ in },
+            upsert: { _ in },
+            rename: { _, _ in nil },
+            delete: { _ in nil },
+            markActivity: { _, _ in },
+            updateState: { _, _ in },
+            setDeletionState: { _, _ in },
+            deletionState: { _ in nil },
+            snapshot: { _ in
+                ConversationSnapshot(
+                    id: conversationID,
+                    title: nil,
+                    createdAt: Date(),
+                    lastActivityAt: Date(),
+                    state: .streaming
+                )
+            },
+            listOrderedByActivity: { [] }
+        )
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: {
+                RoleSelectionSnapshot(
+                    instanceId: UUID(),
+                    resourceID: "gpt",
+                    params: nil,
+                    updatedAt: Date()
+                )
+            },
+            llmProvider: {
+                ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "https://example.com"
+                )
+            },
+            llmContext: {
+                LlmSelectionContext(
+                    selection: RoleSelectionSnapshot(
+                        instanceId: UUID(),
+                        resourceID: "gpt",
+                        params: nil,
+                        updatedAt: Date()
+                    ),
+                    provider: ProviderSnapshot(
+                        id: UUID(),
+                        capability: .llm,
+                        kind: .serverBacked,
+                        label: "Server",
+                        baseURL: "https://example.com"
+                    )
+                )
+            }
+        )
+
+        let submitCalled = LockIsolated(false)
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                submitCalled.setValue(true)
+                return cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
+            cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        let facetClient = ServerBackedMessageFacetClient(
+            stage: { _ in },
+            submit: { _ in
+                XCTFail("submit should not be called while conversation is streaming")
+                return ServerBackedMessageSubmitResult(messageIDs: [])
+            },
+            cancelActiveForConnection: { _ in },
+            handleMessageCreated: { _ in },
+            handleConversationCreated: { _ in },
+            handleConversationUpdated: { _ in },
+            handleConversationDeleted: { _ in }
+        )
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        let initialState = ChatConversationFeature.State(
+            mode: .idle,
+            activeConversationId: conversationID,
+            activeDescriptor: descriptor,
+            bufferedMessages: [bufferedMessage.id: bufferedMessage],
+            nextBufferedOrder: 1,
+            isSessionConnected: true,
+            hasRequestedPrimarySync: true
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chat = chatClient
+            $0.serverBackedMessageFacet = facetClient
+            $0.localMessageFacet = .testValue
+            $0.messages = .testValue
+            $0.conversations = conversationsClient
+            $0.chatSettings = .testValue
+        }
+
+        await store.send(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+            state.mode = .loading
+        }
+
+        await store.receive(._flushDeferred(conversationID)) { state in
+            state.isFlushInFlight = false
+            state.mode = .idle
+        }
+
+        XCTAssertFalse(submitCalled.value)
+        await store.finish()
+    }
+
+    func testFlushResolvesWhenBufferedMessagesAlreadyPersisted() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let bufferedMessage = ChatConversationFeature.State.BufferedMessage(
+            id: messageID,
+            conversationId: conversationID,
+            payload: ConversationItemsCreateEvent.Item(text: "Hi", id: messageID),
+            order: 0,
+            createdAt: Date()
+        )
+
+        let storedSnapshot = MessageSnapshot(
+            id: messageID,
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .user,
+            text: "Hi",
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+
+        let messagesClient = MessagesClient(
+            importMessage: { _ in },
+            importMessages: { _ in },
+            upsert: { _ in },
+            orderedMessages: { _ in [storedSnapshot] },
+            latestMessages: { _, _ in [] },
+            highestAcknowledgedSequence: { _, _ in nil },
+            deleteConversation: { _ in },
+            delete: { _ in }
+        )
+
+        let conversationsClient = ConversationsClient(
+            importConversation: { _ in },
+            importConversations: { _ in },
+            create: { _, _, _ in UUID() },
+            createWithId: { _, _, _, _ in },
+            upsert: { _ in },
+            rename: { _, _ in nil },
+            delete: { _ in nil },
+            markActivity: { _, _ in },
+            updateState: { _, _ in },
+            setDeletionState: { _, _ in },
+            deletionState: { _ in nil },
+            snapshot: { _ in
+                ConversationSnapshot(
+                    id: conversationID,
+                    title: nil,
+                    createdAt: Date(),
+                    lastActivityAt: Date(),
+                    state: .idle
+                )
+            },
+            listOrderedByActivity: { [] }
+        )
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: {
+                RoleSelectionSnapshot(
+                    instanceId: UUID(),
+                    resourceID: "gpt",
+                    params: nil,
+                    updatedAt: Date()
+                )
+            },
+            llmProvider: {
+                ProviderSnapshot(
+                    id: UUID(),
+                    capability: .llm,
+                    kind: .serverBacked,
+                    label: "Server",
+                    baseURL: "https://example.com"
+                )
+            },
+            llmContext: {
+                LlmSelectionContext(
+                    selection: RoleSelectionSnapshot(
+                        instanceId: UUID(),
+                        resourceID: "gpt",
+                        params: nil,
+                        updatedAt: Date()
+                    ),
+                    provider: ProviderSnapshot(
+                        id: UUID(),
+                        capability: .llm,
+                        kind: .serverBacked,
+                        label: "Server",
+                        baseURL: "https://example.com"
+                    )
+                )
+            }
+        )
+
+        let submitCalled = LockIsolated(false)
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                submitCalled.setValue(true)
+                return cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
+            cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        let facetClient = ServerBackedMessageFacetClient(
+            stage: { _ in },
+            submit: { _ in
+                XCTFail("submit should not be called when buffered messages already persisted")
+                return ServerBackedMessageSubmitResult(messageIDs: [])
+            },
+            cancelActiveForConnection: { _ in },
+            handleMessageCreated: { _ in },
+            handleConversationCreated: { _ in },
+            handleConversationUpdated: { _ in },
+            handleConversationDeleted: { _ in }
+        )
+
+        let descriptor = ProviderDescriptor(
+            id: UUID(),
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        let initialState = ChatConversationFeature.State(
+            mode: .idle,
+            activeConversationId: conversationID,
+            activeDescriptor: descriptor,
+            bufferedMessages: [bufferedMessage.id: bufferedMessage],
+            nextBufferedOrder: 1,
+            isSessionConnected: true,
+            hasRequestedPrimarySync: true
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chat = chatClient
+            $0.serverBackedMessageFacet = facetClient
+            $0.localMessageFacet = .testValue
+            $0.messages = messagesClient
+            $0.conversations = conversationsClient
+            $0.chatSettings = .testValue
+        }
+
+        await store.send(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+            state.mode = .loading
+        }
+
+        await store.receive(._pruneBuffered(conversationID, [messageID])) { state in
+            state.bufferedMessages = [:]
+        }
+
+        await store.receive(._flushResolved(conversationID)) { state in
+            state.isFlushInFlight = false
+            state.mode = .idle
+        }
+
+        XCTAssertFalse(submitCalled.value)
+        await store.finish()
+    }
+
     func testHistorySyncDoesNotStartResponseWhenLastMessageIsAssistant() async {
         let conversationID = UUID()
         let descriptor = ProviderDescriptor(
