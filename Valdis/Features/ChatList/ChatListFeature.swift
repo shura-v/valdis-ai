@@ -103,8 +103,9 @@ struct ChatListFeature {
         case _startListRequest(forceLoadingState: Bool, isAgentConnected: Bool)
     }
 
-    @Dependency(\.chatRealtime) var chatRealtime
+    @Dependency(\.conversationCommands) var conversationCommands
     @Dependency(\.conversations) var conversations
+    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.uuid) var uuid
 
     private enum CancelID: Hashable {
@@ -224,23 +225,12 @@ struct ChatListFeature {
                     normalized = nil
                 }
                 return .run { _ in
-                    await MainActor.run {
-                        chatRealtime.send(
-                            ConversationRenameRequestEvent(
-                                conversation_id: id,
-                                title: normalized
-                            )
-                        )
-                    }
+                    try await conversationCommands.rename(id, normalized)
                 }
 
             case let .deleteConfirmed(id):
                 return .run { _ in
-                    await MainActor.run {
-                        chatRealtime.send(
-                            ConversationDeleteRequestEvent(conversation_id: id)
-                        )
-                    }
+                    try await conversationCommands.delete(id)
                 }
 
             case let ._startListRequest(forceLoadingState, isAgentConnected):
@@ -258,11 +248,7 @@ struct ChatListFeature {
                 if isAgentConnected {
                     effects.append(
                         .run { _ in
-                            await MainActor.run {
-                                chatRealtime.send(
-                                    ConversationListRequestEvent(request_id: requestId)
-                                )
-                            }
+                            try await conversationCommands.requestList(requestId)
                         }
                     )
                 }
@@ -308,12 +294,13 @@ struct ChatListFeature {
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
-        .run { send in
-            let connectionState = await MainActor.run { chatRealtime.connectionState() }
+        .run { [capabilitySessions] send in
+            let sessionState = await capabilitySessions.current(.llm)
+            let isConnected = (sessionState?.phase == .connected) && (sessionState?.provider != nil)
             await send(
                 ._startListRequest(
                     forceLoadingState: forceLoadingState,
-                    isAgentConnected: connectionState == .connected
+                    isAgentConnected: isConnected
                 )
             )
         }

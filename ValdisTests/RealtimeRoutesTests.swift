@@ -229,6 +229,57 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(ingested.first?.session?.provider?.id, provider?.id)
     }
 
+    func testRoutesUseLatestProviderAfterSelectionChange() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: nil
+        )
+
+        let firstProviderID = UUID()
+        await system.selection.setProvider(
+            kind: .ollama,
+            baseURL: "http://localhost:11434",
+            id: firstProviderID
+        )
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        var started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.last?.session?.provider?.id, firstProviderID)
+        XCTAssertEqual(started.last?.session?.provider?.baseURL, "http://localhost:11434")
+
+        let secondProviderID = UUID()
+        await system.selection.setProvider(
+            kind: .ollama,
+            baseURL: "http://localhost:11435",
+            id: secondProviderID
+        )
+        let secondEvent = ConversationResponseCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            reply_to: event.reply_to,
+            response_id: UUID(),
+            model: event.model,
+            params: nil
+        )
+        await system.routes.handleConversationResponseCreate(secondEvent, connectionId: connectionId)
+
+        started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 2)
+        XCTAssertEqual(started.last?.session?.provider?.id, secondProviderID)
+        XCTAssertEqual(started.last?.session?.provider?.baseURL, "http://localhost:11435")
+    }
+
     func testHandleConversationItemsCreateEmitsErrorWhenSessionUnavailable() async throws {
         let system = try await makeSystem()
         let connectionId = UUID()
@@ -344,6 +395,28 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         let errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 2)
         XCTAssertTrue(errors.allSatisfy { $0.contains("server-backed") })
+    }
+
+    func testServerBackedBaseURLChangeUpdatesSessionState() async throws {
+        let system = try await makeIntegrationSystem()
+        let providerID = UUID()
+
+        _ = try await system.configureProvider(
+            kind: .serverBacked,
+            providerID: providerID,
+            baseURL: "https://primary.example"
+        )
+        var state = await system.stateRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.provider?.baseURL, "https://primary.example")
+
+        _ = try await system.configureProvider(
+            kind: .serverBacked,
+            providerID: providerID,
+            baseURL: "https://secondary.example"
+        )
+        try await system.waitUntilConnected()
+        state = await system.stateRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.provider?.baseURL, "https://secondary.example")
     }
 }
 
@@ -585,18 +658,33 @@ private actor TestEventEmitter: RealtimeEventEmitting {
 private final class SelectionHarness {
     private var provider: ProviderSnapshot?
 
-    func setProvider(kind: ProviderKind) async {
+    func setProvider(
+        kind: ProviderKind,
+        baseURL: String? = nil,
+        id: UUID = UUID()
+    ) async {
         provider = ProviderSnapshot(
-            id: UUID(),
+            id: id,
             capability: .llm,
             kind: kind,
             label: "Provider",
-            baseURL: kind == .ollama ? "http://localhost" : ""
+            baseURL: baseURL ?? defaultBaseURL(for: kind)
         )
     }
 
     func currentProvider() -> ProviderSnapshot? {
         provider
+    }
+
+    private func defaultBaseURL(for kind: ProviderKind) -> String {
+        switch kind {
+        case .ollama:
+            return "http://localhost"
+        case .serverBacked:
+            return "https://example.invalid"
+        case .apple, .whisper:
+            return "http://localhost"
+        }
     }
 }
 
@@ -691,13 +779,17 @@ private struct RealtimeInferenceTestSystem {
     let eventEmitter: TestEventEmitter
     let capabilityHandler: IntegrationTestLlmCapabilityHandler
 
-    func configureProvider(kind: ProviderKind) async throws -> ProviderSnapshot {
+    func configureProvider(
+        kind: ProviderKind,
+        providerID: UUID = UUID(),
+        baseURL: String? = nil
+    ) async throws -> ProviderSnapshot {
         let snapshot = ProviderSnapshot(
-            id: UUID(),
+            id: providerID,
             capability: .llm,
             kind: kind,
             label: "\(kind.rawValue.capitalized)",
-            baseURL: kind == .serverBacked ? "https://example.invalid" : "http://localhost"
+            baseURL: baseURL ?? defaultBaseURL(for: kind)
         )
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
         try await waitUntilConnected()
@@ -728,6 +820,15 @@ private struct RealtimeInferenceTestSystem {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         throw RealtimeInferenceTestError.timeout("Assistant message was not persisted")
+    }
+}
+
+private func defaultBaseURL(for kind: ProviderKind) -> String {
+    switch kind {
+    case .serverBacked:
+        return "https://example.invalid"
+    case .ollama, .apple, .whisper:
+        return "http://localhost"
     }
 }
 

@@ -69,12 +69,6 @@ struct ChatRootFeature {
 
                 case let .conversationEvent(event):
                     return .send(.list(.conversationEvent(event)))
-
-                case let .listResponse(response):
-                    return .send(.list(.listResponse(response)))
-
-                case let .listError(error):
-                    return .send(.list(.listError(error)))
                 }
 
             case .conversation(.requestHistory(shouldFlush: _)):

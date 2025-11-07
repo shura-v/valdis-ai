@@ -1,5 +1,18 @@
+## 2025-11-07 15:34 – Legacy realtime client removal
+- Removed the unused `chatRealtime` dependency from `ValdisApp`, dropped the `RealtimeConnectionCoordinator` placeholder, and deleted the obsolete `ChatRealtimeClient`/`RealtimeAgent` types now that all chat features run on capability sessions.
+- Updated the style guides and history-connection checklist to reflect the new client set and transport contract.
+
+## 2025-11-07 15:24 – Chat list delegate cleanup
+- Removed the unused list-response/list-error delegate plumbing between `ChatConversationFeature` and `ChatListFeature`; the chat list now depends solely on `ConversationsClient` snapshots.
+- Updated `docs/tasks/history-connection.md` to reflect the completed checkbox and cite the relevant sources.
+
+## 2025-11-07 15:20 – Chat list command coverage
+- Added unit coverage for ChatList rename/delete flows to assert they run through `ConversationCommandsClient`, matching the transport-sharing contract and removing the need for realtime echoes.
+- Updated `docs/tasks/history-connection.md` to check off the conversation-command checkbox and reference the new tests.
+
 ## 2025-11-07 14:41 – History client on shared transport
 - History sync/replay now use the `TransportConnection` that comes from `HistorySession` instead of `ChatRealtimeClient`: the actor captures the shared LLM socket, issues HistorySync requests via a transport-level ack helper, and replays conversation items through the same command channel. Updated history state tests, docs, and removed the `chatRealtime` dependency from the live client.
+- `RealtimeObserverFeature` migrated to `CapabilitySessionsClient`: it listens to `.llm` session states, attaches to the transport’s event stream, and emits open/close + realtime envelopes without touching the legacy agent. `ChatListFeature` now drives rename/delete/list through `ConversationCommandsClient`, which uses the provider’s `LlmConversationsFacet`/transport rather than `ChatRealtimeClient`.
 
 ## 2025-11-07 14:26 – Transport broadcasting wrapper
 - Added `BroadcastingTransportConnection` so server-backed LLM transports can fan out realtime/provisioning events to multiple consumers; `LlmCapabilityFactory.live` now wraps the underlying socket with this broadcaster, enabling history to subscribe to the shared connection later. Documented the change in `docs/tasks/history-connection.md`.

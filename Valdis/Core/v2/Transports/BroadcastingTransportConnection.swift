@@ -31,55 +31,59 @@ final class BroadcastingTransportConnection: TransportConnection, @unchecked Sen
     }
 }
 
-private final class AsyncStreamBroadcaster<Event: Sendable> {
-    private let pumpTask: Task<Void, Never>?
-    private let lock = NSLock()
+actor AsyncStreamBroadcaster<Event: Sendable> {
     private var continuations: [UUID: AsyncStream<Event>.Continuation] = [:]
+    private var pumpTask: Task<Void, Never>?
 
     init(source: AsyncStream<Event>) {
-        pumpTask = Task { [weak self] in
-            await self?.pump(source: source)
-        }
+        Task { await self.startPump(source: source) }
     }
 
     deinit {
         pumpTask?.cancel()
     }
 
-    func stream() -> AsyncStream<Event> {
+    nonisolated func stream() -> AsyncStream<Event> {
         AsyncStream { continuation in
             let id = UUID()
-            lock.lock()
-            continuations[id] = continuation
-            lock.unlock()
-            continuation.onTermination = { [weak self] _ in
-                self?.remove(id)
+            Task { await self.add(continuation, id: id) }
+            continuation.onTermination = { _ in
+                Task { await self.remove(id) }
             }
         }
+    }
+
+    private func add(
+        _ continuation: AsyncStream<Event>.Continuation,
+        id: UUID
+    ) {
+        continuations[id] = continuation
     }
 
     private func remove(_ id: UUID) {
-        lock.lock()
         let continuation = continuations.removeValue(forKey: id)
-        lock.unlock()
         continuation?.finish()
     }
 
-    private func pump(source: AsyncStream<Event>) async {
-        for await value in source {
-            lock.lock()
-            let sinks = Array(continuations.values)
-            lock.unlock()
-            for continuation in sinks {
-                continuation.yield(value)
-            }
+    private func broadcast(_ value: Event) {
+        for continuation in continuations.values {
+            continuation.yield(value)
         }
-        lock.lock()
-        let sinks = Array(continuations.values)
+    }
+
+    private func finishAll() {
+        let sinks = continuations.values
         continuations.removeAll()
-        lock.unlock()
-        for continuation in sinks {
-            continuation.finish()
+        sinks.forEach { $0.finish() }
+    }
+
+    private func startPump(source: AsyncStream<Event>) async {
+        pumpTask = Task { [weak self] in
+            guard let self else { return }
+            for await value in source {
+                await self.broadcast(value)
+            }
+            await self.finishAll()
         }
     }
 }

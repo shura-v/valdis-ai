@@ -354,17 +354,21 @@ extension HistoryClientActor {
             for await event in transport.events() {
                 switch event {
                 case .message(let inbound):
-                    switch inbound.event {
-                    case let response as HistorySyncResponseEvent where response.request_id == requestID:
+                    if inbound.type == .historySyncResponse,
+                       let response = inbound.decode(HistorySyncResponseEvent.self),
+                       response.request_id == requestID {
                         return response
-                    case let error as ErrorEvent:
+                    }
+                    if inbound.type == .error,
+                       let error = inbound.decode(ErrorEvent.self) {
                         let matches = error.error.details["request_id"]?
                             .caseInsensitiveCompare(requestID.uuidString) == .orderedSame
                         if matches {
-                            throw SyncError.requestFailed(message: error.error.message, details: error.error.details)
+                            throw SyncError.requestFailed(
+                                message: error.error.message,
+                                details: error.error.details
+                            )
                         }
-                    default:
-                        continue
                     }
                 case .failure(let failure):
                     throw SyncError.requestFailed(

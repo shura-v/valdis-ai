@@ -24,7 +24,6 @@ struct ValdisApp: App {
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var composerStore: ChatComposerDraftStore
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
-    @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
@@ -38,7 +37,6 @@ struct ValdisApp: App {
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
-    private let realtimeConnectionManager: RealtimeConnectionCoordinator
     private let capabilitySessions: CapabilitySessionRegistry
     private let capabilitySessionStateRegistry: CapabilitySessionStateRegistry
     private let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
@@ -110,9 +108,6 @@ struct ValdisApp: App {
                 historyStateRepo: storage.historyState
             )
             self.historySyncStateClient = historySyncStateClient
-
-            let realtimeAgent = RealtimeAgent()
-            _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
 
             let connectionContext = RealtimeServerConnectionContext()
             _realtimeConnection = StateObject(wrappedValue: connectionContext)
@@ -277,7 +272,9 @@ struct ValdisApp: App {
             )
             self.selectionClient = selectionClient
 
-            let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
+            let conversationCommands = ConversationCommandsClient.live(
+                capabilitySessions: capabilitySessionsClient
+            )
 
             let historyClient = withDependencies {
                 $0.capabilitySessions = capabilitySessionsClient
@@ -285,7 +282,6 @@ struct ValdisApp: App {
                 $0.historySyncStateClient = historySyncStateClient
                 $0.storageClient = storageClient
                 $0.messages = MessagesClient.live(repo: storage.messages)
-                $0.chatRealtime = chatRealtimeClient
                 $0.sessionPolicy = sessionPolicy
                 $0.uuid = .live
             } operation: {
@@ -330,7 +326,6 @@ struct ValdisApp: App {
             ) {
                 ChatRootFeature()
             } withDependencies: {
-                $0.chatRealtime = chatRealtimeClient
                 $0.conversations = conversationsClient
                 $0.messages = .live(repo: storage.messages)
                 $0.chatSettings = .live(store: appSettingsStore)
@@ -351,6 +346,7 @@ struct ValdisApp: App {
                 $0.history = historyClient
                 $0.localMessageFacet = .live(facet: localMessageFacetActor)
                 $0.serverBackedMessageFacet = .live(facet: serverBackedMessageFacetActor)
+                $0.conversationCommands = conversationCommands
             }
             _chatRootStore = StateObject(wrappedValue: chatRootStore)
 
@@ -510,7 +506,6 @@ struct ValdisApp: App {
         @ViewBuilder _ content: () -> Content
     ) -> some View {
         withDependencies {
-            $0.chatRealtime = .live(agent: realtimeAgent)
             $0.capabilitySessions = capabilitySessionsClient
             $0.inferenceSessions = inferenceSessionsClient
             $0.historySyncStateClient = historySyncStateClient
@@ -544,7 +539,6 @@ struct ValdisApp: App {
         .environmentObject(capabilitySetupStores)
         .environmentObject(initialSetupStore)
         .environmentObject(capabilitySelectionStore)
-        .environmentObject(realtimeAgent)
         .environmentObject(realtimeConnection)
         .environmentObject(setupPresentation)
         .environmentObject(featureFlags)
