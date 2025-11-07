@@ -84,6 +84,7 @@ final actor OllamaLlmCapability: LlmCapability {
 
     private var conversationSequences: [UUID: Int] = [:]
     private var responseTasks: [UUID: Task<InferenceComputationOutcome, Never>] = [:]
+    private var pendingCancellations: Set<UUID> = []
 
     init(
         snapshot: ProviderSnapshot,
@@ -154,6 +155,19 @@ private extension OllamaLlmCapability {
             conversationID: request.conversationID,
             responseID: request.responseID
         )
+
+        if pendingCancellations.remove(request.responseID) != nil {
+            logger.info(
+                "Completion cancelled before start",
+                metadata: requestContext.metadata()
+            )
+            return .cancelled(
+                makeCancelledEvent(
+                    conversationID: request.conversationID,
+                    responseID: request.responseID
+                )
+            )
+        }
 
         if responseTasks[request.responseID] != nil {
             logger.warning(
@@ -262,10 +276,9 @@ private extension OllamaLlmCapability {
             return .completed(message: message, completion: completed)
 
         case .cancelled:
-            let cancelled = ConversationResponseCancelledEvent(
+            let cancelled = makeCancelledEvent(
                 conversationID: request.conversationID,
-                responseID: request.responseID,
-                updatedAt: dateProvider()
+                responseID: request.responseID
             )
             logger.info(
                 "Completion cancelled",
@@ -299,13 +312,28 @@ private extension OllamaLlmCapability {
 
 private extension OllamaLlmCapability {
     func cancel(taskFor responseID: UUID) async {
-        responseTasks[responseID]?.cancel()
+        if let task = responseTasks[responseID] {
+            task.cancel()
+        } else {
+            pendingCancellations.insert(responseID)
+        }
     }
 
     func nextSequence(for conversationID: UUID) -> Int {
         let next = conversationSequences[conversationID, default: 0] + 1
         conversationSequences[conversationID] = next
         return next
+    }
+
+    func makeCancelledEvent(
+        conversationID: UUID,
+        responseID: UUID
+    ) -> ConversationResponseCancelledEvent {
+        ConversationResponseCancelledEvent(
+            conversationID: conversationID,
+            responseID: responseID,
+            updatedAt: dateProvider()
+        )
     }
 }
 
