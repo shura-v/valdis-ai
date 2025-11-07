@@ -38,6 +38,7 @@ The state registry streams `SessionState` values via `observe(capability:replayC
   local inference keeps running even if the originating connection drops.
 - `ChatClient` registers per-connection cancellation so server-backed responses are cleaned up on disconnect.
 - Setup flows use hooks to release temporary sessions when the capability UI is dismissed.
+- `HistoryPipelineActor` (see `Valdis/Core/v2/History/HistoryPipeline.swift`) observes `CapabilitySessionsClient.observe(.history)`, attaches a hook for every connected history lease, and runs sync resets before `selectionChanged` / `explicitReset` disconnects. The actor also gates sync requests on `AppSettingsFeature.State.isLocalRealtimeServerEnabled`: when the local realtime server is enabled, no mode-change events are emitted; once it is disabled, the next provider transition triggers a reset + follow-up hydrate.
 
 ## Using CapabilitySessionsClient
 
