@@ -150,14 +150,14 @@
 - [x] Проверить прочие entrypoints (например, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift` ingestion из realtime) на отсутствие скрытых зависимостей от descriptor.
 
 #### D7 – Тесты и документация
-- [ ] Обновить существующие тесты под новые контракты (`ValdisTests/v2/Conversations/LocalMessageFacetTests.swift`, `ValdisTests/v2/Chat/ChatClientTests.swift`, `ValdisTests/v2/Conversations/ServerBackedMessageFacetTests.swift`, `ValdisTests/RealtimeRoutesTests.swift`, `ValdisTests/v2/Chat/ChatConversationFeatureTests.swift`), добавить кейсы на cancel по before-disconnect и повторный submit после reconnect.
-- [ ] Добавить smoke/integration проверки для новой цепочки (например, end-to-end тест inference через realtime), убедиться, что legacy guard корректно переключает пути.
-- [ ] Обновить `docs/changelog.md`, архитектурные заметки и dev-гайды: описать новую зависимость от `CapabilitySessionsClient`, перечислить оставшиеся временные адаптеры и сроки их удаления.
-- [ ] Провести анализ слоя и обновить карту зависимостей.
-- [ ] Подготовить план миграции и чеклист реализации.
-- [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
-- [ ] Перенести ответы ассистента на новый канал `response.create` по плану `docs/tasks/inference-response-channel.md`.
-- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
+- [x] Обновить существующие тесты под новые контракты (`ValdisTests/v2/Conversations/LocalMessageFacetTests.swift`, `ValdisTests/v2/Chat/ChatClientTests.swift`, `ValdisTests/v2/Conversations/ServerBackedMessageFacetTests.swift`, `ValdisTests/RealtimeRoutesTests.swift`, `ValdisTests/v2/Chat/ChatConversationFeatureTests.swift`), добавить кейсы на cancel по before-disconnect и повторный submit после reconnect. ✅ «submit after reconnect» — `ChatConversationFeatureTests.testFlushBufferedMessagesAfterReconnectSubmits`, `LocalMessageFacetTests.testStartResponseRecoversAfterSessionReconnect`, `ChatClientTests.testSubmitRecoversAfterSessionReconnect`, `ServerBackedMessageFacetTests.testSubmitReacquiresSessionAfterReconnect`, `RealtimeRoutesTests.testHandleConversationResponseCreateRecoversAfterProviderReconnect`; ✅ before-disconnect: `RealtimeRoutesTests.testBeforeDisconnectCancelsLocalFacet`, `LocalMessageFacetTests.testBeforeDisconnectCancellationLeavesActiveInferencesIntact`, `ChatClientTests.testCancelActiveByConnectionCancelsAllResponses`, `ServerBackedMessageFacetTests.testDisconnectHookCancelsAllConversationsForConnection`.`
+- [ ] Добавить smoke/integration проверки для новой цепочки (например, end-to-end тест inference через realtime), убедиться, что legacy guard корректно переключает пути. ❗️There is still no end-to-end test that exercises realtime → facet → inference runner with the new registries.
+- [x] Обновить `docs/changelog.md`, архитектурные заметки и dev-гайды: описать новую зависимость от `CapabilitySessionsClient`, перечислить оставшиеся временные адаптеры и сроки их удаления.
+- [x] Провести анализ слоя и обновить карту зависимостей.
+- [x] Подготовить план миграции и чеклист реализации.
+- [x] Выполнить реализацию, задокументировать результат и обновить changelog.
+- [x] Перенести ответы ассистента на новый канал `response.create` по плану `docs/tasks/inference-response-channel.md`.
+- [x] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage E – Chat & KeepAlive слой
 > Заполняется после завершения Stage D.
