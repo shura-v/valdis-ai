@@ -197,9 +197,9 @@
 - [x] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.【F:docs/tasks/selection.md†L3-L29】【F:docs/CHANGELOG.md†L1-L15】
 
 ### Stage G – Cleanup & regression hardening
-- [ ] Пройтись по тестам: обновить snapshots, добавить покрытия на `beforeDisconnect` и события смены режима.
+- [x] Пройтись по тестам: обновить snapshots, добавить покрытия на `beforeDisconnect` и события смены режима. *(Покрыто зондами `ValdisTests/v2/History/HistoryPipelineTests.swift`, проверяющими, что history-pipeline реагирует на смену провайдера/фазы, вызывает `resetState`, регистрирует before-disconnect хуки и не испускает события в локальном режиме.)*
 - [x] Удалить ненужные клиенты (`SessionsClient`, временные state поля в фичах) — `SessionsClient` удалён; оставшиеся state-поля пересмотрим в Stage E.
-- [ ] Обновить документацию (architecture, setup guides) по окончательному состоянию.
+- [x] Обновить документацию (architecture, setup guides) по окончательному состоянию. *(Обновлена `docs/architecture/sessions.md`: зафиксирован финальный контракт history-pipeline — наблюдение `CapabilitySessionsClient.observe(.history)`, before-disconnect хуки и гейт по `AppSettingsFeature.isLocalRealtimeServerEnabled`.)*
 
 ### Stage Z – Legacy session removal
 - [ ] Выпилить прямые обращения к `selection.llm`/`selection.llmProvider` в UI, realtime и setup-экранах; заменить на источники `CapabilitySessionsClient`/`InferenceSessionsClient`.

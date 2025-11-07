@@ -1,3 +1,7 @@
+## 2025-11-07 08:43 – Stage G test & docs hardening
+- Added `ValdisTests/v2/History/HistoryPipelineTests` covering history sync events, before-disconnect hooks, and the local/server mode gate so regressions surface before Stage Z cleanup.
+- Documented the finalized history pipeline responsibilities in `docs/architecture/sessions.md` and marked the Stage G checklist items as complete in `docs/tasks/migration.md`.
+
 ## 2025-11-07 08:05 – Selection gate multi-window fixes
 - Selection gate now tracks how many windows/scenes are visible so multi-window setups (macOS/iPadOS) keep `SelectionClient` observing even if one scene closes.
 - Bootstrap failures no longer block the UI: we log the error, mark the gate as ready, and let users continue while observation retries in the background.
