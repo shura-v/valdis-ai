@@ -6,23 +6,27 @@
 //
 
 import ComposableArchitecture
+import Dependencies
 import Foundation
 import Logging
 
 actor RealtimeServerRunner {
     private let serverManager: RealtimeServerManager
     private let settingsStore: StoreOf<AppSettingsFeature>
-    private let selection: SelectionContext
+    private let storageSelections: StorageSelectionClient
+    private let providerInstances: StorageProviderInstancesClient
     private let log = Logger(label: "RealtimeServerRunner")
 
     init(
         serverManager: RealtimeServerManager,
         settingsStore: StoreOf<AppSettingsFeature>,
-        selection: SelectionContext
+        storageSelections: StorageSelectionClient,
+        providerInstances: StorageProviderInstancesClient
     ) {
         self.serverManager = serverManager
         self.settingsStore = settingsStore
-        self.selection = selection
+        self.storageSelections = storageSelections
+        self.providerInstances = providerInstances
     }
 
     func configure(configuration: RealtimeServerConfiguration) async throws -> RealtimeServerEvent {
@@ -99,9 +103,14 @@ actor RealtimeServerRunner {
 
 private extension RealtimeServerRunner {
     func validateLocalModeConfiguration(port: Int) async throws {
-        let activeProvider = await MainActor.run { selection.llmProvider }
+        guard
+            let selection = await storageSelections.snapshot(.llm),
+            let provider = await providerInstances.snapshot(selection.instanceId)
+        else {
+            return
+        }
 
-        guard activeProvider?.kind != .serverBacked else {
+        guard provider.providerKind != .serverBacked else {
             await settingsStore.send(.setLocalRealtimeServerEnabled(false))
             let message = CapabilitySetupFeature.State.serverBackedConflictMessage
             let detail = "Select a local or HTTP provider before enabling the local realtime server."

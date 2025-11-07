@@ -1,5 +1,13 @@
 # Orchestration layer (former “workflow”)
 
+> **Status:** This document is being split into scoped notes under `docs/architecture/`. See:
+> - `docs/architecture/inference.md` for the inference pipeline
+> - `docs/architecture/sessions.md` for session infrastructure
+> - `docs/architecture/history.md` for the history pipeline
+> - `docs/architecture/setup.md` for provider setup & selection flows
+>
+> New architecture content should prefer those files; this page will be retired once the migration is complete.
+
 Valdis no longer funnels capability work through the monolithic `WorkflowRuntime`
 actor. Each reducer now collaborates with a focused dependency surface to perform
 provider IO, persist selections, and coordinate embedded services. The result is a
@@ -54,9 +62,7 @@ For code-level conventions referenced throughout this guide, see
   power this workflow (`RealtimeRoutes`, `RealtimeServer`, `RealtimeServerManager`,
   and the workflow runner itself) now live under `Valdis/ServerRuntime` to keep the
   Vapor-backed surface isolated from the client networking stack. 【F:Valdis/Features/WorkflowRoot/RealtimeServerCoordinatorFeature.swift†L1-L160】【F:Valdis/Features/RealtimeServer/RealtimeServerFeature.swift†L1-L260】【F:Valdis/ServerRuntime/RealtimeServerManager.swift†L1-L74】
-- **Environment bootstrap** – `SelectionContextProvider` now invokes
-  `SelectionBootstrapper` directly, keeping the initial seeding step actor-isolated
-  without routing through a global runtime. 【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L17-L119】【F:Valdis/Core/Composition/SelectionBootstrapper.swift†L11-L168】【F:Valdis/ValdisApp.swift†L300-L321】
+- **Environment bootstrap** – `SelectionFeature` gates the root scene, bootstrapping selections via `SelectionBootstrapper` and streaming updates from `SelectionClient`. This keeps the initial seeding actor-isolated, removes view-layer environment objects, and ensures capability sessions update even when no SwiftUI scene is visible. 【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】【F:Valdis/ValdisApp.swift†L20-L210】
 - **Settings persistence** – `AppSettingsFeature` now depends on a lightweight
   `DefaultsClient` for `UserDefaults` IO. The client exposes synchronous getters,
   mutation closures, and `AsyncStream` observers so the reducer remains the
@@ -70,8 +76,8 @@ For code-level conventions referenced throughout this guide, see
 ## Intent flow today
 
 1. Reducers receive strongly typed actions (e.g. “refresh TTS voices”) from SwiftUI.
-2. The reducer triggers the appropriate effect, resolves provider sessions via
-   `SessionsClient`, and performs the transport call.
+2. The reducer triggers the appropriate effect, leases the required capability via
+   `CapabilitySessionsClient` (usually through `SetupSessionsClient` helpers), and performs the transport call.
 3. Results stream back as reducer-defined response values so the rest of the feature
    can reuse its existing event-handling logic while still working purely through
    reducer actions.
@@ -84,14 +90,14 @@ inline instead of having to stub a global actor.
 
 ## Capability sessions and workflow clients
 
-`SessionsClient.live` now instantiates capability sessions directly via the
-v2 factories (`LlmCapabilityFactory`, `SttCapabilityFactory`, `TtsCapabilityFactory`).
-Each closure that features invoke spins up the matching session actor, waits for the
-domain event (`providerModelListResponse`, `SttSessionEvent.modelSupportResponse`,
-`TtsSessionEvent.voiceListResponse`, or provisioning progress), and tears the actor
-down once the result is delivered. This eliminates the legacy `SessionFactory` /
-`LLMProvider` stack while keeping reducers free of transport state and preserving
-buffered event handling. 【F:Valdis/Core/Dependencies/SessionsClient.swift†L1-L250】
+`SetupSessionsClient` now instantiates capability sessions directly via the
+v2 factories (`LlmCapabilityFactory`, `SttCapabilityFactory`, `TtsCapabilityFactory`)
+on top of `CapabilitySessionsClient`. Each helper spins up the matching session actor,
+waits for the domain event (`providerModelListResponse`,
+`SttSessionEvent.modelSupportResponse`, `TtsSessionEvent.voiceListResponse`,
+or provisioning progress), and tears the actor down once the result is delivered.
+This eliminates the legacy `SessionFactory` / `LLMProvider` stack while keeping
+reducers free of transport state and preserving buffered event handling.
 
 ### LLM capability factory
 
@@ -132,22 +138,19 @@ parts and how they collaborate without leaking transport rules into features.
 - **Server (optional)** – responds to commands, records its own history, and
   streams events to clients over the active transport.
 
-### Provider descriptor & policies
+### Provider snapshots & policies
 
-`ProviderDescriptor` remains the passport for a provider: kind, base URL,
-credentials, `connectionType`, and now an optional `endpointScope`. The
-connection type is explicit (`.local` / `.rest` / `.webSocket`) so adapters can
-choose transports and reconnection logic without additional metadata. The
-endpoint scope lives on `ProviderInstance` (defaulting to
-`.unknown`) and is threaded unchanged into the descriptor so future policy work
-can distinguish fully local and remote runtimes without breaking storage.
-Features can ignore the value until we start applying scoped retry or keep-alive
-rules.
+`ProviderSnapshot` is the passport for a provider: kind, base URL, credentials,
+`connectionType`, and an optional `endpointScope`. The connection type is explicit
+(`.local` / `.rest` / `.webSocket`) so adapters can choose transports and reconnection
+logic without additional metadata. The endpoint scope lives on `ProviderInstance`
+(`.unknown` by default) and flows through the snapshot so future policy work can
+distinguish fully local and remote runtimes without breaking storage. Features can
+ignore the value until we start applying scoped retry or keep-alive rules.
 
 Policy objects (`policy(for:)`) derive timeouts, backoff windows, and keep-alive
-behaviour from the descriptor. `webSocket` sessions, for example, can opt into
-aggressive liveness probing, while `rest` sessions restrict retries to
-idempotent work.
+behaviour from the snapshot. `webSocket` sessions, for example, can opt into
+aggressive liveness probing, while `rest` sessions restrict retries to idempotent work.
 
 ### Session observation semantics
 
@@ -210,12 +213,12 @@ not touch the lower-level registry directly. 【F:Valdis/Core/v2/Dependencies/Ca
   `ConnectionType`-specific behaviour stays centralised and logged when
   unsupported.
 - **Conversation authority** – Some transports own server-side history while
-  others rely entirely on the client. `ProviderDescriptor` therefore derives a
+  others rely entirely on the client. `ProviderSnapshot` therefore derives a
   computed `conversationAuthority`:
 
   ```swift
   enum ConversationAuthority { case local, remote }
-  extension ProviderDescriptor {
+  extension ProviderSnapshot {
       var conversationAuthority: ConversationAuthority {
           kind == .serverBacked ? .remote : .local
       }
@@ -232,7 +235,7 @@ not touch the lower-level registry directly. 【F:Valdis/Core/v2/Dependencies/Ca
   reducers the correct facet implementation; reducers never downcast with
   `as?`. Facet calls must be idempotent so retries or reconnects remain safe.
   The adapter-level `switch` now branches on `providerKind`: `.serverBacked`
-  descriptors resolve the real facet, whereas every other kind returns a
+  snapshots resolve the real facet, whereas every other kind returns a
   no-op implementation. This keeps the routing local to adapters while letting
   the compiler enforce exhaustiveness when a new provider kind lands.
 
@@ -448,7 +451,7 @@ writes, enabling fine-grained assertions on previously opaque behaviour.
 `StorageSelectionClient.apply`, eliminating the view layer's dependency on the
 global `Storage` container while keeping IO isolated inside reducer effects.
 
-`ProviderDescriptor.connectionType` is the single source of truth for the transport
+`ProviderSnapshot.connectionType` is the single source of truth for the transport
 topology. Setup flows can branch on explicit values (`local`, `rest`, `webSocket`)
 to decide whether to probe liveness, present `webSocket`-only affordances, or fall
 back to offline UX without introducing capability-specific conditionals. Future
@@ -466,11 +469,19 @@ concrete storage or realtime types. `ChatRealtimeClient`, `ChatClockClient`,
 and `ChatClient` expose the exact behaviours required by the existing
 services while conforming to TCA's dependency model. The live implementations
 bridge to `RealtimeAgentProtocol`, SwiftData repositories, the `AppSettingsFeature`
-store, `SelectionContext`, and `CapabilitySessionStateRegistry` so future reducers can share
+store, the selection pipeline (`SelectionClient` via `CapabilitySessionsClient`),
+and `CapabilitySessionStateRegistry` so future reducers can share
 the same transport and persistence logic via `DependencyValues`. `ChatClient`
 now orchestrates inference directly through `SessionPolicy`, ensuring cancellation
 discipline and stream hand-off without a workflow manager from the v1 stack in the middle.
 【F:Valdis/Core/Dependencies/ChatRealtimeClient.swift†L1-L76】【F:Valdis/Core/Dependencies/ConversationsClient.swift†L1-L104】【F:Valdis/Core/Dependencies/ChatClient.swift†L1-L55】
+
+Stage E finished migrating the chat shell to these clients:
+- `RealtimeObserverFeature` multiplexes `ChatRealtimeClient` streams (`opened/closed/events`) and exposes them as delegate callbacks so SwiftUI never touches the agent surface directly.【F:Valdis/Features/ChatRoot/RealtimeObserverFeature.swift†L1-L114】
+- `HistoryPipelineClient` owns the `.history` capability stream plus before-disconnect hooks, translating provider switches into `HistoryPipelineEvent.syncRequested` signals that `ChatRootFeature` handles in-process.【F:Valdis/Core/v2/History/HistoryPipeline.swift†L71-L195】【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L37-L155】
+- `SessionKeepAliveClient` is the only place that retains/releases remote providers and issues `CapabilitySessionsClient.reset(.llm)`, with `ChatRoot.SessionKeepAliveFeature` driving the reference counting per provider snapshot.【F:Valdis/Core/Dependencies/SessionKeepAliveClient.swift†L33-L139】【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L517-L640】
+
+Selection changes now flow through `SelectionClient`, an actor that observes `StorageSelectionClient`, resolves provider snapshots, and applies them to `CapabilitySessionsClient` while coordinating the required resets (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`, `SessionKeepAliveClient.reset()`). `SelectionFeature` boots this client as part of the app shell, which means chat/history reducers always consume registry-backed state rather than SwiftUI shims. 【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】
 
 ### Session-coordinated inference reuse
 
@@ -496,24 +507,29 @@ shape that is trivial to extend without breaking existing decoders.
 
 ### Selection-driven capability sessions
 
-`SelectionContextProvider` now bridges SwiftData selections into the global
-session registry. Each sync pass materialises the latest provider snapshots and
-routes them through `SelectionWindowLifecycle.applyCapabilitySelection`, which
-deduplicates updates, cancels stale tasks, and ensures every window shares the
-same `CapabilitySessionRegistryClient`. Selection changes immediately notify the
-chat root reducer so bootstrap flows react to provider switches without local
-session factories lingering in feature code.【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L19-L166】【F:ValdisTests/SelectionWindowLifecycleTests.swift†L7-L168】
+`SelectionClient` observes SwiftData selections for every capability, resolves matching
+`ProviderSnapshot`s, and applies the aggregated `CapabilitySessionSelection` to
+`CapabilitySessionsClient`. When the LLM provider changes it performs the same reset
+sequence that used to live in SwiftUI (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`,
+`SessionKeepAliveClient.reset()`) before calling `updateSelection`, guaranteeing that
+chat/history reducers always see a clean session state. Because the client is an actor,
+selection updates are deduplicated and scoped independently of SwiftUI window lifecycles.
 
-The root coordinator now treats provider flips as a hard reset for all LLM
-runtime state: `.providerSelectionChanged` clears the shared `CapabilitySessionStateRegistry`,
-resets the inference coordinator, and releases keep-alive leases so the next
-bootstrap acquires fresh capability actors instead of reusing potentially
-poisoned instances from the previous descriptor. The regression test exercises
-those resets directly to guarantee the DI surface—not feature-local wiring—owns
-reconnect semantics.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L339-L470】【F:ValdisTests/v2/Root/ChatRootSessionCoordinatorTests.swift†L294-L352】
+`SelectionFeature` owns the client's lifecycle. It runs inside `ValdisApp`, blocks the
+root scene behind a lightweight progress view until the first `selectionApplied` event
+arrives, and surfaces any bootstrap failures through its state so the shell can retry.
+This removes the environment-object shim (`SelectionContext`) and ensures capability
+sessions continue to update even when the UI is backgrounded.【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】
+
+The root coordinator still treats provider flips as a hard reset for all LLM runtime
+state: `.providerSelectionChanged` clears the shared `CapabilitySessionStateRegistry`,
+resets the inference coordinator, and releases keep-alive leases so the next bootstrap
+acquires fresh capability actors instead of reusing potentially poisoned instances from
+the previous descriptor. Regression tests exercise those resets directly to guarantee
+the DI surface—not feature-local wiring—owns reconnect semantics.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L339-L470】【F:ValdisTests/v2/Root/ChatRootSessionCoordinatorTests.swift†L294-L352】
 
 On the registry level, calling `CapabilitySessionRegistry.reset` now behaves as a
-first-class reconnection hook: the next `llmSession()` request spins up a new
+first-class reconnection hook: the next `withLlmLease` acquisition spins up a new
 capability via the factory, proving that transient failures or intentional
 teardowns do not strand downstream features without a replacement session.
 Dedicated coverage keeps the reconnection contract explicit and protects the

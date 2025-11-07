@@ -2,18 +2,18 @@ import Foundation
 import Logging
 
 struct ServerBackedConversationsFacet: LlmConversationsFacet {
-    private let descriptor: ProviderDescriptor
+    private let snapshot: ProviderSnapshot
     private let transport: any TransportConnection
     private let uuidProvider: @Sendable () -> UUID
     private let logger: Logger
 
     init(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         transport: any TransportConnection,
         uuidProvider: @escaping @Sendable () -> UUID,
         logger: Logger = Logger(label: "Conversations.ServerBackedFacet")
     ) {
-        self.descriptor = descriptor
+        self.snapshot = snapshot
         self.transport = transport
         self.uuidProvider = uuidProvider
         self.logger = logger
@@ -24,7 +24,7 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
             "Ignoring explicit conversation.create; creation happens via conversation.items.create",
             metadata: [
                 "conversationId": .string(id.uuidString),
-                "providerKind": .string(descriptor.kind.rawValue)
+                "providerKind": .string(snapshot.kind.rawValue)
             ]
         )
     }
@@ -57,7 +57,7 @@ struct ServerBackedConversationsFacet: LlmConversationsFacet {
     func recomputeActiveQueues() async {
         logger.debug(
             "Requesting active queue recompute",
-            metadata: ["providerKind": .string(descriptor.kind.rawValue)]
+            metadata: ["providerKind": .string(snapshot.kind.rawValue)]
         )
     }
 }
@@ -73,7 +73,7 @@ private extension ServerBackedConversationsFacet {
             Logger.Message(stringLiteral: logMessage),
             metadata: [
                 "conversationId": .string(conversationID.uuidString),
-                "providerKind": .string(descriptor.kind.rawValue)
+                "providerKind": .string(snapshot.kind.rawValue)
             ]
         )
 
@@ -87,7 +87,7 @@ private extension ServerBackedConversationsFacet {
                 "Failed to encode conversation command",
                 metadata: [
                     "conversationId": .string(conversationID.uuidString),
-                    "providerKind": .string(descriptor.kind.rawValue),
+                    "providerKind": .string(snapshot.kind.rawValue),
                     "commandKind": .string(commandKind),
                     "error": .string(String(describing: error))
                 ]
@@ -103,7 +103,7 @@ private extension ServerBackedConversationsFacet {
                 "Failed to dispatch conversation command",
                 metadata: [
                     "conversationId": .string(conversationID.uuidString),
-                    "providerKind": .string(descriptor.kind.rawValue),
+                    "providerKind": .string(snapshot.kind.rawValue),
                     "commandKind": .string(commandKind),
                     "error": .string(String(describing: error))
                 ]

@@ -94,6 +94,7 @@ final class ProviderInstance {
             baseURL: baseURL,
             authKind: authKind,
             keychainRef: keychainRef,
+            credentials: nil,
             updatedAt: updatedAt
         )
     }
@@ -108,6 +109,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
     var baseURL: String
     var authKind: AuthKind
     var keychainRef: String
+    var credentials: String?
     var updatedAt: Date
 
     var displayName: String { label }
@@ -145,6 +147,7 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         baseURL: String,
         authKind: AuthKind = .none,
         keychainRef: String = "",
+        credentials: String? = nil,
         updatedAt: Date = .init()
     ) {
         self.id = id
@@ -154,6 +157,22 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         self.baseURL = baseURL
         self.authKind = authKind
         self.keychainRef = keychainRef
+        self.credentials = credentials
         self.updatedAt = updatedAt
+    }
+}
+
+extension ProviderSnapshot {
+    var authCredentials: AuthCredentials {
+        switch authKind {
+        case .none:
+            return .none
+        case .bearer:
+            if let credentials, credentials.isEmpty == false {
+                return .bearerInline(token: credentials)
+            }
+            guard keychainRef.isEmpty == false else { return .none }
+            return .bearerKeychain(ref: keychainRef)
+        }
     }
 }

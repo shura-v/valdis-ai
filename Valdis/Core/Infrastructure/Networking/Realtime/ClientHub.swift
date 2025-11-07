@@ -78,4 +78,8 @@ actor ClientHub {
     func connectionCount() -> Int {
         connections.count
     }
+
+    func connectionIds() -> [UUID] {
+        Array(connections.keys)
+    }
 }

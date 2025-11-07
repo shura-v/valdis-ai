@@ -36,7 +36,11 @@ final class CapabilitySetupFeatureTests: XCTestCase {
 
         store.dependencies.uuid = IdGenerator { UUID() }
         store.dependencies.storageClient = StorageClient(
-            selections: StorageSelectionClient(apply: { _ in }),
+            selections: StorageSelectionClient(
+                apply: { _ in },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
             providerInstances: StorageProviderInstancesClient(
                 list: { capability in
                     XCTAssertEqual(capability, .llm)
@@ -140,7 +144,9 @@ private final class StorageDependencySpy: @unchecked Sendable {
             selections: StorageSelectionClient(
                 apply: { write in
                     await self.state.record(write)
-                }
+                },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             providerInstances: StorageProviderInstancesClient(
                 list: { _ in self.snapshots },

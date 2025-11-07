@@ -19,7 +19,13 @@ final class AppleTtsCapabilityTests: XCTestCase {
         )
 
         let capability = AppleTtsCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .apple),
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .tts,
+                kind: .apple,
+                label: "Apple TTS",
+                baseURL: ""
+            ),
             eventBufferLimit: 4,
             service: service
         )
@@ -82,7 +88,13 @@ final class AppleTtsCapabilityTests: XCTestCase {
         )
 
         let capability = AppleTtsCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .apple),
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .tts,
+                kind: .apple,
+                label: "Apple TTS",
+                baseURL: ""
+            ),
             eventBufferLimit: 4,
             service: service
         )

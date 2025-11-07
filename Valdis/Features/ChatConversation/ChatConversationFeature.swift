@@ -35,7 +35,7 @@ struct ChatConversationFeature {
 
         var mode: Mode
         var activeConversationId: UUID?
-        var activeDescriptor: ProviderDescriptor?
+        var activeProvider: ProviderSnapshot?
         var bufferedMessages: [UUID: BufferedMessage]
         var nextBufferedOrder: Int
         var isSessionConnected: Bool
@@ -47,7 +47,7 @@ struct ChatConversationFeature {
         init(
             mode: Mode = .idle,
             activeConversationId: UUID? = nil,
-            activeDescriptor: ProviderDescriptor? = nil,
+            activeProvider: ProviderSnapshot? = nil,
             bufferedMessages: [UUID: BufferedMessage] = [:],
             nextBufferedOrder: Int = 0,
             isSessionConnected: Bool = false,
@@ -58,7 +58,7 @@ struct ChatConversationFeature {
         ) {
             self.mode = mode
             self.activeConversationId = activeConversationId
-            self.activeDescriptor = activeDescriptor
+            self.activeProvider = activeProvider
             self.bufferedMessages = bufferedMessages
             self.nextBufferedOrder = nextBufferedOrder
             self.isSessionConnected = isSessionConnected
@@ -95,12 +95,14 @@ struct ChatConversationFeature {
         case _historySyncFinished(UUID, HistorySyncStatus)
         case _startSession(
             conversationId: UUID,
-            descriptor: ProviderDescriptor,
+            provider: ProviderSnapshot,
             startup: SessionStartup?
         )
         case _localSubmissionFinished(UUID, [UUID])
         case _serverSubmissionFinished(UUID, [UUID])
         case _flushDeferred(UUID)
+        case _flushResolved(UUID)
+        case _pruneBuffered(UUID, [UUID])
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
     }
@@ -119,7 +121,7 @@ struct ChatConversationFeature {
     @Dependency(\.chat) var chatClient
     @Dependency(\.date) var date
     @Dependency(\.uuid) var uuid
-    @Dependency(\.legacyCapabilitySessions) var capabilitySessions
+    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.localMessageFacet) var localMessageFacet
     @Dependency(\.serverBackedMessageFacet) var serverBackedMessageFacet
     @Dependency(\.messages) var messages
@@ -139,11 +141,11 @@ struct ChatConversationFeature {
             case let .setActiveConversation(id):
                 let previousConversationId = state.activeConversationId
                 let isSameConversation = previousConversationId == id
-                let descriptorWasNil = state.activeDescriptor == nil
+                let providerWasNil = state.activeProvider == nil
                 let wasConnected = state.isSessionConnected
                 let shouldBootstrap = id != nil && (
                     isSameConversation == false ||
-                        descriptorWasNil ||
+                        providerWasNil ||
                         wasConnected == false
                 )
 
@@ -153,9 +155,9 @@ struct ChatConversationFeature {
 
                 state.activeConversationId = id
                 if id == nil {
-                    state.activeDescriptor = nil
+                    state.activeProvider = nil
                 }
-                if id == nil || (shouldBootstrap && descriptorWasNil) {
+                if id == nil || (shouldBootstrap && providerWasNil) {
                     state.hasRequestedPrimarySync = false
                 }
                 state.isSessionConnected = false
@@ -204,7 +206,7 @@ struct ChatConversationFeature {
                     state.mode = .loading
                     state.isSessionConnected = false
                     state.hasRequestedPrimarySync = false
-                    state.activeDescriptor = nil
+                    state.activeProvider = nil
                     state.isFlushInFlight = false
                     state.connectionState = .connecting
                 }
@@ -247,18 +249,17 @@ struct ChatConversationFeature {
                         let selectionContext = await chatSelection.llmContext()
                         guard let provider = selectionContext.provider else {
                             let payload = RealtimeErrorPayload(
-                                message: "Missing provider descriptor"
+                                message: "Missing provider snapshot"
                             )
                             await send(.sessionEvent(.error(payload)))
                             return
                         }
 
-                        let descriptor = ProviderDescriptor(snapshot: provider)
-                        let authority = descriptor.conversationAuthority
+                        let authority = provider.conversationAuthority
 
                         if authority.isServerBacked {
                             let stageRequest = ServerBackedMessageStageRequest(
-                                descriptor: descriptor,
+                                provider: provider,
                                 conversationID: resolvedConversationID,
                                 messageID: messageId,
                                 text: normalized,
@@ -289,7 +290,7 @@ struct ChatConversationFeature {
                             await send(
                                 ._startSession(
                                     conversationId: createdConversationID,
-                                    descriptor: descriptor,
+                                    provider: provider,
                                     startup: startup
                                 )
                             )
@@ -368,8 +369,8 @@ struct ChatConversationFeature {
                     return .none
 
                 case .skipped:
-                    if let descriptor = state.activeDescriptor,
-                       descriptor.conversationAuthority.isServerBacked == false {
+                    if let provider = state.activeProvider,
+                       provider.conversationAuthority.isServerBacked == false {
                         state.historyPhase = .idle
                         if case .error = state.mode {
                             // Preserve existing error state until explicit retry.
@@ -386,15 +387,15 @@ struct ChatConversationFeature {
             case let .sessionEvent(event):
                 return handleSessionEvent(event, state: &state)
 
-            case let ._startSession(conversationId, descriptor, startup):
+            case let ._startSession(conversationId, provider, startup):
                 guard state.activeConversationId == conversationId else { return .none }
-                if state.activeDescriptor != descriptor {
+                if state.activeProvider != provider {
                     state.hasRequestedPrimarySync = false
                 }
-                state.activeDescriptor = descriptor
+                state.activeProvider = provider
                 state.connectionState = .connecting
                 var effects: [Effect<Action>] = []
-                if descriptor.conversationAuthority.isServerBacked == false {
+                if provider.conversationAuthority.isServerBacked == false {
                     state.historyPhase = .idle
                     effects.append(.cancel(id: CancelID.historySync(conversationId)))
                     effects.append(flushBufferedIfNeeded(state: &state, conversationId: conversationId))
@@ -402,43 +403,61 @@ struct ChatConversationFeature {
                 effects.append(
                     sessionSubscriptionEffect(
                     conversationId: conversationId,
-                    descriptor: descriptor,
+                    provider: provider,
                     startup: startup
                 )
                 )
                 return .merge(effects)
 
-            case let ._localSubmissionFinished(conversationId, messageIds):
-                state.isFlushInFlight = false
-                for messageId in messageIds {
-                    state.bufferedMessages.removeValue(forKey: messageId)
-                }
-                guard state.activeConversationId == conversationId else { return .none }
-                if state.bufferedMessages
-                    .values
-                    .contains(where: { $0.conversationId == conversationId }),
-                   state.historyPhase == .idle {
-                    return .send(.flushBufferedMessages)
-                }
-                return .none
+        case let ._localSubmissionFinished(conversationId, messageIds):
+            state.isFlushInFlight = false
+            for messageId in messageIds {
+                state.bufferedMessages.removeValue(forKey: messageId)
+            }
+            guard state.activeConversationId == conversationId else { return .none }
+            state.mode = .idle
+            if state.bufferedMessages
+                .values
+                .contains(where: { $0.conversationId == conversationId }),
+               state.historyPhase == .idle {
+                return .send(.flushBufferedMessages)
+            }
+            return .none
 
-            case let ._serverSubmissionFinished(conversationId, messageIds):
-                state.isFlushInFlight = false
-                for messageId in messageIds {
-                    state.bufferedMessages.removeValue(forKey: messageId)
-                }
-                guard state.activeConversationId == conversationId else { return .none }
-                if state.bufferedMessages
-                    .values
-                    .contains(where: { $0.conversationId == conversationId }),
-                   state.historyPhase == .idle {
-                    return .send(.flushBufferedMessages)
-                }
+        case let ._serverSubmissionFinished(conversationId, messageIds):
+            state.isFlushInFlight = false
+            for messageId in messageIds {
+                state.bufferedMessages.removeValue(forKey: messageId)
+            }
+            guard state.activeConversationId == conversationId else { return .none }
+            state.mode = .idle
+            if state.bufferedMessages
+                .values
+                .contains(where: { $0.conversationId == conversationId }),
+               state.historyPhase == .idle {
+                return .send(.flushBufferedMessages)
+            }
                 return .none
 
             case let ._flushDeferred(conversationId):
                 if state.activeConversationId == conversationId {
+                    state.mode = .idle
                     state.isFlushInFlight = false
+                }
+                return .none
+
+            case let ._flushResolved(conversationId):
+                if state.activeConversationId == conversationId {
+                    state.mode = .idle
+                    state.isFlushInFlight = false
+                }
+                return .none
+
+            case let ._pruneBuffered(conversationId, messageIds):
+                let removable = Set(messageIds)
+                state.bufferedMessages = state.bufferedMessages.filter { id, buffered in
+                    guard buffered.conversationId == conversationId else { return true }
+                    return removable.contains(id) == false
                 }
                 return .none
 
@@ -452,7 +471,7 @@ struct ChatConversationFeature {
                 }
                 if state.activeConversationId == conversationId {
                     state.activeConversationId = nil
-                    state.activeDescriptor = nil
+                    state.activeProvider = nil
                     state.mode = .error(message)
                     state.isSessionConnected = false
                     state.hasRequestedPrimarySync = false
@@ -478,13 +497,13 @@ struct ChatConversationFeature {
                 await send(
                     ._startSession(
                         conversationId: conversationId,
-                        descriptor: ProviderDescriptor(snapshot: provider),
+                        provider: provider,
                         startup: nil
                     )
                 )
             } else {
                 guard Task.isCancelled == false else { return }
-                let payload = RealtimeErrorPayload(message: "Missing provider descriptor")
+                let payload = RealtimeErrorPayload(message: "Missing provider snapshot")
                 await send(.sessionEvent(.error(payload)))
             }
         }
@@ -500,23 +519,27 @@ struct ChatConversationFeature {
 
     private func sessionSubscriptionEffect(
         conversationId _: UUID,
-        descriptor: ProviderDescriptor,
+        provider: ProviderSnapshot,
         startup: SessionStartup?
     ) -> Effect<Action> {
         let startupOperations = startup?.queueOperations ?? []
         let recovery = startup?.recovery
         return .run { [capabilitySessions] send in
             do {
-                let session = try await capabilitySessions.llmSession()
+                try await capabilitySessions.withLlmLease(nil) { lease in
+                    let session = lease.session
+                    if let providerID = lease.state.provider?.id,
+                       providerID != provider.id {
+                        throw ProviderError.operationFailed("Mismatched provider for lease")
+                    }
 
-                do {
                     if startupOperations.isEmpty == false {
                         for operation in startupOperations {
                             await session.enqueueConversationOperation(operation)
                         }
                     }
 
-                    if descriptor.conversationAuthority.requiresQueueing {
+                    if provider.conversationAuthority.requiresQueueing {
                         let flushResult = try await session.performServerBackedLifecycle(
                             attach: {},
                             hydrate: {}
@@ -532,25 +555,6 @@ struct ChatConversationFeature {
                             return
                         }
                     }
-
-                    let events = await session.events()
-                    for await event in events {
-                        guard Task.isCancelled == false else { break }
-                        await send(.sessionEvent(event))
-                    }
-                } catch is CancellationError {
-                } catch {
-                    if let recovery {
-                        await send(
-                            ._conversationCreationFailed(
-                                recovery.conversationId,
-                                "No response from server"
-                            )
-                        )
-                    } else {
-                        let payload = RealtimeErrorPayload(message: String(describing: error))
-                        await send(.sessionEvent(.error(payload)))
-                    }
                 }
             } catch is CancellationError {
             } catch {
@@ -565,6 +569,44 @@ struct ChatConversationFeature {
                     let payload = RealtimeErrorPayload(message: "No response from server")
                     await send(.sessionEvent(.error(payload)))
                 }
+                return
+            }
+
+            let stream = capabilitySessions.observe(.llm, replayCurrent: true)
+            var lastProviderId: UUID?
+            var lastPhase: SessionPhase?
+
+            for await state in stream {
+                guard Task.isCancelled == false else { break }
+                guard state.capability == .llm else { continue }
+
+                let providerId = state.provider?.id
+
+                if providerId == provider.id {
+                    if lastPhase != .connected, state.phase == .connected {
+                        await send(.sessionEvent(.connected))
+                    } else if state.phase == .failed {
+                        let message = state.failure?.message ?? "Session failed"
+                        let payload = RealtimeErrorPayload(message: message)
+                        await send(.sessionEvent(.error(payload)))
+                    } else if lastPhase == .connected,
+                              state.phase != .connected {
+                        let disconnection = RealtimeSessionDisconnection(
+                            reason: state.failure?.message,
+                            willRetry: state.phase == .connecting
+                        )
+                        await send(.sessionEvent(.disconnected(disconnection)))
+                    }
+                } else if lastProviderId == provider.id {
+                    let disconnection = RealtimeSessionDisconnection(
+                        reason: "Provider changed",
+                        willRetry: false
+                    )
+                    await send(.sessionEvent(.disconnected(disconnection)))
+                }
+
+                lastProviderId = providerId
+                lastPhase = state.phase
             }
         }
         .cancellable(id: CancelID.sessionStream, cancelInFlight: true)
@@ -587,7 +629,7 @@ struct ChatConversationFeature {
                 effects.append(.send(.delegate(.requestPrimarySync)))
             }
             if let conversationId = state.activeConversationId {
-                let shouldSyncHistory = state.activeDescriptor?.conversationAuthority.isServerBacked ?? true
+                let shouldSyncHistory = state.activeProvider?.conversationAuthority.isServerBacked ?? true
                 if shouldSyncHistory {
                     state.historyPhase = .syncing
                     effects.append(historySyncEffect(conversationId: conversationId))
@@ -661,8 +703,8 @@ struct ChatConversationFeature {
            }
             var effects: [Effect<Action>] = []
             if item.role == .user,
-               let descriptor = state.activeDescriptor,
-               descriptor.conversationAuthority.isServerBacked {
+               let provider = state.activeProvider,
+               provider.conversationAuthority.isServerBacked {
                 effects.append(
                     .run { [chatClient] _ in
                         await chatClient.cancelActive(
@@ -692,12 +734,7 @@ struct ChatConversationFeature {
                 state.mode = .idle
                 state.isFlushInFlight = false
             }
-            var effects: [Effect<Action>] = [
-                registerTerminalEffect(
-                    .responseCompleted(response),
-                    chatClient: chatClient
-                )
-            ]
+            var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
                state.bufferedMessages
@@ -705,19 +742,14 @@ struct ChatConversationFeature {
                .contains(where: { $0.conversationId == response.conversationID }) {
                 effects.append(.send(.flushBufferedMessages))
             }
-            return .merge(effects)
+            return effects.isEmpty ? .none : .merge(effects)
 
         case let .responseFailed(response):
             if state.activeConversationId == response.conversationID {
                 state.mode = .error(errorMessage(response.error))
                 state.isFlushInFlight = false
             }
-            var effects: [Effect<Action>] = [
-                registerTerminalEffect(
-                    .responseFailed(response),
-                    chatClient: chatClient
-                )
-            ]
+            var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
                state.bufferedMessages
@@ -725,19 +757,14 @@ struct ChatConversationFeature {
                .contains(where: { $0.conversationId == response.conversationID }) {
                 effects.append(.send(.flushBufferedMessages))
             }
-            return .merge(effects)
+            return effects.isEmpty ? .none : .merge(effects)
 
         case let .responseCancelled(response):
             if state.activeConversationId == response.conversationID {
                 state.mode = .idle
                 state.isFlushInFlight = false
             }
-            var effects: [Effect<Action>] = [
-                registerTerminalEffect(
-                    .responseCancelled(response),
-                    chatClient: chatClient
-                )
-            ]
+            var effects: [Effect<Action>] = []
             if state.activeConversationId == response.conversationID,
                state.historyPhase == .idle,
                state.bufferedMessages
@@ -745,7 +772,7 @@ struct ChatConversationFeature {
                .contains(where: { $0.conversationId == response.conversationID }) {
                 effects.append(.send(.flushBufferedMessages))
             }
-            return .merge(effects)
+            return effects.isEmpty ? .none : .merge(effects)
 
         case .providerTagsResponse, .unknown:
             return .none
@@ -763,20 +790,46 @@ struct ChatConversationFeature {
             chatSelection,
             localMessageFacet,
             serverBackedMessageFacet,
+            conversations,
+            messages,
             uuid
         ] send in
+            if let snapshot = try? await conversations.snapshot(conversationId) {
+                switch snapshot.state {
+                case .idle, .error:
+                    break
+                case .sending, .streaming:
+                    await send(._flushDeferred(conversationId))
+                    return
+                }
+            }
+
+            var pendingItems = items
+            if let stored = try? await messages.orderedMessages(conversationId) {
+                let persistedIds = Set(stored.map(\.id))
+                let completed = pendingItems.filter { persistedIds.contains($0.id) }
+                if completed.isEmpty == false {
+                    await send(._pruneBuffered(conversationId, completed.map(\.id)))
+                }
+                pendingItems = pendingItems.filter { persistedIds.contains($0.id) == false }
+            }
+
+            guard pendingItems.isEmpty == false else {
+                await send(._flushResolved(conversationId))
+                return
+            }
+
             let selectionContext = await chatSelection.llmContext()
             guard let provider = selectionContext.provider else { return }
-            let descriptor = ProviderDescriptor(snapshot: provider)
             let selection = selectionContext.selection
-            let requestID = items.first?.id ?? uuid.next()
+            let requestID = pendingItems.first?.id ?? uuid.next()
             let responseID = uuid.next()
 
-            if descriptor.conversationAuthority.isServerBacked == false {
+            if provider.conversationAuthority.isServerBacked == false {
                 let ingestRequest = LocalMessageRequest(
-                    descriptor: descriptor,
+                    session: nil,
                     conversationID: conversationId,
-                    items: items,
+                    items: pendingItems,
                     params: selection?.params,
                     source: .ui
                 )
@@ -784,18 +837,18 @@ struct ChatConversationFeature {
                 do {
                     try await localMessageFacet.ingest(ingestRequest)
                     let responseRequest = LocalMessageRequest(
-                        descriptor: descriptor,
+                        session: nil,
                         conversationID: conversationId,
                         items: [],
                         model: selection?.resourceID,
                         params: selection?.params,
                         source: .ui,
-                        replyTo: items.last?.id,
+                        replyTo: pendingItems.last?.id,
                         requestID: requestID,
                         responseID: responseID
                     )
                     try await localMessageFacet.startResponse(responseRequest)
-                    let messageIds = items.map(\.id)
+                    let messageIds = pendingItems.map(\.id)
                     await send(
                         ._localSubmissionFinished(
                             conversationId,
@@ -810,17 +863,17 @@ struct ChatConversationFeature {
                 return
             }
 
-            let requiresConnection = chatClient.requiresConnection(descriptor)
+            let requiresConnection = await chatClient.requiresConnection(conversationId)
             if requiresConnection && isConnected == false {
                 await send(._flushDeferred(conversationId))
                 return
             }
             let submitRequest = ServerBackedMessageSubmitRequest(
-                descriptor: descriptor,
+                provider: provider,
                 conversationID: conversationId,
                 requestID: requestID,
                 responseID: responseID,
-                items: items,
+                items: pendingItems,
                 model: selection?.resourceID ?? "",
                 params: selection?.params
             )
@@ -832,6 +885,14 @@ struct ChatConversationFeature {
                         result.messageIDs
                     )
                 )
+            } catch let error as ChatClientError {
+                switch error {
+                case .sessionUnavailable, .sessionNotConnected:
+                    await send(._flushDeferred(conversationId))
+                default:
+                    let payload = RealtimeErrorPayload(message: String(describing: error))
+                    await send(.sessionEvent(.error(payload)))
+                }
             } catch {
                 let payload = RealtimeErrorPayload(message: String(describing: error))
                 await send(.sessionEvent(.error(payload)))
@@ -849,21 +910,16 @@ struct ChatConversationFeature {
             .map(\.payload)
         guard buffered.isEmpty == false else { return .none }
         state.isFlushInFlight = true
+        if case .error = state.mode {
+            // Preserve existing error message while flushing in background
+        } else {
+            state.mode = .loading
+        }
         return flushEffect(
             conversationId: conversationId,
             items: buffered,
             isConnected: state.isSessionConnected
         )
-    }
-
-}
-
-private func registerTerminalEffect(
-    _ event: LlmSessionEvent,
-    chatClient: ChatClient
-) -> Effect<ChatConversationFeature.Action> {
-    .run { _ in
-        await chatClient.registerTerminalEvent(event)
     }
 }
 
@@ -875,23 +931,27 @@ private extension ChatConversationFeature {
         guard state.bufferedMessages.values.contains(where: { $0.conversationId == conversationId }) == false else {
             return .none
         }
-        guard let descriptor = state.activeDescriptor,
-              descriptor.conversationAuthority.isServerBacked else {
+        guard let providerSnapshot = state.activeProvider,
+              providerSnapshot.conversationAuthority.isServerBacked else {
             return .none
         }
 
-        if chatClient.requiresConnection(descriptor) && state.isSessionConnected == false {
-            return .none
-        }
-
+        let isSessionConnected = state.isSessionConnected
         return .run { [
             messages,
             conversations,
             chatSelection,
             serverBackedMessageFacet,
             uuid,
-            descriptor
+            providerSnapshot,
+            chatClient,
+            isSessionConnected,
+            conversationId
         ] send in
+            if await chatClient.requiresConnection(conversationId), isSessionConnected == false {
+                return
+            }
+
             guard Task.isCancelled == false else { return }
 
             do {
@@ -916,14 +976,13 @@ private extension ChatConversationFeature {
                     return
                 }
 
-                let providerDescriptor = ProviderDescriptor(snapshot: provider)
-                guard providerDescriptor.id == descriptor.id else {
+                guard provider.id == providerSnapshot.id else {
                     resumeLogger.debug(
                         "history_resume_skipped_descriptor_mismatch",
                         metadata: [
                             "conversation_id": .string(conversationId.uuidString.lowercased()),
-                            "expected_provider": .string(descriptor.id.uuidString.lowercased()),
-                            "actual_provider": .string(providerDescriptor.id.uuidString.lowercased())
+                            "expected_provider": .string(providerSnapshot.id.uuidString.lowercased()),
+                            "actual_provider": .string(provider.id.uuidString.lowercased())
                         ]
                     )
                     return
@@ -934,7 +993,7 @@ private extension ChatConversationFeature {
                 let responseID = uuid.next()
 
                 let submitRequest = ServerBackedMessageSubmitRequest(
-                    descriptor: descriptor,
+                    provider: provider,
                     conversationID: conversationId,
                     requestID: requestID,
                     responseID: responseID,
@@ -944,6 +1003,25 @@ private extension ChatConversationFeature {
                 )
 
                 _ = try await serverBackedMessageFacet.submit(submitRequest)
+            } catch let error as ChatClientError {
+                switch error {
+                case .sessionUnavailable, .sessionNotConnected:
+                    resumeLogger.debug(
+                        "history_resume_skipped_session_unavailable",
+                        metadata: ["conversation_id": .string(conversationId.uuidString.lowercased())]
+                    )
+                    return
+                default:
+                    resumeLogger.error(
+                        "history_resume_submit_failed",
+                        metadata: [
+                            "conversation_id": .string(conversationId.uuidString.lowercased()),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                    let payload = RealtimeErrorPayload(message: String(describing: error))
+                    await send(.sessionEvent(.error(payload)))
+                }
             } catch {
                 resumeLogger.error(
                     "history_resume_submit_failed",

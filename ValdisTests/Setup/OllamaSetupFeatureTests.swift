@@ -58,7 +58,6 @@ final class OllamaSetupFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: snapshot,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -131,7 +130,6 @@ final class OllamaSetupFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: snapshot,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -159,7 +157,6 @@ final class OllamaSetupFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: otherSnapshot,
             phase: .connected,
-            revision: 2,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -237,7 +234,6 @@ final class OllamaSetupFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: snapshot,
             phase: .failed,
-            revision: 3,
             lastTransitionAt: .init(),
             failure: failure
         )

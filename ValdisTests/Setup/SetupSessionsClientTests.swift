@@ -13,10 +13,9 @@ final class SetupSessionsClientTests: XCTestCase {
             keychainRef: "",
             updatedAt: .init()
         )
-        let descriptor = ProviderDescriptor(snapshot: provider)
         let capability = TestLlmCapability(models: ["phi", "llama"])
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: provider,
             capability: capability,
             policy: SessionPolicy()
         )
@@ -26,7 +25,6 @@ final class SetupSessionsClientTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -34,7 +32,7 @@ final class SetupSessionsClientTests: XCTestCase {
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { _ in state },
-                withLlmSession: { body in await body(session) }
+                withLlmSession: { _, body in await body(session) }
             ),
             sessionPolicy: SessionPolicy()
         )
@@ -54,10 +52,9 @@ final class SetupSessionsClientTests: XCTestCase {
             keychainRef: "",
             updatedAt: .init()
         )
-        let descriptor = ProviderDescriptor(snapshot: provider)
         let capability = TestTtsCapability(voices: [TTSVoice(id: "ava", name: "Ava", language: "en-US")])
         let session = TtsSession(
-            descriptor: descriptor,
+            snapshot: provider,
             capability: capability,
             policy: SessionPolicy()
         )
@@ -67,7 +64,6 @@ final class SetupSessionsClientTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -76,9 +72,9 @@ final class SetupSessionsClientTests: XCTestCase {
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { capability in capability == .tts ? state : nil },
-                withLlmSession: { _ in },
-                withSttSession: { _ in },
-                withTtsSession: { body in await body(session) }
+                withLlmSession: { _, _ in },
+                withSttSession: { _, _ in },
+                withTtsSession: { _, body in await body(session) }
             ),
             sessionPolicy: SessionPolicy(),
             appleVoices: .init(invalidateVoiceCache: { await voicesStub.invalidate() })
@@ -91,39 +87,32 @@ final class SetupSessionsClientTests: XCTestCase {
     }
 }
 
-// MARK: - Helpers
-
 private final class TestLlmCapability: LlmCapability, @unchecked Sendable {
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
 
     private let models: [String]
-    private let stream: AsyncStream<LlmSessionEvent>
-    private let continuation: AsyncStream<LlmSessionEvent>.Continuation
 
     init(models: [String]) {
         self.models = models
-        (stream, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
     }
 
-    func listModels(_ request: LlmModelListRequest) async throws {
-        continuation.yield(
-            .providerTagsResponse(
-                ProviderTagsResponseEvent(
-                    requestID: request.requestID.uuidString,
-                    models: models.map { .init(id: $0) }
-                )
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return models
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
             )
         )
-        continuation.finish()
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws {}
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}
-
-    nonisolated func events() -> AsyncStream<LlmSessionEvent> {
-        stream
-    }
 }
 
 private final class TestTtsCapability: TtsCapability, @unchecked Sendable {
@@ -173,19 +162,23 @@ private actor AppleVoicesStub {
 private extension CapabilitySessionsClient {
     static func capturing(
         current: @escaping @Sendable (Capability) async -> SessionState?,
-        withLlmSession: @escaping @Sendable (@Sendable (LlmSession) async -> Void) async -> Void,
-        withSttSession: @escaping @Sendable (@Sendable (SttSession) async -> Void) async -> Void = { _ in },
-        withTtsSession: @escaping @Sendable (@Sendable (TtsSession) async -> Void) async -> Void = { _ in }
+        withLlmSession: @escaping @Sendable (UUID?, @Sendable (LlmSession) async -> Void) async -> Void,
+        withLlmLease: @escaping @Sendable (UUID?, @Sendable (SessionLease<LlmSession>) async throws -> Void) async throws -> Void = { _, _ in },
+        withSttSession: @escaping @Sendable (UUID?, @Sendable (SttSession) async -> Void) async -> Void = { _, _ in },
+        withTtsSession: @escaping @Sendable (UUID?, @Sendable (TtsSession) async -> Void) async -> Void = { _, _ in }
     ) -> CapabilitySessionsClient {
         CapabilitySessionsClient(
             current: current,
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withLlmSession: withLlmSession,
+            withLlmLease: withLlmLease,
             withSttSession: withSttSession,
             withTtsSession: withTtsSession,
-            withHistorySession: { _ in },
+            withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
         )
     }
 }

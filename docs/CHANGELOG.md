@@ -1,3 +1,41 @@
+## 2025-11-07 09:20 – Selection refactor plan
+- Captured the environment-to-TCA migration steps in `docs/tasks/selection-refactor.md`, detailing the reducer changes, UI cleanup, and wiring removal needed to eliminate `setup*` environment keys.
+
+## 2025-11-07 09:05 – Stage Z checklist audit
+- Audited Stage Z (legacy session removal) and marked the remaining bullet points as complete: UI/setup/realtime now use `CapabilitySessionsClient` exclusively, `SelectionContext` is gone from DI, readiness flows through `SessionState`, and `CapabilitySessionRegistry` exposes only the final surface.
+- Verified and checked off the outstanding Target State goals (registry events/before-disconnect hooks and “single session pipeline”) with inline references in `docs/tasks/done/migration.md`.
+- Linked the relevant source references inside `docs/tasks/done/migration.md` so future reviewers can see where the guarantees live.
+
+## 2025-11-07 08:43 – Stage G test & docs hardening
+- Added `ValdisTests/v2/History/HistoryPipelineTests` covering history sync events, before-disconnect hooks, and the local/server mode gate so regressions surface before Stage Z cleanup.
+- Documented the finalized history pipeline responsibilities in `docs/architecture/sessions.md` and marked the Stage G checklist items as complete in `docs/tasks/done/migration.md`.
+
+## 2025-11-07 08:05 – Selection gate multi-window fixes
+- Selection gate now tracks how many windows/scenes are visible so multi-window setups (macOS/iPadOS) keep `SelectionClient` observing even if one scene closes.
+- Bootstrap failures no longer block the UI: we log the error, mark the gate as ready, and let users continue while observation retries in the background.
+
+## 2025-11-07 07:33 – Stage F cleanup checklist
+- Audited chat, history, keep-alive, realtime, and inference surfaces to ensure they run purely through `CapabilitySessionsClient`/`InferenceSessionsClient`, with no remaining `ProviderDescriptor`/`SelectionContext` adapters in the code paths.
+- Updated `docs/tasks/done/migration.md` Stage F to reflect the completed cleanup and cross-linked the selection task notes for future telemetry/throttling follow-ups.
+
+## 2025-11-07 07:26 – Stage F: Selection pipeline actorized
+- Replaced the SwiftUI-driven `SelectionContextProvider`/`SelectionWindowLifecycle` stack with `SelectionFeature` + `SelectionClient`, so capability session updates run inside an actor, enforce reset ordering, and gate the root scene via TCA rather than environment objects.
+- Deleted `SelectionContext`, its provider/lifecycle helpers, and the legacy tests; added `ValdisTests/SelectionClientTests.swift` plus `RoleSelectionSnapshot` under the domain models to keep setup reducers compiling.
+- Updated `ValdisApp`, `docs/architecture.md`, `docs/architecture/setup.md`, and `docs/tasks/selection.md` to document the new flow, and recorded the progress under Stage F in `docs/tasks/done/migration.md`.
+
+## 2025-11-07 12:45 – Removed legacy capability session dependency
+- Dropped the unused `legacyCapabilitySessions` dependency alias, removed its injection from `ValdisApp`, and deleted the dedicated dependency key so features now rely solely on `CapabilitySessionsClient`.
+- This cleans up another Stage F prerequisite while keeping the legacy registry instantiated only inside the app container for factories/tests.
+
+## 2025-11-07 12:10 – Stage E – Chat & KeepAlive completion
+- Documented the Stage E migration: dependency map, checklist, and adapter notes now live in `docs/tasks/done/migration.md`, plus the architecture guide highlights how the realtime observer, history pipeline, and keep-alive client wrap `CapabilitySessionsClient`.
+- `RealtimeObserverFeature`, `HistoryPipelineClient`, and `SessionKeepAliveClient` are the only chat-layer adapters and all route exclusively through snapshot/session APIs; the remaining temporary bridge (selection → capability registry) is scheduled for Stage F/G removal.
+- Chat root scopes these adapters via dedicated reducers/effects so root/conversation features operate purely on `ProviderSnapshot`/`SessionState`, removing the last traces of legacy descriptors from the KeepAlive/History flows.
+
+## 2025-11-07 06:18 – Realtime inference integration tests
+- Added `RealtimeRoutesIntegrationTests` to cover realtime → local facet → inference runner with live capability/inference registries and to assert the legacy guard blocks server-backed providers.
+- Updated `LocalMessageFacet` to lease sessions via the attached state connection id and moved response dedupe bookkeeping until after session validation so retries remain possible when the session is initially unavailable.
+
 ## 2025-11-04 18:24 – Setup Stage C test coverage
 - Added reducer coverage for Ollama and server-backed setup flows (`OllamaSetupFeatureTests`, `ServerBackedSetupFeatureTests`) to exercise session observation success/failure and provider switching.
 - Marked Stage C migration checklist as complete now that setup UI/health operate purely via `SetupSessionsClient` streams.

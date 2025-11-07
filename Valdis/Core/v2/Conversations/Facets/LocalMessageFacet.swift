@@ -11,26 +11,35 @@ actor LocalMessageFacet {
     private let messageRepo: MessageRepo
     private let inferenceRunner: InferenceRunning
     private let eventEmitter: any RealtimeEventEmitting
+    private let inferenceStore: InferenceContextStore
     private let dateProvider: DateProvider
     private let logger: Logger
     private let promptBuilder: LocalPromptBuilder
+    private let capabilitySessions: CapabilitySessionsClient
+    private let inferenceSessions: InferenceSessionsClient
 
     init(
         conversationRepo: ConversationRepo,
         messageRepo: MessageRepo,
         inferenceRunner: InferenceRunning,
         eventEmitter: any RealtimeEventEmitting,
+        inferenceStore: InferenceContextStore,
         dateProvider: DateProvider,
         promptBuilder: LocalPromptBuilder = LocalPromptBuilder(),
-        logger: Logger = Logger(label: "Conversations.LocalMessageFacet")
+        logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
+        capabilitySessions: CapabilitySessionsClient = .noop,
+        inferenceSessions: InferenceSessionsClient = .noop
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
         self.inferenceRunner = inferenceRunner
         self.eventEmitter = eventEmitter
+        self.inferenceStore = inferenceStore
         self.dateProvider = dateProvider
         self.logger = logger
         self.promptBuilder = promptBuilder
+        self.capabilitySessions = capabilitySessions
+        self.inferenceSessions = inferenceSessions
     }
 
     func submit(_ request: LocalMessageRequest) async throws {
@@ -62,55 +71,46 @@ actor LocalMessageFacet {
             return
         }
 
+        let leaseConnectionId = request.session?.connectionId ?? request.source.connectionId
+
         do {
-            try await conversationRepo.updateState(
-                conversationId: request.conversationID,
-                state: .streaming
-            )
-            if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
-                await eventEmitter.sendConversationStateChanged(
-                    ConversationDTO(snapshot: snapshot),
-                    excluding: nil
+            try await inferenceSessions.withActiveSession(
+                capability: .llm,
+                connectionId: leaseConnectionId
+            ) { [weak self] lease in
+                guard let self else { return }
+                try await self.startResponse(
+                    request: request,
+                    prompt: prompt,
+                    model: model,
+                    lease: lease
                 )
             }
         } catch {
+            guard let mappedError = mapToLocalError(error) else {
+                throw error
+            }
             logger.error(
-                "Failed to update conversation state to streaming",
+                "Failed to start local inference",
                 metadata: [
                     "conversationId": .string(request.conversationID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
-        }
-
-        do {
-            try await inferenceRunner.run(
-                InferenceRequest(
-                    descriptor: request.descriptor,
-                    conversationId: request.conversationID,
-                    prompt: prompt,
-                    model: model,
-                    params: request.params,
-                    initiatingConnectionId: request.source.connectionId,
-                    requestID: request.requestID,
-                    responseID: request.responseID,
-                    replyToMessageID: request.replyTo ?? request.items.last?.id ?? request.requestID
-                )
-            )
-        } catch {
-            logger.error(
-                "Inference runner failed",
-                metadata: [
-                    "conversationId": .string(request.conversationID.uuidString),
-                    "error": .string(String(describing: error))
+                    "error": .string(String(describing: mappedError))
                 ]
             )
             await applyErrorState(
                 conversationId: request.conversationID,
                 connectionId: request.source.connectionId,
-                message: error.localizedDescription
+                message: mappedError.localizedDescription
             )
+            throw mappedError
         }
+    }
+
+    func cancelActiveForConnection(_ connectionId: UUID) async {
+        logger.debug(
+            "cancelActiveForConnection invoked without connection-scoped tracking",
+            metadata: ["connectionId": .string(connectionId.uuidString)]
+        )
     }
 }
 
@@ -276,6 +276,125 @@ private extension LocalMessageFacet {
         return (created, ignored)
     }
 
+    func startResponse(
+        request: LocalMessageRequest,
+        prompt: String,
+        model: String,
+        lease: SessionLease<LlmSession>
+    ) async throws {
+        try validate(state: lease.state)
+
+        var enrichedRequest = request
+        enrichedRequest.session = lease.state
+        let connectionId = request.source.connectionId ?? lease.state.connectionId
+
+        await updateConversationState(
+            conversationId: request.conversationID,
+            state: .streaming
+        )
+
+        do {
+            try await inferenceRunner.run(
+                InferenceRequest(
+                    session: lease.state,
+                    conversationId: enrichedRequest.conversationID,
+                    prompt: prompt,
+                    model: model,
+                    params: enrichedRequest.params,
+                    initiatingConnectionId: connectionId,
+                    requestID: enrichedRequest.requestID,
+                    responseID: enrichedRequest.responseID,
+                    replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID
+                )
+            )
+        } catch {
+            logger.error(
+                "Inference runner failed",
+                metadata: [
+                    "conversationId": .string(enrichedRequest.conversationID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await applyErrorState(
+                conversationId: enrichedRequest.conversationID,
+                connectionId: connectionId,
+                message: error.localizedDescription
+            )
+            throw error
+        }
+    }
+
+    func validate(state: SessionState) throws {
+        guard state.capability == .llm else {
+            throw LocalMessageFacetError.sessionUnavailable
+        }
+
+        guard let sessionProvider = state.provider else {
+            throw LocalMessageFacetError.sessionUnavailable
+        }
+
+        if sessionProvider.conversationAuthority.isServerBacked {
+            throw LocalMessageFacetError.serverBackedProvider(kind: sessionProvider.kind)
+        }
+
+        guard state.phase == .connected else {
+            throw LocalMessageFacetError.sessionNotConnected(state.phase)
+        }
+
+        if sessionProvider.requiresConnection && state.connectionId == nil {
+            throw LocalMessageFacetError.sessionUnavailable
+        }
+    }
+
+    func updateConversationState(conversationId: UUID, state: ConversationState) async {
+        do {
+            try await conversationRepo.updateState(
+                conversationId: conversationId,
+                state: state
+            )
+            if let snapshot = try await conversationRepo.snapshot(conversationId) {
+                await eventEmitter.sendConversationStateChanged(
+                    ConversationDTO(snapshot: snapshot),
+                    excluding: nil
+                )
+            }
+        } catch {
+            logger.error(
+                "Failed to update conversation state",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "targetState": .string("\(state)"),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+    }
+
+    func mapToLocalError(_ error: Error) -> LocalMessageFacetError? {
+        if let local = error as? LocalMessageFacetError {
+            return local
+        }
+        if let inferenceError = error as? InferenceSessionsError {
+            switch inferenceError {
+            case .unsupportedCapability:
+                return .sessionUnavailable
+            case .sessionUnavailable:
+                return .sessionUnavailable
+            case .sessionNotConnected:
+                return .sessionNotConnected(.connecting)
+            case .providerUnavailable:
+                return .sessionUnavailable
+            }
+        }
+        if let runnerError = error as? InferenceRunnerError {
+            switch runnerError {
+            case .providerUnavailable:
+                return .sessionUnavailable
+            }
+        }
+        return nil
+    }
+
     private func applyErrorState(
         conversationId: UUID,
         connectionId: UUID?,
@@ -313,6 +432,8 @@ private extension LocalMessageFacet {
 enum LocalMessageFacetError: LocalizedError, Equatable, Sendable {
     case serverBackedProvider(kind: ProviderKind)
     case missingModel
+    case sessionUnavailable
+    case sessionNotConnected(SessionPhase)
 
     var errorDescription: String? {
         switch self {
@@ -320,6 +441,10 @@ enum LocalMessageFacetError: LocalizedError, Equatable, Sendable {
             return "Provider \(kind.rawValue) is server-backed and cannot be used in local mode."
         case .missingModel:
             return "Model is required to start local inference."
+        case .sessionUnavailable:
+            return "Local inference session is currently unavailable."
+        case let .sessionNotConnected(phase):
+            return "Local inference session is not connected (phase: \(phase.rawValue))."
         }
     }
 }

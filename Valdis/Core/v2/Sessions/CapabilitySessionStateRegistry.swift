@@ -60,7 +60,6 @@ actor CapabilitySessionStateRegistry {
         var state = currentState(for: capability)
         let previous = state
         mutation(&state)
-        state.revision &+= 1
         state.lastTransitionAt = .now
         states[capability] = state
         if capability == .tts {
@@ -195,7 +194,6 @@ private extension CapabilitySessionStateRegistry {
             connectionId: nil,
             provider: nil,
             phase: .idle,
-            revision: 0,
             lastTransitionAt: .now,
             failure: nil
         )

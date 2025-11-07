@@ -1,17 +1,17 @@
 import Foundation
 
 struct TtsCapabilityFactory: Sendable {
-    var make: @Sendable (_ descriptor: ProviderDescriptor) async throws -> TtsCapability
+    var make: @Sendable (_ snapshot: ProviderSnapshot) async throws -> TtsCapability
 
-    init(make: @escaping @Sendable (_ descriptor: ProviderDescriptor) async throws -> TtsCapability) {
+    init(make: @escaping @Sendable (_ snapshot: ProviderSnapshot) async throws -> TtsCapability) {
         self.make = make
     }
 }
 
 extension TtsCapabilityFactory {
-    static let unsupported = Self { descriptor in
+    static let unsupported = Self { snapshot in
         throw ProviderError.capabilityUnavailable(
-            "No TTS capability registered for kind \(descriptor.kind.rawValue)"
+            "No TTS capability registered for kind \(snapshot.kind.rawValue)"
         )
     }
 
@@ -19,15 +19,15 @@ extension TtsCapabilityFactory {
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         service: AppleTtsCapability.SpeechService = .live
     ) -> Self {
-        Self { descriptor in
-            guard descriptor.kind == .apple else {
+        Self { snapshot in
+            guard snapshot.kind == .apple else {
                 throw ProviderError.capabilityUnavailable(
                     "Apple TTS capability requires kind .apple"
                 )
             }
 
             return AppleTtsCapability(
-                descriptor: descriptor,
+                snapshot: snapshot,
                 eventBufferLimit: eventBufferLimit,
                 service: service
             )
@@ -43,13 +43,13 @@ extension TtsCapabilityFactory {
             service: service
         )
 
-        return Self { descriptor in
-            switch (descriptor.kind, descriptor.connectionType) {
+        return Self { snapshot in
+            switch (snapshot.kind, snapshot.connectionType) {
             case (.apple, .onDevice):
-                return try await apple.make(descriptor)
+                return try await apple.make(snapshot)
             default:
                 throw ProviderError.capabilityUnavailable(
-                    "No TTS capability registered for kind \(descriptor.kind.rawValue)"
+                    "No TTS capability registered for kind \(snapshot.kind.rawValue)"
                 )
             }
         }
