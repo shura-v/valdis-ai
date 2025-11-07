@@ -1,568 +1,473 @@
 @testable import Valdis
 import Foundation
-import Vapor
 import XCTest
 
 final class ChatClientTests: XCTestCase {
-    func testSubmitCancelsActiveInferenceBeforeStartingNext() async throws {
-        let capability = TestCapability()
-        let registry = LegacySessionRegistry()
-        let factory = LlmCapabilityFactory { _ in capability }
-        let policy = SessionPolicy(eventBufferLimit: 4)
-        let uuidSequence = LockedValue<[UUID]>([
-            UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
-            UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
-            UUID(uuidString: "00000000-0000-0000-0000-0000000000CC")!
-        ])
-        let generator = IdGenerator {
-            uuidSequence.withValue { storage in
-                guard storage.isEmpty == false else { return UUID() }
-                return storage.removeFirst()
-            }
-        }
-
-        let client = ChatClient.live(
-            registry: registry,
-            capabilityFactory: factory,
-            policy: policy,
-            uuid: generator
-        )
-
-        let descriptor = ProviderDescriptor(
+    func testSubmitCreatesInferenceCommandAndCompletes() async throws {
+        let provider = ProviderSnapshot(
             id: UUID(),
+            capability: .llm,
             kind: .serverBacked,
-            baseURL: "https://example.com",
-        )
-
-        let conversationID = UUID()
-        await client.setConversationDescriptor(descriptor, conversationID)
-        let firstMessage = ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())
-        let firstEvent = ConversationItemsCreateEvent(
-            request_id: firstMessage.id,
-            conversation_id: conversationID,
-            items: [firstMessage]
-        )
-        let firstResponse = ConversationResponseCreateEvent(
-            request_id: firstMessage.id,
-            conversation_id: conversationID,
-            reply_to: firstMessage.id,
-            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
-            model: "model-a",
-            params: nil
-        )
-
-        try await client.submit(firstEvent, firstResponse, nil)
-
-        let firstRequests = await capability.inferenceRequests
-        XCTAssertEqual(firstRequests.count, 1)
-        XCTAssertEqual(firstRequests.first?.prompt, "Hello")
-        XCTAssertEqual(firstRequests.first?.requestID, firstMessage.id)
-        XCTAssertEqual(firstRequests.first?.replyToMessageID, firstMessage.id)
-        XCTAssertEqual(firstRequests.first?.responseID, firstResponse.response_id)
-
-        let secondMessage = ConversationItemsCreateEvent.Item(text: "Second", id: UUID())
-        let secondEvent = ConversationItemsCreateEvent(
-            request_id: secondMessage.id,
-            conversation_id: conversationID,
-            items: [secondMessage]
-        )
-        let secondResponse = ConversationResponseCreateEvent(
-            request_id: secondMessage.id,
-            conversation_id: conversationID,
-            reply_to: secondMessage.id,
-            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
-            model: "model-b",
-            params: nil
-        )
-
-        let submitTask = Task<Void, Error> {
-            try await client.submit(secondEvent, secondResponse, nil)
-        }
-
-        let cancellation = try await capability.awaitCancellation()
-        XCTAssertEqual(cancellation.conversationID, conversationID)
-
-        let cancelledResponseID = cancellation.responseID
-        await capability.send(
-            .responseCancelled(
-                ConversationResponseCancelledEvent(
-                    conversationID: conversationID,
-                    responseID: cancelledResponseID,
-                    updatedAt: Date()
-                )
-            )
-        )
-
-        try await submitTask.value
-
-        let allRequests = await capability.inferenceRequests
-        XCTAssertEqual(allRequests.count, 2)
-        XCTAssertEqual(allRequests.last?.prompt, "Second")
-        XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
-        XCTAssertEqual(allRequests.last?.replyToMessageID, secondMessage.id)
-        XCTAssertEqual(allRequests.last?.responseID, secondResponse.response_id)
-    }
-
-    func testSubmitDoesNotHangWhenPreviousResponseAlreadyCompleted() async throws {
-        let capability = TestCapability()
-        let registry = LegacySessionRegistry()
-        let factory = LlmCapabilityFactory { _ in capability }
-        let policy = SessionPolicy(
-            eventBufferLimit: 4,
-            requestTimeout: .milliseconds(50)
-        )
-        let uuidSequence = LockedValue<[UUID]>([
-            UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
-            UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
-            UUID(uuidString: "00000000-0000-0000-0000-0000000000CC")!,
-            UUID(uuidString: "00000000-0000-0000-0000-0000000000DD")!
-        ])
-        let generator = IdGenerator {
-            uuidSequence.withValue { storage in
-                guard storage.isEmpty == false else { return UUID() }
-                return storage.removeFirst()
-            }
-        }
-
-        let client = ChatClient.live(
-            registry: registry,
-            capabilityFactory: factory,
-            policy: policy,
-            uuid: generator
-        )
-
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://example.com",
-        )
-
-        let conversationID = UUID()
-        let firstMessage = ConversationItemsCreateEvent.Item(text: "Hello", id: UUID())
-        let firstEvent = ConversationItemsCreateEvent(
-            request_id: firstMessage.id,
-            conversation_id: conversationID,
-            items: [firstMessage]
-        )
-        let firstResponse = ConversationResponseCreateEvent(
-            request_id: firstMessage.id,
-            conversation_id: conversationID,
-            reply_to: firstMessage.id,
-            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
-            model: "model-a",
-            params: nil
-        )
-
-        await client.setConversationDescriptor(descriptor, conversationID)
-        try await client.submit(firstEvent, firstResponse, nil)
-
-        let firstRequests = await capability.inferenceRequests
-        let firstResponseID = try XCTUnwrap(firstRequests.first?.responseID)
-        XCTAssertEqual(firstRequests.first?.requestID, firstMessage.id)
-        XCTAssertEqual(firstRequests.first?.replyToMessageID, firstMessage.id)
-        XCTAssertEqual(firstResponseID, firstResponse.response_id)
-
-        await capability.send(
-            .responseCompleted(
-                ConversationResponseCompletedEvent(
-                    conversationID: conversationID,
-                    responseID: firstResponseID,
-                    updatedAt: Date()
-                )
-            )
-        )
-
-        let secondMessage = ConversationItemsCreateEvent.Item(text: "Second", id: UUID())
-        let secondEvent = ConversationItemsCreateEvent(
-            request_id: secondMessage.id,
-            conversation_id: conversationID,
-            items: [secondMessage]
-        )
-        let secondResponse = ConversationResponseCreateEvent(
-            request_id: secondMessage.id,
-            conversation_id: conversationID,
-            reply_to: secondMessage.id,
-            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000BB")!,
-            model: "model-b",
-            params: nil
-        )
-
-        let submitTask = Task<Void, Error> {
-            try await client.submit(secondEvent, secondResponse, nil)
-        }
-
-        try await Task.sleep(nanoseconds: 60_000_000)
-
-        await client.registerTerminalEvent(
-            .responseCompleted(
-                ConversationResponseCompletedEvent(
-                    conversationID: conversationID,
-                    responseID: firstResponseID,
-                    updatedAt: Date()
-                )
-            )
-        )
-
-        try await submitTask.value
-
-        let allRequests = await capability.inferenceRequests
-        XCTAssertEqual(allRequests.count, 2)
-        XCTAssertEqual(allRequests.last?.prompt, "Second")
-        XCTAssertEqual(allRequests.last?.requestID, secondMessage.id)
-        XCTAssertEqual(allRequests.last?.replyToMessageID, secondMessage.id)
-        XCTAssertEqual(allRequests.last?.responseID, secondResponse.response_id)
-    }
-
-    func testServerBackedFacetSubmitsViaLiveChatClient() async throws {
-        let storage = try Valdis.Storage.makeInMemoryTestStorage()
-        let storageClient = StorageClient.live(storage: storage)
-        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-
-        let capability = TestCapability()
-        let registry = LegacySessionRegistry()
-        let factory = LlmCapabilityFactory { _ in capability }
-        let policy = SessionPolicy(eventBufferLimit: 4)
-        let chatClient = ChatClient.live(
-            registry: registry,
-            capabilityFactory: factory,
-            policy: policy,
-            uuid: .live
-        )
-
-        let facet = ServerBackedMessageFacet(
-            conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
-            eventEmitter: NoopServerEventEmitter(),
-            dateProvider: DateProvider(now: { Date(timeIntervalSince1970: 1_700_010_000) })
-        )
-
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
+            label: "Server Provider",
             baseURL: "https://example.com"
         )
+        let environment = makeChatClientEnvironment(provider: provider)
+        let client = environment.client
+        let probe = environment.probe
+        let snapshot = environment.snapshot
+        let sessionState = environment.sessionState
 
         let conversationID = UUID()
-        let firstMessageID = UUID()
-        let secondMessageID = UUID()
-        let createdAt = Date(timeIntervalSince1970: 1_700_010_000)
-
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                descriptor: descriptor,
-                conversationID: conversationID,
-                messageID: firstMessageID,
-                text: "First",
-                createdAt: createdAt,
-                isNewConversation: true
-            )
-        )
-
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                descriptor: descriptor,
-                conversationID: conversationID,
-                messageID: secondMessageID,
-                text: "Second",
-                createdAt: createdAt.addingTimeInterval(1),
-                isNewConversation: false
-            )
-        )
+        await client.setConversationContext(conversationID, snapshot, sessionState)
 
         let requestID = UUID()
         let responseID = UUID()
-        let submitResult = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
-                descriptor: descriptor,
-                conversationID: conversationID,
-                requestID: requestID,
-                responseID: responseID,
-                items: [
-                    .init(text: "First", id: firstMessageID),
-                    .init(text: "Second", id: secondMessageID)
-                ],
-                model: "gpt-server",
-                params: LLMParams(maxContextMessages: 4)
-            )
-        )
-
-        XCTAssertEqual(submitResult.messageIDs, [firstMessageID, secondMessageID])
-
-        let inferenceRequests = await capability.inferenceRequests
-        XCTAssertEqual(inferenceRequests.count, 1)
-        let recordedRequest = try XCTUnwrap(inferenceRequests.first)
-        XCTAssertEqual(recordedRequest.requestID, requestID)
-        XCTAssertEqual(recordedRequest.responseID, responseID)
-        XCTAssertEqual(recordedRequest.replyToMessageID, secondMessageID)
-        XCTAssertEqual(recordedRequest.modelID, "gpt-server")
-        XCTAssertEqual(recordedRequest.items.map(\.id), [firstMessageID, secondMessageID])
-        XCTAssertEqual(recordedRequest.prompt, "First\n\nSecond")
-
-        let conversationSnapshot = try await storage.conversations.snapshot(conversationID)
-        XCTAssertEqual(conversationSnapshot?.state, .streaming)
-
-        let completion = ConversationResponseCompletedEvent(
-            conversationID: conversationID,
-            responseID: responseID,
-            updatedAt: Date(timeIntervalSince1970: 1_700_010_100)
-        )
-        await chatClient.registerTerminalEvent(.responseCompleted(completion))
-
-        let sessionKey = SessionKey(
-            capability: .llm,
-            providerID: descriptor.id,
-            descriptor: descriptor
-        )
-        try await waitForSessionRelease(registry: registry, key: sessionKey)
-    }
-
-    func testWillDisconnectEventResetsActiveSessionsWhenPipelineEnabled() async throws {
-        let capability = TestCapability()
-        let registry = LegacySessionRegistry()
-        let sessionRegistry = CapabilitySessionStateRegistry()
-        let factory = LlmCapabilityFactory { _ in capability }
-        let policy = SessionPolicy(eventBufferLimit: 4)
-        let uuid = IdGenerator { UUID() }
-        let capabilitySessions = CapabilitySessionRegistry(
-            sessionRegistry: sessionRegistry,
-            llmFactory: factory,
-            sttFactory: .unsupported,
-            ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
-            policy: policy
-        )
-        let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
-
-        let client = ChatClient.live(
-            registry: registry,
-            capabilityFactory: factory,
-            policy: policy,
-            uuid: uuid,
-            sessionEvents: capabilitySessionsClient.events
-        )
-
-        await Task.yield()
-
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://example.com"
-        )
-        let snapshot = ProviderSnapshot(
-            id: descriptor.id,
-            capability: .llm,
-            kind: descriptor.kind,
-            label: descriptor.kind.label,
-            baseURL: descriptor.baseURL,
-            authKind: descriptor.authKind,
-            keychainRef: descriptor.keychainRef,
-            updatedAt: Date(timeIntervalSince1970: 0)
-        )
-
-        let conversationID = UUID()
-        await client.setConversationDescriptor(descriptor, conversationID)
-
-        let item = ConversationItemsCreateEvent.Item(text: "hello", id: UUID())
-        let request = ConversationItemsCreateEvent(
-            request_id: item.id,
+        let item = ConversationItemsCreateEvent.Item(text: "Hello", id: requestID)
+        let itemsEvent = ConversationItemsCreateEvent(
+            request_id: requestID,
             conversation_id: conversationID,
             items: [item]
         )
-        let response = ConversationResponseCreateEvent(
-            request_id: item.id,
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: requestID,
             conversation_id: conversationID,
-            reply_to: item.id,
-            response_id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
+            reply_to: requestID,
+            response_id: responseID,
             model: "model-a",
             params: nil
         )
 
-        try await capabilitySessionsClient.updateSelection(
-            CapabilitySessionSelection(llm: snapshot)
-        )
-        let connectionID: UUID? = nil
-        try await client.submit(request, response, connectionID)
+        let task = try await client.submit(itemsEvent, responseEvent, nil)
 
-        let key = SessionKey(
+        let command = await probe.nextCommand()
+        XCTAssertEqual(command.request.prompt, "Hello")
+        XCTAssertEqual(command.request.responseID, responseID)
+        XCTAssertEqual(command.request.requestID, requestID)
+        XCTAssertEqual(command.sessionState, sessionState)
+
+        let now = Date()
+        let message = MessageDTO(
+            id: UUID(),
+            conversation_id: conversationID,
+            seq: 1,
+            role: .assistant,
+            text: "Answer",
+            created_at: now,
+            updated_at: now
+        )
+        let completed = ConversationResponseCompletedEvent(
+            conversation_id: conversationID,
+            response_id: responseID,
+            updated_at: now
+        )
+        let itemEvent = ConversationItemAddedEvent(
+            conversation_id: conversationID,
+            message: message
+        )
+
+        await probe.complete(responseID: responseID, with: .completed(message: itemEvent, completion: completed))
+
+        let result = try await task.value
+        guard case let .completed(messageEvent, completionEvent) = result else {
+            XCTFail("Expected completed result")
+            return
+        }
+
+        XCTAssertEqual(messageEvent, itemEvent)
+        XCTAssertEqual(completionEvent, completed)
+    }
+
+    func testCancelActiveCancelsInferenceTask() async throws {
+        let provider = ProviderSnapshot(
+            id: UUID(),
             capability: .llm,
-            providerID: descriptor.id,
-            descriptor: descriptor
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+        let environment = makeChatClientEnvironment(provider: provider)
+        let client = environment.client
+        let probe = environment.probe
+        let snapshot = environment.snapshot
+        let sessionState = environment.sessionState
+
+        let conversationID = UUID()
+        await client.setConversationContext(conversationID, snapshot, sessionState)
+
+        let requestID = UUID()
+        let responseID = UUID()
+        let item = ConversationItemsCreateEvent.Item(text: "Question", id: requestID)
+        let itemsEvent = ConversationItemsCreateEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            items: [item]
+        )
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            reply_to: requestID,
+            response_id: responseID,
+            model: "model-b",
+            params: nil
         )
 
-        var existing = await registry.existingSession(key: key, as: LlmSession.self)
-        XCTAssertNotNil(existing)
+        let task = try await client.submit(itemsEvent, responseEvent, nil)
+        _ = await probe.nextCommand()
 
-        try await capabilitySessionsClient.updateSelection(
-            CapabilitySessionSelection(llm: nil)
-        )
+        await client.cancelActive(conversationID, nil)
 
-        try await waitForSessionRelease(registry: registry, key: key)
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {
+            // expected
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
 
-        existing = await registry.existingSession(key: key, as: LlmSession.self)
-        XCTAssertNil(existing)
+        let cancellations = await probe.cancellations(for: responseID)
+        XCTAssertEqual(cancellations.count, 1)
+        XCTAssertEqual(cancellations.first?.conversationID, conversationID)
+        XCTAssertEqual(cancellations.first?.responseID, responseID)
     }
-}
 
-private func waitForSessionRelease(registry: LegacySessionRegistry, key: SessionKey) async throws {
-    for _ in 0..<10 {
-        if await registry.existingSession(key: key, as: LlmSession.self) == nil {
+    func testCancelActiveByConnectionCancelsAllResponses() async throws {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+        let environment = makeChatClientEnvironment(provider: provider)
+        let client = environment.client
+        let probe = environment.probe
+        let snapshot = environment.snapshot
+        let sessionState = environment.sessionState
+
+        let connectionID = UUID()
+        let firstConversation = UUID()
+        let secondConversation = UUID()
+        await client.setConversationContext(firstConversation, snapshot, sessionState)
+        await client.setConversationContext(secondConversation, snapshot, sessionState)
+
+        func makeEvents(conversationID: UUID) -> (
+            ConversationItemsCreateEvent,
+            ConversationResponseCreateEvent
+        ) {
+            let requestID = UUID()
+            let responseID = UUID()
+            let item = ConversationItemsCreateEvent.Item(text: "Message \(conversationID)", id: requestID)
+            let itemsEvent = ConversationItemsCreateEvent(
+                request_id: requestID,
+                conversation_id: conversationID,
+                items: [item]
+            )
+            let responseEvent = ConversationResponseCreateEvent(
+                request_id: requestID,
+                conversation_id: conversationID,
+                reply_to: requestID,
+                response_id: responseID,
+                model: "model-\(conversationID.uuidString.prefix(4))",
+                params: nil
+            )
+            return (itemsEvent, responseEvent)
+        }
+
+        let (firstItemsEvent, firstResponseEvent) = makeEvents(conversationID: firstConversation)
+        let (secondItemsEvent, secondResponseEvent) = makeEvents(conversationID: secondConversation)
+
+        let firstTask = try await client.submit(firstItemsEvent, firstResponseEvent, connectionID)
+        let secondTask = try await client.submit(secondItemsEvent, secondResponseEvent, connectionID)
+
+        _ = await probe.nextCommand()
+        _ = await probe.nextCommand()
+
+        await client.cancelActive(nil, connectionID)
+
+        do {
+            _ = try await firstTask.value
+            XCTFail("Expected first task cancellation")
+        } catch is CancellationError {
+            // expected
+        }
+
+        do {
+            _ = try await secondTask.value
+            XCTFail("Expected second task cancellation")
+        } catch is CancellationError {
+            // expected
+        }
+
+        let firstCancellations = await probe.cancellations(for: firstResponseEvent.response_id)
+        XCTAssertEqual(firstCancellations.count, 1)
+        XCTAssertEqual(firstCancellations.first?.responseID, firstResponseEvent.response_id)
+
+        let secondCancellations = await probe.cancellations(for: secondResponseEvent.response_id)
+        XCTAssertEqual(secondCancellations.count, 1)
+        XCTAssertEqual(secondCancellations.first?.responseID, secondResponseEvent.response_id)
+    }
+
+    func testSubmitRecoversAfterSessionReconnect() async throws {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+
+        let reconnectedSession = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+
+        let sessionSource = CapabilitySessionStateSource(states: [nil, reconnectedSession])
+
+        let capabilitySessions = CapabilitySessionsClient(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return await sessionSource.nextState()
+            },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
+        )
+
+        let probe = InferenceSessionsProbe()
+
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { _, _, _ in },
+            runInference: { command in
+                try await probe.run(command: command)
+            },
+            cancelInference: { cancellation in
+                await probe.cancel(cancellation: cancellation)
+            },
+            addBeforeDisconnectHook: { _, _, _ in nil },
+            removeBeforeDisconnectHook: { _ in }
+        )
+
+        let client = ChatClient.live(
+            capabilitySessions: capabilitySessions,
+            inferenceSessions: inferenceSessions
+        )
+
+        let conversationID = UUID()
+        await client.setConversationContext(conversationID, provider, nil)
+
+        func makeEvents() -> (
+            ConversationItemsCreateEvent,
+            ConversationResponseCreateEvent
+        ) {
+            let requestID = UUID()
+            let responseID = UUID()
+            let item = ConversationItemsCreateEvent.Item(text: "Hello", id: requestID)
+            let itemsEvent = ConversationItemsCreateEvent(
+                request_id: requestID,
+                conversation_id: conversationID,
+                items: [item]
+            )
+            let responseEvent = ConversationResponseCreateEvent(
+                request_id: requestID,
+                conversation_id: conversationID,
+                reply_to: requestID,
+                response_id: responseID,
+                model: "model-reconnect",
+                params: nil
+            )
+            return (itemsEvent, responseEvent)
+        }
+
+        let (firstItemsEvent, firstResponseEvent) = makeEvents()
+        do {
+            _ = try await client.submit(firstItemsEvent, firstResponseEvent, nil)
+            XCTFail("Expected session unavailable before reconnect")
+        } catch let error as ChatClientError {
+            XCTAssertEqual(error, .sessionUnavailable(conversationID: conversationID))
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        let (secondItemsEvent, secondResponseEvent) = makeEvents()
+        let task = try await client.submit(secondItemsEvent, secondResponseEvent, nil)
+
+        let command = await probe.nextCommand()
+        XCTAssertEqual(command.sessionState.connectionId, reconnectedSession.connectionId)
+        XCTAssertEqual(command.sessionState.provider?.id, provider.id)
+
+        let now = Date()
+        let message = MessageDTO(
+            id: UUID(),
+            conversation_id: conversationID,
+            seq: 1,
+            role: .assistant,
+            text: "Answer",
+            created_at: now,
+            updated_at: now
+        )
+        let completed = ConversationResponseCompletedEvent(
+            conversation_id: conversationID,
+            response_id: secondResponseEvent.response_id,
+            updated_at: now
+        )
+        let added = ConversationItemAddedEvent(
+            conversation_id: conversationID,
+            message: message
+        )
+
+        await probe.complete(
+            responseID: secondResponseEvent.response_id,
+            with: .completed(message: added, completion: completed)
+        )
+
+        let result = try await task.value
+        guard case let .completed(messageEvent, completionEvent) = result else {
+            XCTFail("Expected completed result")
             return
         }
-        try await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertEqual(messageEvent, added)
+        XCTAssertEqual(completionEvent, completed)
     }
 }
 
-private struct NoopServerEventEmitter: RealtimeEventEmitting {
-    func sendMessageIgnored(id: UUID, connectionId: UUID) async {}
+private func makeChatClientEnvironment(
+    provider: ProviderSnapshot
+) -> (
+    client: ChatClient,
+    probe: InferenceSessionsProbe,
+    snapshot: ProviderSnapshot,
+    sessionState: SessionState
+) {
+    var snapshot = provider
+    snapshot.updatedAt = Date(timeIntervalSince1970: 1_700_000_000)
 
-    func sendMessageCreated(
-        _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
-    ) async throws {}
+    let sessionState = SessionState(
+        capability: .llm,
+        connectionId: UUID(),
+        provider: snapshot,
+        phase: .connected,
+        lastTransitionAt: Date(),
+        failure: nil
+    )
 
-    func sendMessageUpdated(
-        _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
-    ) async throws {}
+    let capabilitySessions = CapabilitySessionsClient(
+        current: { capability in
+            capability == .llm ? sessionState : nil
+        },
+        observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
+        withLlmSession: { _, _ in },
+        withLlmLease: { _, _ in },
+        withSttSession: { _, _ in },
+        withTtsSession: { _, _ in },
+        withHistorySession: { _, _ in },
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        reset: { _ in }
+    )
 
-    func sendConversationStateChanged(
-        _ dto: ConversationDTO,
-        excluding: UUID?
-    ) async {}
+    let probe = InferenceSessionsProbe()
 
-    func broadcastToAllConnections(
-        _ event: any RealtimeEvent,
-        excluding: UUID?
-    ) async {}
+    let inferenceSessions = InferenceSessionsClient(
+        current: { capability in
+            capability == .llm ? sessionState : nil
+        },
+        observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
+        withSession: { _, _, _ in },
+        runInference: { command in
+            try await probe.run(command: command)
+        },
+        cancelInference: { cancellation in
+            await probe.cancel(cancellation: cancellation)
+        },
+        addBeforeDisconnectHook: { _, _, _ in nil },
+        removeBeforeDisconnectHook: { _ in }
+    )
 
-    func sendError(
-        msg: String,
-        ws: WebSocket?,
-        connectionId: UUID?,
-        details: [String : String]
-    ) async {}
+    let client = ChatClient.live(
+        capabilitySessions: capabilitySessions,
+        inferenceSessions: inferenceSessions
+    )
+
+    return (client, probe, snapshot, sessionState)
 }
 
-private final class TestCapability: LlmCapability, @unchecked Sendable {
-    nonisolated var modelProvisioning: ModelProvisioning? { nil }
-    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
+private actor CapabilitySessionStateSource {
+    private var states: [SessionState?]
+    private var lastProvided: SessionState?
 
-    private let state = State()
-
-    func listModels(_ request: LlmModelListRequest) async throws {
-        _ = request
+    init(states: [SessionState?]) {
+        self.states = states
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws {
-        await state.recordInferenceRequest(request)
-    }
-
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        await state.recordCancellation(cancellation)
-    }
-
-    func events() -> AsyncStream<LlmSessionEvent> {
-        AsyncStream { continuation in
-            let identifier = UUID()
-
-            Task<Void, Never> {
-                await state.storeContinuation(continuation, id: identifier)
+    func nextState() -> SessionState? {
+        if states.isEmpty == false {
+            let next = states.removeFirst()
+            if let snapshot = next {
+                lastProvided = snapshot
             }
-
-            continuation.onTermination = { [state] _ in
-                Task<Void, Never> {
-                    await state.removeContinuation(id: identifier)
-                }
-            }
+            return next
         }
-    }
-
-    func awaitCancellation() async throws -> LlmResponseCancellation {
-        try await state.nextCancellation()
-    }
-
-    var inferenceRequests: [LlmInferenceRequest] {
-        get async {
-            await state.inferenceRequestsSnapshot()
-        }
-    }
-
-    func send(_ event: LlmSessionEvent) async {
-        await state.yield(event)
-        await Task.yield()
+        return lastProvided
     }
 }
 
-private actor State {
-    typealias CancellationContinuation = CheckedContinuation<LlmResponseCancellation, Error>
+private actor InferenceSessionsProbe {
+    private var commands: [InferenceCommand] = []
+    private var commandWaiters: [CheckedContinuation<InferenceCommand, Never>] = []
+    private var continuations: [UUID: CheckedContinuation<LlmResponseResult, Error>] = [:]
+    private var cancellations: [InferenceCancellation] = []
 
-    private var inferenceRequests: [LlmInferenceRequest] = []
-    private var cancellations: [LlmResponseCancellation] = []
-    private var cancellationWaiters: [(UUID, CancellationContinuation)] = []
-    private var continuations: [UUID: AsyncStream<LlmSessionEvent>.Continuation] = [:]
-
-    func recordInferenceRequest(_ request: LlmInferenceRequest) {
-        inferenceRequests.append(request)
-    }
-
-    func recordCancellation(_ cancellation: LlmResponseCancellation) {
-        if cancellationWaiters.isEmpty == false {
-            let (_, continuation) = cancellationWaiters.removeFirst()
-            continuation.resume(returning: cancellation)
+    func run(command: InferenceCommand) async throws -> LlmResponseResult {
+        if commandWaiters.isEmpty == false {
+            let continuation = commandWaiters.removeFirst()
+            continuation.resume(returning: command)
         } else {
-            cancellations.append(cancellation)
+            commands.append(command)
+        }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            continuations[command.request.responseID] = continuation
         }
     }
 
-    func storeContinuation(
-        _ continuation: AsyncStream<LlmSessionEvent>.Continuation,
-        id: UUID
-    ) {
-        continuations[id] = continuation
-    }
-
-    func removeContinuation(id: UUID) {
-        continuations.removeValue(forKey: id)
-    }
-
-    func inferenceRequestsSnapshot() -> [LlmInferenceRequest] {
-        inferenceRequests
-    }
-
-    func nextCancellation() async throws -> LlmResponseCancellation {
-        if cancellations.isEmpty == false {
-            return cancellations.removeFirst()
+    func nextCommand() async -> InferenceCommand {
+        if commands.isEmpty == false {
+            return commands.removeFirst()
         }
 
-        let identifier = UUID()
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                cancellationWaiters.append((identifier, continuation))
-            }
-        } onCancel: { [self] in
-            _ = Task.detached(priority: nil) { @Sendable () async -> Void in
-                await self.cancelWaiter(id: identifier)
-            }
+        return await withCheckedContinuation { continuation in
+            commandWaiters.append(continuation)
         }
     }
 
-    func yield(_ event: LlmSessionEvent) {
-        for continuation in continuations.values {
-            continuation.yield(event)
-        }
+    func complete(responseID: UUID, with result: LlmResponseResult) {
+        guard let continuation = continuations.removeValue(forKey: responseID) else { return }
+        continuation.resume(returning: result)
     }
 
-    private func cancelWaiter(id: UUID) {
-        guard let index = cancellationWaiters.firstIndex(where: { $0.0 == id }) else {
-            return
-        }
-
-        let (_, continuation) = cancellationWaiters.remove(at: index)
+    func cancel(cancellation: InferenceCancellation) async {
+        cancellations.append(cancellation)
+        guard let continuation = continuations.removeValue(forKey: cancellation.responseID) else { return }
         continuation.resume(throwing: CancellationError())
+    }
+
+    func cancellations(for responseID: UUID) async -> [InferenceCancellation] {
+        cancellations.filter { $0.responseID == responseID }
     }
 }

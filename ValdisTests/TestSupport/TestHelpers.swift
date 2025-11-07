@@ -26,7 +26,11 @@ actor CancellationRecorder {
 extension StorageClient {
     static var testNoop: Self {
         Self(
-            selections: .init(apply: { _ in }),
+            selections: .init(
+                apply: { _ in },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
             providerInstances: .init(
                 list: { _ in [] },
                 edit: { _ in nil },

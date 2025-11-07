@@ -96,6 +96,33 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.first?.replyTo, event.reply_to)
     }
 
+    func testHandleConversationResponseCreateAttachesSessionState() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        await system.selection.setProvider(kind: .ollama)
+        let provider = system.selection.currentProvider()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: nil
+        )
+
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.session?.provider?.id, provider?.id)
+        XCTAssertEqual(started.first?.session?.phase, .connected)
+    }
+
     func testHandleConversationResponseCreateEmitsErrorOnFacetFailure() async throws {
         let system = try await makeSystem()
         let connectionId = UUID()
@@ -143,6 +170,181 @@ final class RealtimeRoutesTests: XCTestCase {
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
     }
+
+    func testHandleConversationResponseCreateRecoversAfterProviderReconnect() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: nil
+        )
+
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        var errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+        var started = await system.facet.recordedStartRequests()
+        XCTAssertTrue(started.isEmpty)
+
+        await system.selection.setProvider(kind: .ollama)
+
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+        started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.conversationID, conversationId)
+        XCTAssertEqual(started.first?.responseID, responseId)
+    }
+
+    func testHandleConversationItemsCreateAttachesSessionState() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+        let requestId = UUID()
+
+        await system.selection.setProvider(kind: .ollama)
+        let provider = system.selection.currentProvider()
+
+        let event = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [.init(text: "Hello", id: messageId)]
+        )
+
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+
+        let ingested = await system.facet.recordedIngestRequests()
+        XCTAssertEqual(ingested.count, 1)
+        XCTAssertEqual(ingested.first?.session?.provider?.id, provider?.id)
+    }
+
+    func testHandleConversationItemsCreateEmitsErrorWhenSessionUnavailable() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+
+        let event = ConversationItemsCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            items: [.init(text: "Hello", id: messageId)]
+        )
+
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+
+        let ingested = await system.facet.recordedIngestRequests()
+        XCTAssertEqual(ingested.count, 0)
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+    }
+
+func testBeforeDisconnectCancelsLocalFacet() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+
+        await system.routes.notifyBeforeDisconnect(connectionId: connectionId)
+
+        let cancellations = await system.facet.recordedCancellationConnections()
+        XCTAssertEqual(cancellations, [connectionId])
+    }
+}
+
+@MainActor
+final class RealtimeRoutesIntegrationTests: XCTestCase {
+    func testRealtimeInferenceCompletesThroughLocalPipeline() async throws {
+        let system = try await makeIntegrationSystem()
+        _ = try await system.configureProvider(kind: .ollama)
+
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let ingestEvent = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [.init(text: "Hello from realtime", id: messageId)]
+        )
+
+        await system.routes.handleConversationItemsCreate(ingestEvent, connectionId: connectionId)
+
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            reply_to: messageId,
+            response_id: responseId,
+            model: "integration-model",
+            params: nil
+        )
+
+        await system.routes.handleConversationResponseCreate(responseEvent, connectionId: connectionId)
+
+        let snapshots = try await system.waitForAssistantMessage(conversationId: conversationId)
+        XCTAssertEqual(snapshots.count, 2)
+        XCTAssertEqual(snapshots.map(\.role), [.user, .assistant])
+        XCTAssertEqual(snapshots.last?.text, "Echo: User: Hello from realtime")
+
+        let recordedRequests = await system.capabilityHandler.requests()
+        XCTAssertEqual(recordedRequests.count, 1)
+        XCTAssertEqual(recordedRequests.first?.prompt, "User: Hello from realtime")
+        XCTAssertEqual(recordedRequests.first?.modelID, responseEvent.model)
+
+        let conversation = try await system.storage.conversations.snapshot(conversationId)
+        XCTAssertEqual(conversation?.state, .idle)
+
+        let errors = await system.eventEmitter.errors
+        XCTAssertTrue(errors.isEmpty)
+    }
+
+    func testServerBackedProviderTriggersLegacyGuard() async throws {
+        let system = try await makeIntegrationSystem()
+        _ = try await system.configureProvider(kind: .serverBacked)
+
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+
+        let ingestEvent = ConversationItemsCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            items: [.init(text: "Should route remotely", id: messageId)]
+        )
+
+        await system.routes.handleConversationItemsCreate(ingestEvent, connectionId: connectionId)
+
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: UUID(),
+            conversation_id: conversationId,
+            reply_to: messageId,
+            response_id: UUID(),
+            model: "integration-model",
+            params: nil
+        )
+
+        await system.routes.handleConversationResponseCreate(responseEvent, connectionId: connectionId)
+
+        let recordedRequests = await system.capabilityHandler.requests()
+        XCTAssertTrue(recordedRequests.isEmpty)
+
+        let messages = try await system.storage.messages.orderedMessages(conversationId: conversationId)
+        XCTAssertTrue(messages.isEmpty)
+
+        let errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 2)
+        XCTAssertTrue(errors.allSatisfy { $0.contains("server-backed") })
+    }
 }
 
 private struct TestSystem {
@@ -162,13 +364,18 @@ private func makeSystem() async throws -> TestSystem {
     let clientHub = ClientHub()
     let eventEmitter = TestEventEmitter()
 
+    let selectionHarness = SelectionHarness()
+    let capabilitySessions = makeCapabilitySessions(selectionHarness: selectionHarness)
+
     let context = LlmRealtimeContext(
         conversationRepo: conversationRepo,
         messageRepo: messageRepo,
         inferenceStore: inferenceStore,
         idGenerator: .live,
         dateProvider: .live,
-        eventEmitter: eventEmitter
+        eventEmitter: eventEmitter,
+        capabilitySessions: capabilitySessions,
+        inferenceSessions: .noop
     )
 
     let realtimeDeps = RealtimeDependencies(
@@ -177,16 +384,12 @@ private func makeSystem() async throws -> TestSystem {
         context: context
     )
 
-    let selectionHarness = SelectionHarness()
-    let selectionContext = selectionHarness.contextValue()
     let facet = LocalMessageFacetStub()
     let client = await facet.client()
 
     let routes = RealtimeRoutes(
         storage: storage,
         realtimeDeps: realtimeDeps,
-        selection: selectionContext,
-        sessions: .unimplemented,
         localMessageFacet: client
     )
 
@@ -202,6 +405,7 @@ private actor LocalMessageFacetStub {
     private var ingested: [LocalMessageRequest] = []
     private var started: [LocalMessageRequest] = []
     private var injectedError: Error?
+    private var cancelledConnections: [UUID] = []
 
     func client() -> LocalMessageFacetClient {
         LocalMessageFacetClient(
@@ -216,6 +420,10 @@ private actor LocalMessageFacetStub {
             submit: { [weak self] request in
                 guard let self else { return }
                 try await self.handleSubmit(request)
+            },
+            cancelActiveForConnection: { [weak self] connectionId in
+                guard let self else { return }
+                await self.recordCancellation(connectionId)
             }
         )
     }
@@ -228,6 +436,8 @@ private actor LocalMessageFacetStub {
 
     func recordedStartRequests() -> [LocalMessageRequest] { started }
 
+    func recordedCancellationConnections() -> [UUID] { cancelledConnections }
+
     private func recordIngest(_ request: LocalMessageRequest) {
         ingested.append(request)
     }
@@ -237,54 +447,346 @@ private actor LocalMessageFacetStub {
     }
 
     private func handleIngest(_ request: LocalMessageRequest) async throws {
-        if let error = await injectedError {
+        if let error = injectedError {
             throw error
         }
-        await recordIngest(request)
+        recordIngest(request)
     }
 
     private func handleStart(_ request: LocalMessageRequest) async throws {
-        if let error = await injectedError {
+        if let error = injectedError {
             throw error
         }
-        await recordStart(request)
+        recordStart(request)
     }
 
     private func handleSubmit(_ request: LocalMessageRequest) async throws {
         try await handleIngest(request)
         try await handleStart(request)
     }
-}
 
-private actor TestEventEmitter: RealtimeEventEmitting {
-    private(set) var errors: [String] = []
-
-    func sendMessageIgnored(id _: UUID, connectionId _: UUID) async {}
-    func sendMessageCreated(_ dto: MessageDTO, conversationId _: UUID, initiating _: UUID?) async throws {}
-    func sendMessageUpdated(_ dto: MessageDTO, conversationId _: UUID, initiating _: UUID?) async throws {}
-    func sendConversationStateChanged(_ dto: ConversationDTO, excluding _: UUID?) async {}
-    func broadcastToAllConnections(_ event: any RealtimeEvent, excluding _: UUID?) async {}
-    func sendError(msg: String, ws _: WebSocket?, connectionId _: UUID?, details _: [String: String]) async {
-        errors.append(msg)
+    private func recordCancellation(_ connectionId: UUID) {
+        cancelledConnections.append(connectionId)
     }
 }
 
 @MainActor
-private final class SelectionHarness {
-    private let context = SelectionContext()
+private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> CapabilitySessionsClient {
+    let defaultModels = ["test-model"]
 
-    func contextValue() -> SelectionContext {
-        context
+    return CapabilitySessionsClient(
+        current: { capability in
+            guard capability == .llm else { return nil }
+            guard let provider = await selectionHarness.currentProvider() else { return nil }
+            return SessionState(
+                capability: .llm,
+                connectionId: UUID(),
+                provider: provider,
+                phase: .connected,
+                lastTransitionAt: Date(),
+                failure: nil
+            )
+        },
+        observeStream: { _, _ in AsyncStream { $0.finish() } },
+        withLlmSession: { _, _ in },
+        withLlmLease: { _, body in
+            guard let provider = await selectionHarness.currentProvider() else {
+                throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+            }
+            let session = LlmSession(
+                snapshot: provider,
+                capability: TestLlmCapability(models: defaultModels),
+                policy: SessionPolicy()
+            )
+            let state = SessionState(
+                capability: .llm,
+                connectionId: UUID(),
+                provider: provider,
+                phase: .connected,
+                lastTransitionAt: Date(),
+                failure: nil
+            )
+            let lease = SessionLease(
+                session: session,
+                state: state,
+                token: SessionLeaseToken(capability: .llm, connectionId: nil)
+            )
+            try await body(lease)
+        },
+        withSttSession: { _, _ in },
+        withTtsSession: { _, _ in },
+        withHistorySession: { _, _ in },
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        reset: { _ in }
+    )
+}
+
+private struct TestLlmCapability: LlmCapability {
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    var models: [String]
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        models
     }
 
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        throw CancellationError()
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {}
+}
+
+private actor TestEventEmitter: RealtimeEventEmitting {
+    private(set) var errors: [String] = []
+    private(set) var createdMessages: [MessageDTO] = []
+    private(set) var stateChanges: [ConversationDTO] = []
+
+    func sendMessageIgnored(id _: UUID, connectionId _: UUID) async {}
+
+    func sendMessageCreated(
+        _ dto: MessageDTO,
+        conversationId _: UUID,
+        initiating _: UUID?
+    ) async throws {
+        createdMessages.append(dto)
+    }
+
+    func sendMessageUpdated(
+        _ dto: MessageDTO,
+        conversationId _: UUID,
+        initiating _: UUID?
+    ) async throws {}
+
+    func sendConversationStateChanged(_ dto: ConversationDTO, excluding _: UUID?) async {
+        stateChanges.append(dto)
+    }
+
+    func broadcastToAllConnections(_ event: any RealtimeEvent, excluding _: UUID?) async {}
+
+    func sendError(
+        msg: String,
+        ws _: WebSocket?,
+        connectionId _: UUID?,
+        details _: [String: String]
+    ) async {
+        errors.append(msg)
+    }
+
+    func messages() -> [MessageDTO] { createdMessages }
+
+    func states() -> [ConversationDTO] { stateChanges }
+}
+
+@MainActor
+private final class SelectionHarness {
+    private var provider: ProviderSnapshot?
+
     func setProvider(kind: ProviderKind) async {
-        let provider = ProviderSnapshot(
+        provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
             kind: kind,
             label: "Provider",
             baseURL: kind == .ollama ? "http://localhost" : ""
         )
-        context.llmProvider = provider
+    }
+
+    func currentProvider() -> ProviderSnapshot? {
+        provider
+    }
+}
+
+@MainActor
+private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem {
+    let storage = try Valdis.Storage.makeInMemoryTestStorage()
+    let inferenceStore = InferenceContextStore()
+    let socketStore = SocketStore()
+    let clientHub = ClientHub()
+    let eventEmitter = TestEventEmitter()
+    let stateRegistry = CapabilitySessionStateRegistry()
+    let handler = IntegrationTestLlmCapabilityHandler()
+
+    let registry = CapabilitySessionRegistry(
+        sessionRegistry: stateRegistry,
+        llmFactory: LlmCapabilityFactory { _ in
+            IntegrationTestLlmCapability(handler: handler)
+        },
+        sttFactory: .unsupported,
+        ttsFactory: .unsupported,
+        historyFactory: .unsupported,
+        policy: SessionPolicy()
+    )
+
+    let capabilitySessions = CapabilitySessionsClient.live(
+        registry: registry,
+        stateRegistry: stateRegistry
+    )
+    let inferenceSessions = InferenceSessionsClient.live(capabilitySessions: capabilitySessions)
+
+    let inferenceRunner = InferenceRunner(
+        conversationRepo: storage.conversations,
+        messageRepo: storage.messages,
+        inferenceStore: inferenceStore,
+        eventEmitter: eventEmitter,
+        dateProvider: .live,
+        idGenerator: .live,
+        capabilitySessions: capabilitySessions,
+        inferenceSessions: inferenceSessions
+    )
+
+    let localFacetActor = LocalMessageFacet(
+        conversationRepo: storage.conversations,
+        messageRepo: storage.messages,
+        inferenceRunner: inferenceRunner,
+        eventEmitter: eventEmitter,
+        inferenceStore: inferenceStore,
+        dateProvider: .live,
+        capabilitySessions: capabilitySessions,
+        inferenceSessions: inferenceSessions
+    )
+
+    let context = LlmRealtimeContext(
+        conversationRepo: storage.conversations,
+        messageRepo: storage.messages,
+        inferenceStore: inferenceStore,
+        idGenerator: .live,
+        dateProvider: .live,
+        eventEmitter: eventEmitter,
+        capabilitySessions: capabilitySessions,
+        inferenceSessions: inferenceSessions
+    )
+
+    let realtimeDeps = RealtimeDependencies(
+        clientHub: clientHub,
+        socketStore: socketStore,
+        context: context
+    )
+
+    let routes = RealtimeRoutes(
+        storage: storage,
+        realtimeDeps: realtimeDeps,
+        localMessageFacet: .live(facet: localFacetActor)
+    )
+
+    return RealtimeInferenceTestSystem(
+        storage: storage,
+        routes: routes,
+        registry: registry,
+        stateRegistry: stateRegistry,
+        eventEmitter: eventEmitter,
+        capabilityHandler: handler
+    )
+}
+
+@MainActor
+private struct RealtimeInferenceTestSystem {
+    let storage: Valdis.Storage
+    let routes: RealtimeRoutes
+    let registry: CapabilitySessionRegistry
+    let stateRegistry: CapabilitySessionStateRegistry
+    let eventEmitter: TestEventEmitter
+    let capabilityHandler: IntegrationTestLlmCapabilityHandler
+
+    func configureProvider(kind: ProviderKind) async throws -> ProviderSnapshot {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: kind,
+            label: "\(kind.rawValue.capitalized)",
+            baseURL: kind == .serverBacked ? "https://example.invalid" : "http://localhost"
+        )
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await waitUntilConnected()
+        return snapshot
+    }
+
+    func waitUntilConnected(timeout seconds: Double = 2) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(seconds)
+        while clock.now < deadline {
+            let state = await stateRegistry.currentState(for: .llm)
+            if state.phase == .connected {
+                return
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw RealtimeInferenceTestError.timeout("LLM session did not reach connected state")
+    }
+
+    func waitForAssistantMessage(conversationId: UUID, timeout seconds: Double = 2) async throws -> [MessageSnapshot] {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(seconds)
+        while clock.now < deadline {
+            let snapshots = try await storage.messages.orderedMessages(conversationId: conversationId)
+            if snapshots.contains(where: { $0.role == MessageRole.assistant }) {
+                return snapshots
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw RealtimeInferenceTestError.timeout("Assistant message was not persisted")
+    }
+}
+
+private enum RealtimeInferenceTestError: Error {
+    case timeout(String)
+}
+
+private actor IntegrationTestLlmCapabilityHandler {
+    private var recordedRequests: [LlmInferenceRequest] = []
+    private var recordedCancellations: [LlmResponseCancellation] = []
+
+    func record(request: LlmInferenceRequest) {
+        recordedRequests.append(request)
+    }
+
+    func recordCancellation(_ cancellation: LlmResponseCancellation) {
+        recordedCancellations.append(cancellation)
+    }
+
+    func requests() -> [LlmInferenceRequest] {
+        recordedRequests
+    }
+}
+
+private struct IntegrationTestLlmCapability: LlmCapability {
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    let handler: IntegrationTestLlmCapabilityHandler
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        ["integration-model"]
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        await handler.record(request: request)
+        let now = Date()
+        let dto = MessageDTO(
+            id: UUID(),
+            conversation_id: request.conversationID,
+            seq: 0,
+            role: .assistant,
+            text: "Echo: \(request.prompt)",
+            created_at: now,
+            updated_at: now
+        )
+        let added = ConversationItemAddedEvent(
+            conversation_id: request.conversationID,
+            message: dto
+        )
+        let completion = ConversationResponseCompletedEvent(
+            conversation_id: request.conversationID,
+            response_id: request.responseID,
+            updated_at: now
+        )
+        return .completed(message: added, completion: completion)
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        await handler.recordCancellation(cancellation)
     }
 }

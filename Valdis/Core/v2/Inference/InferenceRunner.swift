@@ -6,7 +6,7 @@ protocol InferenceRunning: Sendable {
 }
 
 struct InferenceRequest: Equatable, Sendable {
-    var descriptor: ProviderDescriptor
+    var session: SessionState
     var conversationId: UUID
     var prompt: String
     var model: String
@@ -17,7 +17,7 @@ struct InferenceRequest: Equatable, Sendable {
     var replyToMessageID: UUID?
 
     init(
-        descriptor: ProviderDescriptor,
+        session: SessionState,
         conversationId: UUID,
         prompt: String,
         model: String,
@@ -27,7 +27,7 @@ struct InferenceRequest: Equatable, Sendable {
         responseID: UUID? = nil,
         replyToMessageID: UUID? = nil
     ) {
-        self.descriptor = descriptor
+        self.session = session
         self.conversationId = conversationId
         self.prompt = prompt
         self.model = model
@@ -39,10 +39,11 @@ struct InferenceRequest: Equatable, Sendable {
     }
 }
 
+enum InferenceRunnerError: Error, Equatable, Sendable {
+    case providerUnavailable
+}
+
 actor InferenceRunner: InferenceRunning {
-    private let sessionRegistry: LegacySessionRegistry
-    private let capabilityFactory: LlmCapabilityFactory
-    private let sessionPolicy: SessionPolicy
     private let conversationRepo: ConversationRepo
     private let messageRepo: MessageRepo
     private let inferenceStore: InferenceContextStore
@@ -50,22 +51,20 @@ actor InferenceRunner: InferenceRunning {
     private let dateProvider: DateProvider
     private let idGenerator: IdGenerator
     private let logger: Logger
+    private let capabilitySessions: CapabilitySessionsClient
+    private let inferenceSessions: InferenceSessionsClient
 
     init(
-        sessionRegistry: LegacySessionRegistry,
-        capabilityFactory: LlmCapabilityFactory,
-        sessionPolicy: SessionPolicy,
         conversationRepo: ConversationRepo,
         messageRepo: MessageRepo,
         inferenceStore: InferenceContextStore,
         eventEmitter: any RealtimeEventEmitting,
         dateProvider: DateProvider,
         idGenerator: IdGenerator,
-        logger: Logger = Logger(label: "Inference.Runner")
+        logger: Logger = Logger(label: "Inference.Runner"),
+        capabilitySessions: CapabilitySessionsClient = .noop,
+        inferenceSessions: InferenceSessionsClient = .noop
     ) {
-        self.sessionRegistry = sessionRegistry
-        self.capabilityFactory = capabilityFactory
-        self.sessionPolicy = sessionPolicy
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
         self.inferenceStore = inferenceStore
@@ -73,6 +72,8 @@ actor InferenceRunner: InferenceRunning {
         self.dateProvider = dateProvider
         self.idGenerator = idGenerator
         self.logger = logger
+        self.capabilitySessions = capabilitySessions
+        self.inferenceSessions = inferenceSessions
     }
 
     func run(_ request: InferenceRequest) async throws {
@@ -85,41 +86,13 @@ actor InferenceRunner: InferenceRunning {
             return
         }
 
-        let key = SessionKey(
-            capability: .llm,
-            providerID: request.descriptor.id,
-            descriptor: request.descriptor
-        )
-
-        let registry = sessionRegistry
-        let factory = capabilityFactory
-        let policy = sessionPolicy
-
-        let session: LlmSession
-        do {
-            session = try await registry.acquire(
-                key: key,
-                create: { [factory, policy] in
-                    let capability = try await factory.make(request.descriptor)
-                    return LlmSession(
-                        descriptor: request.descriptor,
-                        capability: capability,
-                        policy: policy
-                    )
-                },
-                onTeardown: { session in
-                    await session.teardown()
-                }
-            )
-        } catch {
+        var currentState = request.session
+        guard currentState.provider != nil else {
             logger.error(
-                "Failed to acquire session",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "error": .string(String(describing: error))
-                ]
+                "Missing provider on session",
+                metadata: ["conversationId": .string(request.conversationId.uuidString)]
             )
-            throw error
+            throw InferenceRunnerError.providerUnavailable
         }
 
         let inferenceId = idGenerator.next()
@@ -128,23 +101,9 @@ actor InferenceRunner: InferenceRunning {
         let replyToMessageID = request.replyToMessageID ?? requestId
 
         await inferenceStore.cancel(conversationId: request.conversationId)
-        await inferenceStore.setActive(conversationId: request.conversationId, inferenceId: inferenceId)
-
-        let events = await session.events()
-        let eventTask = Task<Void, Never> { [weak self] in
-            await self?.consumeEvents(
-                events: events,
-                sessionKey: key,
-                session: session,
-                request: request,
-                responseId: responseId,
-                inferenceId: inferenceId
-            )
-        }
-        await inferenceStore.attachTask(
+        await inferenceStore.setActive(
             conversationId: request.conversationId,
-            inferenceId: inferenceId,
-            task: eventTask
+            inferenceId: inferenceId
         )
 
         let inferenceItem = ConversationItemsCreateEvent.Item(
@@ -163,102 +122,149 @@ actor InferenceRunner: InferenceRunning {
             params: request.params
         )
 
-        do {
-            logger.debug(
-                "Starting inference",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "responseId": .string(responseId.uuidString),
-                    "model": .string(request.model),
-                    "hasParams": .stringConvertible(request.params != nil)
-                ]
+        let maxAttempts = 3
+        var attempt = 0
+        var lastError: Error?
+
+        while attempt < maxAttempts {
+            attempt += 1
+
+            guard currentState.provider != nil else {
+                logger.error(
+                    "Missing provider on session (attempt \(attempt))",
+                    metadata: ["conversationId": .string(request.conversationId.uuidString)]
+                )
+                throw InferenceRunnerError.providerUnavailable
+            }
+
+            await inferenceStore.setActive(
+                conversationId: request.conversationId,
+                inferenceId: inferenceId
             )
-            try await session.createResponse(inferenceRequest)
-            logger.debug(
-                "Inference started",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "responseId": .string(responseId.uuidString)
-                ]
-            )
-        } catch {
-            eventTask.cancel()
-            await inferenceStore.clear(conversationId: request.conversationId, inferenceId: inferenceId)
-            Task { await registry.release(key: key) }
-            await handleImmediateFailure(
-                error: error,
-                request: request
-            )
-            throw error
+
+            do {
+                logger.debug(
+                    "Starting inference",
+                    metadata: [
+                        "conversationId": .string(request.conversationId.uuidString),
+                        "responseId": .string(responseId.uuidString),
+                        "model": .string(request.model),
+                        "hasParams": .stringConvertible(request.params != nil),
+                        "attempt": .stringConvertible(attempt)
+                    ]
+                )
+                let result = try await inferenceSessions.runInference(
+                    InferenceCommand(sessionState: currentState, request: inferenceRequest)
+                )
+                logger.debug(
+                    "Inference completed",
+                    metadata: [
+                        "conversationId": .string(request.conversationId.uuidString),
+                        "responseId": .string(responseId.uuidString),
+                        "attempt": .stringConvertible(attempt)
+                    ]
+                )
+                await handleResult(
+                    result,
+                    request: request,
+                    responseId: responseId,
+                    inferenceId: inferenceId
+                )
+                return
+            } catch let error as InferenceSessionsError {
+                lastError = error
+                await inferenceStore.clear(
+                    conversationId: request.conversationId,
+                    inferenceId: inferenceId
+                )
+                if let recovered = try await recoverState(
+                    after: error,
+                    attemptedState: currentState,
+                    conversationId: request.conversationId
+                ) {
+                    logger.debug(
+                        "Recovered session state after inference error",
+                        metadata: [
+                            "conversationId": .string(request.conversationId.uuidString),
+                            "attempt": .stringConvertible(attempt)
+                        ]
+                    )
+                    currentState = recovered
+                    continue
+                }
+                await handleImmediateFailure(error: error, request: request)
+                throw error
+            } catch {
+                lastError = error
+                await inferenceStore.clear(
+                    conversationId: request.conversationId,
+                    inferenceId: inferenceId
+                )
+                await handleImmediateFailure(error: error, request: request)
+                throw error
+            }
+        }
+
+        if let lastError {
+            throw lastError
+        } else {
+            throw InferenceSessionsError.sessionUnavailable(.llm)
         }
     }
 }
 
 private extension InferenceRunner {
-    func consumeEvents(
-        events: AsyncStream<LlmSessionEvent>,
-        sessionKey: SessionKey,
-        session _: LlmSession,
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async {
-        defer {
-            Task { await sessionRegistry.release(key: sessionKey) }
-        }
-
-        for await event in events {
-            await handle(
-                event,
-                request: request,
-                responseId: responseId,
-                inferenceId: inferenceId
-            )
-        }
-
-        await inferenceStore.clear(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        )
-    }
-
-    func handle(
-        _ event: LlmSessionEvent,
-        request: InferenceRequest,
-        responseId: UUID,
-        inferenceId: UUID
-    ) async {
-        switch event {
-        case .connected,
-             .conversationCreated,
-             .conversationUpdated,
-             .conversationDeleted,
-             .providerTagsResponse,
-             .unknown:
-            break
-
-        case let .conversationItemAdded(payload):
-            await handleMessageCreated(payload, request: request)
-
-        case let .responseCreated(payload):
-            guard payload.responseID == responseId else { return }
+    func recoverState(
+        after error: InferenceSessionsError,
+        attemptedState: SessionState,
+        conversationId: UUID
+    ) async throws -> SessionState? {
+        guard error.isRecoverableForLease else { return nil }
+        do {
+            let recovered = try await inferenceSessions.withActiveSession(capability: .llm) { lease in
+                lease.state
+            }
+            guard recovered != attemptedState else { return nil }
+            return recovered
+        } catch let recoveryError as InferenceSessionsError {
             logger.debug(
-                "Response created",
+                "Failed to recover session state",
                 metadata: [
-                    "conversationId": .string(payload.conversationID.uuidString),
-                    "responseId": .string(payload.responseID.uuidString)
+                    "conversationId": .string(conversationId.uuidString),
+                    "error": .string(String(describing: recoveryError))
                 ]
             )
+            return nil
+        }
+    }
 
-        case let .responseCompleted(payload):
-            guard payload.responseID == responseId else { return }
+    func handleResult(
+        _ result: LlmResponseResult,
+        request: InferenceRequest,
+        responseId: UUID,
+        inferenceId: UUID
+    ) async {
+        switch result {
+        case let .completed(message, completion):
+            guard message.conversationID == request.conversationId,
+                  completion.responseID == responseId else {
+                logger.debug(
+                    "Ignoring completion for mismatched response",
+                    metadata: [
+                        "conversationId": .string(request.conversationId.uuidString),
+                        "responseId": .string(responseId.uuidString)
+                    ]
+                )
+                return
+            }
+            await handleMessageCreated(message, request: request)
             await finalizeCompletion(
-                payload: payload,
+                payload: completion,
                 request: request,
                 inferenceId: inferenceId
             )
 
-        case let .responseFailed(payload):
+        case let .failed(payload):
             guard payload.responseID == responseId else { return }
             await finalizeFailure(
                 payload: payload,
@@ -266,26 +272,10 @@ private extension InferenceRunner {
                 inferenceId: inferenceId
             )
 
-        case let .responseCancelled(payload):
+        case let .cancelled(payload):
             guard payload.responseID == responseId else { return }
             await finalizeCancellation(
                 payload: payload,
-                request: request,
-                inferenceId: inferenceId
-            )
-
-        case let .disconnected(disconnection):
-            logger.debug(
-                "Session disconnected",
-                metadata: [
-                    "conversationId": .string(request.conversationId.uuidString),
-                    "willRetry": .stringConvertible(disconnection.willRetry)
-                ]
-            )
-
-        case let .error(errorEvent):
-            await handleSessionError(
-                errorEvent,
                 request: request,
                 inferenceId: inferenceId
             )
@@ -420,35 +410,6 @@ private extension InferenceRunner {
         )
     }
 
-    func handleSessionError(
-        _ errorEvent: RealtimeErrorPayload,
-        request: InferenceRequest,
-        inferenceId: UUID
-    ) async {
-        await inferenceStore.clear(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        )
-        await applyConversationState(
-            request.conversationId,
-            state: .error(errorEvent.message),
-            excluding: request.initiatingConnectionId
-        )
-        await eventEmitter.sendError(
-            msg: errorEvent.message,
-            ws: nil,
-            connectionId: request.initiatingConnectionId,
-            details: ["conversation_id": request.conversationId.uuidString]
-        )
-        logger.error(
-            "Session error",
-            metadata: [
-                "conversationId": .string(request.conversationId.uuidString),
-                "error": .string(errorEvent.message)
-            ]
-        )
-    }
-
     func handleImmediateFailure(
         error: Error,
         request: InferenceRequest
@@ -495,6 +456,17 @@ private extension InferenceRunner {
                     "error": .string(String(describing: error))
                 ]
             )
+        }
+    }
+}
+
+private extension InferenceSessionsError {
+    var isRecoverableForLease: Bool {
+        switch self {
+        case .sessionUnavailable, .sessionNotConnected:
+            return true
+        default:
+            return false
         }
     }
 }

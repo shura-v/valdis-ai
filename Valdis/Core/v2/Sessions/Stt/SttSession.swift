@@ -10,7 +10,7 @@ actor SttSession {
         case failed(RealtimeErrorPayload)
     }
 
-    private let descriptor: ProviderDescriptor
+    private let snapshot: ProviderSnapshot
     private let capability: SttCapability
     private let policy: SessionPolicy
 
@@ -19,11 +19,11 @@ actor SttSession {
     private var eventTask: Task<Void, Never>?
 
     init(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         capability: SttCapability,
         policy: SessionPolicy
     ) {
-        self.descriptor = descriptor
+        self.snapshot = snapshot
         self.capability = capability
         self.policy = policy
     }
@@ -75,8 +75,8 @@ actor SttSession {
         let error = RealtimeErrorPayload(
             message: "Session cancelled",
             details: [
-                "providerKind": descriptor.kind.rawValue,
-                "connectionType": descriptor.connectionType.rawValue
+                "providerKind": snapshot.kind.rawValue,
+                "connectionType": snapshot.connectionType.rawValue
             ]
         )
         await finish(with: .failed(error), alreadyDeliveredError: false)

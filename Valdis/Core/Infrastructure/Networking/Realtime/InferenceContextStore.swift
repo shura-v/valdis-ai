@@ -2,7 +2,7 @@ import Foundation
 
 actor InferenceContextStore {
     struct Context {
-        let inferenceId: UUID
+        var inferenceId: UUID?
         var task: Task<Void, Never>?
     }
 
@@ -12,8 +12,14 @@ actor InferenceContextStore {
         contexts[conversationId]?.inferenceId
     }
 
-    func setActive(conversationId: UUID, inferenceId: UUID) {
-        contexts[conversationId] = Context(inferenceId: inferenceId, task: nil)
+    func setActive(
+        conversationId: UUID,
+        inferenceId: UUID
+    ) {
+        var context = contexts[conversationId] ?? Context()
+        context.inferenceId = inferenceId
+        context.task = nil
+        contexts[conversationId] = context
     }
 
     func attachTask(conversationId: UUID, inferenceId: UUID, task: Task<Void, Never>) {
@@ -31,7 +37,8 @@ actor InferenceContextStore {
     }
 
     func hasActiveInference(for conversationId: UUID) -> Bool {
-        contexts[conversationId] != nil
+        guard let context = contexts[conversationId] else { return false }
+        return context.inferenceId != nil
     }
 
     func matches(conversationId: UUID, inferenceId: UUID) -> Bool {
@@ -43,6 +50,7 @@ actor InferenceContextStore {
     func clear(conversationId: UUID, inferenceId: UUID) -> Bool {
         guard let context = contexts[conversationId], context.inferenceId == inferenceId else { return false }
         contexts.removeValue(forKey: conversationId)
+        context.task?.cancel()
         return true
     }
 }

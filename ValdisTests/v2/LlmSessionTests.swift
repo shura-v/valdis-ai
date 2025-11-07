@@ -3,69 +3,23 @@ import Foundation
 import XCTest
 
 final class LlmSessionTests: XCTestCase {
-    func testEventsForwardedAndErrorTerminatesStream() async throws {
-        let capability = TestLlmCapability()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
-        let session = LlmSession(
-            descriptor: descriptor,
-            capability: capability,
-            policy: SessionPolicy(eventBufferLimit: 8)
-        )
-
-        let events = await session.events()
-        var iterator = events.makeAsyncIterator()
-
-        await capability.send(.connected)
-        let first = await iterator.next()
-        XCTAssertEqual(first, .connected)
-
-        let failure = RealtimeErrorPayload(message: "boom")
-        await capability.send(.error(failure))
-
-        let second = await iterator.next()
-        XCTAssertEqual(second, .error(failure))
-        let end = await iterator.next()
-        XCTAssertNil(end)
-    }
-
-    func testTeardownEmitsCancellationError() async {
-        let capability = TestLlmCapability()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama)
-        let session = LlmSession(
-            descriptor: descriptor,
-            capability: capability,
-            policy: SessionPolicy(eventBufferLimit: 8)
-        )
-
-        let events = await session.events()
-        var iterator = events.makeAsyncIterator()
-
-        await session.teardown()
-
-        let event = await iterator.next()
-        guard case let .error(errorEvent) = event else {
-            XCTFail("Expected error event")
-            return
-        }
-
-        XCTAssertEqual(errorEvent.message, "Session cancelled")
-        XCTAssertEqual(errorEvent.details["providerKind"], descriptor.kind.rawValue)
-        XCTAssertEqual(errorEvent.details["connectionType"], descriptor.connectionType.rawValue)
-        let terminated = await iterator.next()
-        XCTAssertNil(terminated)
-    }
-
     func testCommandsDelegateToCapability() async throws {
         let capability = TestLlmCapability()
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .serverBacked)
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server-backed",
+            baseURL: ""
+        )
         let session = LlmSession(
-            descriptor: descriptor,
+            snapshot: snapshot,
             capability: capability,
             policy: SessionPolicy(eventBufferLimit: 8)
         )
 
         let listRequest = LlmModelListRequest(requestID: UUID())
-        try await session.listModels(listRequest)
+        _ = try await session.listModels(listRequest)
 
         let conversationID = UUID()
         let responseID = UUID()
@@ -79,7 +33,7 @@ final class LlmSessionTests: XCTestCase {
             prompt: "Hello",
             modelID: "gpt-test"
         )
-        try await session.createResponse(inference)
+        _ = try await session.createResponse(inference)
 
         let cancellation = LlmResponseCancellation(conversationID: inference.conversationID, responseID: inference.responseID)
         try await session.cancelResponse(cancellation)
@@ -94,38 +48,49 @@ final class LlmSessionTests: XCTestCase {
 }
 
 private actor TestLlmCapability: LlmCapability {
-    nonisolated let stream: AsyncStream<LlmSessionEvent>
-    let continuation: AsyncStream<LlmSessionEvent>.Continuation
-    
     private var storedListModelRequests: [LlmModelListRequest] = []
     private var storedInferenceRequests: [LlmInferenceRequest] = []
     private var storedCancellationRequests: [LlmResponseCancellation] = []
     nonisolated let facet: LlmConversationsFacet?
 
     init(conversationsFacet: LlmConversationsFacet? = nil) {
-        let pair = AsyncStream<LlmSessionEvent>.makeStream(bufferingPolicy: .unbounded)
-        self.stream = pair.stream
-        self.continuation = pair.continuation
         self.facet = conversationsFacet
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
     nonisolated var conversationsFacet: LlmConversationsFacet? { facet }
 
-    func listModels(_ request: LlmModelListRequest) async throws {
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
         storedListModelRequests.append(request)
+        return []
     }
 
-    func createResponse(_ request: LlmInferenceRequest) async throws {
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
         storedInferenceRequests.append(request)
+        return .completed(
+            message: ConversationItemAddedEvent(
+                conversation_id: request.conversationID,
+                message: MessageDTO(
+                    id: UUID(),
+                    conversation_id: request.conversationID,
+                    seq: 0,
+                    role: .assistant,
+                    text: "",
+                    created_at: Date(),
+                    updated_at: Date()
+                )
+            ),
+            completion: ConversationResponseCompletedEvent(
+                conversation_id: request.conversationID,
+                response_id: request.responseID,
+                updated_at: Date()
+            )
+        )
     }
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         storedCancellationRequests.append(cancellation)
     }
-
-    nonisolated func events() -> AsyncStream<LlmSessionEvent> { stream }
-    func send(_ event: LlmSessionEvent) { continuation.yield(event) }
     
     var listModelRequests: [LlmModelListRequest] { get async { storedListModelRequests } }
     var inferenceRequests: [LlmInferenceRequest] { get async { storedInferenceRequests } }

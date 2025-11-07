@@ -89,7 +89,7 @@ extension SetupSessionsClientImplementation {
         _ body: @escaping @Sendable (SttSession) async throws -> R
     ) async throws -> R {
         let box = SessionResultBox<R>()
-        await capabilitySessions.withSttSession { session in
+        await capabilitySessions.withSttSession(nil) { session in
             await box.run {
                 try await body(session)
             }

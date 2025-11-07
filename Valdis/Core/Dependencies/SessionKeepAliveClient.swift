@@ -4,8 +4,8 @@ import Logging
 import XCTestDynamicOverlay
 
 struct SessionKeepAliveClient: Sendable {
-    var retain: @Sendable (_ descriptor: ProviderDescriptor) async throws -> Void
-    var release: @Sendable (_ descriptor: ProviderDescriptor) async -> Void
+    var retain: @Sendable (_ provider: ProviderSnapshot) async throws -> Void
+    var release: @Sendable (_ provider: ProviderSnapshot) async -> Void
     var reset: @Sendable () async -> Void
 }
 
@@ -31,25 +31,20 @@ extension SessionKeepAliveClient {
 
 extension SessionKeepAliveClient {
     static func live(
-        registry: LegacySessionRegistry,
-        capabilityFactory: LlmCapabilityFactory,
-        policy: SessionPolicy,
-        logger: Logger = Logger(label: "SessionKeepAlive"),
-        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)? = nil
+        capabilitySessions: CapabilitySessionsClient,
+        logger: Logger = Logger(label: "SessionKeepAlive")
     ) -> Self {
         let manager = SessionKeepAliveManager(
-            registry: registry,
-            capabilityFactory: capabilityFactory,
-            policy: policy,
-            logger: logger,
-            sessionEvents: sessionEvents
+            capabilitySessions: capabilitySessions,
+            logger: logger
         )
+
         return Self(
-            retain: { descriptor in
-                try await manager.retain(descriptor: descriptor)
+            retain: { provider in
+                try await manager.retain(provider: provider)
             },
-            release: { descriptor in
-                await manager.release(descriptor: descriptor)
+            release: { provider in
+                await manager.release(provider: provider)
             },
             reset: {
                 await manager.reset()
@@ -60,258 +55,87 @@ extension SessionKeepAliveClient {
 
 private actor SessionKeepAliveManager {
     private struct Lease {
-        var state: State
-        var listener: Task<Void, Never>?
+        var snapshot: ProviderSnapshot
+        var refCount: Int
     }
 
-    private enum State {
-        case acquiring(Task<LlmSession, Error>, refCount: Int)
-        case ready(session: LlmSession, refCount: Int)
-    }
-
-    private let registry: LegacySessionRegistry
-    private let capabilityFactory: LlmCapabilityFactory
-    private let policy: SessionPolicy
+    private let capabilitySessions: CapabilitySessionsClient
     private let logger: Logger
-    private let sessionEventsProvider: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?
-
-    private var leases: [SessionKey: Lease] = [:]
-    private var capabilityEventsTask: Task<Void, Never>?
+    private var leases: [UUID: Lease] = [:]
 
     init(
-        registry: LegacySessionRegistry,
-        capabilityFactory: LlmCapabilityFactory,
-        policy: SessionPolicy,
-        logger: Logger,
-        sessionEvents: (@Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>)?
+        capabilitySessions: CapabilitySessionsClient,
+        logger: Logger
     ) {
-        self.registry = registry
-        self.capabilityFactory = capabilityFactory
-        self.policy = policy
+        self.capabilitySessions = capabilitySessions
         self.logger = logger
-        self.sessionEventsProvider = sessionEvents
-        self.capabilityEventsTask = nil
-        Task { [weak self] in
-            await self?.startCapabilityEventsListenerIfNeeded()
-        }
     }
 
-    func retain(descriptor: ProviderDescriptor) async throws {
-        let key = SessionKey(
-            capability: .llm,
-            providerID: descriptor.id,
-            descriptor: descriptor
-        )
-
-        if var lease = leases[key] {
-            switch lease.state {
-            case let .acquiring(task, refCount):
-                let updatedCount = refCount + 1
-                lease.state = .acquiring(task, refCount: updatedCount)
-                leases[key] = lease
-                let session = try await task.value
-                await promoteLease(key: key, session: session, refCount: updatedCount)
-            case let .ready(session, refCount):
-                lease.state = .ready(session: session, refCount: refCount + 1)
-                leases[key] = lease
-            }
+    func retain(provider: ProviderSnapshot) async throws {
+        if var lease = leases[provider.id] {
+            lease.refCount += 1
+            lease.snapshot = provider
+            leases[provider.id] = lease
+            logger.debug(
+                "Incremented keep-alive lease",
+                metadata: metadata(for: provider, refCount: lease.refCount)
+            )
             return
         }
 
-        let creationTask = Task<LlmSession, Error> { [registry, capabilityFactory, policy, logger] in
-            do {
-                let session = try await registry.acquire(
-                    key: key,
-                    create: {
-                        let capability = try await capabilityFactory.make(descriptor)
-                        return LlmSession(
-                            descriptor: descriptor,
-                            capability: capability,
-                            policy: policy
-                        )
-                    },
-                    onTeardown: { session in
-                        await session.teardown()
-                    }
-                )
-                return session
-            } catch {
-                logger.error(
-                    "Failed to acquire keep-alive session",
-                    metadata: [
-                        "providerID": .string(descriptor.id.uuidString),
-                        "baseURL": .string(descriptor.baseURL),
-                        "error": .string(String(describing: error))
-                    ]
-                )
-                throw error
-            }
-        }
-
-        leases[key] = Lease(state: .acquiring(creationTask, refCount: 1), listener: nil)
-
-        do {
-            let session = try await creationTask.value
-            if let lease = leases[key] {
-                switch lease.state {
-                case let .acquiring(_, refCount):
-                    await promoteLease(key: key, session: session, refCount: refCount)
-                case .ready:
-                    // Already promoted elsewhere.
-                    break
-                }
-            } else {
-                await registry.release(key: key)
-            }
-        } catch {
-            leases.removeValue(forKey: key)
-            throw error
-        }
+        leases[provider.id] = Lease(snapshot: provider, refCount: 1)
+        logger.debug(
+            "Created keep-alive lease",
+            metadata: metadata(for: provider, refCount: 1)
+        )
     }
 
-    func release(descriptor: ProviderDescriptor) async {
-        let key = SessionKey(
-            capability: .llm,
-            providerID: descriptor.id,
-            descriptor: descriptor
-        )
-
-        guard var lease = leases[key] else { return }
-
-        switch lease.state {
-        case let .acquiring(task, refCount):
-            let remaining = refCount - 1
-            if remaining <= 0 {
-                leases.removeValue(forKey: key)
-                cancelListener(task: lease.listener)
-                do {
-                    _ = try await task.value
-                    await registry.release(key: key)
-                    await registry.reset(capability: .llm)
-                    cancelListener(task: lease.listener)
-                } catch {
-                    task.cancel()
-                }
-            } else {
-                lease.state = .acquiring(task, refCount: remaining)
-                leases[key] = lease
-            }
-
-        case let .ready(session, refCount):
-            let remaining = refCount - 1
-            if remaining <= 0 {
-                leases.removeValue(forKey: key)
-                cancelListener(task: lease.listener)
-                await registry.release(key: key)
-                await registry.reset(capability: .llm)
-            } else {
-                lease.state = .ready(session: session, refCount: remaining)
-                leases[key] = lease
-            }
+    func release(provider: ProviderSnapshot) async {
+        guard var lease = leases[provider.id] else {
+            logger.debug(
+                "Ignoring keep-alive release for unknown provider",
+                metadata: metadata(for: provider, refCount: 0)
+            )
+            return
         }
+
+        lease.refCount -= 1
+        if lease.refCount > 0 {
+            leases[provider.id] = lease
+            logger.debug(
+                "Decremented keep-alive lease",
+                metadata: metadata(for: provider, refCount: lease.refCount)
+            )
+            return
+        }
+
+        leases.removeValue(forKey: provider.id)
+        logger.debug(
+            "Releasing keep-alive lease",
+            metadata: metadata(for: provider, refCount: 0)
+        )
+        await capabilitySessions.reset(.llm)
     }
 
     func reset() async {
-        let entries = leases
-        leases.removeAll()
-        await registry.reset(capability: .llm)
-        for (key, lease) in entries {
-            switch lease.state {
-            case let .acquiring(task, _):
-                cancelListener(task: lease.listener)
-                do {
-                    _ = try await task.value
-                    await registry.release(key: key)
-                    cancelListener(task: lease.listener)
-                } catch {
-                    task.cancel()
-                }
-            case .ready(_, _):
-                cancelListener(task: lease.listener)
-                await registry.release(key: key)
-            }
+        if leases.isEmpty == false {
+            logger.debug("Resetting keep-alive leases", metadata: [
+                "count": .string("\(leases.count)")
+            ])
+            leases.removeAll()
+        } else {
+            logger.debug("Resetting keep-alive with no active leases")
         }
+        await capabilitySessions.reset(.llm)
     }
 
-    deinit {
-        capabilityEventsTask?.cancel()
-    }
-}
-
-private extension SessionKeepAliveManager {
-    func startCapabilityEventsListenerIfNeeded() async {
-        guard capabilityEventsTask == nil, let sessionEventsProvider else { return }
-        capabilityEventsTask = Task { [weak self] in
-            let stream = await sessionEventsProvider()
-            var iterator = stream.makeAsyncIterator()
-            while Task.isCancelled == false, let event = await iterator.next() {
-                guard let self else { break }
-                await self.handleCapabilityEvent(event)
-            }
-        }
-    }
-
-    func handleCapabilityEvent(_ event: CapabilitySessionRegistryEvent) async {
-        switch event {
-        case let .willDisconnect(capability, provider, reason):
-            guard capability == .llm else { return }
-            let descriptor = ProviderDescriptor(snapshot: provider)
-            switch reason {
-            case .selectionChanged, .explicitReset:
-                await release(descriptor: descriptor)
-            case .idleEviction, .networkLost:
-                await release(descriptor: descriptor)
-            }
-        case let .activeProviderChanged(capability, provider):
-            guard capability == .llm, provider == nil else { return }
-            await reset()
-        }
-    }
-
-    func promoteLease(key: SessionKey, session: LlmSession, refCount: Int) async {
-        let existing = leases[key]
-
-        let existingState = existing?.state
-        let existingRefCount: Int
-        let sessionToUse: LlmSession
-
-        switch existingState {
-        case let .ready(existingSession, storedCount):
-            existingRefCount = storedCount
-            sessionToUse = existingSession
-        case let .acquiring(_, storedCount):
-            existingRefCount = storedCount
-            sessionToUse = session
-        case .none:
-            existingRefCount = 0
-            sessionToUse = session
-        }
-
-        let targetCount = max(refCount, existingRefCount)
-
-        var listener = existing?.listener
-        if listener == nil {
-            listener = startListener(for: sessionToUse)
-        }
-
-        leases[key] = Lease(
-            state: .ready(session: sessionToUse, refCount: targetCount),
-            listener: listener
-        )
-    }
-
-    func startListener(for session: LlmSession) -> Task<Void, Never> {
-        Task {
-            let stream = await session.events()
-            var iterator = stream.makeAsyncIterator()
-            while Task.isCancelled == false, let _ = await iterator.next() {
-                // Keep the underlying stream active without side effects.
-            }
-        }
-    }
-
-    func cancelListener(task: Task<Void, Never>?) {
-        task?.cancel()
+    private func metadata(for provider: ProviderSnapshot, refCount: Int) -> Logger.Metadata {
+        [
+            "providerID": .string(provider.id.uuidString),
+            "baseURL": .string(provider.baseURL),
+            "kind": .string(provider.kind.rawValue),
+            "refCount": .string("\(refCount)")
+        ]
     }
 }
 

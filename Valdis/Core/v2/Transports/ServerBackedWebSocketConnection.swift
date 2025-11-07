@@ -6,7 +6,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
 
     nonisolated private let logger: Logger
     private let urlSession: URLSession
-    private let descriptor: ProviderDescriptor
+    private let snapshot: ProviderSnapshot
     private let keychain: KeychainClient
     private var task: URLSessionWebSocketTask?
     nonisolated private let eventStream: AsyncStream<RealtimeSessionEvent>
@@ -17,7 +17,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     private var shouldReconnect = true
 
     init(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         policy: SessionPolicy,
         keychain: KeychainClient,
         urlSession: URLSession = .shared,
@@ -26,7 +26,7 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         self.policy = policy
         self.logger = logger
         self.urlSession = urlSession
-        self.descriptor = descriptor
+        self.snapshot = snapshot
         self.keychain = keychain
 
         let eventPair = AsyncStream.makeStream(
@@ -40,9 +40,9 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
         provisioningStream = provisioningPair.stream
         provisioningContinuation = provisioningPair.continuation
 
-        // Validate descriptor upfront so initialiser can throw early.
+        // Validate snapshot upfront so initialiser can throw early.
         _ = try Self.makeRealtimeRequest(
-            descriptor: descriptor,
+            snapshot: snapshot,
             keychain: keychain,
             timeout: policy.requestTimeout
         )
@@ -122,7 +122,7 @@ private extension ServerBackedWebSocketConnection {
                 logger.info(
                     "WebSocket reconnect scheduled",
                     metadata: [
-                        "baseURL": .string(descriptor.baseURL),
+                        "baseURL": .string(snapshot.baseURL),
                         "delaySeconds": .string(String(format: "%.3f", delaySeconds))
                     ]
                 )
@@ -137,7 +137,7 @@ private extension ServerBackedWebSocketConnection {
 
                 logger.info(
                     "WebSocket reconnecting",
-                    metadata: ["baseURL": .string(descriptor.baseURL)]
+                    metadata: ["baseURL": .string(snapshot.baseURL)]
                 )
             }
         }
@@ -150,7 +150,7 @@ private extension ServerBackedWebSocketConnection {
 
     func openConnection() async throws {
         let request = try Self.makeRealtimeRequest(
-            descriptor: descriptor,
+            snapshot: snapshot,
             keychain: keychain,
             timeout: policy.requestTimeout
         )
@@ -160,7 +160,7 @@ private extension ServerBackedWebSocketConnection {
         task.resume()
         logger.info(
             "WebSocket connection opened",
-            metadata: ["baseURL": .string(descriptor.baseURL)]
+            metadata: ["baseURL": .string(snapshot.baseURL)]
         )
         eventContinuation?.yield(.connected)
     }
@@ -228,11 +228,11 @@ private extension ServerBackedWebSocketConnection {
     }
 
     static func makeRealtimeRequest(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         keychain: KeychainClient,
         timeout: Duration
     ) throws -> URLRequest {
-        guard let endpoint = ServerBackedEndpoint(rawValue: descriptor.baseURL) else {
+        guard let endpoint = ServerBackedEndpoint(rawValue: snapshot.baseURL) else {
             throw ProviderError.capabilityUnavailable("Invalid base URL for WebSocket transport")
         }
 
@@ -244,7 +244,7 @@ private extension ServerBackedWebSocketConnection {
         if timeout != .zero {
             request.timeoutInterval = timeout.timeInterval
         }
-        let resolved = try descriptor.authCredentials.resolved(using: keychain)
+        let resolved = try snapshot.authCredentials.resolved(using: keychain)
         if let header = resolved.authorizationHeader {
             request.setValue(header.value, forHTTPHeaderField: header.name)
         }

@@ -15,7 +15,13 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         let capability = WhisperSttCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .whisper),
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .stt,
+                kind: .whisper,
+                label: "Whisper",
+                baseURL: ""
+            ),
             eventBufferLimit: 4,
             service: service
         )
@@ -74,7 +80,13 @@ final class WhisperSttCapabilityTests: XCTestCase {
         )
 
         let capability = WhisperSttCapability(
-            descriptor: ProviderDescriptor(id: UUID(), kind: .whisper),
+            snapshot: ProviderSnapshot(
+                id: UUID(),
+                capability: .stt,
+                kind: .whisper,
+                label: "Whisper",
+                baseURL: ""
+            ),
             eventBufferLimit: 4,
             service: service
         )

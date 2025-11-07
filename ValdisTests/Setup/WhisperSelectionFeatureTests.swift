@@ -39,9 +39,13 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         }
         store.dependencies.setupSessions = setupClient
         store.dependencies.storageClient = StorageClient(
-            selections: StorageSelectionClient(apply: { write in
-                await selectionRecorder.record(write)
-            }),
+            selections: StorageSelectionClient(
+                apply: { write in
+                    await selectionRecorder.record(write)
+                },
+                snapshot: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
+            ),
             providerInstances: .unimplemented,
             installables: StorageInstallablesClient(
                 edit: { _ in },

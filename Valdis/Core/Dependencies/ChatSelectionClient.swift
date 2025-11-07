@@ -5,7 +5,7 @@
 //  Created by ChatGPT on 2025-11-21.
 //
 
-import ComposableArchitecture
+import Dependencies
 import Foundation
 import XCTestDynamicOverlay
 
@@ -48,16 +48,40 @@ extension ChatSelectionClient {
 }
 
 extension ChatSelectionClient {
-    static func live(selection: SelectionContext) -> Self {
+    static func live(
+        capabilitySessions: CapabilitySessionsClient,
+        snapshot: @escaping @Sendable () async -> RoleSelectionRecord?,
+        providerLookup: @escaping @Sendable (_ instanceId: UUID) async -> ProviderSnapshot?
+    ) -> Self {
         let contextClosure: @Sendable () async -> LlmSelectionContext = {
-            await MainActor.run {
-                let snapshot = selection.llm
-                let provider = selection.llmProvider
-                return LlmSelectionContext(
-                    selection: snapshot,
-                    provider: provider
+            async let stateTask = capabilitySessions.current(.llm)
+            async let recordTask = snapshot()
+
+            let state = await stateTask
+            let record = await recordTask
+
+            let selectionSnapshot: RoleSelectionSnapshot<LLMParams>? = record.map { record in
+                RoleSelectionSnapshot(
+                    instanceId: record.instanceId,
+                    resourceID: record.resourceID,
+                    params: LLMParams.from(data: record.paramsJSON),
+                    updatedAt: record.updatedAt
                 )
             }
+
+            let provider: ProviderSnapshot?
+            if let sessionProvider = state?.provider {
+                provider = sessionProvider
+            } else if let selectionSnapshot {
+                provider = await providerLookup(selectionSnapshot.instanceId)
+            } else {
+                provider = nil
+            }
+
+            return LlmSelectionContext(
+                selection: selectionSnapshot,
+                provider: provider
+            )
         }
 
         return Self(

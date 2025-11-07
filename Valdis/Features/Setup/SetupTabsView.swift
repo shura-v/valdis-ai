@@ -6,12 +6,12 @@
 //
 
 import ComposableArchitecture
+import Dependencies
 import SwiftUI
 
 struct SetupTabsView: View {
-    @State private var selected: SetupStep = .server
+    private let store: StoreOf<SetupTabsFeature>
     @EnvironmentObject private var setupPresentation: SetupPresentationController
-    @EnvironmentObject private var selection: SelectionContext
     @EnvironmentObject private var capabilitySetupStores: CapabilitySetupStores
     @ObservedObject private var appSettingsStore: StoreOf<AppSettingsFeature>
 
@@ -19,7 +19,8 @@ struct SetupTabsView: View {
         SetupStep.ordered()
     }
 
-    init(appSettingsStore: StoreOf<AppSettingsFeature>) {
+    init(store: StoreOf<SetupTabsFeature>, appSettingsStore: StoreOf<AppSettingsFeature>) {
+        self.store = store
         self._appSettingsStore = ObservedObject(wrappedValue: appSettingsStore)
     }
 
@@ -32,7 +33,7 @@ struct SetupTabsView: View {
                 }
             }
             .tabViewStyle(.automatic)
-            .animation(.easeInOut(duration: 0.2), value: selected)
+            .animation(.easeInOut(duration: 0.2), value: store.selectedStep)
         }
         #if os(macOS)
             .frame(minWidth: 600, minHeight: 400)
@@ -42,28 +43,13 @@ struct SetupTabsView: View {
             setupPresentation.handleDismiss()
         }
         .onAppear {
-            syncSelection()
+            store.send(.refreshPreferredStep)
         }
         .onChange(of: appSettingsStore.isLocalRealtimeServerEnabled) { _, _ in
-            syncSelection()
+            store.send(.refreshPreferredStep)
         }
-        .onChange(of: selection.llmProvider?.id) { _, _ in
-            syncSelection()
-        }
-        .onChange(of: selection.llm?.resourceID) { _, _ in
-            syncSelection()
-        }
-        .onChange(of: selection.sttProvider?.id) { _, _ in
-            syncSelection()
-        }
-        .onChange(of: selection.ttsProvider?.id) { _, _ in
-            syncSelection()
-        }
-        .onChange(of: selection.stt?.resourceID) { _, _ in
-            syncSelection()
-        }
-        .onChange(of: selection.tts?.resourceID) { _, _ in
-            syncSelection()
+        .task {
+            await store.send(.task).finish()
         }
     }
 }
@@ -73,14 +59,14 @@ extension SetupTabsView {
         Binding(
             get: {
                 let steps = availableSteps
-                guard let first = steps.first else { return selected }
-                if steps.contains(selected) {
-                    return selected
+                guard let first = steps.first else { return store.selectedStep }
+                if steps.contains(store.selectedStep) {
+                    return store.selectedStep
                 }
                 return first
             },
             set: { newValue in
-                selected = newValue
+                store.send(.setSelected(newValue))
             }
         )
     }
@@ -108,77 +94,6 @@ extension SetupTabsView {
                 .tabItem { Label("TTS", systemImage: "mouth.fill") }
                 .setupTitle()
         }
-    }
-
-    @MainActor
-    private func syncSelection() {
-        let steps = availableSteps
-        guard let first = steps.first else { return }
-
-        let fallback = steps.contains(selected) ? selected : first
-        let status = SelectionStatus(selection: selection)
-        let target = Self.preferredStep(for: steps, status: status, fallback: fallback)
-
-        if selected != target {
-            selected = target
-        }
-    }
-}
-
-extension SetupTabsView {
-    struct SelectionStatus: Equatable {
-        var hasLLMProvider: Bool
-        var hasLLMResource: Bool
-        var hasSTTProvider: Bool
-        var hasTTSProvider: Bool
-
-        @MainActor
-        init(selection: SelectionContext) {
-            self.init(
-                hasLLMProvider: selection.llmProvider != nil,
-                hasLLMResource: selection.llm?.resourceID.nonEmpty != nil,
-                hasSTTProvider: selection.sttProvider != nil,
-                hasTTSProvider: selection.ttsProvider != nil
-            )
-        }
-
-        init(
-            hasLLMProvider: Bool,
-            hasLLMResource: Bool,
-            hasSTTProvider: Bool,
-            hasTTSProvider: Bool
-        ) {
-            self.hasLLMProvider = hasLLMProvider
-            self.hasLLMResource = hasLLMResource
-            self.hasSTTProvider = hasSTTProvider
-            self.hasTTSProvider = hasTTSProvider
-        }
-    }
-
-    static func preferredStep(
-        for steps: [SetupStep],
-        status: SelectionStatus,
-        fallback: SetupStep
-    ) -> SetupStep {
-        if steps.contains(.llm) {
-            if status.hasLLMProvider == false || status.hasLLMResource == false {
-                return .llm
-            }
-        }
-
-        if steps.contains(.stt) && status.hasSTTProvider == false {
-            return .stt
-        }
-
-        if steps.contains(.tts) && status.hasTTSProvider == false {
-            return .tts
-        }
-
-        if steps.contains(fallback) {
-            return fallback
-        }
-
-        return steps.first ?? fallback
     }
 }
 

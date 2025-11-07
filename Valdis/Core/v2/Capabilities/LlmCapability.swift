@@ -49,12 +49,20 @@ struct LlmResponseCancellation: Equatable, Sendable {
     }
 }
 
+enum LlmResponseResult: Equatable, Sendable {
+    case completed(
+        message: ConversationItemAddedEvent,
+        completion: ConversationResponseCompletedEvent
+    )
+    case failed(ConversationResponseFailedEvent)
+    case cancelled(ConversationResponseCancelledEvent)
+}
+
 protocol LlmCapability: Sendable {
     var modelProvisioning: ModelProvisioning? { get }
     var conversationsFacet: LlmConversationsFacet? { get }
 
-    func listModels(_ request: LlmModelListRequest) async throws
-    func createResponse(_ request: LlmInferenceRequest) async throws
+    func listModels(_ request: LlmModelListRequest) async throws -> [String]
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
-    func events() -> AsyncStream<LlmSessionEvent>
 }

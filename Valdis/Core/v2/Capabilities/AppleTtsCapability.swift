@@ -19,7 +19,7 @@ final actor AppleTtsCapability: TtsCapability {
         }
     }
 
-    private let descriptor: ProviderDescriptor
+    private let snapshot: ProviderSnapshot
     private let eventBufferLimit: Int
     private let logger = Logger(label: "Capabilities.AppleTtsCapability")
     private let service: SpeechService
@@ -30,11 +30,11 @@ final actor AppleTtsCapability: TtsCapability {
     private var pendingEvents: [TtsSessionEvent] = []
 
     init(
-        descriptor: ProviderDescriptor,
+        snapshot: ProviderSnapshot,
         eventBufferLimit: Int = SessionPolicy().eventBufferLimit,
         service: SpeechService = .live
     ) {
-        self.descriptor = descriptor
+        self.snapshot = snapshot
         self.eventBufferLimit = eventBufferLimit
         self.service = service
     }
@@ -75,7 +75,7 @@ private extension AppleTtsCapability {
             logger.error(
                 "Failed to list Apple TTS voices",
                 metadata: [
-                    "providerKind": .string(descriptor.kind.rawValue),
+                    "providerKind": .string(snapshot.kind.rawValue),
                     "error": .string(String(describing: error))
                 ]
             )
@@ -92,7 +92,7 @@ private extension AppleTtsCapability {
             logger.error(
                 "Failed to start synthesis",
                 metadata: [
-                    "providerKind": .string(descriptor.kind.rawValue),
+                    "providerKind": .string(snapshot.kind.rawValue),
                     "error": .string(String(describing: error)),
                     "synthesisID": .string(request.synthesisID.uuidString)
                 ]

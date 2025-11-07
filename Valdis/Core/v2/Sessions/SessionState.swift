@@ -5,7 +5,6 @@ struct SessionState: Equatable, Sendable {
     var connectionId: UUID?
     var provider: ProviderSnapshot?
     var phase: SessionPhase
-    var revision: UInt64
     var lastTransitionAt: Date
     var failure: SessionFailure?
 

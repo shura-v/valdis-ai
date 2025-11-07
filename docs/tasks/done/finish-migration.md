@@ -22,9 +22,9 @@
 - Интеграционные тесты `ChatConversationFeature`, `ChatShellPrototype` и `ChatClient` проверяют v2-последовательности событий и работают с capability-фабриками вместо старой провайдерской фабрики.【F:ValdisTests/v2/Chat/ChatConversationFeatureTests.swift†L19-L146】【F:ValdisTests/v2/Root/RootFlushSubscribeIntegrationTests.swift†L10-L130】【F:ValdisTests/v2/Chat/ChatClientTests.swift†L5-L174】
 
 ## 5. Демонтаж провайдерских интерфейсов v1 ✅
-- `SessionsClient` создаёт временные `LlmSession`/`SttSession`/`TtsSession` акторы через capability-фабрики, ожидает `providerModelListResponse`, `SttSessionEvent.modelSupportResponse` и `TtsSessionEvent.voiceListResponse` и завершает их без переходного `SessionFactory` или `LLMProvider` слоёв; провижнинг STT также построен на capability API.【F:Valdis/Core/Dependencies/SessionsClient.swift†L5-L460】
-- Реал-тайм маршруты используют `SessionsClient` для проб и листингов моделей, а попытки вызвать удалённый мост отвечают ошибкой вместо делегации старым провайдерам.【F:Valdis/ServerRuntime/RealtimeRoutes.swift†L5-L520】
-- DI-контейнер приложения собирает `SessionsClient.live(...)` из capability-фабрик и прокидывает во все workflow/setup фичи, заменяя упоминания провайдерских клиентов v1.【F:Valdis/ValdisApp.swift†L136-L293】
+- `SetupSessionsClient` создаёт временные `LlmSession`/`SttSession`/`TtsSession` акторы через capability-фабрики, ожидает `providerModelListResponse`, `SttSessionEvent.modelSupportResponse` и `TtsSessionEvent.voiceListResponse` и завершает их без переходного `SessionFactory` или `LLMProvider` слоёв; провижнинг STT также построен на capability API.【F:Valdis/Core/Dependencies/SetupSessionsClient.swift†L1-L203】
+- Реал-тайм маршруты используют `CapabilitySessionsClient` для probe/list, а попытки вызвать удалённый мост отвечают ошибкой вместо делегации старым провайдерам.【F:Valdis/ServerRuntime/RealtimeRoutes.swift†L5-L760】
+- DI-контейнер приложения собирает `CapabilitySessionsClient`, `InferenceSessionsClient` и `SetupSessionsClient` из capability-фабрик и прокидывает во все workflow/setup фичи, заменяя упоминания провайдерских клиентов v1.【F:Valdis/ValdisApp.swift†L120-L410】
 - Архитектурная документация отражает завершение демонтажа мостов `LLMProvider` и `SessionFactory`, фиксируя фабрики и тесты как единственные источники истины.【F:docs/architecture.md†L63-L88】
 
 ## Контрольный список приёмки

@@ -55,7 +55,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -123,7 +122,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -150,7 +148,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: otherProvider,
             phase: .connected,
-            revision: 2,
             lastTransitionAt: .init(),
             failure: nil
         )
@@ -223,7 +220,6 @@ final class ServerBackedSetupFeatureTests: XCTestCase {
             connectionId: UUID(),
             provider: provider,
             phase: .failed,
-            revision: 2,
             lastTransitionAt: .init(),
             failure: failure
         )

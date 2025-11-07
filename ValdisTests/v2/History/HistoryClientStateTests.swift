@@ -28,12 +28,15 @@ final class HistoryClientStateTests: XCTestCase {
         let stubSessions = CapabilitySessionsClient(
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
-            withLlmSession: { _ in },
-            withSttSession: { _ in },
-            withTtsSession: { _ in },
-            withHistorySession: { _ in },
+            withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
         )
 
         let makeHistoryClient: () -> HistoryClient = {
@@ -106,12 +109,15 @@ final class HistoryClientStateTests: XCTestCase {
                 }
                 return stream.stream
             },
-            withLlmSession: { _ in },
-            withSttSession: { _ in },
-            withTtsSession: { _ in },
-            withHistorySession: { _ in },
+            withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
         )
 
         let realtimeRecorder = await MainActor.run { ChatRealtimeRecorder() }
@@ -162,7 +168,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: now,
             failure: nil
         )
@@ -176,7 +181,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .disconnecting,
-            revision: 2,
             lastTransitionAt: now.addingTimeInterval(1),
             failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
         )
@@ -191,7 +195,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 3,
             lastTransitionAt: now.addingTimeInterval(2),
             failure: nil
         )
@@ -272,12 +275,15 @@ final class HistoryClientStateTests: XCTestCase {
                 }
                 return stream.stream
             },
-            withLlmSession: { _ in },
-            withSttSession: { _ in },
-            withTtsSession: { _ in },
-            withHistorySession: { _ in },
+            withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
         )
 
         let realtimeRecorder = await MainActor.run { ChatRealtimeRecorder() }
@@ -328,7 +334,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 1,
             lastTransitionAt: now,
             failure: nil
         )
@@ -342,7 +347,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .disconnecting,
-            revision: 2,
             lastTransitionAt: now.addingTimeInterval(1),
             failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
         )
@@ -357,7 +361,6 @@ final class HistoryClientStateTests: XCTestCase {
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            revision: 3,
             lastTransitionAt: now.addingTimeInterval(2),
             failure: nil
         )
