@@ -4,12 +4,14 @@ import XCTest
 
 final class ChatClientTests: XCTestCase {
     func testSubmitCreatesInferenceCommandAndCompletes() async throws {
-        let descriptor = ProviderDescriptor(
+        let provider = ProviderSnapshot(
             id: UUID(),
+            capability: .llm,
             kind: .serverBacked,
+            label: "Server Provider",
             baseURL: "https://example.com"
         )
-        let environment = makeChatClientEnvironment(descriptor: descriptor)
+        let environment = makeChatClientEnvironment(provider: provider)
         let client = environment.client
         let probe = environment.probe
         let snapshot = environment.snapshot
@@ -76,12 +78,14 @@ final class ChatClientTests: XCTestCase {
     }
 
     func testCancelActiveCancelsInferenceTask() async throws {
-        let descriptor = ProviderDescriptor(
+        let provider = ProviderSnapshot(
             id: UUID(),
+            capability: .llm,
             kind: .serverBacked,
+            label: "Server Provider",
             baseURL: "https://example.com"
         )
-        let environment = makeChatClientEnvironment(descriptor: descriptor)
+        let environment = makeChatClientEnvironment(provider: provider)
         let client = environment.client
         let probe = environment.probe
         let snapshot = environment.snapshot
@@ -129,23 +133,15 @@ final class ChatClientTests: XCTestCase {
 }
 
 private func makeChatClientEnvironment(
-    descriptor: ProviderDescriptor
+    provider: ProviderSnapshot
 ) -> (
     client: ChatClient,
     probe: InferenceSessionsProbe,
     snapshot: ProviderSnapshot,
     sessionState: SessionState
 ) {
-    let snapshot = ProviderSnapshot(
-        id: descriptor.id,
-        capability: .llm,
-        kind: descriptor.kind,
-        label: "Server Provider",
-        baseURL: descriptor.baseURL,
-        authKind: descriptor.authKind,
-        keychainRef: descriptor.keychainRef,
-        updatedAt: Date(timeIntervalSince1970: 1_700_000_000)
-    )
+    var snapshot = provider
+    snapshot.updatedAt = Date(timeIntervalSince1970: 1_700_000_000)
 
     let sessionState = SessionState(
         capability: .llm,

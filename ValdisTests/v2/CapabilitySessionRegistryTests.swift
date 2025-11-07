@@ -29,14 +29,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let llmDescriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let sttDescriptor = ProviderDescriptor(id: UUID(), kind: .whisper)
-        let ttsDescriptor = ProviderDescriptor(id: UUID(), kind: .apple)
-
         let selection = CapabilitySessionSelection(
-            llm: makeSnapshot(from: llmDescriptor, capability: .llm),
-            stt: makeSnapshot(from: sttDescriptor, capability: .stt),
-            tts: makeSnapshot(from: ttsDescriptor, capability: .tts)
+            llm: makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local"),
+            stt: makeSnapshot(capability: .stt, kind: .whisper),
+            tts: makeSnapshot(capability: .tts, kind: .apple)
         )
 
         try await registry.updateSelection(selection)
@@ -51,9 +47,9 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         await assertRecorderCount(sttRecorder, equals: 1)
         await assertRecorderCount(ttsRecorder, equals: 1)
 
-        _ = try await registry.llmSession()
-        _ = try await registry.sttSession()
-        _ = try await registry.ttsSession()
+        try await registry.withLlmLease(connectionId: nil) { _ in }
+        await registry.withSttSession(connectionId: nil) { _ in }
+        await registry.withTtsSession(connectionId: nil) { _ in }
 
         await assertRecorderCount(llmRecorder, equals: 1)
         await assertRecorderCount(sttRecorder, equals: 1)
@@ -78,18 +74,17 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
         await assertRecorderCount(recorder, equals: 1)
 
-        _ = try await registry.llmSession()
+        try await registry.withLlmLease(connectionId: nil) { _ in }
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
 
         do {
-            _ = try await registry.llmSession()
-            XCTFail("Expected llmSession() to throw when selection is cleared")
+            try await registry.withLlmLease(connectionId: nil) { _ in }
+            XCTFail("Expected withLlmLease to throw when selection is cleared")
         } catch let error as CapabilitySessionRegistryError {
             XCTAssertEqual(error, .capabilityNotConfigured(.llm))
         } catch {
@@ -115,10 +110,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let first = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let second = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.backup")
-        let firstSnapshot = makeSnapshot(from: first, capability: .llm)
-        let secondSnapshot = makeSnapshot(from: second, capability: .llm)
+        let firstSnapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
+        let secondSnapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.backup")
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: firstSnapshot))
         await assertRecorderCount(recorder, equals: 1)
@@ -149,17 +142,17 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
         await assertRecorderCount(recorder, equals: 1)
 
-        _ = try await registry.llmSession()
+        try await registry.withLlmLease(connectionId: nil) { _ in }
 
         await registry.reset(capability: .llm)
 
-        _ = try await registry.llmSession()
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await registry.withLlmLease(connectionId: nil) { _ in }
 
         await assertRecorderCount(recorder, equals: 2)
         let recordedSnapshots = await recorder.values()
@@ -184,19 +177,20 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        _ = try await registry.llmSession()
+        try await registry.withLlmLease(connectionId: nil) { _ in }
         await assertRecorderCount(recorder, equals: 1)
 
         await registry.reset(capability: .llm)
-        _ = try await registry.llmSession()
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await registry.withLlmLease(connectionId: nil) { _ in }
         await assertRecorderCount(recorder, equals: 2)
 
         await registry.reset(capability: .llm)
-        _ = try await registry.llmSession()
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await registry.withLlmLease(connectionId: nil) { _ in }
         await assertRecorderCount(recorder, equals: 3)
 
         let snapshots = await recorder.values()
@@ -216,11 +210,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        _ = try await registry.llmSession()
+        try await registry.withLlmLease(connectionId: nil) { _ in }
 
         for _ in 0..<10 {
             let state = await sessionRegistry.currentState(for: .llm)
@@ -257,11 +250,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        _ = try await registry.llmSession()
+        try await registry.withLlmLease(connectionId: nil) { _ in }
 
         let connected = await awaitState(sessionRegistry, capability: .llm) { state in
             state.phase == .connected && state.provider?.id == snapshot.id
@@ -310,12 +302,11 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        _ = try await registry.llmSession()
+        try await registry.withLlmLease(connectionId: nil) { _ in }
 
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(2)
@@ -344,12 +335,11 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .ollama, baseURL: "http://ollama.local")
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
+        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        _ = try await registry.llmSession()
+        try await registry.withLlmLease(connectionId: nil) { _ in }
 
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(3)
@@ -385,13 +375,19 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let initialHistoryState = await sessionRegistry.currentState(for: .history)
         XCTAssertNil(initialHistoryState.provider)
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let providerID = UUID()
+        let snapshot = makeSnapshot(
+            capability: .llm,
             kind: .serverBacked,
-            baseURL: "wss://example.com"
+            baseURL: "wss://example.com",
+            id: providerID
         )
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
-        let historySnapshot = makeSnapshot(from: descriptor, capability: .history)
+        let historySnapshot = makeSnapshot(
+            capability: .history,
+            kind: .serverBacked,
+            baseURL: "wss://example.com",
+            id: providerID
+        )
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
         let historyConnected = await awaitState(sessionRegistry, capability: .history) { state in
@@ -434,13 +430,19 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: policy
         )
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
+        let providerID = UUID()
+        let snapshot = makeSnapshot(
+            capability: .llm,
             kind: .serverBacked,
-            baseURL: "wss://example.com"
+            baseURL: "wss://example.com",
+            id: providerID
         )
-        let snapshot = makeSnapshot(from: descriptor, capability: .llm)
-        let historySnapshot = makeSnapshot(from: descriptor, capability: .history)
+        let historySnapshot = makeSnapshot(
+            capability: .history,
+            kind: .serverBacked,
+            baseURL: "wss://example.com",
+            id: providerID
+        )
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
@@ -470,7 +472,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         }
         XCTAssertTrue(llmCleared)
 
-        _ = try await registry.llmSession()
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await registry.withLlmLease(connectionId: nil) { _ in }
     }
 
     func testHistoryNoopDoesNotStartSession() async throws {
@@ -488,8 +491,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy()
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .apple)
-        let snapshot = makeSnapshot(from: descriptor, capability: .history)
+        let snapshot = makeSnapshot(capability: .history, kind: .apple)
 
         try await registry.updateSelection(CapabilitySessionSelection(history: snapshot))
 
@@ -523,20 +525,25 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 }
 
 private func makeSnapshot(
-    from descriptor: ProviderDescriptor,
     capability: Capability,
+    kind: ProviderKind,
+    baseURL: String = "",
+    authKind: AuthKind = .none,
+    keychainRef: String = "",
+    credentials: String? = nil,
     label: String? = nil,
+    id: UUID = UUID(),
     updatedAt: Date = Date(timeIntervalSince1970: 0)
 ) -> ProviderSnapshot {
     ProviderSnapshot(
-        id: descriptor.id,
+        id: id,
         capability: capability,
-        kind: descriptor.kind,
-        label: label ?? descriptor.kind.label,
-        baseURL: descriptor.baseURL,
-        authKind: descriptor.authKind,
-        keychainRef: descriptor.keychainRef,
-        credentials: descriptor.credentials,
+        kind: kind,
+        label: label ?? kind.label,
+        baseURL: baseURL,
+        authKind: authKind,
+        keychainRef: keychainRef,
+        credentials: credentials,
         updatedAt: updatedAt
     )
 }

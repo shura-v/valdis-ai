@@ -19,7 +19,7 @@ final class LlmSessionTests: XCTestCase {
         )
 
         let listRequest = LlmModelListRequest(requestID: UUID())
-        try await session.listModels(listRequest)
+        _ = try await session.listModels(listRequest)
 
         let conversationID = UUID()
         let responseID = UUID()
@@ -33,7 +33,7 @@ final class LlmSessionTests: XCTestCase {
             prompt: "Hello",
             modelID: "gpt-test"
         )
-        try await session.createResponse(inference)
+        _ = try await session.createResponse(inference)
 
         let cancellation = LlmResponseCancellation(conversationID: inference.conversationID, responseID: inference.responseID)
         try await session.cancelResponse(cancellation)

@@ -2,101 +2,120 @@ import XCTest
 @testable import Valdis
 
 final class SessionKeepAliveClientTests: XCTestCase {
-    func testWillDisconnectReleasesLeaseWhenPipelineEnabled() async throws {
-        let legacyRegistry = LegacySessionRegistry()
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://example.com"
-        )
-        let snapshot = ProviderSnapshot(
-            id: descriptor.id,
-            capability: .llm,
-            kind: descriptor.kind,
-            label: descriptor.kind.label,
-            baseURL: descriptor.baseURL,
-            authKind: descriptor.authKind,
-            keychainRef: descriptor.keychainRef,
-            updatedAt: Date(timeIntervalSince1970: 0)
-        )
-
-        let factory = LlmCapabilityFactory { _ in StubCapability() }
-        let policy = SessionPolicy()
-        let capabilitySessions = CapabilitySessionRegistry(
-            sessionRegistry: CapabilitySessionStateRegistry(),
-            llmFactory: factory,
-            sttFactory: .unsupported,
-            ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
-            policy: policy
-        )
-        let capabilitySessionsClient = CapabilitySessionRegistryClient.live(registry: capabilitySessions)
-
+    func testReleaseResetsWhenLastLeaseReleased() async throws {
+        let recorder = ResetRecorder()
         let client = SessionKeepAliveClient.live(
-            registry: legacyRegistry,
-            capabilityFactory: factory,
-            policy: policy,
-            sessionEvents: capabilitySessionsClient.events
+            capabilitySessions: .test(resetRecorder: recorder)
         )
+        let provider = makeSnapshot()
 
-        await Task.yield()
+        try await client.retain(provider)
+        await client.release(provider)
 
-        try await capabilitySessionsClient.updateSelection(
-            CapabilitySessionSelection(llm: snapshot)
+        let calls = await recorder.values()
+        XCTAssertEqual(calls, [.llm])
+    }
+
+    func testReleaseDoesNotResetWhileLeaseStillActive() async throws {
+        let recorder = ResetRecorder()
+        let client = SessionKeepAliveClient.live(
+            capabilitySessions: .test(resetRecorder: recorder)
         )
-        try await client.retain(descriptor)
+        let provider = makeSnapshot()
 
-        let key = SessionKey(
-            capability: .llm,
-            providerID: descriptor.id,
-            descriptor: descriptor
+        try await client.retain(provider)
+        try await client.retain(provider)
+        await client.release(provider)
+
+        var calls = await recorder.values()
+        XCTAssertTrue(calls.isEmpty)
+
+        await client.release(provider)
+
+        calls = await recorder.values()
+        XCTAssertEqual(calls, [.llm])
+    }
+
+    func testResetClearsAllLeases() async throws {
+        let recorder = ResetRecorder()
+        let client = SessionKeepAliveClient.live(
+            capabilitySessions: .test(resetRecorder: recorder)
         )
+        let provider = makeSnapshot()
 
-        var existing = await legacyRegistry.existingSession(key: key, as: LlmSession.self)
-        XCTAssertNotNil(existing)
+        try await client.retain(provider)
+        await client.reset()
 
-        try await capabilitySessionsClient.updateSelection(
-            CapabilitySessionSelection(llm: nil)
+        var calls = await recorder.values()
+        XCTAssertEqual(calls, [.llm])
+
+        await client.reset()
+
+        calls = await recorder.values()
+        XCTAssertEqual(calls, [.llm, .llm])
+    }
+
+    func testReleaseUnknownProviderDoesNothing() async throws {
+        let recorder = ResetRecorder()
+        let client = SessionKeepAliveClient.live(
+            capabilitySessions: .test(resetRecorder: recorder)
         )
+        let provider = makeSnapshot()
 
-        try await waitForSessionRelease(registry: legacyRegistry, key: key)
+        await client.release(provider)
 
-        existing = await legacyRegistry.existingSession(key: key, as: LlmSession.self)
-        XCTAssertNil(existing)
+        let calls = await recorder.values()
+        XCTAssertTrue(calls.isEmpty)
     }
 }
 
-private func waitForSessionRelease(registry: LegacySessionRegistry, key: SessionKey) async throws {
-    for _ in 0..<25 {
-        if await registry.existingSession(key: key, as: LlmSession.self) == nil {
-            return
-        }
-        try await Task.sleep(nanoseconds: 20_000_000)
+private actor ResetRecorder {
+    private var capabilities: [Capability] = []
+
+    func record(_ capability: Capability) {
+        capabilities.append(capability)
+    }
+
+    func values() -> [Capability] {
+        capabilities
     }
 }
 
-private struct StubCapability: LlmCapability {
-    var modelProvisioning: ModelProvisioning? { nil }
-    var conversationsFacet: LlmConversationsFacet? { nil }
-
-    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
-        _ = request
-        return []
-    }
-
-    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
-        .cancelled(
-            ConversationResponseCancelledEvent(
-                conversationID: request.conversationID,
-                responseID: request.responseID,
-                updatedAt: Date()
-            )
+private extension CapabilitySessionsClient {
+    static func test(resetRecorder: ResetRecorder) -> Self {
+        Self(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { capability in
+                await resetRecorder.record(capability)
+            }
         )
     }
+}
 
-    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
-        _ = cancellation
-    }
+private func makeSnapshot(
+    id: UUID = UUID(),
+    kind: ProviderKind = .serverBacked,
+    baseURL: String = "https://example.com",
+    label: String = "Server Backed"
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: id,
+        capability: .llm,
+        kind: kind,
+        label: label,
+        baseURL: baseURL,
+        authKind: .bearer,
+        keychainRef: "",
+        credentials: nil,
+        updatedAt: Date(timeIntervalSince1970: 0)
+    )
 }

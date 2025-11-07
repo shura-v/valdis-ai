@@ -578,9 +578,8 @@ extension ChatRootFeature {
 
                 case let ._retain(provider):
                     return .run { [sessionKeepAlive] send in
-                        let descriptor = makeDescriptor(from: provider)
                         do {
-                            try await sessionKeepAlive.retain(descriptor)
+                            try await sessionKeepAlive.retain(provider)
                             await send(._retained(provider))
                         } catch {
                             await send(
@@ -594,8 +593,7 @@ extension ChatRootFeature {
 
                 case let ._release(provider):
                     return .run { [sessionKeepAlive] send in
-                        let descriptor = makeDescriptor(from: provider)
-                        await sessionKeepAlive.release(descriptor)
+                        await sessionKeepAlive.release(provider)
                         await send(._released(provider))
                     }
 
@@ -644,17 +642,6 @@ extension ChatRootFeature {
                     return .none
                 }
             }
-        }
-
-        private func makeDescriptor(from snapshot: ProviderSnapshot) -> ProviderDescriptor {
-            ProviderDescriptor(
-                id: snapshot.id,
-                kind: snapshot.kind,
-                baseURL: snapshot.baseURL,
-                keychainRef: snapshot.keychainRef,
-                credentials: snapshot.credentials,
-                authKind: snapshot.authKind
-            )
         }
     }
 }

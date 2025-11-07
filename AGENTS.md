@@ -74,7 +74,7 @@ final class SessionOrchestrator {
 - Provide defaults compatible with SwiftData & CloudKit.  
 - Avoid `@Attribute(.unique)` (conflicts in CloudKit).  
 - Enum defaults are domain-qualified (`Type.case`).  
-- Approved defaults include: `MessageRole.user`, `ConversationState.idle`, `Date()`.  
+- Approved defaults include: `MessageRole.user`, `ConversationState.idle`, `Date()`.   
 - Sentinel: `uuid_null = 00000000-0000-0000-0000-000000000000`.
 
 **Rules**

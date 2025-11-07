@@ -52,7 +52,7 @@ This document captures the current shape of Valdis’s inference pipeline after 
 
 The following checklist items are still open and will change the pipeline once implemented:
 
-- **D3.R2** – Remove remaining `ProviderDescriptor` usage from capability factories.
+- **D3.R2** – ✅ Legacy `ProviderDescriptor` references removed; capability factories operate on `ProviderSnapshot`/`SessionState`.
 - **D6** – ✅ Realtime routes now operate directly on `CapabilitySessionsClient` leases, threading provider/session metadata through websocket handlers and keeping `ChatConversationFeature` aligned with the new clients.
 - **Testing (D7)** – Add integration coverage for cancel-on-disconnect, reconnect retries, and end-to-end realtime inference once the above migrations land.
 
