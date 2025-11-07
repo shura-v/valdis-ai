@@ -9,6 +9,14 @@
 - `LlmCapabilityFactory` returns `(capability, transport)` so `CapabilitySessionRegistry` captures the active LLM transport; shared history plans now call `sharedTransportForHistory` to hand the same connection into `HistorySession(mode: .sharedWithLlm)`.
 - Server-backed LLM transports are wrapped in `BroadcastingTransportConnection` so multiple consumers (LLM capability, history sync, future observers) can subscribe to the same socket without stealing each other’s events.
 - `HistoryClient` no longer depends on `ChatRealtimeClient`: sync and replay now pull the `TransportConnection` from `HistorySession` via `CapabilitySessionsClient`, await a matching ack over the shared stream, and dispatch replay events straight through the transport command channel.
+- `RealtimeObserverFeature` now listens to `.llm` session states via `CapabilitySessionsClient`, attaches to the shared transport for message events, and drives ChatList through `ConversationCommandsClient`, which routes rename/delete/list commands to the provider’s `LlmConversationsFacet` instead of the legacy realtime client.
+- **Open steps**  
+  - [x] Capture shared transports from LLM sessions and route history sync/replay over them.  
+  - [x] Move `RealtimeObserverFeature` to capability sessions and shared transport events.  
+  - [ ] Replace ChatList rename/delete/list commands with `ConversationCommandsClient` in chat conversation flows so realtime echoes aren’t required.  
+  - [ ] Remove the list-response/list-error delegation between `ChatConversationFeature` and `ChatListFeature`; rely solely on `ConversationsClient`.  
+  - [ ] Drop `chatRealtime` from ChatRoot dependencies and delete `RealtimeConnectionCoordinator`/`ChatRealtimeClient` once no features depend on them.  
+  - [ ] Update remaining docs/tests (ChatRoot, realtime routes) to reflect the capability-session transport contract.
 - **Interface guardrails (locked)**  
   - `HistorySession` grows a `transportConnection: TransportConnection?` property (reusing the existing transport protocol) plus `mode/teardown`; no new wrapper types around the connection.  
   - `CapabilitySessionRegistry` alone decides which connection instance to hand out (shared vs dedicated) by inspecting `ProviderSnapshot`/`connectionType`; no extra registries or caches beyond what already exists.  
