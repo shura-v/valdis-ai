@@ -62,33 +62,19 @@ extension HistoryClientActor {
                 items: items
             )
 
-            var isConnected = await MainActor.run {
-                realtime.connectionState() == .connected
+            guard let transport = activeTransport else {
+                logger.debug(
+                    "history_replay_missing_transport",
+                    metadata: [
+                        "conversation_id": .string(conversationID.uuidString.lowercased())
+                    ]
+                )
+                return
             }
 
-            if isConnected == false {
-                let connected = await realtime.waitUntilConnected(sessionPolicy.requestTimeout.historyTimeInterval)
-                if connected == false {
-                    logger.debug(
-                        "history_replay_wait_for_connection_timeout",
-                        metadata: [
-                            "conversation_id": .string(conversationID.uuidString.lowercased())
-                        ]
-                    )
-                    Task { [weak self] in
-                        try? await Task.sleep(nanoseconds: 250_000_000)
-                        await self?.replayPendingConversations()
-                    }
-                    return
-                }
-                isConnected = true
-            }
-
-            guard isConnected else { return }
-
-            await MainActor.run {
-                realtime.send(event)
-            }
+            let envelope = try RealtimeEventEnvelope(event)
+            let command = TransportCommand(id: requestID, payload: .realtime(envelope))
+            try await transport.send(command)
 
             pendingReplayConversations.remove(conversationID)
 

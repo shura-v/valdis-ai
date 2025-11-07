@@ -1,3 +1,6 @@
+## 2025-11-07 14:41 – History client on shared transport
+- History sync/replay now use the `TransportConnection` that comes from `HistorySession` instead of `ChatRealtimeClient`: the actor captures the shared LLM socket, issues HistorySync requests via a transport-level ack helper, and replays conversation items through the same command channel. Updated history state tests, docs, and removed the `chatRealtime` dependency from the live client.
+
 ## 2025-11-07 14:26 – Transport broadcasting wrapper
 - Added `BroadcastingTransportConnection` so server-backed LLM transports can fan out realtime/provisioning events to multiple consumers; `LlmCapabilityFactory.live` now wraps the underlying socket with this broadcaster, enabling history to subscribe to the shared connection later. Documented the change in `docs/tasks/history-connection.md`.
 

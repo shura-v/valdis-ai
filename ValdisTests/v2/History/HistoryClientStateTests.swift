@@ -44,7 +44,6 @@ final class HistoryClientStateTests: XCTestCase {
                 $0.historySyncStateClient = self.historySyncStateClient
                 $0.capabilitySessions = stubSessions
                 $0.messages = .testValue
-                $0.chatRealtime = .testValue
                 $0.storageClient = .unimplemented
             } operation: {
                 HistoryClient.live(logger: self.logger)
@@ -98,6 +97,14 @@ final class HistoryClientStateTests: XCTestCase {
         let stream = AsyncStream<SessionState>.makeStream()
         let continuation = stream.continuation
 
+        let transportRecorder = HistoryTransportRecorder()
+        let transport = TestTransportConnection(recorder: transportRecorder)
+        let historySession = HistorySession(mode: .sharedWithLlm, transport: transport)
+
+        let transportRecorder = HistoryTransportRecorder()
+        let transport = TestTransportConnection(recorder: transportRecorder)
+        let historySession = HistorySession(mode: .sharedWithLlm, transport: transport)
+
         let capabilitySessions = CapabilitySessionsClient(
             current: { capability in
                 guard capability == .history else { return nil }
@@ -113,42 +120,13 @@ final class HistoryClientStateTests: XCTestCase {
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
-            withHistorySession: { _, _ in },
+            withHistorySession: { _, body in
+                await body(historySession)
+            },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in },
             updateSelection: { _ in },
             reset: { _ in }
-        )
-
-        let realtimeRecorder = await MainActor.run { ChatRealtimeRecorder() }
-        await realtimeRecorder.setConnectionState(.connected)
-
-        let chatRealtime = ChatRealtimeClient(
-            connectionState: {
-                realtimeRecorder.connectionState
-            },
-            connect: { _ in },
-            disconnect: {},
-            send: { event in
-                realtimeRecorder.record(event)
-            },
-            events: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            opened: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            closed: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            waitUntilConnected: { _ in true },
-            emitWithAck: { request, _, _, _ in request }
         )
 
         let historyClient = withDependencies {
@@ -156,7 +134,6 @@ final class HistoryClientStateTests: XCTestCase {
             $0.capabilitySessions = capabilitySessions
             $0.storageClient = .live(storage: storage)
             $0.messages = .live(repo: storage.messages)
-            $0.chatRealtime = chatRealtime
         } operation: {
             HistoryClient.live(logger: logger)
         }
@@ -185,7 +162,6 @@ final class HistoryClientStateTests: XCTestCase {
             failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
         )
 
-        await realtimeRecorder.setConnectionState(.disconnected)
         await sessionHolder.set(disconnectingState)
         continuation.yield(disconnectingState)
         try await Task.sleep(nanoseconds: 50_000_000)
@@ -199,7 +175,6 @@ final class HistoryClientStateTests: XCTestCase {
             failure: nil
         )
 
-        await realtimeRecorder.setConnectionState(.connected)
         await sessionHolder.set(reconnectedState)
         continuation.yield(reconnectedState)
         try await Task.sleep(nanoseconds: 100_000_000)
@@ -208,10 +183,10 @@ final class HistoryClientStateTests: XCTestCase {
 
         _ = historyClient // keep strong reference during async work
 
-        let replayEvents = await MainActor.run { realtimeRecorder.itemEvents }
+        let replayEvents = await transportRecorder.items()
         XCTAssertTrue(replayEvents.isEmpty)
 
-        let responseEvents = await MainActor.run { realtimeRecorder.responseEvents }
+        let responseEvents = await transportRecorder.responses()
         XCTAssertTrue(responseEvents.isEmpty)
     }
 
@@ -279,42 +254,13 @@ final class HistoryClientStateTests: XCTestCase {
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
-            withHistorySession: { _, _ in },
+            withHistorySession: { _, body in
+                await body(historySession)
+            },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in },
             updateSelection: { _ in },
             reset: { _ in }
-        )
-
-        let realtimeRecorder = await MainActor.run { ChatRealtimeRecorder() }
-        await realtimeRecorder.setConnectionState(.connected)
-
-        let chatRealtime = ChatRealtimeClient(
-            connectionState: {
-                realtimeRecorder.connectionState
-            },
-            connect: { _ in },
-            disconnect: {},
-            send: { event in
-                realtimeRecorder.record(event)
-            },
-            events: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            opened: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            closed: {
-                AsyncStream { continuation in
-                    continuation.finish()
-                }
-            },
-            waitUntilConnected: { _ in true },
-            emitWithAck: { request, _, _, _ in request }
         )
 
         let historyClient = withDependencies {
@@ -322,7 +268,6 @@ final class HistoryClientStateTests: XCTestCase {
             $0.capabilitySessions = capabilitySessions
             $0.storageClient = .live(storage: storage)
             $0.messages = .live(repo: storage.messages)
-            $0.chatRealtime = chatRealtime
         } operation: {
             HistoryClient.live(logger: logger)
         }
@@ -351,7 +296,6 @@ final class HistoryClientStateTests: XCTestCase {
             failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
         )
 
-        await realtimeRecorder.setConnectionState(.disconnected)
         await sessionHolder.set(disconnectingState)
         continuation.yield(disconnectingState)
         try await Task.sleep(nanoseconds: 50_000_000)
@@ -365,7 +309,6 @@ final class HistoryClientStateTests: XCTestCase {
             failure: nil
         )
 
-        await realtimeRecorder.setConnectionState(.connected)
         await sessionHolder.set(reconnectedState)
         continuation.yield(reconnectedState)
         try await Task.sleep(nanoseconds: 100_000_000)
@@ -374,7 +317,7 @@ final class HistoryClientStateTests: XCTestCase {
 
         _ = historyClient // keep strong reference during async work
 
-        let replayEvents = await MainActor.run { realtimeRecorder.itemEvents }
+        let replayEvents = await transportRecorder.items()
         XCTAssertFalse(replayEvents.isEmpty)
         let replay = try XCTUnwrap(replayEvents.last)
         XCTAssertEqual(replay.conversation_id, conversationID)
@@ -382,7 +325,7 @@ final class HistoryClientStateTests: XCTestCase {
         XCTAssertEqual(replay.items.first?.id, userMessage.id)
         XCTAssertEqual(replay.items.first?.text, userMessage.text)
 
-        let responseEvents = await MainActor.run { realtimeRecorder.responseEvents }
+        let responseEvents = await transportRecorder.responses()
         XCTAssertTrue(responseEvents.isEmpty)
     }
 }
@@ -399,21 +342,52 @@ private actor SessionStateHolder {
     }
 }
 
-@MainActor
-private final class ChatRealtimeRecorder {
-    private(set) var itemEvents: [ConversationItemsCreateEvent] = []
-    private(set) var responseEvents: [ConversationResponseCreateEvent] = []
-    var connectionState: RealtimeAgentConnectionState = .disconnected
+actor HistoryTransportRecorder {
+    private var itemEvents: [ConversationItemsCreateEvent] = []
+    private var responseEvents: [ConversationResponseCreateEvent] = []
 
-    func record(_ event: any RealtimeEvent) {
-        if let items = event as? ConversationItemsCreateEvent {
+    func record(_ command: TransportCommand) {
+        guard case let .realtime(envelope) = command.payload else { return }
+        if let items = envelope.event as? ConversationItemsCreateEvent {
             itemEvents.append(items)
-        } else if let response = event as? ConversationResponseCreateEvent {
+        } else if let response = envelope.event as? ConversationResponseCreateEvent {
             responseEvents.append(response)
         }
     }
 
-    func setConnectionState(_ state: RealtimeAgentConnectionState) {
-        connectionState = state
+    func items() -> [ConversationItemsCreateEvent] {
+        itemEvents
     }
+
+    func responses() -> [ConversationResponseCreateEvent] {
+        responseEvents
+    }
+}
+
+actor TestTransportConnection: TransportConnection {
+    nonisolated let policy: SessionPolicy
+    private let recorder: HistoryTransportRecorder
+
+    init(policy: SessionPolicy = SessionPolicy(), recorder: HistoryTransportRecorder) {
+        self.policy = policy
+        self.recorder = recorder
+    }
+
+    func send(_ command: TransportCommand) async throws {
+        await recorder.record(command)
+    }
+
+    func events() -> AsyncStream<RealtimeSessionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+        AsyncStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    func cancel(id: TransportCancellation) {}
 }

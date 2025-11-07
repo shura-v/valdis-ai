@@ -1,20 +1,17 @@
 import Foundation
 
-/// Transport wrapper that fans out session and provisioning events so multiple
-/// consumers can observe the same underlying connection without interfering
-/// with each other.
-actor BroadcastingTransportConnection: TransportConnection {
-    nonisolated let policy: SessionPolicy
+final class BroadcastingTransportConnection: TransportConnection, @unchecked Sendable {
+    let policy: SessionPolicy
 
     private let base: any TransportConnection
-    private let eventBroadcaster: TransportEventBroadcaster<RealtimeSessionEvent>
-    private let provisioningBroadcaster: TransportEventBroadcaster<ProvisionEvent>
+    private let eventBroadcaster: AsyncStreamBroadcaster<RealtimeSessionEvent>
+    private let provisioningBroadcaster: AsyncStreamBroadcaster<ProvisionEvent>
 
     init(base: any TransportConnection) {
         self.base = base
         self.policy = base.policy
-        eventBroadcaster = TransportEventBroadcaster(source: base.events())
-        provisioningBroadcaster = TransportEventBroadcaster(source: base.provisioningEvents())
+        self.eventBroadcaster = AsyncStreamBroadcaster(source: base.events())
+        self.provisioningBroadcaster = AsyncStreamBroadcaster(source: base.provisioningEvents())
     }
 
     func send(_ command: TransportCommand) async throws {
@@ -34,14 +31,15 @@ actor BroadcastingTransportConnection: TransportConnection {
     }
 }
 
-private actor TransportEventBroadcaster<Event: Sendable> {
-    private let source: AsyncStream<Event>
+private final class AsyncStreamBroadcaster<Event: Sendable> {
+    private let pumpTask: Task<Void, Never>?
+    private let lock = NSLock()
     private var continuations: [UUID: AsyncStream<Event>.Continuation] = [:]
-    private var pumpTask: Task<Void, Never>?
 
     init(source: AsyncStream<Event>) {
-        self.source = source
-        self.pumpTask = Task { await self.pump() }
+        pumpTask = Task { [weak self] in
+            await self?.pump(source: source)
+        }
     }
 
     deinit {
@@ -51,30 +49,37 @@ private actor TransportEventBroadcaster<Event: Sendable> {
     func stream() -> AsyncStream<Event> {
         AsyncStream { continuation in
             let id = UUID()
+            lock.lock()
             continuations[id] = continuation
+            lock.unlock()
             continuation.onTermination = { [weak self] _ in
-                Task { await self?.remove(id) }
+                self?.remove(id)
             }
         }
-    }
-
-    private func pump() async {
-        for await value in source {
-            for continuation in continuations.values {
-                continuation.yield(value)
-            }
-        }
-        finishAll()
     }
 
     private func remove(_ id: UUID) {
-        continuations.removeValue(forKey: id)?.finish()
+        lock.lock()
+        let continuation = continuations.removeValue(forKey: id)
+        lock.unlock()
+        continuation?.finish()
     }
 
-    private func finishAll() {
-        for continuation in continuations.values {
+    private func pump(source: AsyncStream<Event>) async {
+        for await value in source {
+            lock.lock()
+            let sinks = Array(continuations.values)
+            lock.unlock()
+            for continuation in sinks {
+                continuation.yield(value)
+            }
+        }
+        lock.lock()
+        let sinks = Array(continuations.values)
+        continuations.removeAll()
+        lock.unlock()
+        for continuation in sinks {
             continuation.finish()
         }
-        continuations.removeAll()
     }
 }

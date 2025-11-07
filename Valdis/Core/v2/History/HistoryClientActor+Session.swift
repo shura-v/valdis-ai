@@ -36,6 +36,11 @@ extension HistoryClientActor {
 
         isHistorySessionConnected = isConnected
         hasObservedSessionState = true
+        if isConnected {
+            await updateActiveTransport(connectionId: state.connectionId)
+        } else {
+            activeTransport = nil
+        }
 
         if isFirstObservation {
             await registerReplayCandidates()
@@ -54,5 +59,15 @@ extension HistoryClientActor {
 
     func updateObservationCompletion() async {
         hasObservationStreamCompleted = true
+    }
+
+    func updateActiveTransport(connectionId: UUID?) async {
+        guard let connectionId else {
+            activeTransport = nil
+            return
+        }
+        await capabilitySessions.withHistorySession(connectionId) { session in
+            self.activeTransport = session.transport
+        }
     }
 }
