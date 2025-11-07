@@ -61,9 +61,9 @@ irrecoverable we return an error and leave the conversation in `.error`.
 - `InferenceContextStore.cancel(conversationId:)` stops the outstanding task and
   removes the entry from its indices. The runner also clears the store whenever
   the task finishes or is cancelled.
-- `LocalMessageFacet.cancelActiveForConnection` now remains only for API parity.
-  Local inference does not register before-disconnect hooks; requests keep
-  running even if the websocket drops.
+- Local inference no longer registers before-disconnect hooks. Once a request
+  starts, it runs to completion regardless of websocket state; reconnecting
+  clients pick up the finished response through history sync.
 - Provider switches initiated from realtime selection do not cancel the
   in-flight local inference. The runner continues with the lease it already
   holds; if the registry rotates the provider mid-flight we retry with the

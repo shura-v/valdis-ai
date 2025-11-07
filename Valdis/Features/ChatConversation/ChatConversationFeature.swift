@@ -127,6 +127,7 @@ struct ChatConversationFeature {
     @Dependency(\.messages) var messages
     @Dependency(\.conversations) var conversations
     @Dependency(\.history) var history
+    @Dependency(\.tempHistory) var tempHistory
 
     private enum CancelID: Hashable {
         case sessionStream
@@ -230,6 +231,16 @@ struct ChatConversationFeature {
                 let shouldFlushImmediately = state.historyPhase == .idle
 
                 var effects: [Effect<Action>] = []
+
+                effects.append(
+                    persistTempDraftEffect(
+                        conversationId: resolvedConversationID,
+                        messageId: messageId,
+                        text: normalized,
+                        timestamp: timestamp,
+                        isNewConversation: createdConversationID != nil
+                    )
+                )
 
                 effects.append(
                     .run { [
@@ -707,10 +718,7 @@ struct ChatConversationFeature {
                provider.conversationAuthority.isServerBacked {
                 effects.append(
                     .run { [chatClient] _ in
-                        await chatClient.cancelActive(
-                            item.conversationID,
-                            nil
-                        )
+                        await chatClient.cancelActive(item.conversationID)
                     }
                 )
             }
@@ -792,18 +800,9 @@ struct ChatConversationFeature {
             serverBackedMessageFacet,
             conversations,
             messages,
-            uuid
+            uuid,
+            tempHistory
         ] send in
-            if let snapshot = try? await conversations.snapshot(conversationId) {
-                switch snapshot.state {
-                case .idle, .error:
-                    break
-                case .sending, .streaming:
-                    await send(._flushDeferred(conversationId))
-                    return
-                }
-            }
-
             var pendingItems = items
             if let stored = try? await messages.orderedMessages(conversationId) {
                 let persistedIds = Set(stored.map(\.id))
@@ -825,7 +824,21 @@ struct ChatConversationFeature {
             let requestID = pendingItems.first?.id ?? uuid.next()
             let responseID = uuid.next()
 
+            if let snapshot = try? await conversations.snapshot(conversationId) {
+                switch snapshot.state {
+                case .idle, .error:
+                    break
+                case .sending, .streaming:
+                    if provider.conversationAuthority.isServerBacked {
+                        await send(._flushDeferred(conversationId))
+                        return
+                    }
+                }
+            }
+
             if provider.conversationAuthority.isServerBacked == false {
+                await localMessageFacet.cancelActiveConversation(conversationId)
+
                 let ingestRequest = LocalMessageRequest(
                     session: nil,
                     conversationID: conversationId,
@@ -836,6 +849,10 @@ struct ChatConversationFeature {
 
                 do {
                     try await localMessageFacet.ingest(ingestRequest)
+                    for messageId in pendingItems.map(\.id) {
+                        try? await tempHistory.deleteMessage(messageId)
+                    }
+                    try? await tempHistory.deleteConversation(conversationId)
                     let responseRequest = LocalMessageRequest(
                         session: nil,
                         conversationID: conversationId,
@@ -862,6 +879,8 @@ struct ChatConversationFeature {
                 }
                 return
             }
+
+            await chatClient.cancelActive(conversationId)
 
             let requiresConnection = await chatClient.requiresConnection(conversationId)
             if requiresConnection && isConnected == false {
@@ -910,11 +929,6 @@ struct ChatConversationFeature {
             .map(\.payload)
         guard buffered.isEmpty == false else { return .none }
         state.isFlushInFlight = true
-        if case .error = state.mode {
-            // Preserve existing error message while flushing in background
-        } else {
-            state.mode = .loading
-        }
         return flushEffect(
             conversationId: conversationId,
             items: buffered,
@@ -1060,6 +1074,38 @@ private extension ChatConversationFeature {
             .map { snapshot in
                 ConversationItemsCreateEvent.Item(text: snapshot.text, id: snapshot.id)
             }
+    }
+
+    func persistTempDraftEffect(
+        conversationId: UUID,
+        messageId: UUID,
+        text: String,
+        timestamp: Date,
+        isNewConversation: Bool
+    ) -> Effect<Action> {
+        .run { [tempHistory] _ in
+            if isNewConversation {
+                let tempConversation = TempConversationSnapshot(
+                    id: conversationId,
+                    title: nil,
+                    createdAt: timestamp,
+                    lastActivityAt: timestamp,
+                    state: .sending
+                )
+                try? await tempHistory.createConversation(tempConversation)
+            }
+
+            let tempMessage = TempMessageSnapshot(
+                id: messageId,
+                conversationId: conversationId,
+                role: .user,
+                text: text,
+                createdAt: timestamp,
+                updatedAt: timestamp,
+                isAcknowledged: false
+            )
+            try? await tempHistory.createMessage(tempMessage)
+        }
     }
 }
 

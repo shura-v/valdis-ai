@@ -54,7 +54,7 @@ struct LocalMessageFacetClient: Sendable {
     var ingest: @Sendable (_ request: LocalMessageRequest) async throws -> Void
     var startResponse: @Sendable (_ request: LocalMessageRequest) async throws -> Void
     var submit: @Sendable (_ request: LocalMessageRequest) async throws -> Void
-    var cancelActiveForConnection: @Sendable (_ connectionId: UUID) async -> Void
+    var cancelActiveConversation: @Sendable (_ conversationId: UUID) async -> Void
 }
 
 extension LocalMessageFacetClient {
@@ -68,8 +68,8 @@ extension LocalMessageFacetClient {
         submit: { _ in
             XCTFail("LocalMessageFacetClient.submit is unimplemented")
         },
-        cancelActiveForConnection: { _ in
-            XCTFail("LocalMessageFacetClient.cancelActiveForConnection is unimplemented")
+        cancelActiveConversation: { _ in
+            XCTFail("LocalMessageFacetClient.cancelActiveConversation is unimplemented")
         }
     )
 
@@ -77,7 +77,7 @@ extension LocalMessageFacetClient {
         ingest: { _ in },
         startResponse: { _ in },
         submit: { _ in },
-        cancelActiveForConnection: { _ in }
+        cancelActiveConversation: { _ in }
     )
 
     static func live(facet: LocalMessageFacet) -> Self {
@@ -91,8 +91,8 @@ extension LocalMessageFacetClient {
             submit: { request in
                 try await facet.submit(request)
             },
-            cancelActiveForConnection: { connectionId in
-                await facet.cancelActiveForConnection(connectionId)
+            cancelActiveConversation: { conversationId in
+                await facet.cancelActiveConversation(conversationId)
             }
         )
     }

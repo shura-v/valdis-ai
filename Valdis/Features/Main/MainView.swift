@@ -38,6 +38,7 @@ struct MainView: View {
                 }
             #endif
         }
+        .frame(maxHeight: .infinity)
         .setupHealthOverlay(isPresented: $isHealthCheckPresented, store: healthCheckStore)
         .onAppear {
             isHealthCheckPresented = true
@@ -92,7 +93,6 @@ struct MainView: View {
                 }
                 .frame(width: viewportWidth)  // Используем ширину viewport'а
                 // Добавляем полупрозрачный overlay когда сайдбар открыт
-
             }
             .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
             .gesture(sidebarDragGesture)

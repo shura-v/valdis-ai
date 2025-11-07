@@ -198,6 +198,39 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(snapshots.allSatisfy { $0 == snapshot })
     }
 
+    func testServerBackedProviderWithoutEndpointStaysIdle() async throws {
+        let recorder = InvocationRecorder<ProviderSnapshot>()
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await recorder.record(snapshot)
+                return TestLlmCapability()
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
+            policy: policy
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: ""
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        await assertRecorderCount(recorder, equals: 0)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.provider?.id, snapshot.id)
+        XCTAssertEqual(state.phase, .idle)
+    }
+
     func testLlmLeaseProvidesStateAndToken() async throws {
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()

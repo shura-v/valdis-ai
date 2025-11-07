@@ -34,30 +34,11 @@ struct ChatConversationView: View {
     }
 
     var content: some View {
-        Group {
-            switch assistantMode {
-            case .idle:
+        VStack(alignment: .leading, spacing: 12) {
+            if assistantMode != .loading {
                 messageList
-            case .loading:
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .controlSize(.small)
-                    Text("Loading conversation…")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.top, 20)
-            case .error(let message):
-                HStack(spacing: 4) {
-                    Image(systemName: "xmark.octagon.fill")
-                    Text(message)
-                    Spacer()
-                }
-                .foregroundStyle(.red)
-                .font(.system(size: 15))
             }
+            statusBanner
         }
         .appConversationMaxWidth()
         .appConversationPaddingHorizontal()
@@ -92,6 +73,32 @@ struct ChatConversationView: View {
 
     private func shouldDisplayMessage(_ message: MessageSnapshot) -> Bool {
         return !message.text.isEmpty
+    }
+
+    @ViewBuilder
+    private var statusBanner: some View {
+        switch assistantMode {
+        case .idle:
+            EmptyView()
+        case .loading:
+            HStack(spacing: 8) {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                Text("Loading conversation…")
+                    .font(.system(size: 15))
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+        case .error(let message):
+            HStack(spacing: 4) {
+                Image(systemName: "xmark.octagon.fill")
+                Text(message)
+                Spacer()
+            }
+            .foregroundStyle(.red)
+            .font(.system(size: 15))
+        }
     }
 
     private func scrollToBottom() {

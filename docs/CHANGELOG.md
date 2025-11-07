@@ -1,3 +1,21 @@
+## 2025-11-07 10:40 – Disconnect cancellation rollback
+- Removed the before-disconnect handlers in `RealtimeRoutes`, `LocalMessageFacet`, `ServerBackedMessageFacet`, and `ChatClient` so provider switches or flaky networks no longer kill in-flight inference; requests now finish naturally and their results arrive via history sync.
+- Simplified `ChatClient` to cancel only by conversation, dropped the connection-scoped APIs/tests, and updated the docs to reflect the new “fire-and-forget” model.
+- Deleted the unused `cancelActiveForConnection` surface from local/server facets plus the connection-level cancellation tests; future stop actions will go through explicit reducer events instead of connection hooks.
+- Server-backed selections with an empty endpoint (fresh iOS installs) now keep the LLM session idle instead of repeatedly trying to connect, so the setup screen waits quietly until a valid base URL is applied.
+
+## 2025-11-07 10:08 – Local inference cancellation
+- Taught `InferenceRunner`/`InferenceContextStore` to track cancellable metadata and added a `LocalMessageFacet` hook so we can terminate active local runs without waiting for the session to tear down.
+- `LocalMessageFacet` now tracks websocket connections and fulfills `cancelActiveForConnection`, so realtime disconnects and provider switches kill the right local run without blocking the next one.
+- `ChatConversationFeature` now cancels both local and server-backed inference before flushing buffered messages, so users can send a new prompt immediately even if the previous one is mid-stream.
+
+## 2025-11-07 09:47 – Model switch lease deadlock fix
+- Reordered the LLM selection reset sequence so chat/session keep-alive cancel their active inference tasks before `CapabilitySessionsClient.reset(.llm)` waits on leases, preventing the endless “Loading conversation…” and “Local inference session is currently unavailable.” loops after switching providers.
+
+## 2025-11-07 09:34 – Setup observer injection fix
+- Created dedicated `CapabilitySetupViewFeature` stores in `ValdisApp`, wired them with `SetupSessionsClient`, and exposed them through `CapabilitySetupStores` so SwiftUI never spins up uninitialized observers.
+- Updated `CapabilitySetupView`, `SetupTabsView`, and `InitialSetupView` to consume the injected observers, which fixes the `SetupSessionsClient.observe(llm)` unimplemented crashes.
+
 ## 2025-11-07 09:20 – Selection refactor plan
 - Captured the environment-to-TCA migration steps in `docs/tasks/selection-refactor.md`, detailing the reducer changes, UI cleanup, and wiring removal needed to eliminate `setup*` environment keys.
 

@@ -79,17 +79,26 @@ extension SetupTabsView {
                 .tabItem { Label("Server", systemImage: "macmini.fill") }
                 .setupTitle()
         case .llm:
-            CapabilitySetupView(store: capabilitySetupStores.llm)
+            CapabilitySetupView(
+                store: capabilitySetupStores.llm,
+                sessionObserver: capabilitySetupStores.llmObserver
+            )
                 .environmentObject(appSettingsStore)
                 .tabItem { Label("LLM", systemImage: "brain") }
                 .setupTitle()
         case .stt:
-            CapabilitySetupView(store: capabilitySetupStores.stt)
+            CapabilitySetupView(
+                store: capabilitySetupStores.stt,
+                sessionObserver: capabilitySetupStores.sttObserver
+            )
                 .environmentObject(appSettingsStore)
                 .tabItem { Label("STT", systemImage: "waveform") }
                 .setupTitle()
         case .tts:
-            CapabilitySetupView(store: capabilitySetupStores.tts)
+            CapabilitySetupView(
+                store: capabilitySetupStores.tts,
+                sessionObserver: capabilitySetupStores.ttsObserver
+            )
                 .environmentObject(appSettingsStore)
                 .tabItem { Label("TTS", systemImage: "mouth.fill") }
                 .setupTitle()

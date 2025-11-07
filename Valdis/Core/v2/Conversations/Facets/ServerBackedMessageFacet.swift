@@ -12,7 +12,6 @@ actor ServerBackedMessageFacet {
     private let inferenceSessions: InferenceSessionsClient
     private var connectionByConversation: [UUID: UUID] = [:]
     private var conversationsByConnection: [UUID: Set<UUID>] = [:]
-    private var disconnectTokens: [UUID: DisconnectHookToken] = [:]
     private var observersByResponse: [UUID: Task<Void, Never>] = [:]
 
     init(
@@ -166,7 +165,6 @@ actor ServerBackedMessageFacet {
                 connectionId: connectionId,
                 conversationId: request.conversationID
             )
-            await ensureDisconnectHook(for: connectionId)
         } else {
             await clearConnectionTracking(for: request.conversationID)
         }
@@ -243,10 +241,6 @@ actor ServerBackedMessageFacet {
         return ServerBackedMessageSubmitResult(
             messageIDs: request.items.map(\.id)
         )
-    }
-
-    func cancelActiveForConnection(_ connectionId: UUID) async {
-        await cancelConversations(for: connectionId)
     }
 
     private func handleSubmissionFailure(
@@ -643,39 +637,6 @@ private extension ServerBackedMessageFacet {
         conversationsByConnection[connectionId] = conversations
     }
 
-    func ensureDisconnectHook(for connectionId: UUID) async {
-        guard disconnectTokens[connectionId] == nil else { return }
-        guard let token = await inferenceSessions.addBeforeDisconnectHook(
-            .llm,
-            connectionId,
-            { [weak self] in
-                await self?.cancelConversations(for: connectionId)
-            }
-        ) else {
-            return
-        }
-
-        disconnectTokens[connectionId] = token
-    }
-
-    func cancelConversations(for connectionId: UUID) async {
-        guard let conversations = conversationsByConnection[connectionId], conversations.isEmpty == false else {
-            return
-        }
-
-        await chatClient.cancelActive(nil, connectionId)
-
-        guard let activeConversations = conversationsByConnection[connectionId],
-              activeConversations.isEmpty == false else {
-            return
-        }
-
-        for conversationId in activeConversations {
-            guard connectionByConversation[conversationId] == connectionId else { continue }
-            await handleSubmissionCancellation(conversationId: conversationId)
-        }
-    }
-
     @discardableResult
     func clearConnectionTracking(for conversationId: UUID) async -> UUID? {
         guard let connectionId = connectionByConversation.removeValue(forKey: conversationId) else {
@@ -687,9 +648,6 @@ private extension ServerBackedMessageFacet {
 
         if conversations.isEmpty {
             conversationsByConnection.removeValue(forKey: connectionId)
-            if let token = disconnectTokens.removeValue(forKey: connectionId) {
-                await inferenceSessions.removeBeforeDisconnectHook(token)
-            }
         } else {
             conversationsByConnection[connectionId] = conversations
         }

@@ -414,6 +414,26 @@ extension StorageTempHistoryClient {
             deleteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteMessage")
         )
     }
+
+    static var testValue: Self {
+        Self(
+            createConversation: { _ in },
+            createMessage: { _ in },
+            promoteConversation: { _, _ in },
+            promoteMessage: { _, _ in
+                MessagePromotionResult(
+                    promotedMessageIDs: [],
+                    cursor: MessagePromotionCursor(),
+                    didAdvanceCursor: false
+                )
+            },
+            hasPendingMessages: { _ in false },
+            pendingMessages: { _ in [] },
+            markMessagesAcknowledged: { _ in },
+            deleteConversation: { _ in },
+            deleteMessage: { _ in }
+        )
+    }
 }
 
 extension StorageConversationsClient {
@@ -473,9 +493,20 @@ private enum StorageClientKey: DependencyKey {
     static var testValue: StorageClient { .unimplemented }
 }
 
+private enum StorageTempHistoryClientKey: DependencyKey {
+    static var liveValue: StorageTempHistoryClient { .unimplemented }
+    static var testValue: StorageTempHistoryClient { .testValue }
+    static var previewValue: StorageTempHistoryClient { .testValue }
+}
+
 extension DependencyValues {
     var storageClient: StorageClient {
         get { self[StorageClientKey.self] }
         set { self[StorageClientKey.self] = newValue }
+    }
+
+    var tempHistory: StorageTempHistoryClient {
+        get { self[StorageTempHistoryClientKey.self] }
+        set { self[StorageTempHistoryClientKey.self] = newValue }
     }
 }

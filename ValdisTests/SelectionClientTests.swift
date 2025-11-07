@@ -118,8 +118,7 @@ private final class SelectionClientTestHarness {
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
             submit: { _, _, _ in Task { throw CancellationError() } },
-            cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
+            cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: { [recorder] in await recorder.record("chat.reset") }
         )
