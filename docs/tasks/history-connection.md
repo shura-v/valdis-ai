@@ -8,6 +8,7 @@
 - `HistoryCapabilityFactory.live` now wires server-backed history providers to real transports via the existing `TransportFactory`, while `CapabilitySessionRegistry` skips that factory entirely when the connection plan indicates we should share the LLM socket (preventing duplicate transports).
 - `LlmCapabilityFactory` returns `(capability, transport)` so `CapabilitySessionRegistry` captures the active LLM transport; shared history plans now call `sharedTransportForHistory` to hand the same connection into `HistorySession(mode: .sharedWithLlm)`.
 - Server-backed LLM transports are wrapped in `BroadcastingTransportConnection` so multiple consumers (LLM capability, history sync, future observers) can subscribe to the same socket without stealing each other’s events.
+- `HistoryClient` no longer depends on `ChatRealtimeClient`: sync and replay now pull the `TransportConnection` from `HistorySession` via `CapabilitySessionsClient`, await a matching ack over the shared stream, and dispatch replay events straight through the transport command channel.
 - **Interface guardrails (locked)**  
   - `HistorySession` grows a `transportConnection: TransportConnection?` property (reusing the existing transport protocol) plus `mode/teardown`; no new wrapper types around the connection.  
   - `CapabilitySessionRegistry` alone decides which connection instance to hand out (shared vs dedicated) by inspecting `ProviderSnapshot`/`connectionType`; no extra registries or caches beyond what already exists.  

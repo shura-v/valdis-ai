@@ -43,7 +43,6 @@ extension HistoryClient {
             conversations: dependencies.storageClient.conversations,
             messages: dependencies.messages,
             tempHistory: dependencies.storageClient.tempHistory,
-            realtime: dependencies.chatRealtime,
             sessionPolicy: dependencies.sessionPolicy,
             uuid: dependencies.uuid
         )
@@ -76,7 +75,6 @@ private struct LiveDependencies {
     @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.storageClient) var storageClient: StorageClient
     @Dependency(\.messages) var messages: MessagesClient
-    @Dependency(\.chatRealtime) var chatRealtime: ChatRealtimeClient
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
     @Dependency(\.uuid) var uuid: IdGenerator
 }
@@ -112,7 +110,6 @@ actor HistoryClientActor {
     let conversations: StorageConversationsClient
     let messages: MessagesClient
     let tempHistory: StorageTempHistoryClient
-    let realtime: ChatRealtimeClient
     let sessionPolicy: SessionPolicy
     let uuid: IdGenerator
     var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
@@ -126,6 +123,7 @@ actor HistoryClientActor {
     var isHistorySessionConnected = false
     var hasObservedSessionState = false
     var hasObservationStreamCompleted = false
+    var activeTransport: (any TransportConnection)?
 
     init(
         logger: Logger,
@@ -134,7 +132,6 @@ actor HistoryClientActor {
         conversations: StorageConversationsClient,
         messages: MessagesClient,
         tempHistory: StorageTempHistoryClient,
-        realtime: ChatRealtimeClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
     ) {
@@ -144,7 +141,6 @@ actor HistoryClientActor {
         self.conversations = conversations
         self.messages = messages
         self.tempHistory = tempHistory
-        self.realtime = realtime
         self.sessionPolicy = sessionPolicy
         self.uuid = uuid
     }
@@ -190,9 +186,19 @@ actor HistoryClientActor {
                 return
             }
 
+            guard let transport = session.transport else {
+                self.logger.error(
+                    "history_sync_missing_transport",
+                    metadata: self.providerMetadata(conversationID: conversationID, provider: state.provider)
+                )
+                statusBox.value = .failed(HistorySyncError(message: "Connection unavailable"))
+                return
+            }
+
             statusBox.value = await self.performSync(
                 conversationID: conversationID,
-                provider: state.provider
+                provider: state.provider,
+                transport: transport
             )
         }
         let status = statusBox.value
