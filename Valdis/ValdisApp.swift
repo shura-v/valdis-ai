@@ -24,7 +24,7 @@ struct ValdisApp: App {
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var composerStore: ChatComposerDraftStore
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
-    @StateObject private var realtimeAgent: RealtimeAgentStub
+    @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
@@ -38,6 +38,7 @@ struct ValdisApp: App {
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
+    private let realtimeConnectionManager: RealtimeConnectionCoordinator
     private let capabilitySessions: CapabilitySessionRegistry
     private let capabilitySessionStateRegistry: CapabilitySessionStateRegistry
     private let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
@@ -110,7 +111,7 @@ struct ValdisApp: App {
             )
             self.historySyncStateClient = historySyncStateClient
 
-            let realtimeAgent = RealtimeAgentStub()
+            let realtimeAgent = RealtimeAgent()
             _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
 
             let connectionContext = RealtimeServerConnectionContext()
@@ -305,11 +306,6 @@ struct ValdisApp: App {
                 realtimeDeps: realtimeDependencies,
                 localMessageFacet: .live(facet: localMessageFacetActor)
             )
-            Task {
-                await realtimeRoutes.addBeforeDisconnectHandler { connectionId in
-                    await chatClient.cancelAllForConnection(connectionId)
-                }
-            }
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(
                 serverManager: realtimeServerManager,
@@ -344,6 +340,7 @@ struct ValdisApp: App {
                 $0.sessionKeepAlive = sessionKeepAliveClient
                 $0.chat = chatClient
                 $0.storageClient = storageClient
+                $0.tempHistory = storageClient.tempHistory
                 $0.historySyncStateClient = historySyncStateClient
                 $0.history = historyClient
                 $0.localMessageFacet = .live(facet: localMessageFacetActor)
@@ -354,8 +351,11 @@ struct ValdisApp: App {
             let selectionBootstrapper = SelectionBootstrapper(storage: storage)
             let secretsClient = SecretsClient.live()
             let realtimeServerClient = RealtimeServerClient.live(runner: serverRunner)
-
             self.selectionBootstrapper = selectionBootstrapper
+            self.realtimeConnectionManager = RealtimeConnectionCoordinator(
+                agent: realtimeAgent,
+                capabilitySessions: capabilitySessionsClient
+            )
             let selectionFeatureStore = Store(initialState: SelectionFeature.State()) {
                 SelectionFeature()
             } withDependencies: {
@@ -402,6 +402,7 @@ struct ValdisApp: App {
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
                 $0.setupSelection = setupSelectionClient
+                $0.historySyncStateClient = historySyncStateClient
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
@@ -414,6 +415,7 @@ struct ValdisApp: App {
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
                 $0.setupSelection = setupSelectionClient
+                $0.historySyncStateClient = historySyncStateClient
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
 
@@ -426,13 +428,35 @@ struct ValdisApp: App {
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
                 $0.setupSelection = setupSelectionClient
+                $0.historySyncStateClient = historySyncStateClient
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
+
+            let llmSessionObserverStore = Store(initialState: CapabilitySetupViewFeature.State(capability: .llm)) {
+                CapabilitySetupViewFeature()
+            } withDependencies: {
+                $0.setupSessions = setupSessionsClient
+            }
+
+            let sttSessionObserverStore = Store(initialState: CapabilitySetupViewFeature.State(capability: .stt)) {
+                CapabilitySetupViewFeature()
+            } withDependencies: {
+                $0.setupSessions = setupSessionsClient
+            }
+
+            let ttsSessionObserverStore = Store(initialState: CapabilitySetupViewFeature.State(capability: .tts)) {
+                CapabilitySetupViewFeature()
+            } withDependencies: {
+                $0.setupSessions = setupSessionsClient
+            }
             _capabilitySetupStores = StateObject(
                 wrappedValue: CapabilitySetupStores(
                     llm: llmSetupStore,
                     stt: sttSetupStore,
-                    tts: ttsSetupStore
+                    tts: ttsSetupStore,
+                    llmObserver: llmSessionObserverStore,
+                    sttObserver: sttSessionObserverStore,
+                    ttsObserver: ttsSessionObserverStore
                 )
             )
         } catch {
@@ -556,3 +580,43 @@ struct ValdisAppMain {
     }
 }
 #endif
+
+actor RealtimeConnectionCoordinator {
+    private let agent: RealtimeAgent
+    private let capabilitySessions: CapabilitySessionsClient
+    private var currentURL: URL?
+    private var task: Task<Void, Never>?
+
+    init(
+        agent: RealtimeAgent,
+        capabilitySessions: CapabilitySessionsClient
+    ) {
+        self.agent = agent
+        self.capabilitySessions = capabilitySessions
+    }
+
+    private func run() async {
+        let stream = capabilitySessions.observe(.llm, replayCurrent: true)
+        for await state in stream {
+            await handle(state: state)
+        }
+    }
+
+    private func handle(state: SessionState) async {
+        let provider = state.provider
+        let targetURL = provider?.connectionType == .serverBacked && provider?.hasConfiguredEndpoint == true
+            ? provider?.realtimeURL
+            : nil
+
+        if targetURL != currentURL {
+            currentURL = targetURL
+            await MainActor.run {
+                if let url = targetURL {
+                    agent.connect(url: url)
+                } else {
+                    agent.disconnect()
+                }
+            }
+        }
+    }
+}

@@ -539,96 +539,6 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.session.connectionId, reconnectState.connectionId)
     }
 
-    func testCancelActiveForConnectionIsNoop() async throws {
-        let storage = try Valdis.Storage.makeInMemoryTestStorage()
-        let conversationRepo = storage.conversations
-        let messageRepo = storage.messages
-        let eventEmitter = TestEventEmitter()
-        let inferenceStore = InferenceContextStore()
-        let facet = LocalMessageFacet(
-            conversationRepo: conversationRepo,
-            messageRepo: messageRepo,
-            inferenceRunner: InferenceRunnerStub(),
-            eventEmitter: eventEmitter,
-            inferenceStore: inferenceStore,
-            dateProvider: DateProvider(now: { localFacetFixedDate })
-        )
-
-        let conversationId = UUID()
-        try await conversationRepo.create(
-            id: conversationId,
-            createdAt: localFacetFixedDate,
-            state: .streaming
-        )
-
-        let connectionId = UUID()
-        await inferenceStore.setActive(
-            conversationId: conversationId,
-            inferenceId: UUID()
-        )
-
-        await facet.cancelActiveForConnection(connectionId)
-
-        let snapshot = try await conversationRepo.snapshot(conversationId)
-        XCTAssertEqual(snapshot?.state, .streaming)
-        let stillActive = await inferenceStore.hasActiveInference(for: conversationId)
-        XCTAssertTrue(stillActive)
-        let emittedStates = await eventEmitter.stateChanges
-        XCTAssertTrue(emittedStates.isEmpty)
-    }
-
-    func testBeforeDisconnectCancellationLeavesActiveInferencesIntact() async throws {
-        let storage = try Valdis.Storage.makeInMemoryTestStorage()
-        let conversationRepo = storage.conversations
-        let messageRepo = storage.messages
-        let eventEmitter = TestEventEmitter()
-        let inferenceStore = InferenceContextStore()
-        let facet = LocalMessageFacet(
-            conversationRepo: conversationRepo,
-            messageRepo: messageRepo,
-            inferenceRunner: InferenceRunnerStub(),
-            eventEmitter: eventEmitter,
-            inferenceStore: inferenceStore,
-            dateProvider: DateProvider(now: { localFacetFixedDate })
-        )
-
-        let firstConversation = UUID()
-        let secondConversation = UUID()
-        try await conversationRepo.create(
-            id: firstConversation,
-            createdAt: localFacetFixedDate,
-            state: .streaming
-        )
-        try await conversationRepo.create(
-            id: secondConversation,
-            createdAt: localFacetFixedDate,
-            state: .streaming
-        )
-
-        await inferenceStore.setActive(
-            conversationId: firstConversation,
-            inferenceId: UUID()
-        )
-        await inferenceStore.setActive(
-            conversationId: secondConversation,
-            inferenceId: UUID()
-        )
-
-        let connectionId = UUID()
-        await facet.cancelActiveForConnection(connectionId)
-
-        let firstSnapshot = try await conversationRepo.snapshot(firstConversation)
-        XCTAssertEqual(firstSnapshot?.state, .streaming)
-        let secondSnapshot = try await conversationRepo.snapshot(secondConversation)
-        XCTAssertEqual(secondSnapshot?.state, .streaming)
-
-        let firstActive = await inferenceStore.hasActiveInference(for: firstConversation)
-        XCTAssertTrue(firstActive)
-        let secondActive = await inferenceStore.hasActiveInference(for: secondConversation)
-        XCTAssertTrue(secondActive)
-        let emittedStates = await eventEmitter.stateChanges
-        XCTAssertTrue(emittedStates.isEmpty)
-    }
 }
 
 private let localFacetFixedDate = Date(timeIntervalSince1970: 1_700_000_000)
@@ -785,13 +695,22 @@ private struct TestLlmCapability: LlmCapability {
 
 private actor InferenceRunnerStub: InferenceRunning {
     private(set) var recorded: [InferenceRequest] = []
+    private(set) var cancelled: [UUID] = []
 
     func run(_ request: InferenceRequest) async throws {
         recorded.append(request)
     }
 
+    func cancel(conversationId: UUID) async {
+        cancelled.append(conversationId)
+    }
+
     func recordedRequests() -> [InferenceRequest] {
         recorded
+    }
+
+    func cancelledConversations() -> [UUID] {
+        cancelled
     }
 }
 

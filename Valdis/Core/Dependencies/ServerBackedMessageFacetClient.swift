@@ -69,7 +69,6 @@ struct ServerBackedMessageSubmitResult: Sendable, Equatable {
 struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
     var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
-    var cancelActiveForConnection: @Sendable (_ connectionId: UUID) async -> Void
     var handleMessageCreated: @Sendable (_ event: ConversationItemAddedEvent) async -> Void
     var handleConversationCreated: @Sendable (_ event: ConversationCreatedEvent) async -> Void
     var handleConversationUpdated: @Sendable (_ event: ConversationUpdatedEvent) async -> Void
@@ -84,9 +83,6 @@ extension ServerBackedMessageFacetClient {
         submit: { _ in
             XCTFail("ServerBackedMessageFacetClient.submit is unimplemented")
             return ServerBackedMessageSubmitResult(messageIDs: [])
-        },
-        cancelActiveForConnection: { _ in
-            XCTFail("ServerBackedMessageFacetClient.cancelActiveForConnection is unimplemented")
         },
         handleMessageCreated: { _ in
             XCTFail("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
@@ -107,7 +103,6 @@ extension ServerBackedMessageFacetClient {
         submit: { request in
             ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
         },
-        cancelActiveForConnection: { _ in },
         handleMessageCreated: { _ in },
         handleConversationCreated: { _ in },
         handleConversationUpdated: { _ in },
@@ -121,9 +116,6 @@ extension ServerBackedMessageFacetClient {
             },
             submit: { request in
                 try await facet.submit(request)
-            },
-            cancelActiveForConnection: { connectionId in
-                await facet.cancelActiveForConnection(connectionId)
             },
             handleMessageCreated: { event in
                 await facet.handleMessageCreated(event)

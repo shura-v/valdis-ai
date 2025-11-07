@@ -13,7 +13,7 @@ This document captures the current shape of Valdis’s inference pipeline after 
 - **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
 - **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and relies on `ChatClient` for transport.
 - **ChatClient** – unified client for server-backed inferences. After the Stage D5 rewrite it caches conversation context, uses `CapabilitySessionsClient.withLlmSession`, and translates coordinator/inference errors into `ChatClientError` so features can decide whether to retry, stay in `.sending`, or surface failures.
-- **Realtime layer (`RealtimeRoutes`, `LocalMessageFacet.cancelActiveForConnection`, etc.)** – wires websocket disconnects into before-disconnect hooks and facet cancellations. Routing still uses a mix of new/legacy helpers, but cancel-on-disconnect now propagates correctly for both local and server-backed flows.
+- **Realtime layer (`RealtimeRoutes`)** – only handles event routing and session validation. Disconnects do **not** auto-cancel inference anymore; pending work finishes in the background and late results are reconciled through history sync.
 
 ## Local Inference Flow (current state)
 
@@ -35,12 +35,12 @@ This document captures the current shape of Valdis’s inference pipeline after 
 2. Before queueing a new request the facet checks for active responses and cancels duplicates without double-cancelling (Stage D5 queue rewrite).
 3. The facet uses the new `ChatClient.setConversationContext` API to cache `ProviderSnapshot` + `SessionState` for the conversation. Missing context defaults `requiresConnection` to `true`, preventing offline submits.
 4. `ChatClient.submit` leases the active session via `InferenceSessionsClient.withActiveSession`, validates provider/connection metadata, cancels previous active responses if needed, and calls `session.createResponse`.
-5. Active responses are tracked per conversation and per connection so reconnect/disconnect hooks (`cancelAllForConnection`) can cooperate with realtime.
-6. `ChatClient` now normalises coordinator and inference session failures into `ChatClientError`. Transient session states (`sessionUnavailable`, `sessionNotConnected`) keep conversations in `.sending` so the feature can retry once the connection recovers; fatal errors still surface through `.error`.
+5. Active responses are tracked per conversation. We no longer key them by connection id because provider switches and transient disconnects no longer tear down the active inference.
+6. `ChatClient` normalises coordinator and inference session failures into `ChatClientError`. Transient session states (`sessionUnavailable`, `sessionNotConnected`) keep conversations in `.sending` so the feature can retry once the connection recovers; fatal errors still surface through `.error`.
 
 ### Server-Backed Disconnect & Recovery
 
-- When a websocket connection drops, realtime invokes `cancelAllForConnection`. The chat client marks responses as cancelling, listens for terminal events, and clears state even if the event stream ends abruptly.
+- When a websocket connection drops we leave the active inference running. Pending user messages remain in temp storage and are flushed once the connection returns.
 - `ChatConversationFeature` differentiates between transient errors (`sessionUnavailable` / `sessionNotConnected`) and fatal ones. Transient cases leave the conversation in `.sending` and rely on the toolbar reconnect indicator for user feedback.
 
 ## Error Handling Snapshot
@@ -60,7 +60,7 @@ The following checklist items are still open and will change the pipeline once i
 
 - When calling into the server-backed facet or chat client, always supply the latest `SessionState` if available. The clients will sanity-check that the provider still matches before using it.
 - For local inference, fetch a lease via `InferenceSessionsClient` and pass it into `LocalMessageRequest.session` so the facet can avoid additional `current` lookups and stick to the guarded `SessionState`.
-- Disconnect hooks should route through `InferenceContextStore` / `ChatClient.cancelAllForConnection` instead of touching repositories directly—the stores already guard against reentrancy.
+- Disconnect hooks should only be used for bookkeeping (e.g. releasing keep-alive leases). Cancellation should be explicit: either the user sends a new message (local facet cancels the previous inference) or they hit an explicit “stop” action once we expose it.
 
 ## Updating This Document
 

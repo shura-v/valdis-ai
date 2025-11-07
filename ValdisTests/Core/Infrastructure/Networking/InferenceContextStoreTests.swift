@@ -9,7 +9,8 @@ final class InferenceContextStoreTests: XCTestCase {
 
         await store.setActive(
             conversationId: conversationId,
-            inferenceId: inferenceId
+            inferenceId: inferenceId,
+            cancellation: nil
         )
 
         let storedInference = await store.activeInferenceId(for: conversationId)
@@ -25,7 +26,8 @@ final class InferenceContextStoreTests: XCTestCase {
 
         await store.setActive(
             conversationId: conversationId,
-            inferenceId: UUID()
+            inferenceId: UUID(),
+            cancellation: nil
         )
 
         await store.cancel(conversationId: conversationId)
@@ -44,7 +46,8 @@ final class InferenceContextStoreTests: XCTestCase {
 
         await store.setActive(
             conversationId: conversationId,
-            inferenceId: tracked
+            inferenceId: tracked,
+            cancellation: nil
         )
 
         let skipped = await store.clear(

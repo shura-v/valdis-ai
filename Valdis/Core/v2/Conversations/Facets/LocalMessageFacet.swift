@@ -17,6 +17,8 @@ actor LocalMessageFacet {
     private let promptBuilder: LocalPromptBuilder
     private let capabilitySessions: CapabilitySessionsClient
     private let inferenceSessions: InferenceSessionsClient
+    private var conversationsByConnection: [UUID: Set<UUID>] = [:]
+    private var connectionByConversation: [UUID: UUID] = [:]
 
     init(
         conversationRepo: ConversationRepo,
@@ -106,11 +108,9 @@ actor LocalMessageFacet {
         }
     }
 
-    func cancelActiveForConnection(_ connectionId: UUID) async {
-        logger.debug(
-            "cancelActiveForConnection invoked without connection-scoped tracking",
-            metadata: ["connectionId": .string(connectionId.uuidString)]
-        )
+    func cancelActiveConversation(_ conversationId: UUID) async {
+        await inferenceRunner.cancel(conversationId: conversationId)
+        clearConnectionTracking(for: conversationId)
     }
 }
 
@@ -128,6 +128,10 @@ private extension LocalMessageFacet {
 
         let now = dateProvider.now()
         let conversationResult = try await ensureConversation(request.conversationID, createdAt: now)
+
+        if let connectionId = request.source.connectionId {
+            trackConnection(connectionId: connectionId, conversationId: request.conversationID)
+        }
 
         do {
             try await conversationRepo.markActivity(conversationId: request.conversationID, at: now)
@@ -288,6 +292,16 @@ private extension LocalMessageFacet {
         enrichedRequest.session = lease.state
         let connectionId = request.source.connectionId ?? lease.state.connectionId
 
+        if let connectionId {
+            trackConnection(connectionId: connectionId, conversationId: request.conversationID)
+        }
+
+        defer {
+            if connectionId != nil {
+                clearConnectionTracking(for: request.conversationID)
+            }
+        }
+
         await updateConversationState(
             conversationId: request.conversationID,
             state: .streaming
@@ -425,6 +439,24 @@ private extension LocalMessageFacet {
                     "error": .string(String(describing: error))
                 ]
             )
+        }
+    }
+
+    private func trackConnection(connectionId: UUID, conversationId: UUID) {
+        connectionByConversation[conversationId] = connectionId
+        var conversations = conversationsByConnection[connectionId] ?? []
+        conversations.insert(conversationId)
+        conversationsByConnection[connectionId] = conversations
+    }
+
+    private func clearConnectionTracking(for conversationId: UUID) {
+        guard let connectionId = connectionByConversation.removeValue(forKey: conversationId) else { return }
+        var conversations = conversationsByConnection[connectionId] ?? []
+        conversations.remove(conversationId)
+        if conversations.isEmpty {
+            conversationsByConnection.removeValue(forKey: connectionId)
+        } else {
+            conversationsByConnection[connectionId] = conversations
         }
     }
 }

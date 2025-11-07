@@ -3,6 +3,7 @@ import Logging
 
 protocol InferenceRunning: Sendable {
     func run(_ request: InferenceRequest) async throws
+    func cancel(conversationId: UUID) async
 }
 
 struct InferenceRequest: Equatable, Sendable {
@@ -101,10 +102,6 @@ actor InferenceRunner: InferenceRunning {
         let replyToMessageID = request.replyToMessageID ?? requestId
 
         await inferenceStore.cancel(conversationId: request.conversationId)
-        await inferenceStore.setActive(
-            conversationId: request.conversationId,
-            inferenceId: inferenceId
-        )
 
         let inferenceItem = ConversationItemsCreateEvent.Item(
             text: trimmedPrompt,
@@ -139,7 +136,12 @@ actor InferenceRunner: InferenceRunning {
 
             await inferenceStore.setActive(
                 conversationId: request.conversationId,
-                inferenceId: inferenceId
+                inferenceId: inferenceId,
+                cancellation: InferenceCancellation(
+                    sessionState: currentState,
+                    conversationID: request.conversationId,
+                    responseID: responseId
+                )
             )
 
             do {
@@ -169,6 +171,17 @@ actor InferenceRunner: InferenceRunning {
                     request: request,
                     responseId: responseId,
                     inferenceId: inferenceId
+                )
+                return
+            } catch is CancellationError {
+                await inferenceStore.clear(
+                    conversationId: request.conversationId,
+                    inferenceId: inferenceId
+                )
+                await applyConversationState(
+                    request.conversationId,
+                    state: .idle,
+                    excluding: request.initiatingConnectionId
                 )
                 return
             } catch let error as InferenceSessionsError {
@@ -210,6 +223,34 @@ actor InferenceRunner: InferenceRunning {
         } else {
             throw InferenceSessionsError.sessionUnavailable(.llm)
         }
+    }
+
+    func cancel(conversationId: UUID) async {
+        guard let context = await inferenceStore.takeContext(conversationId: conversationId) else {
+            return
+        }
+
+        if let cancellation = context.cancellation {
+            Task {
+                do {
+                    try await inferenceSessions.cancelInference(cancellation)
+                } catch {
+                    logger.debug(
+                        "Failed to cancel inference",
+                        metadata: [
+                            "conversationId": .string(conversationId.uuidString),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                }
+            }
+        }
+
+        await applyConversationState(
+            conversationId,
+            state: .idle,
+            excluding: nil
+        )
     }
 }
 

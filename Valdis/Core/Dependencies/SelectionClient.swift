@@ -166,9 +166,9 @@ private actor SelectionClientActor {
         lastObservedLlmId = llmId
 
         if llmChanged {
-            await capabilitySessions.reset(.llm)
             await chatClient.reset()
             await sessionKeepAlive.reset()
+            await capabilitySessions.reset(.llm)
         }
 
         try await capabilitySessions.updateSelection(selection)

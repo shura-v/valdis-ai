@@ -15,6 +15,11 @@ extension CapabilitySessionRegistry {
 
     func ensureLlmConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
+            if snapshot.connectionType != .onDevice, snapshot.hasConfiguredEndpoint == false {
+                await handleUnconfiguredServerBackedProvider(snapshot)
+                return
+            }
+
             if var current = llmConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
@@ -31,6 +36,18 @@ extension CapabilitySessionRegistry {
             await startLlmConnection(snapshot: snapshot)
         } else {
             await teardownLlmConnection(reason: .selectionChanged)
+        }
+    }
+
+    private func handleUnconfiguredServerBackedProvider(_ snapshot: ProviderSnapshot) async {
+        await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+        cancelPeriodicProbe(for: Capability.llm)
+        emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.llm, provider: snapshot))
+        await sessionStateRegistry.updateState(for: Capability.llm) { state in
+            state.provider = snapshot
+            state.connectionId = nil
+            state.phase = SessionPhase.idle
+            state.failure = nil
         }
     }
 

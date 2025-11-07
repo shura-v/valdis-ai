@@ -249,15 +249,6 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
-func testBeforeDisconnectCancelsLocalFacet() async throws {
-        let system = try await makeSystem()
-        let connectionId = UUID()
-
-        await system.routes.notifyBeforeDisconnect(connectionId: connectionId)
-
-        let cancellations = await system.facet.recordedCancellationConnections()
-        XCTAssertEqual(cancellations, [connectionId])
-    }
 }
 
 @MainActor
@@ -405,7 +396,7 @@ private actor LocalMessageFacetStub {
     private var ingested: [LocalMessageRequest] = []
     private var started: [LocalMessageRequest] = []
     private var injectedError: Error?
-    private var cancelledConnections: [UUID] = []
+    private var cancelledConversations: [UUID] = []
 
     func client() -> LocalMessageFacetClient {
         LocalMessageFacetClient(
@@ -421,9 +412,9 @@ private actor LocalMessageFacetStub {
                 guard let self else { return }
                 try await self.handleSubmit(request)
             },
-            cancelActiveForConnection: { [weak self] connectionId in
+            cancelActiveConversation: { [weak self] conversationId in
                 guard let self else { return }
-                await self.recordCancellation(connectionId)
+                await self.recordConversationCancellation(conversationId)
             }
         )
     }
@@ -436,7 +427,7 @@ private actor LocalMessageFacetStub {
 
     func recordedStartRequests() -> [LocalMessageRequest] { started }
 
-    func recordedCancellationConnections() -> [UUID] { cancelledConnections }
+    func recordedConversationCancellations() -> [UUID] { cancelledConversations }
 
     private func recordIngest(_ request: LocalMessageRequest) {
         ingested.append(request)
@@ -465,8 +456,8 @@ private actor LocalMessageFacetStub {
         try await handleStart(request)
     }
 
-    private func recordCancellation(_ connectionId: UUID) {
-        cancelledConnections.append(connectionId)
+    private func recordConversationCancellation(_ conversationId: UUID) {
+        cancelledConversations.append(conversationId)
     }
 }
 

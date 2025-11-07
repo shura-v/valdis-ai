@@ -16,6 +16,21 @@ This document summarizes the current history pipeline after the Stage B migrat
 - **CapabilitySessionsClient** – provides session state and lifecycle hooks for the history capability (Phase 1.5). For local providers, the history capability publishes `phase = .noop` so sync immediately resolves.
 - **ServerBackedMessageFacet / LocalMessageFacet** – initiate message submissions once history is hydrated. They are responsible for enqueuing `conversation.items.create` (server-backed) or running local inference; history just guarantees the durable snapshot is ready.
 
+> History sync runs only for server-backed providers. Local authority keeps its own history and HistoryClient resolves immediately with `.skipped`.
+
+### HistoryState model
+
+```swift
+@Model
+final class HistoryState {
+    var conversationId: UUID
+    var lastSyncAt: Date // UTC(0) по умолчанию
+}
+```
+
+- Exactly one record per conversation in SwiftData.
+- `lastSyncAt` advances only after a successful server acknowledgement.
+
 ## Sync Lifecycle
 
 1. **Entry point** – `ChatConversationFeature` sets `historyPhase = .syncing` and calls `history.syncConversation(conversationID)` as soon as a conversation opens or reconnects.
@@ -25,11 +40,40 @@ This document summarizes the current history pipeline after the Stage B migrat
 5. **Completion** – After persistence, HistoryClient marks the conversation’s initial sync flag as `true` (if this was the first successful sync) and returns `.success`. UI transitions `historyPhase` to `.idle`.
 6. **Flush** – Once the phase is idle, `ChatConversationFeature` resumes the buffered temp queue: server-backed providers call `ServerBackedMessageFacet.submit`, local providers start the local inference pipeline.
 
+### HistorySyncRequest contract
+
+```
+HistorySyncRequest {
+    requestID: UUID
+    conversationID: UUID
+    lastSyncAt: Date
+    messages: [MessageSnapshot] // durable-only diff
+}
+```
+
+- The request may contain an optional list of locally durable messages newer than `lastSyncAt`.
+- `TempMessage` records never leave the device; they are retried via the messaging pipeline after sync completes.
+
+### HistorySyncResponse contract
+
+```
+HistorySyncResponse {
+    requestID: UUID
+    lastSyncAt: Date
+    messages: [MessageSnapshot]
+}
+```
+
+- Responses overwrite local storage only when `updatedAt` is newer; otherwise they are ignored.
+- The new cursor is persisted immediately via `HistoryState.lastSyncAt`.
+
 ## Temp Messages & Replay
 
 - Temp messages accumulate while history is syncing. They are not included in sync requests; instead, they flush through the messaging layer once history reports `.success`.
 - After disconnect/reconnect, HistoryClient checks the “initial sync completed” flag. If set, it replays outstanding temp items by re-issuing `conversation.items.create`. Responses (`conversation.response.create`) remain the responsibility of the messaging layer.
 - Replays are idempotent thanks to server-side handling keyed by `message_id`. HistoryClient does not add debouncing; the server guard is sufficient.
+- When sync finishes successfully we enqueue `conversation.items.create` for every pending `TempMessage`, followed by the matching `response.create`. Failures leave the temp entry pending until the next attempt.
+- Live websocket events (`conversation.item.*`, `conversation.updated`) promote temp rows to durable storage and delete the temp copies once the server confirms them.
 
 ## Disconnect & Reconnect
 
@@ -47,4 +91,3 @@ This document summarizes the current history pipeline after the Stage B migrat
 - `docs/tasks/done/history-migration.md`
 - `docs/tasks/done/history-durable-sync.md`
 - `docs/tasks/done/history-replay-after-disconnect.md`
-

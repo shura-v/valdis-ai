@@ -6,7 +6,6 @@
 //
 
 import ComposableArchitecture
-import Dependencies
 import SwiftUI
 
 struct CapabilitySetupView: View {
@@ -20,14 +19,14 @@ struct CapabilitySetupView: View {
     @State private var sessionStateTask: Task<Void, Never>?
     @State private var providerTask: Task<Void, Never>?
 
-    init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
+    init(
+        store: StoreOf<CapabilitySetupFeature>,
+        sessionObserver: StoreOf<CapabilitySetupViewFeature>,
+        isValid: Binding<Bool> = .constant(true)
+    ) {
         self.store = store
+        self.sessionObserver = sessionObserver
         self._isValid = isValid
-        self.sessionObserver = Store(
-            initialState: CapabilitySetupViewFeature.State(capability: store.capability)
-        ) {
-            CapabilitySetupViewFeature()
-        }
     }
 
     var body: some View {

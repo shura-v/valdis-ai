@@ -15,12 +15,6 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let logger = Logger(label: "RealtimeRoutes")
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
-    private let beforeDisconnectRegistry = BeforeDisconnectRegistry()
-    private var inferenceDisconnectToken: UUID?
-    private var capabilityDisconnectToken: DisconnectHookToken?
-    private var capabilityDisconnectWatcher: Task<Void, Never>?
-
-
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
@@ -40,37 +34,6 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
             }
         }
-
-        Task { [weak self] in
-            guard let self else { return }
-            let token = await self.beforeDisconnectRegistry.add { [weak self] connectionId in
-                guard let self else { return }
-                await self.localMessageFacet.cancelActiveForConnection(connectionId)
-            }
-            self.inferenceDisconnectToken = token
-        }
-
-        capabilityDisconnectWatcher = Task { [weak self] in
-            guard let self else { return }
-            let stream = self.capabilitySessions.observe(.llm)
-            for await state in stream {
-                await self.handleSessionStateChange(state)
-            }
-        }
-    }
-
-    deinit {
-        if let token = inferenceDisconnectToken {
-            Task { [beforeDisconnectRegistry] in
-                await beforeDisconnectRegistry.remove(token)
-            }
-        }
-        if let capabilityDisconnectToken {
-            Task { [capabilitySessions] in
-                await capabilitySessions.removeBeforeDisconnectHook(capabilityDisconnectToken)
-            }
-        }
-        capabilityDisconnectWatcher?.cancel()
     }
 
     @MainActor
@@ -164,7 +127,6 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     func unregisterConnection(connectionId: UUID) async {
-        await beforeDisconnectRegistry.notify(connectionId: connectionId)
         await socketStore.remove(id: connectionId)
         _ = await clientHub.unregister(connectionId: connectionId)
         let activeConnections = await clientHub.connectionCount()
@@ -175,21 +137,6 @@ final class RealtimeRoutes: @unchecked Sendable {
                 "activeConnections": .stringConvertible(activeConnections)
             ]
         )
-    }
-
-    @discardableResult
-    func addBeforeDisconnectHandler(
-        _ handler: @escaping @Sendable (UUID) async -> Void
-    ) async -> UUID {
-        await beforeDisconnectRegistry.add(handler)
-    }
-
-    func removeBeforeDisconnectHandler(_ token: UUID) async {
-        await beforeDisconnectRegistry.remove(token)
-    }
-
-    func notifyBeforeDisconnect(connectionId: UUID) async {
-        await beforeDisconnectRegistry.notify(connectionId: connectionId)
     }
 
     func handleInbound(text: String, ws: WebSocket, connectionId: UUID) async {
@@ -857,37 +804,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         return .success(state)
     }
 
-    @MainActor
-    private func handleSessionStateChange(_ state: SessionState) async {
-        guard state.capability == .llm else { return }
-
-        if let token = capabilityDisconnectToken {
-            let shouldRemove =
-                state.phase != .connected ||
-                state.connectionId != token.connectionId
-            if shouldRemove {
-                capabilityDisconnectToken = nil
-                Task { [capabilitySessions] in
-                    await capabilitySessions.removeBeforeDisconnectHook(token)
-                }
-            } else {
-                return
-            }
-        }
-
-        guard state.phase == .connected, state.connectionId != nil else { return }
-
-        let action: @Sendable () async -> Void = { [weak self] in
-            guard let self else { return }
-            guard let context = CapabilitySessionDisconnectContext.current else { return }
-            await self.beforeDisconnectRegistry.notify(connectionId: context.token.connectionId)
-        }
-
-        if let token = await capabilitySessions.addBeforeDisconnectHook(.llm, action) {
-            capabilityDisconnectToken = token
-        }
-    }
-
     private func fetchModelList(
         for provider: ProviderSnapshot,
         requestID: UUID
@@ -946,27 +862,6 @@ private enum ActiveLlmStateError: LocalizedError {
             return "LLM session requires an active realtime connection."
         case let .serverBackedProvider(kind):
             return "Provider \(kind.rawValue) is server-backed and must use the remote pipeline."
-        }
-    }
-}
-
-private actor BeforeDisconnectRegistry {
-    private var handlers: [UUID: @Sendable (UUID) async -> Void] = [:]
-
-    func add(_ handler: @escaping @Sendable (UUID) async -> Void) -> UUID {
-        let token = UUID()
-        handlers[token] = handler
-        return token
-    }
-
-    func remove(_ token: UUID) {
-        handlers.removeValue(forKey: token)
-    }
-
-    func notify(connectionId: UUID) async {
-        guard handlers.isEmpty == false else { return }
-        for handler in handlers.values {
-            await handler(connectionId)
         }
     }
 }

@@ -17,12 +17,7 @@ struct ChatClient: Sendable {
         _ currentConnectionId: UUID?
     ) async throws -> Task<LlmResponseResult, Error>
 
-    var cancelActive: @Sendable (
-        _ conversationID: UUID?,
-        _ currentConnectionId: UUID?
-    ) async -> Void
-
-    var cancelAllForConnection: @Sendable (_ currentConnectionId: UUID) async -> Void
+    var cancelActive: @Sendable (_ conversationID: UUID?) async -> Void
 
     var requiresConnection: @Sendable (_ conversationID: UUID) async -> Bool
 
@@ -49,11 +44,8 @@ extension ChatClient {
                 throw CancellationError()
             }
         },
-        cancelActive: { _, _ in
+        cancelActive: { _ in
             XCTFail("ChatClient.cancelActive is unimplemented")
-        },
-        cancelAllForConnection: { _ in
-            XCTFail("ChatClient.cancelAllForConnection is unimplemented")
         },
         requiresConnection: { _ in
             XCTFail("ChatClient.requiresConnection is unimplemented")
@@ -79,8 +71,7 @@ extension ChatClient {
                 )
             }
         },
-        cancelActive: { _, _ in },
-        cancelAllForConnection: { _ in },
+        cancelActive: { _ in },
         requiresConnection: { _ in false },
         reset: {}
     )
@@ -117,14 +108,8 @@ extension ChatClient {
                     throw ChatClientError(error, conversationID: itemsEvent.conversation_id)
                 }
             },
-            cancelActive: { conversationID, currentConnectionId in
-                await coordinator.cancel(
-                    conversationID: conversationID,
-                    currentConnectionId: currentConnectionId
-                )
-            },
-            cancelAllForConnection: { currentConnectionId in
-                await coordinator.cancelAll(currentConnectionId: currentConnectionId)
+            cancelActive: { conversationID in
+                await coordinator.cancel(conversationID: conversationID)
             },
             requiresConnection: { conversationID in
                 await coordinator.requiresConnection(conversationID: conversationID)
@@ -147,7 +132,6 @@ private actor ChatCoordinator {
         var conversationID: UUID
         var provider: ProviderSnapshot
         var session: SessionState?
-        var connectionID: UUID?
         var task: Task<LlmResponseResult, Error>?
         var isCancelling: Bool = false
     }
@@ -168,7 +152,6 @@ private actor ChatCoordinator {
     private var contexts: [UUID: ConversationContext] = [:]
     private var activeResponses: [UUID: UUID] = [:]
     private var responses: [UUID: ActiveResponse] = [:]
-    private var responsesByConnection: [UUID: Set<UUID>] = [:]
 
     init(
         capabilitySessions: CapabilitySessionsClient,
@@ -254,8 +237,7 @@ private actor ChatCoordinator {
             conversationID: itemsEvent.conversation_id,
             responseID: responseEvent.response_id,
             provider: context.provider,
-            session: sessionState,
-            connectionID: currentConnectionId
+            session: sessionState
         )
 
         let inferenceSessions = self.inferenceSessions
@@ -289,20 +271,12 @@ private actor ChatCoordinator {
         return task
     }
 
-    func cancel(
-        conversationID: UUID?,
-        currentConnectionId: UUID?
-    ) async {
+    func cancel(conversationID: UUID?) async {
         var responseIDs: Set<UUID> = []
 
         if let conversationID,
            let responseID = activeResponses[conversationID] {
             responseIDs.insert(responseID)
-        }
-
-        if let currentConnectionId,
-           let associated = responsesByConnection[currentConnectionId] {
-            responseIDs.formUnion(associated)
         }
 
         guard responseIDs.isEmpty == false else { return }
@@ -311,10 +285,6 @@ private actor ChatCoordinator {
             guard let response = responses[responseID] else { continue }
             await cancel(response: response)
         }
-    }
-
-    func cancelAll(currentConnectionId: UUID) async {
-        await cancel(conversationID: nil, currentConnectionId: currentConnectionId)
     }
 
     func requiresConnection(conversationID: UUID) async -> Bool {
@@ -334,7 +304,6 @@ private actor ChatCoordinator {
         let pendingResponses = responses
         responses.removeAll()
         activeResponses.removeAll()
-        responsesByConnection.removeAll()
 
         for response in pendingResponses.values {
             response.task?.cancel()
@@ -351,7 +320,7 @@ private extension ChatCoordinator {
     }
 
     private func clear(conversationID: UUID, responseID: UUID) {
-        guard let response = responses.removeValue(forKey: responseID) else {
+        guard responses.removeValue(forKey: responseID) != nil else {
             if let stored = activeResponses[conversationID], stored == responseID {
                 activeResponses.removeValue(forKey: conversationID)
             }
@@ -361,8 +330,6 @@ private extension ChatCoordinator {
         if let stored = activeResponses[conversationID], stored == responseID {
             activeResponses.removeValue(forKey: conversationID)
         }
-
-        removeConnectionMapping(for: response)
     }
 
     private func activeResponse(for conversationID: UUID) -> ActiveResponse? {
@@ -464,8 +431,7 @@ private extension ChatCoordinator {
         conversationID: UUID,
         responseID: UUID,
         provider: ProviderSnapshot,
-        session: SessionState?,
-        connectionID: UUID?
+        session: SessionState?
     ) -> ActiveResponse {
         if let existingId = activeResponses[conversationID],
            let existing = responses[existingId] {
@@ -479,32 +445,12 @@ private extension ChatCoordinator {
             conversationID: conversationID,
             provider: provider,
             session: session,
-            connectionID: connectionID,
             task: nil
         )
 
         activeResponses[conversationID] = responseID
         responses[responseID] = response
-        addConnectionMapping(for: response)
         return response
-    }
-
-    private func addConnectionMapping(for response: ActiveResponse) {
-        guard let connectionID = response.connectionID else { return }
-        var set = responsesByConnection[connectionID] ?? Set()
-        set.insert(response.responseID)
-        responsesByConnection[connectionID] = set
-    }
-
-    private func removeConnectionMapping(for response: ActiveResponse) {
-        guard let connectionID = response.connectionID else { return }
-        var set = responsesByConnection[connectionID] ?? Set()
-        set.remove(response.responseID)
-        if set.isEmpty {
-            responsesByConnection.removeValue(forKey: connectionID)
-        } else {
-            responsesByConnection[connectionID] = set
-        }
     }
 
     private func date() -> Date { Date() }
