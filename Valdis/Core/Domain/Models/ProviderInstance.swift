@@ -139,6 +139,15 @@ struct ProviderSnapshot: Identifiable, Equatable, Sendable {
         }
     }
 
+    var hasConfiguredEndpoint: Bool {
+        switch connectionType {
+        case .onDevice:
+            return true
+        case .http, .serverBacked:
+            return baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        }
+    }
+
     init(
         id: UUID,
         capability: Capability,
@@ -174,5 +183,11 @@ extension ProviderSnapshot {
             guard keychainRef.isEmpty == false else { return .none }
             return .bearerKeychain(ref: keychainRef)
         }
+    }
+
+    var realtimeURL: URL? {
+        guard connectionType == .serverBacked else { return nil }
+        guard let endpoint = ServerBackedEndpoint(rawValue: baseURL) else { return nil }
+        return endpoint.appendingRealtimePath("api/v1/realtime")
     }
 }
