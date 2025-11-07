@@ -756,6 +756,144 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testFlushBufferedMessagesAfterReconnectSubmits() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+        let now = Date()
+
+        let bufferedMessage = ChatConversationFeature.State.BufferedMessage(
+            id: messageID,
+            conversationId: conversationID,
+            payload: ConversationItemsCreateEvent.Item(text: "Hi again", id: messageID),
+            order: 0,
+            createdAt: now
+        )
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+
+        let selectionSnapshot = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model-x",
+            params: nil,
+            updatedAt: now
+        )
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selectionSnapshot },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selectionSnapshot, provider: provider)
+            }
+        )
+
+        let recorder = SubmitRecorder()
+        let submitExpectation = expectation(description: "submit after reconnect")
+
+        let serverFacet = ServerBackedMessageFacetClient(
+            stage: { _ in },
+            submit: { request in
+                await recorder.record(request)
+                submitExpectation.fulfill()
+                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
+            },
+            cancelActiveForConnection: { _ in },
+            handleMessageCreated: { _ in },
+            handleConversationCreated: { _ in },
+            handleConversationUpdated: { _ in },
+            handleConversationDeleted: { _ in }
+        )
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
+            cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        let historyClient = HistoryClient(
+            syncConversation: { _ in .success },
+            state: { _ in .initial }
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .idle,
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                bufferedMessages: [messageID: bufferedMessage],
+                nextBufferedOrder: 1,
+                isSessionConnected: false,
+                hasRequestedPrimarySync: false,
+                historyPhase: .idle
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSettings = .testValue
+            $0.chatSelection = selectionClient
+            $0.chat = chatClient
+            $0.localMessageFacet = .testValue
+            $0.serverBackedMessageFacet = serverFacet
+            $0.conversations = .testValue
+            $0.messages = .testValue
+            $0.history = historyClient
+            $0.uuid = .incrementing
+        }
+
+        await store.send(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+            state.mode = .loading
+        }
+
+        await store.receive(._flushDeferred(conversationID)) { state in
+            state.isFlushInFlight = false
+            state.mode = .idle
+        }
+
+        await store.send(.sessionEvent(.connected)) { state in
+            state.isSessionConnected = true
+            state.connectionState = .connected
+            state.mode = .idle
+            state.hasRequestedPrimarySync = true
+            state.historyPhase = .syncing
+        }
+
+        await store.receive(.delegate(.requestPrimarySync))
+
+        await store.receive(._historySyncFinished(conversationID, .success)) { state in
+            state.historyPhase = .idle
+            state.isFlushInFlight = true
+            state.mode = .loading
+        }
+
+        await fulfillment(of: [submitExpectation], timeout: 1.0)
+
+        await store.receive(._serverSubmissionFinished(conversationID, [messageID])) { state in
+            state.isFlushInFlight = false
+            state.mode = .idle
+            state.bufferedMessages.removeValue(forKey: messageID)
+        }
+
+        await store.finish()
+
+        let requests = await recorder.all()
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests.first?.items.map(\.id), [messageID])
+    }
+
     func testFlushResolvesWhenBufferedMessagesAlreadyPersisted() async {
         let conversationID = UUID()
         let messageID = UUID()

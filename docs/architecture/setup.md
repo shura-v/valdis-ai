@@ -14,7 +14,7 @@ This document captures the current state of the setup flow (November 2025) aft
 - **CapabilitySetupFeature** – per-capability reducer that lists provider instances, handles selection, hydrates provider-specific steps (Ollama, server-backed, Apple, Whisper), and observes `SessionState` for the chosen instance.
 - **SetupSessionsClient** – thin façade over `CapabilitySessionsClient` plus setup-only operations (model listing, probes, voice enumerations). It delivers `AsyncStream<SessionState>` for setup UIs and exposes command helpers (`runProbeLLM`, `runDownloadModel`, etc.).
 - **ModelProvisioningRouter** – orchestrates install/provision tasks and progress events used by the per-provider sub-features. Selection flows never talk directly to capability factories.
-- **SelectionContextProvider / StorageSelectionClient** – persist the active provider selection in SwiftData and broadcast changes to the rest of the app. Setup features call `storage.selections.apply(...)` whenever the user picks a new provider.
+- **SelectionFeature / SelectionClient / StorageSelectionClient** – `StorageSelectionClient` remains the single writer for SwiftData selections; `SelectionClient` observes those records, resolves provider snapshots, and applies them to `CapabilitySessionsClient` (resetting chat + keep-alive when the LLM changes). `SelectionFeature` boots the client as part of the app shell so setup screens can assume selections are immediately reflected in session state.
 - **SetupHealthCheckFeature** – read-only dashboard that observes `SessionState` for all capabilities and summarizes health (connected, connecting, failed) for quick diagnostics.
 - **InitialSetupFeature** – top-level coordinator used during onboarding. It composes multiple `CapabilitySetupFeature` stores and gates navigation on their validity.
 
@@ -24,7 +24,7 @@ This document captures the current state of the setup flow (November 2025) aft
    - Load provider snapshots from storage (`StorageProviderInstancesClient.list`) and sort them for display.
    - Trigger provider-specific hydration (`.hydrate`), which instantiates the appropriate nested reducer (`OllamaSetupFeature`, `ServerBackedSetupFeature`, etc.) with saved configuration.
 
-2. **Selection** – Choosing a provider updates `pendingProviderId` and immediately writes the selection via `StorageSelectionClient.apply`. Because storage is the single writer, chat/history features pick up the change through `SelectionContextProvider`.
+2. **Selection** – Choosing a provider updates `pendingProviderId` and immediately writes the selection via `StorageSelectionClient.apply`. Because storage is the single writer, the background `SelectionClient` picks up the change, resets the LLM stack if needed, and reapplies the aggregated `CapabilitySessionSelection` so chat/history/state registries stay in sync.
 
 3. **Provisioning** – The nested provider reducer drives any additional configuration (e.g. entering a base URL, downloading models). All long-running actions operate through `ModelProvisioningRouter` or `SetupSessionsClient` helpers, keeping IO outside SwiftUI.
 
@@ -68,4 +68,3 @@ This document captures the current state of the setup flow (November 2025) aft
 - `Valdis/Features/Setup/Capability/CapabilitySetupFeature.swift`
 - `Valdis/Core/Dependencies/SetupSessionsClient.swift`
 - `Valdis/Features/Setup/Health/SetupHealthCheckFeature.swift`
-

@@ -26,8 +26,7 @@ struct ValdisApp: App {
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
     @StateObject private var realtimeAgent: RealtimeAgentStub
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
-    @StateObject private var selection: SelectionContext
-    @StateObject private var selectionLifecycle = SelectionWindowLifecycle()
+    @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var featureFlags: FeatureFlags
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
@@ -49,6 +48,7 @@ struct ValdisApp: App {
     private let setupSessionsClient: SetupSessionsClient
     private let setupSelectionClient: SetupSelectionClient
     private let sessionKeepAliveClient: SessionKeepAliveClient
+    private let selectionClient: SelectionClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
             Self.initializeLogging(level: .trace)
@@ -125,9 +125,6 @@ struct ValdisApp: App {
                 $0.appSettingsClient = .live(store: appSettingsStore)
             }
             _rootStore = StateObject(wrappedValue: rootStore)
-
-            let selection = SelectionContext()
-            _selection = StateObject(wrappedValue: selection)
 
             let sessionPolicy = SessionPolicy()
             let transportFactory = TransportFactory(
@@ -267,6 +264,15 @@ struct ValdisApp: App {
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient
             )
+            let selectionClient = SelectionClient.live(
+                storageSelections: storageClient.selections,
+                providerInstances: storageClient.providerInstances,
+                capabilitySessions: capabilitySessionsClient,
+                chatClient: chatClient,
+                sessionKeepAlive: sessionKeepAliveClient,
+                logger: Logger(label: "App.SelectionClient")
+            )
+            self.selectionClient = selectionClient
 
             let chatRealtimeClient = ChatRealtimeClient.live(agent: realtimeAgent)
 
@@ -331,7 +337,6 @@ struct ValdisApp: App {
                     snapshot: { await storageClient.selections.snapshot(.llm) },
                     providerLookup: { await storageClient.providerInstances.snapshot($0) }
                 )
-                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.inferenceSessions = inferenceSessionsClient
                 $0.setupSessions = setupSessionsClient
@@ -351,6 +356,13 @@ struct ValdisApp: App {
             let realtimeServerClient = RealtimeServerClient.live(runner: serverRunner)
 
             self.selectionBootstrapper = selectionBootstrapper
+            let selectionFeatureStore = Store(initialState: SelectionFeature.State()) {
+                SelectionFeature()
+            } withDependencies: {
+                $0.selectionClient = selectionClient
+                $0.selectionBootstrapper = .live(bootstrapper: selectionBootstrapper)
+            }
+            _selectionFeatureStore = StateObject(wrappedValue: selectionFeatureStore)
 
             let environmentCoordinator = AppEnvironmentCoordinator(
                 realtimeServerClient: realtimeServerClient,
@@ -366,7 +378,6 @@ struct ValdisApp: App {
             } withDependencies: {
                 $0.storageClient = storageClient
                 $0.appleTTSVoices = appleTTSVoicesClient
-                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
                 $0.setupSelection = setupSelectionClient
@@ -388,7 +399,6 @@ struct ValdisApp: App {
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient
-                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
                 $0.setupSelection = setupSelectionClient
@@ -401,7 +411,6 @@ struct ValdisApp: App {
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient
-                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
                 $0.setupSelection = setupSelectionClient
@@ -414,7 +423,6 @@ struct ValdisApp: App {
                 $0.storageClient = storageClient
                 $0.secretsClient = secretsClient
                 $0.appleTTSVoices = appleTTSVoicesClient
-                $0.legacyCapabilitySessions = capabilitySessionRegistryClient
                 $0.capabilitySessions = capabilitySessionsClient
                 $0.setupSessions = setupSessionsClient
                 $0.setupSelection = setupSelectionClient
@@ -500,7 +508,6 @@ struct ValdisApp: App {
     ) -> some View {
         withDependencies {
             $0.chatRealtime = .live(agent: realtimeAgent)
-            $0.legacyCapabilitySessions = capabilitySessionRegistryClient
             $0.capabilitySessions = capabilitySessionsClient
             $0.inferenceSessions = inferenceSessionsClient
             $0.historySyncStateClient = historySyncStateClient
@@ -508,10 +515,10 @@ struct ValdisApp: App {
             $0.sessionKeepAlive = sessionKeepAliveClient
             $0.setupSessions = setupSessionsClient
             $0.setupSelection = setupSelectionClient
+            $0.selectionClient = selectionClient
+            $0.selectionBootstrapper = .live(bootstrapper: selectionBootstrapper)
         } operation: {
-            SelectionContextProvider(runInitEnvironment: {
-                await selectionBootstrapper.bootstrapSelectionsIfNeeded()
-            }) {
+            SelectionGateView(store: selectionFeatureStore) {
                 content()
             }
         }
@@ -531,8 +538,6 @@ struct ValdisApp: App {
         .environmentObject(setupHealthCheckStore)
         .environmentObject(chatRootStore)
         .environmentObject(composerStore)
-        .environmentObject(selection)
-        .environmentObject(selectionLifecycle)
         .environmentObject(capabilitySetupStores)
         .environmentObject(initialSetupStore)
         .environmentObject(capabilitySelectionStore)
