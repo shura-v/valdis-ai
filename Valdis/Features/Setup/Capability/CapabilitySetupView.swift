@@ -10,17 +10,24 @@ import Dependencies
 import SwiftUI
 
 struct CapabilitySetupView: View {
-    private var store: StoreOf<CapabilitySetupFeature>
+    private let store: StoreOf<CapabilitySetupFeature>
+    private let sessionObserver: StoreOf<CapabilitySetupViewFeature>
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @State private var resourceIsValid: Bool = false
-    @Environment(\.setupSessionsClient) private var setupSessions
+    @State private var sessionStateTask: Task<Void, Never>?
+    @State private var providerTask: Task<Void, Never>?
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
         self._isValid = isValid
+        self.sessionObserver = Store(
+            initialState: CapabilitySetupViewFeature.State(capability: store.capability)
+        ) {
+            CapabilitySetupViewFeature()
+        }
     }
 
     var body: some View {
@@ -44,14 +51,24 @@ struct CapabilitySetupView: View {
             .styledForm()
             footer(for: store.capability, providerKind: store.providerKind)
         }
-        .task {
-            await observeCapabilitySelection(for: store.capability)
-        }
         .onAppear {
             syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
         }
         .onChange(of: store.isProviderValid) { _, newValue in
             syncValidity(providerValid: newValue, resourceValid: resourceIsValid)
+        }
+        .task {
+            await sessionObserver.send(.task).finish()
+        }
+        .onChange(of: sessionObserver.latestSessionState) { _, newValue in
+            sessionStateTask?.cancel()
+            sessionStateTask = Task {
+                await handleTask(for: store.capability, sessionState: newValue)
+            }
+        }
+        .onDisappear {
+            sessionStateTask?.cancel()
+            providerTask?.cancel()
         }
     }
 }
@@ -225,13 +242,6 @@ extension CapabilitySetupView {
         let overall = providerValid && resourceValid
         if isValid != overall {
             isValid = overall
-        }
-    }
-
-    fileprivate func observeCapabilitySelection(for capability: Capability) async {
-        let stream = setupSessions.observe(capability)
-        for await state in stream {
-            await handleTask(for: capability, sessionState: state)
         }
     }
 

@@ -36,6 +36,7 @@ struct ValdisApp: App {
     @StateObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
     @StateObject private var capabilitySetupStores: CapabilitySetupStores
     @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
+    @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
     private let capabilitySessions: CapabilitySessionRegistry
@@ -204,6 +205,14 @@ struct ValdisApp: App {
                 $0.setupSelection = setupSelectionClient
             }
             _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
+
+            let setupTabsStore = Store(initialState: SetupTabsFeature.State()) {
+                SetupTabsFeature()
+            } withDependencies: {
+                $0.setupSessions = setupSessionsClient
+                $0.setupSelection = setupSelectionClient
+            }
+            _setupTabsStore = StateObject(wrappedValue: setupTabsStore)
 
             let composerStore = ChatComposerDraftStore()
             _composerStore = StateObject(wrappedValue: composerStore)
@@ -457,7 +466,7 @@ struct ValdisApp: App {
             }
             Settings {
                 applyAppEnvironment {
-                    SetupTabsView(appSettingsStore: appSettingsStore)
+                    SetupTabsView(store: setupTabsStore, appSettingsStore: appSettingsStore)
                 }
                 .frame(minWidth: 600, minHeight: 520)
             }
@@ -468,7 +477,7 @@ struct ValdisApp: App {
                         .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
                             NavigationStack {
                                 applyAppEnvironment {
-                                    SetupTabsView(appSettingsStore: appSettingsStore)
+                                    SetupTabsView(store: setupTabsStore, appSettingsStore: appSettingsStore)
                                         .presentationDetents([.medium, .large])
                                 }
                                 .navigationTitle("Assemble the squad")
