@@ -179,7 +179,16 @@ actor CapabilitySessionRegistry {
     }
 
     func updateSelection(_ selection: CapabilitySessionSelection) async throws {
-        self.selection = selection
+        var normalizedSelection = selection
+
+        if normalizedSelection.history == nil,
+            let llmSnapshot = selection.llm,
+            llmSnapshot.requiresRealtime
+        {
+            normalizedSelection.history = deriveHistorySnapshot(from: llmSnapshot)
+        }
+
+        self.selection = normalizedSelection
         try await ensureSession(for: .llm)
         try await ensureSession(for: .stt)
         try await ensureSession(for: .tts)

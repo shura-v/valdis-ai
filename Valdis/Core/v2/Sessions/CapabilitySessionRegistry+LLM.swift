@@ -47,11 +47,12 @@ extension CapabilitySessionRegistry {
         let llmFactory = self.llmFactory
         let policy = self.policy
         let task = Task<LlmSession, Error> {
-            let capability = try await llmFactory.make(snapshot)
+            let result = try await llmFactory.make(snapshot)
             return LlmSession(
                 snapshot: snapshot,
-                capability: capability,
-                policy: policy
+                capability: result.capability,
+                policy: policy,
+                sharedTransport: result.transport
             )
         }
 

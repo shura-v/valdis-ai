@@ -613,7 +613,7 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
     let registry = CapabilitySessionRegistry(
         sessionRegistry: stateRegistry,
         llmFactory: LlmCapabilityFactory { _ in
-            IntegrationTestLlmCapability(handler: handler)
+            (IntegrationTestLlmCapability(handler: handler), nil)
         },
         sttFactory: .unsupported,
         ttsFactory: .unsupported,

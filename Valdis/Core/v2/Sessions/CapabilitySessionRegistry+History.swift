@@ -210,7 +210,14 @@ extension CapabilitySessionRegistry {
 
         let historyFactory = self.historyFactory
         let task = Task<HistorySession, Error> {
-            try await historyFactory.make(plan.snapshot)
+            if plan.usesSharedConnection {
+                let transport = await self.sharedTransportForHistory(connectionId: plan.connectionId)
+                return HistorySession(
+                    mode: .sharedWithLlm,
+                    transport: transport
+                )
+            }
+            return try await historyFactory.make(plan.snapshot)
         }
 
         historyConnection = HistoryConnectionEntry(
@@ -355,5 +362,11 @@ extension CapabilitySessionRegistry {
         }
 
         return nil
+    }
+
+    func sharedTransportForHistory(connectionId: UUID) async -> (any TransportConnection)? {
+        guard let entry = llmConnection, entry.connectionId == connectionId else { return nil }
+        guard let session = await resolveSession(from: entry) else { return nil }
+        return await session.transportConnection()
     }
 }

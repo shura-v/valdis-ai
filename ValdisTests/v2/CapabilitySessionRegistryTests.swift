@@ -13,7 +13,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
                 await llmRecorder.record(snapshot)
-                return TestLlmCapability()
+                return (TestLlmCapability(), nil)
             },
             sttFactory: SttCapabilityFactory { snapshot in
                 await sttRecorder.record(snapshot)
@@ -64,7 +64,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
                 await recorder.record(snapshot)
-                return TestLlmCapability()
+                return (TestLlmCapability(), nil)
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
@@ -100,7 +100,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
                 await recorder.record(snapshot)
-                return TestLlmCapability()
+                return (TestLlmCapability(), nil)
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
@@ -132,7 +132,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
                 await recorder.record(snapshot)
-                return TestLlmCapability()
+                return (TestLlmCapability(), nil)
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
@@ -167,7 +167,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
                 await recorder.record(snapshot)
-                return TestLlmCapability()
+                return (TestLlmCapability(), nil)
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
@@ -203,7 +203,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
             historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
@@ -243,7 +243,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
             historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
@@ -295,7 +295,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in capability },
+            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
             historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
@@ -328,7 +328,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in capability },
+            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
             historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
@@ -363,7 +363,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
             historyFactory: HistoryCapabilityFactory { _ in
@@ -421,7 +421,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in TestLlmCapability() },
+            llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
             historyFactory: HistoryCapabilityFactory { _ in
