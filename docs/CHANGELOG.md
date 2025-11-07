@@ -1,3 +1,6 @@
+## 2025-11-07 09:20 – Selection refactor plan
+- Captured the environment-to-TCA migration steps in `docs/tasks/selection-refactor.md`, detailing the reducer changes, UI cleanup, and wiring removal needed to eliminate `setup*` environment keys.
+
 ## 2025-11-07 09:05 – Stage Z checklist audit
 - Audited Stage Z (legacy session removal) and marked the remaining bullet points as complete: UI/setup/realtime now use `CapabilitySessionsClient` exclusively, `SelectionContext` is gone from DI, readiness flows through `SessionState`, and `CapabilitySessionRegistry` exposes only the final surface.
 - Verified and checked off the outstanding Target State goals (registry events/before-disconnect hooks and “single session pipeline”) with inline references in `docs/tasks/done/migration.md`.
