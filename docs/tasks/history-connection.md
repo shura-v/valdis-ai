@@ -1,3 +1,19 @@
+# Notes (2025-01-??)
+- `HistoryClientActor.executeSync` still routes through `ChatRealtimeClient.emitWithAck`, so the history pipeline cannot reach the capability transport even when `HistorySession.mode == .sharedWithLlm`.
+- `HistorySession` currently carries only `{ mode, teardown }`; the session object never exposes a `TransportConnection`/executor, meaning `capabilitySessions.withHistorySession` is just a mode check today.
+- `CapabilitySessionRegistry.makeHistoryConnectionPlan` already decides whether history should reuse the LLM connection. Sharing begins the moment selection changes (`updateSelection → ensureHistoryConnection`) and the registry tags the resolved session with `.sharedWithLlm`.
+- Proposal: extend `HistorySession` so that, when `mode == .sharedWithLlm`, it wraps the underlying `TransportConnection` (or a tiny `sendWithAck` adapter). History sync would then call that executor instead of `ChatRealtimeClient`, keeping retries/timeouts aligned with `SessionPolicy`.
+- Near-term simplification: in `CapabilitySessionRegistry.updateSelection` we auto-fill `selection.history` with the server-backed LLM snapshot whenever the user has not chosen a dedicated history provider. This keeps the implementation minimal while setting us up for a real history provider later.
+- `HistorySession` now stores an optional `(any TransportConnection)` and exposes `withTransport(_:)`, so capability sessions can inject the shared executor without introducing new wrapper types.
+- `HistoryCapabilityFactory.live` now wires server-backed history providers to real transports via the existing `TransportFactory`, while `CapabilitySessionRegistry` skips that factory entirely when the connection plan indicates we should share the LLM socket (preventing duplicate transports).
+- `LlmCapabilityFactory` returns `(capability, transport)` so `CapabilitySessionRegistry` captures the active LLM transport; shared history plans now call `sharedTransportForHistory` to hand the same connection into `HistorySession(mode: .sharedWithLlm)`.
+- Server-backed LLM transports are wrapped in `BroadcastingTransportConnection` so multiple consumers (LLM capability, history sync, future observers) can subscribe to the same socket without stealing each other’s events.
+- **Interface guardrails (locked)**  
+  - `HistorySession` grows a `transportConnection: TransportConnection?` property (reusing the existing transport protocol) plus `mode/teardown`; no new wrapper types around the connection.  
+  - `CapabilitySessionRegistry` alone decides which connection instance to hand out (shared vs dedicated) by inspecting `ProviderSnapshot`/`connectionType`; no extra registries or caches beyond what already exists.  
+  - `HistoryClientActor` only talks to `capabilitySessions.withHistorySession` and, if a connection is present, calls `TransportConnection.send(command:ackTimeout:matcher:)` (or the existing API) directly—no fallbacks to global realtime clients.  
+  - `SessionPolicy` stays a single shared value derived up front; connection sharing never creates capability-specific policies or new DI surfaces.
+
 # History Transport Alignment
 
 > Goal: retire `ChatRealtimeClient`/`RealtimeAgent` and run history sync over the exact transport the LLM capability already owns.

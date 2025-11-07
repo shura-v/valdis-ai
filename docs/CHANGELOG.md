@@ -1,3 +1,18 @@
+## 2025-11-07 14:26 – Transport broadcasting wrapper
+- Added `BroadcastingTransportConnection` so server-backed LLM transports can fan out realtime/provisioning events to multiple consumers; `LlmCapabilityFactory.live` now wraps the underlying socket with this broadcaster, enabling history to subscribe to the shared connection later. Documented the change in `docs/tasks/history-connection.md`.
+
+## 2025-11-07 14:12 – LLM transport capture
+- `LlmCapabilityFactory` now returns both the capability and (if available) its `TransportConnection`, `LlmSession` keeps a reference to that transport, and shared history plans reuse it via `CapabilitySessionRegistry.sharedTransportForHistory`. This lets `HistorySession(mode: .sharedWithLlm)` receive the actual socket instead of spinning a second connection. See `docs/tasks/history-connection.md`.
+
+## 2025-11-07 13:59 – History transport factory wiring
+- `HistoryCapabilityFactory.live` now receives the app’s `TransportFactory` so dedicated history providers obtain a real `TransportConnection`, and `CapabilitySessionRegistry` skips that factory whenever the plan needs to reuse the LLM socket, avoiding duplicate transports. Updated `ValdisApp` wiring and noted the contract in `docs/tasks/history-connection.md`.
+
+## 2025-11-07 13:51 – History session transport hook
+- `HistorySession` now carries an optional `TransportConnection` plus a `withTransport(_:)` helper so capability sessions can inject the shared executor without inventing new wrapper types; documented the contract in `docs/tasks/history-connection.md`.
+
+## 2025-11-07 13:46 – History selection fallback
+- `CapabilitySessionRegistry.updateSelection` now copies the active server-backed LLM snapshot into the history slot when users haven’t configured a dedicated history provider, keeping the behavior simple while preparing for future standalone history sources. Documented the decision in `docs/tasks/history-connection.md`.
+
 ## 2025-11-07 09:20 – Selection refactor plan
 - Captured the environment-to-TCA migration steps in `docs/tasks/selection-refactor.md`, detailing the reducer changes, UI cleanup, and wiring removal needed to eliminate `setup*` environment keys.
 

@@ -15,16 +15,23 @@ extension HistoryCapabilityFactory {
         )
     }
 
-    static func live() -> Self {
+    static func live(
+        transportFactory: TransportFactory
+    ) -> Self {
         Self { snapshot in
-            let mode: HistorySession.Mode
             switch snapshot.connectionType {
             case .serverBacked:
-                mode = .dedicated
+                let transport = try transportFactory.makeTransport(
+                    snapshot: snapshot,
+                    connectionType: snapshot.connectionType
+                )
+                return HistorySession(
+                    mode: .dedicated,
+                    transport: transport
+                )
             case .http, .onDevice:
-                mode = .noop
+                return HistorySession(mode: .noop)
             }
-            return HistorySession(mode: mode)
         }
     }
 }
