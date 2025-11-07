@@ -300,7 +300,7 @@ actor ServerBackedMessageFacet {
             )
         }
 
-        if let connectionId {
+        if let _ = connectionId {
             _ = await clearConnectionTracking(for: conversationId)
         } else {
             await clearConnectionTracking(for: conversationId)

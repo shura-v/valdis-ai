@@ -54,7 +54,7 @@ extension CapabilitySessionRegistry {
         reason: SessionDisconnectReason,
         transitioningToNewProvider: Bool = false
     ) async {
-        guard var entry = historyConnection else {
+        guard let entry = historyConnection else {
             if transitioningToNewProvider == false, historySelectionSnapshot != nil {
                 publishHistoryProviderChanged(nil)
                 await updateState(for: .history) { state in

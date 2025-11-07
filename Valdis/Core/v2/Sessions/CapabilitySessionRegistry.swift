@@ -255,7 +255,7 @@ extension CapabilitySessionRegistry {
     }
 
     func notifyLeaseWaiters(for capability: Capability) {
-        guard var waiters = leaseWaiters[capability], waiters.isEmpty == false else { return }
+        guard let waiters = leaseWaiters[capability], waiters.isEmpty == false else { return }
         var remaining: [LeaseWaiter] = []
         for waiter in waiters {
             if hasActiveLease(capability: capability, connectionId: waiter.connectionId) == false {
@@ -397,7 +397,7 @@ extension CapabilitySessionRegistry {
                 let session = await sessionForLlm(connectionId: entry.connectionId)
             {
                 do {
-                    try await session.listModels(LlmModelListRequest(requestID: UUID()))
+                    _ = try await session.listModels(LlmModelListRequest(requestID: UUID()))
                 } catch {
                     await handleLlmPeriodicProbeFailure(
                         connectionId: entry.connectionId,
@@ -407,7 +407,7 @@ extension CapabilitySessionRegistry {
                     )
                 }
             } else {
-                try? await ensureSession(for: .llm)
+                _ = try? await ensureSession(for: .llm)
             }
 
         case .stt:
@@ -451,7 +451,7 @@ extension CapabilitySessionRegistry {
                     )
                 }
             } else {
-                try? await ensureSession(for: .tts)
+                _ = try? await ensureSession(for: .tts)
             }
 
         case .history:
@@ -459,7 +459,6 @@ extension CapabilitySessionRegistry {
         }
     }
 
-    @available(*, deprecated, message: "Legacy selection ensure. Will be replaced by ConnectionEntry orchestration.")
     func ensureSession(for capability: Capability) async throws {
         switch capability {
         case .llm:
