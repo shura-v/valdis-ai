@@ -433,6 +433,112 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(removalCount, 0)
     }
 
+    func testStartResponseRecoversAfterSessionReconnect() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let runner = InferenceRunnerStub()
+        let inferenceStore = InferenceContextStore()
+        let provider = makeProviderSnapshot()
+        let reconnectState = makeSessionState(provider: provider, connectionId: UUID())
+        let leaseSource = ReconnectLeaseSource(
+            states: [reconnectState],
+            failures: 1
+        )
+
+        let inferenceSessions = InferenceSessionsClient(
+            current: { _ in nil },
+            observeStream: { _, _ in AsyncStream { $0.finish() } },
+            withSession: { capability, _, body in
+                guard capability == .llm else { return }
+                let lease = try await leaseSource.nextLease()
+                try await body(lease)
+            },
+            runInference: { command in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: command.request.conversationID,
+                        responseID: command.request.responseID,
+                        updatedAt: Date()
+                    )
+                )
+            },
+            cancelInference: { _ in },
+            addBeforeDisconnectHook: { _, _, _ in nil },
+            removeBeforeDisconnectHook: { _ in }
+        )
+
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: runner,
+            eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate }),
+            promptBuilder: LocalPromptBuilder(historyLimit: 8),
+            inferenceSessions: inferenceSessions
+        )
+
+        let conversationID = UUID()
+        try await conversationRepo.create(
+            id: conversationID,
+            createdAt: localFacetFixedDate,
+            state: .idle
+        )
+
+        let userMessage = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 0,
+            isDeleted: false,
+            role: .user,
+            text: "Ping?",
+            createdAt: localFacetFixedDate,
+            updatedAt: localFacetFixedDate
+        )
+        try await messageRepo.upsert(userMessage)
+
+        let assistantMessage = MessageSnapshot(
+            id: UUID(),
+            conversationId: conversationID,
+            seq: 1,
+            isDeleted: false,
+            role: .assistant,
+            text: "Ready.",
+            createdAt: localFacetFixedDate.addingTimeInterval(1),
+            updatedAt: localFacetFixedDate.addingTimeInterval(1)
+        )
+        try await messageRepo.upsert(assistantMessage)
+
+        let request = LocalMessageRequest(
+            session: nil,
+            conversationID: conversationID,
+            items: [],
+            model: "gemma",
+            params: nil,
+            source: .ui,
+            replyTo: userMessage.id,
+            requestID: UUID(),
+            responseID: UUID()
+        )
+
+        do {
+            try await facet.startResponse(request)
+            XCTFail("Expected session unavailable before reconnect")
+        } catch let error as LocalMessageFacetError {
+            XCTAssertEqual(error, .sessionUnavailable)
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+
+        try await facet.startResponse(request)
+
+        let recorded = await runner.recordedRequests()
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.session.connectionId, reconnectState.connectionId)
+    }
+
     func testCancelActiveForConnectionIsNoop() async throws {
         let storage = try Valdis.Storage.makeInMemoryTestStorage()
         let conversationRepo = storage.conversations
@@ -467,6 +573,59 @@ final class LocalMessageFacetTests: XCTestCase {
         XCTAssertEqual(snapshot?.state, .streaming)
         let stillActive = await inferenceStore.hasActiveInference(for: conversationId)
         XCTAssertTrue(stillActive)
+        let emittedStates = await eventEmitter.stateChanges
+        XCTAssertTrue(emittedStates.isEmpty)
+    }
+
+    func testBeforeDisconnectCancellationLeavesActiveInferencesIntact() async throws {
+        let storage = try Valdis.Storage.makeInMemoryTestStorage()
+        let conversationRepo = storage.conversations
+        let messageRepo = storage.messages
+        let eventEmitter = TestEventEmitter()
+        let inferenceStore = InferenceContextStore()
+        let facet = LocalMessageFacet(
+            conversationRepo: conversationRepo,
+            messageRepo: messageRepo,
+            inferenceRunner: InferenceRunnerStub(),
+            eventEmitter: eventEmitter,
+            inferenceStore: inferenceStore,
+            dateProvider: DateProvider(now: { localFacetFixedDate })
+        )
+
+        let firstConversation = UUID()
+        let secondConversation = UUID()
+        try await conversationRepo.create(
+            id: firstConversation,
+            createdAt: localFacetFixedDate,
+            state: .streaming
+        )
+        try await conversationRepo.create(
+            id: secondConversation,
+            createdAt: localFacetFixedDate,
+            state: .streaming
+        )
+
+        await inferenceStore.setActive(
+            conversationId: firstConversation,
+            inferenceId: UUID()
+        )
+        await inferenceStore.setActive(
+            conversationId: secondConversation,
+            inferenceId: UUID()
+        )
+
+        let connectionId = UUID()
+        await facet.cancelActiveForConnection(connectionId)
+
+        let firstSnapshot = try await conversationRepo.snapshot(firstConversation)
+        XCTAssertEqual(firstSnapshot?.state, .streaming)
+        let secondSnapshot = try await conversationRepo.snapshot(secondConversation)
+        XCTAssertEqual(secondSnapshot?.state, .streaming)
+
+        let firstActive = await inferenceStore.hasActiveInference(for: firstConversation)
+        XCTAssertTrue(firstActive)
+        let secondActive = await inferenceStore.hasActiveInference(for: secondConversation)
+        XCTAssertTrue(secondActive)
         let emittedStates = await eventEmitter.stateChanges
         XCTAssertTrue(emittedStates.isEmpty)
     }
@@ -569,6 +728,34 @@ private actor HookRecorder {
 
     func removalsCount() -> Int {
         removals.count
+    }
+}
+
+private actor ReconnectLeaseSource {
+    private var states: [SessionState]
+    private var failuresRemaining: Int
+
+    init(states: [SessionState], failures: Int) {
+        self.states = states
+        self.failuresRemaining = failures
+    }
+
+    func nextLease() throws -> SessionLease<LlmSession> {
+        if failuresRemaining > 0 {
+            failuresRemaining -= 1
+            throw InferenceSessionsError.sessionUnavailable(.llm)
+        }
+
+        guard states.isEmpty == false else {
+            throw InferenceSessionsError.sessionUnavailable(.llm)
+        }
+
+        let state = states.removeFirst()
+        return SessionLease(
+            session: makeTestLlmSession(for: state),
+            state: state,
+            token: SessionLeaseToken(capability: .llm, connectionId: state.connectionId)
+        )
     }
 }
 

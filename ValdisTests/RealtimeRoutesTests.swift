@@ -171,6 +171,41 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(started.count, 1)
     }
 
+    func testHandleConversationResponseCreateRecoversAfterProviderReconnect() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let event = ConversationResponseCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            reply_to: UUID(),
+            response_id: responseId,
+            model: "llama",
+            params: nil
+        )
+
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        var errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+        var started = await system.facet.recordedStartRequests()
+        XCTAssertTrue(started.isEmpty)
+
+        await system.selection.setProvider(kind: .ollama)
+
+        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+
+        errors = await system.eventEmitter.errors
+        XCTAssertEqual(errors.count, 1)
+        started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.conversationID, conversationId)
+        XCTAssertEqual(started.first?.responseID, responseId)
+    }
+
     func testHandleConversationItemsCreateAttachesSessionState() async throws {
         let system = try await makeSystem()
         let connectionId = UUID()
@@ -212,6 +247,16 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(ingested.count, 0)
         let errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 1)
+    }
+
+    func testBeforeDisconnectCancelsLocalFacet() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+
+        await system.routes.notifyBeforeDisconnect(connectionId: connectionId)
+
+        let cancellations = await system.facet.recordedCancellationConnections()
+        XCTAssertEqual(cancellations, [connectionId])
     }
 }
 
@@ -273,6 +318,7 @@ private actor LocalMessageFacetStub {
     private var ingested: [LocalMessageRequest] = []
     private var started: [LocalMessageRequest] = []
     private var injectedError: Error?
+    private var cancelledConnections: [UUID] = []
 
     func client() -> LocalMessageFacetClient {
         LocalMessageFacetClient(
@@ -288,7 +334,10 @@ private actor LocalMessageFacetStub {
                 guard let self else { return }
                 try await self.handleSubmit(request)
             },
-            cancelActiveForConnection: { _ in }
+            cancelActiveForConnection: { [weak self] connectionId in
+                guard let self else { return }
+                await self.recordCancellation(connectionId)
+            }
         )
     }
 
@@ -299,6 +348,8 @@ private actor LocalMessageFacetStub {
     func recordedIngestRequests() -> [LocalMessageRequest] { ingested }
 
     func recordedStartRequests() -> [LocalMessageRequest] { started }
+
+    func recordedCancellationConnections() -> [UUID] { cancelledConnections }
 
     private func recordIngest(_ request: LocalMessageRequest) {
         ingested.append(request)
@@ -325,6 +376,10 @@ private actor LocalMessageFacetStub {
     private func handleSubmit(_ request: LocalMessageRequest) async throws {
         try await handleIngest(request)
         try await handleStart(request)
+    }
+
+    private func recordCancellation(_ connectionId: UUID) {
+        cancelledConnections.append(connectionId)
     }
 }
 
