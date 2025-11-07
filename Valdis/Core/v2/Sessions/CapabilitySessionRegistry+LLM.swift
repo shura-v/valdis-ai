@@ -74,7 +74,7 @@ extension CapabilitySessionRegistry {
 
     func performLlmHandshake(connectionId: UUID, session: LlmSession, snapshot: ProviderSnapshot) async {
         do {
-            try await session.listModels(LlmModelListRequest(requestID: UUID()))
+            _ = try await session.listModels(LlmModelListRequest(requestID: UUID()))
             guard let current = llmConnection, current.connectionId == connectionId else { return }
             await markConnectionReady(capability: Capability.llm, connectionId: connectionId)
         } catch {

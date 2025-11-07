@@ -197,6 +197,81 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(cancelled.responseID, responseID)
     }
 
+    func testCreateResponseCancellationBeforeTaskStartsStillCancels() async throws {
+        let snapshot = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Test Ollama",
+            baseURL: "http://localhost"
+        )
+        let didRequestStream = LockedValue(false)
+
+        let capability = OllamaLlmCapability(
+            snapshot: snapshot,
+            networkClient: .init(
+                data: { _ in
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    return (Data(), response)
+                },
+                stream: { _ in
+                    didRequestStream.set(true)
+                    XCTFail("Stream should not start when cancellation precedes createResponse")
+                    let response = HTTPURLResponse(
+                        url: URL(string: "http://localhost")!,
+                        statusCode: 200,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
+                    let stream = AsyncThrowingStream<Data, Error> { continuation in
+                        continuation.finish()
+                    }
+                    return (stream, response)
+                }
+            )
+        )
+
+        let conversationID = UUID()
+        let responseID = UUID()
+        let messageID = UUID()
+        let request = LlmInferenceRequest(
+            conversationID: conversationID,
+            responseID: responseID,
+            requestID: UUID(),
+            replyToMessageID: messageID,
+            items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: messageID)],
+            prompt: "Cancel",
+            modelID: "llama"
+        )
+
+        let resultTask = Task {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            return try await capability.createResponse(request)
+        }
+
+        try await capability.cancelResponse(
+            LlmResponseCancellation(
+                conversationID: conversationID,
+                responseID: responseID
+            )
+        )
+
+        let outcome = try await resultTask.value
+        guard case let .cancelled(cancelled) = outcome else {
+            XCTFail("Expected cancelled result, got \(outcome)")
+            return
+        }
+
+        XCTAssertFalse(didRequestStream.get())
+        XCTAssertEqual(cancelled.conversationID, conversationID)
+        XCTAssertEqual(cancelled.responseID, responseID)
+    }
+
     func testLiveFactoryReturnsOllamaCapabilityForHTTPDescriptor() async throws {
         let snapshot = ProviderSnapshot(
             id: UUID(),
