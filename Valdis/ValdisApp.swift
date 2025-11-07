@@ -24,7 +24,7 @@ struct ValdisApp: App {
     @StateObject private var setupPresentation = SetupPresentationController()
     @StateObject private var composerStore: ChatComposerDraftStore
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
-    @StateObject private var realtimeAgent: RealtimeAgentStub
+    @StateObject private var realtimeAgent: RealtimeAgent
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
@@ -38,6 +38,7 @@ struct ValdisApp: App {
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
+    private let realtimeConnectionManager: RealtimeConnectionCoordinator
     private let capabilitySessions: CapabilitySessionRegistry
     private let capabilitySessionStateRegistry: CapabilitySessionStateRegistry
     private let capabilitySessionRegistryClient: CapabilitySessionRegistryClient
@@ -110,7 +111,7 @@ struct ValdisApp: App {
             )
             self.historySyncStateClient = historySyncStateClient
 
-            let realtimeAgent = RealtimeAgentStub()
+            let realtimeAgent = RealtimeAgent()
             _realtimeAgent = StateObject(wrappedValue: realtimeAgent)
 
             let connectionContext = RealtimeServerConnectionContext()
