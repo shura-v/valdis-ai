@@ -31,7 +31,7 @@
 
 ## Dependencies
 - Нужны существующие `HistorySyncStateClient` и актуальный storage API.
-- Автофлеш темпов синхронизируется с миграцией HistoryPipeline; координация ведётся через общий план (`docs/tasks/migration.md`).
+- Автофлеш темпов синхронизируется с миграцией HistoryPipeline; координация ведётся через общий план (`docs/tasks/done/migration.md`).
 
 ## Validation
 - Интеграционный сценарий: новая база → history-sync подтягивает durable, temp уходят отдельно и получают ack.

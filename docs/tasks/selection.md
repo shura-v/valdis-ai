@@ -21,7 +21,7 @@ Keep selection orchestration actor/TCA-driven with zero SwiftUI coupling. Any fo
    - `ValdisApp` instantiates the feature store, wires shared dependencies (`selectionClient`, `selectionBootstrapper`), and wraps the entire UI with `SelectionGateView`.
    - `SelectionContext`, `SelectionContextProvider`, and `SelectionWindowLifecycle` were deleted; all resets now happen inside the actor.
 4. **Docs & cleanup**
-   - `docs/architecture.md` and `docs/architecture/setup.md` describe the new pipeline. `docs/CHANGELOG.md` records the migration, and `docs/tasks/migration.md` Stage F reflects the adapter removal.
+   - `docs/architecture.md` and `docs/architecture/setup.md` describe the new pipeline. `docs/CHANGELOG.md` records the migration, and `docs/tasks/done/migration.md` Stage F reflects the adapter removal.
 
 ## Testing
 - `ValdisTests/SelectionClientTests.swift` verifies the reset ordering and reapply behaviour when selections change.

@@ -6,7 +6,7 @@
 ## Контекст и зависимости
 - Базовый контракт sync/inference описан в `docs/new.md`.
 - Durable ↔ temp разделение зафиксировано в `docs/tasks/done/history-durable-sync.md`.
-- Stage B общего плана (`docs/tasks/migration.md`) считается выполненным, когда все фазы ниже закрыты.
+- Stage B общего плана (`docs/tasks/done/migration.md`) считается выполненным, когда все фазы ниже закрыты.
 
 ## Обзор фаз
 1. **Phase 1 — Вход в беседу**: UI и HistoryClient работают через новый pipeline без `ChatShell`.

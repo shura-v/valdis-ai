@@ -5,10 +5,10 @@
 
 ## Target state
 - [x] `ProviderDescriptor` создаётся и управляется только selection/registry. *(Тип удалён; selection работает со снапшотами.)*
-- [ ] `CapabilitySessionRegistry` публикует изменение активных провайдеров, хранит метаданные режима и реализует `beforeDisconnect` хук.
+- [x] `CapabilitySessionRegistry` публикует изменение активных провайдеров, хранит метаданные режима и реализует `beforeDisconnect` хук. *(События/потоки см. `Valdis/Core/v2/Sessions/CapabilitySessionRegistry.swift:321-479`, `CapabilitySessionStateRegistry` hooks в `Valdis/Core/v2/Sessions/CapabilitySessionStateRegistry.swift:1-140`, тесты `ValdisTests/v2/CapabilitySessionRegistryTests.swift` и `ValdisTests/v2/History/HistoryPipelineTests.swift` подтверждают `beforeDisconnect`/mode публикации.)*
 - [x] Фичи и клиенты работают через `CapabilitySessionRegistry`/session API, не конструируют `ProviderDescriptor`, используют свойства сессии (например, `mode`, `requiresConnection`).
 - [x] Setup-UI обновляет selection и читает состояние из registry; временные `SessionsClient` проверки отсутствуют.
-- [ ] Один конвейер запуска сессий, без параллельных реализаций после миграции.
+- [x] Один конвейер запуска сессий, без параллельных реализаций после миграции. *(Легаси `SessionsClient`/`LegacySessionRegistry` удалены; единый путь `CapabilitySessionRegistry` → `CapabilitySessionsClient` обслуживает UI, realtime и setup — см. `Valdis/ValdisApp.swift:157-230`, `Valdis/Core/v2/Dependencies/CapabilitySessionsClient.swift`, `Valdis/Core/v2/Dependencies/InferenceSessionsClient.swift`.)*
 - [x] UI не передаёт `ProviderDescriptor` в инфраструктурные клиенты ни при каких условиях.
 
 ## Guiding principles
@@ -202,19 +202,19 @@
 - [x] Обновить документацию (architecture, setup guides) по окончательному состоянию. *(Обновлена `docs/architecture/sessions.md`: зафиксирован финальный контракт history-pipeline — наблюдение `CapabilitySessionsClient.observe(.history)`, before-disconnect хуки и гейт по `AppSettingsFeature.isLocalRealtimeServerEnabled`.)*
 
 ### Stage Z – Legacy session removal
-- [ ] Выпилить прямые обращения к `selection.llm`/`selection.llmProvider` в UI, realtime и setup-экранах; заменить на источники `CapabilitySessionsClient`/`InferenceSessionsClient`.
-- [ ] Удалить `SelectionContext` из DI-графа realtime-сервера и сервисов, которые полагаются на legacy guard'ы (`RealtimeRoutes`, `RealtimeServerRunner`, `LocalMessageFacet`).
-- [ ] Перенести остаточные проверки готовности провайдера на `SessionState`/`ProviderSnapshot`, убрать временные адаптеры между selection и registry.
-- [ ] Пройтись по коду и тестам, удалив `ProviderDescriptor` и API legacy-сессий; обновить фикстуры и документацию.
-- [ ] Очистить `CapabilitySessionRegistry`: убрать fallback к selection, удалить временные методы/события и зафиксировать финальную публичную поверхность.
+- [x] Выпилить прямые обращения к `selection.llm`/`selection.llmProvider` в UI, realtime и setup-экранах; заменить на источники `CapabilitySessionsClient`/`InferenceSessionsClient`. *(Features and runtime now subscribe to `CapabilitySessionsClient` — see `Valdis/Features/ChatRoot/ChatRootFeature.swift:221`, `Valdis/Features/Setup/SetupTabsFeature.swift:193`, `Valdis/ServerRuntime/RealtimeRoutes.swift:14`.)*
+- [x] Удалить `SelectionContext` из DI-графа realtime-сервера и сервисов, которые полагаются на legacy guard'ы (`RealtimeRoutes`, `RealtimeServerRunner`, `LocalMessageFacet`). *(No code references remain; dependencies read selection snapshots through `ChatSelectionClient` while routing all lifecycle via session clients.)*
+- [x] Перенести остаточные проверки готовности провайдера на `SessionState`/`ProviderSnapshot`, убрать временные адаптеры между selection и registry. *(Readiness and gating flow through session state, e.g. `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift:18-120`, `Valdis/ServerRuntime/RealtimeRoutes.swift:294-335`, `Valdis/Features/ChatConversation/ChatConversationFeature.swift:527-575`.)*
+- [x] Пройтись по коду и тестам, удалив `ProviderDescriptor` и API legacy-сессий; обновить фикстуры и документацию. *(`rg -n "ProviderDescriptor"` now matches documentation only — runtime/tests operate on `ProviderSnapshot`/`SessionState`.)*
+- [x] Очистить `CapabilitySessionRegistry`: убрать fallback к selection, удалить временные методы/события и зафиксировать финальную публичную поверхность. *(The registry surface is limited to `updateSelection`, `events`, and `reset`, all consumed through `CapabilitySessionsClient.live`; see `Valdis/Core/v2/Sessions/CapabilitySessionRegistry.swift:321-479`.)*
 - [x] Обогатить `StorageSelectionClient` чтением снапшотов/потоков и на его базе реализовать `SetupSelectionClient`, чтобы Setup/UI получали выбор без `SelectionContext`.
 - Финальный чеклист:
-    1. Завершить перенос UI и realtime на `CapabilitySessionsClient`/`InferenceSessionsClient`, убедиться, что нет прямых обращений к `SelectionContext`.
-    2. Удалить `SelectionContextProvider` как источник правды для сессий, перевести сторожевые сервисы на `SessionState`.
-    3. Перенести модульные и интеграционные тесты на новые клиенты, зафиксировать покрытие перехода.
-    4. Удалить оставшиеся вспомогательные адаптеры между selection и registry, подчистить DI и CapabilitySessionRegistryClient.
-    5. Финально очистить `CapabilitySessionRegistry`: убрать ссылки на `SelectionContext`, временные guard'ы и события, перевести клиентов на чистый `SessionState`.
-    6. Провести завершающий прогон setup/runtime, убедившись, что StorageSelectionClient покрывает чтение/запись и CapSessionRegistry не содержит легаси API.
+    - [x] UI и realtime используют только `CapabilitySessionsClient`/`InferenceSessionsClient`; прямых `SelectionContext` вызовов нет. *(см. `Valdis/Features/ChatRoot/ChatRootFeature.swift:221`, `Valdis/Features/ChatConversation/ChatConversationFeature.swift:527-611`, `Valdis/ServerRuntime/RealtimeRoutes.swift:14-120`).*
+    - [x] `SelectionContextProvider` удалён из DI, сторожи читают `SessionState`. *(Нет упоминаний `SelectionContext`/`SelectionContextProvider`; history/keep-alive основаны на `CapabilitySessionsClient.observe`, напр. `Valdis/Core/v2/History/HistoryPipeline.swift:96-187`, `Valdis/Core/v2/History/HistoryClient.swift:126-216`).*
+    - [x] Модульные/интеграционные тесты работают через новые клиенты. *(например, `ValdisTests/v2/Chat/ChatConversationFeatureTests.swift`, `ValdisTests/RealtimeRoutesTests.swift`, `ValdisTests/v2/History/HistoryPipelineTests.swift`, `ValdisTests/v2/Conversations/LocalMessageFacetTests.swift` — все подменяют `capabilitySessions`/`inferenceSessions`).*
+    - [x] Адаптеры между selection и registry удалены, DI теперь проходит через `ChatSelectionClient` + session клиенты; `CapabilitySessionRegistryClient` не инжектится. *(См. `Valdis/Core/Dependencies/ChatSelectionClient.swift:12-90`; `rg -n "capabilitySessionRegistryClient"` показывает единственное создание внутри `ValdisApp` без дальнейшего DI).*
+    - [x] `CapabilitySessionRegistry` очищен: никаких ссылок на legacy selection API, клиенты работают на `SessionState`. *(см. `Valdis/Core/v2/Sessions/CapabilitySessionRegistry.swift:321-479` и дополнительные файлы `+History/LLM/STT/TTS` — только `CapabilitySessionSelection` снапшоты и state registry).*
+    - [x] Storage/Setup используют `StorageSelectionClient` для чтения/записи, а runtime проверен на чистом registry API. *(см. `Valdis/Core/Dependencies/StorageClients.swift:10-120` и `Valdis/Features/Setup/SetupTabsFeature.swift:193-236`; `SetupSessionsClient.live` и `SessionKeepAliveClient.live` получают только `CapabilitySessionsClient`.)*
 
 ## Open questions
 - Нужно ли ретранслировать `mode` до уровня UI через Dependencies, или достаточно expose на сессии?
