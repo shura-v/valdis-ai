@@ -40,8 +40,10 @@ wire.
 3. `startResponse` obtains a lease via
    `inferenceSessions.withActiveSession(.llm)` which returns a
    `SessionLease<LlmSession>` containing both the session handle and the
-   validated `SessionState`. The facet double-checks that the provider matches
-   the conversation and hands the state to the runner.
+   validated `SessionState`. The facet prefers the `connectionId` carried by
+   `request.session` (propagated from `CapabilitySessionsClient`), falling back
+   to the websocket id only if no session snapshot was supplied. The state is
+   revalidated before handing it to the runner.
 4. `InferenceRunner.run` cancels any previous inference for the conversation,
    records the new inference metadata in `InferenceContextStore`, and dispatches
    the request through `runInference`.
@@ -103,9 +105,17 @@ The local flow is covered by:
 - `CapabilitySessionRegistryTests` — lease barrier and disconnect behaviour.
 - `ChatClientTests` — ensures leased session validation paths stay in sync with
   the server-backed flow.
+- `RealtimeRoutesIntegrationTests` — full realtime → facet → inference runner
+  loops plus the legacy guard that rejects server-backed providers.
 
 Run the focused suite via:
 
 ```bash
 swift test --filter LocalMessageFacetTests
+```
+
+and the realtime smoke tests via:
+
+```bash
+swift test --filter RealtimeRoutesIntegrationTests
 ```

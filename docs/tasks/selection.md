@@ -1,57 +1,33 @@
 # Selection Feature
 
+## Current state
+- `SelectionFeature` (`Valdis/Features/Selection/SelectionFeature.swift`) gates the application shell. It runs `SelectionBootstrapper` on launch, starts the background `SelectionClient` stream, and exposes readiness/error flags so SwiftUI only renders once the first selection snapshot arrives.
+- `SelectionClient` (`Valdis/Core/Dependencies/SelectionClient.swift`) is an actor that observes `StorageSelectionClient.observe`, resolves providers via `StorageProviderInstancesClient`, and applies aggregated selections through `CapabilitySessionsClient.updateSelection`. When the LLM provider changes it executes the reset sequence (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`, `SessionKeepAliveClient.reset()`) before updating the registry.
+- Setup, chat, history, and keep-alive reducers talk exclusively to dependency clients (`SetupSelectionClient`, `ChatSelectionClient`, `CapabilitySessionsClient`), so no SwiftUI environment objects or legacy adapters participate in the write path.
+- `RoleSelectionSnapshot` now lives alongside the domain models and is used only by reducers that need to surface selection metadata; the old `SelectionContext`/SwiftUI shims have been removed.
+
 ## Goal
-Replace the `SelectionContextProvider` view shim with a proper TCA-driven
-selection pipeline that keeps `CapabilitySessionsClient` in sync with the user's
-stored provider choices. The new flow should feel simple/explicit (no hidden
-environment objects) and use actors/features instead of SwiftUI environment
-plumbing.
+Keep selection orchestration actor/TCA-driven with zero SwiftUI coupling. Any follow-up work should focus on observability (logging/metrics), back-pressure protection when SwiftData emits bursts, and ensuring we can surface bootstrap errors without reintroducing environment shims.
 
-## Scope
-- introduce a `SelectionClient` actor that observes SwiftData, resolves
-  `CapabilitySelection` snapshots, and talks to `CapabilitySessionsClient`;
-- add a tiny `SelectionFeature` reducer that owns the client lifecycle and runs
-  the sync work as soon as the app boots;
-- expose the feature to the app shell (e.g. start it inside `ValdisApp`) and
-  remove `SelectionContextProvider` / `.environment(\.selectionContext, …)` calls;
-- ensure capability resets happen in the right order (reset before re-apply) and
-  are driven by the feature, not ad-hoc SwiftUI tasks.
-
-## Implementation Plan
+## Implementation summary
 1. **SelectionClient**
-   - lives under `Valdis/Core/Dependencies`;
-   - APIs: `func start() async`, `func stop() async`, `func apply(_ selection: CapabilitySelection) async`, `func reset(_ capability: Capability) async`, helpers for `observeSelections()`;
-   - internally owns the old `SelectionContextProvider` logic (listens to
-     `SelectionStore`, forwards to `CapabilitySessionsClient`, triggers resets,
-     keeps history hooks together);
-   - provide `.live` and `.testValue`.
+   - Provides a `stream()` API that yields `SelectionClientEvent.selectionApplied` whenever a new `CapabilitySessionSelection` is applied.
+   - Dedupe updates per capability, resolves providers lazily, and enforces the legacy reset ordering before propagating LLM changes.
+   - Ships with `.testValue` so reducers can exercise the lifecycle without spawning background tasks; dedicated unit tests cover reset ordering and change reapplication (`ValdisTests/SelectionClientTests.swift`).
 2. **SelectionFeature**
-   - reducer with a minimal state (`isRunning`, optional errors);
-   - actions: `.onAppear`, `.selectionChanged`, `.resetCompleted`, `.failed(Error)`;
-   - uses `@Dependency(\.selectionClient)` to kick off `start()` and to forward
-     changes/resets in the right order.
+   - Minimal reducer that kicks off bootstrap + the client stream, tracks readiness/errors, and restarts observation when the SwiftUI scene disappears.
+   - `SelectionGateView` shows a progress indicator or retry UI based on state, replacing the previous `SelectionContextProvider` overlay.
 3. **App integration**
-   - instantiate a store in `ValdisApp`;
-   - delete `SelectionContextProvider` view, replacing it with a `SelectionFeature`
-     scoped store (e.g. run `.task` that dispatches `.onAppear`);
-   - update views/features that previously read from `SelectionContext` to depend
-     on `SelectionClient` or dedicated dependencies.
-4. **Sessions + Setup alignment**
-   - verify `SetupTabsFeature` / `CapabilitySetupFeature` now rely only on
-     `SetupSessionsClient` and selection data provided by reducers, not via
-     environment injections;
-   - confirm session resets are sequenced before selection reapplication (fixes
-     the regression noted in SelectionContextProvider).
+   - `ValdisApp` instantiates the feature store, wires shared dependencies (`selectionClient`, `selectionBootstrapper`), and wraps the entire UI with `SelectionGateView`.
+   - `SelectionContext`, `SelectionContextProvider`, and `SelectionWindowLifecycle` were deleted; all resets now happen inside the actor.
+4. **Docs & cleanup**
+   - `docs/architecture.md` and `docs/architecture/setup.md` describe the new pipeline. `docs/CHANGELOG.md` records the migration, and `docs/tasks/migration.md` Stage F reflects the adapter removal.
 
 ## Testing
-- unit tests for `SelectionClient` covering order: reset runs before `apply`;
-- reducer tests ensuring `.onAppear` kicks off the sync and errors surface;
-- integration test proving provider toggles re-establish LLM/STT/TTS sessions by
-  calling `capabilitySessions.updateSelection` after resets.
+- `ValdisTests/SelectionClientTests.swift` verifies the reset ordering and reapply behaviour when selections change.
+- `swift test` remains the baseline regression suite; chat/root/history tests indirectly exercise the new pipeline via `CapabilitySessionsClient`.
 
 ## Open Questions
-- Should `SelectionClient` own debounce/backoff when SwiftData emits rapid
-  changes? (initial version can forward immediately);
-- Do we need telemetry/logging hooks for selection changes? (nice-to-have);
-- Is there still a use case for `SelectionContext` objects elsewhere? If not,
-  plan for cleanup once the feature lands.
+- Should we add structured logging/metrics around selection applications (provider IDs, durations) to make regressions easier to spot?
+- Do we need throttling/debounce when SwiftData emits bursts (e.g. bulk edits during restore), or is the actor fast enough to forward events immediately?
+- How should we surface bootstrap failures to end users? Current UI presents a retry button, but we might consider surfacing health-check alerts once telemetry is in place.

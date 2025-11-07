@@ -71,10 +71,12 @@ actor LocalMessageFacet {
             return
         }
 
+        let leaseConnectionId = request.session?.connectionId ?? request.source.connectionId
+
         do {
             try await inferenceSessions.withActiveSession(
                 capability: .llm,
-                connectionId: request.source.connectionId
+                connectionId: leaseConnectionId
             ) { [weak self] lease in
                 guard let self else { return }
                 try await self.startResponse(

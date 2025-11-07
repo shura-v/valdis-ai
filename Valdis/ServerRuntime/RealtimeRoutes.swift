@@ -98,13 +98,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             return
         }
 
-        var responseIds = processedResponseRequestIDs[conversationId, default: []]
-        responseIds.insert(event.request_id)
-        if responseIds.count > 32, let first = responseIds.first {
-            responseIds.remove(first)
-        }
-        processedResponseRequestIDs[conversationId] = responseIds
-
         guard let sessionState = await validateActiveLlmState(
             connectionId: connectionId,
             eventType: .conversationResponseCreate,
@@ -112,6 +105,13 @@ final class RealtimeRoutes: @unchecked Sendable {
             requestId: event.request_id,
             responseId: event.response_id
         ) else { return }
+
+        var responseIds = processedResponseRequestIDs[conversationId, default: []]
+        responseIds.insert(event.request_id)
+        if responseIds.count > 32, let first = responseIds.first {
+            responseIds.remove(first)
+        }
+        processedResponseRequestIDs[conversationId] = responseIds
 
         let request = LocalMessageRequest(
             session: sessionState,

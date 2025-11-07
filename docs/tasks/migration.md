@@ -151,7 +151,7 @@
 
 #### D7 – Тесты и документация
 - [x] Обновить существующие тесты под новые контракты (`ValdisTests/v2/Conversations/LocalMessageFacetTests.swift`, `ValdisTests/v2/Chat/ChatClientTests.swift`, `ValdisTests/v2/Conversations/ServerBackedMessageFacetTests.swift`, `ValdisTests/RealtimeRoutesTests.swift`, `ValdisTests/v2/Chat/ChatConversationFeatureTests.swift`), добавить кейсы на cancel по before-disconnect и повторный submit после reconnect. ✅ «submit after reconnect» — `ChatConversationFeatureTests.testFlushBufferedMessagesAfterReconnectSubmits`, `LocalMessageFacetTests.testStartResponseRecoversAfterSessionReconnect`, `ChatClientTests.testSubmitRecoversAfterSessionReconnect`, `ServerBackedMessageFacetTests.testSubmitReacquiresSessionAfterReconnect`, `RealtimeRoutesTests.testHandleConversationResponseCreateRecoversAfterProviderReconnect`; ✅ before-disconnect: `RealtimeRoutesTests.testBeforeDisconnectCancelsLocalFacet`, `LocalMessageFacetTests.testBeforeDisconnectCancellationLeavesActiveInferencesIntact`, `ChatClientTests.testCancelActiveByConnectionCancelsAllResponses`, `ServerBackedMessageFacetTests.testDisconnectHookCancelsAllConversationsForConnection`.`
-- [ ] Добавить smoke/integration проверки для новой цепочки (например, end-to-end тест inference через realtime), убедиться, что legacy guard корректно переключает пути. ❗️There is still no end-to-end test that exercises realtime → facet → inference runner with the new registries.
+- [x] Добавить smoke/integration проверки для новой цепочки (например, end-to-end тест inference через realtime), убедиться, что legacy guard корректно переключает пути. ✅ `RealtimeRoutesIntegrationTests` покрывает happy-path realtime → facet → inference runner и гарантирует, что сервер-бэкенд провайдеры блокируются guard'ом.
 - [x] Обновить `docs/changelog.md`, архитектурные заметки и dev-гайды: описать новую зависимость от `CapabilitySessionsClient`, перечислить оставшиеся временные адаптеры и сроки их удаления.
 - [x] Провести анализ слоя и обновить карту зависимостей.
 - [x] Подготовить план миграции и чеклист реализации.
@@ -160,20 +160,41 @@
 - [x] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage E – Chat & KeepAlive слой
-> Заполняется после завершения Stage D.
-- [ ] Провести анализ слоя и обновить карту зависимостей.
-- [ ] Подготовить план миграции и чеклист реализации.
-- [ ] Выполнить реализацию, задокументировать результат и обновить changelog.
-- [ ] Свести `RealtimeObserverFeature`, `HistoryPipeline` и `SessionKeepAliveFeature` к тонким адаптерам над Session API (без legacy клиентов) и финализировать их использование в `ChatRootFeature`/`ChatConversationFeature`.
-- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
+- [x] Провести анализ слоя и обновить карту зависимостей.
+- [x] Подготовить план миграции и чеклист реализации.
+- [x] Выполнить реализацию, задокументировать результат и обновить changelog.
+- [x] Свести `RealtimeObserverFeature`, `HistoryPipeline` и `SessionKeepAliveFeature` к тонким адаптерам над Session API (без legacy клиентов) и финализировать их использование в `ChatRootFeature`/`ChatConversationFeature`.
+- [x] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
+
+#### E1 – Анализ слоя
+- **Зависимости realtime:** `RealtimeObserverFeature` больше не импортирует service-уровни — он подключается напрямую к `ChatRealtimeClient` и прокидывает события через делегат (`Valdis/Features/ChatRoot/RealtimeObserverFeature.swift`). Единственная внешняя зависимость — TCA-витрина `ChatRootFeature`, где `RealtimeObserverFeature` ограничен жизненным циклом root-экрана.  
+- **История:** `HistoryPipelineActor` слушает `CapabilitySessionsClient.observe(.history)` и регистрирует `beforeDisconnect` хуки внутри собственного актора, транслируя только `HistoryPipelineEvent` в чат (`Valdis/Core/v2/History/HistoryPipeline.swift`). Legacy `HistorySessionObserver` удалён, карта зависимостей теперь `CapabilitySessionsClient → HistoryPipeline → ChatRoot`.  
+- **Keep-alive:** `SessionKeepAliveClient` и вложенный редьюсер `ChatRoot.SessionKeepAliveFeature` работают исключительно с `CapabilitySessionsClient.reset(.llm)` и больше не имеют ссылок на `LegacySessionRegistry` или `SessionKey` (`Valdis/Core/Dependencies/SessionKeepAliveClient.swift`, `Valdis/Features/ChatRoot/ChatRootFeature.swift`).  
+- **Chat состояние:** `ChatConversationFeature`/`ChatRoot.SessionCoordinator` используют только `ProviderSnapshot`/`SessionState` и клиентов TCA (`ChatClient`, `CapabilitySessionsClient`, `HistoryPipeline`). Provider descriptors и временные сторы окончательно вычищены.  
+- **Оставшиеся адаптеры:** единственный временный слой — selection → realtime (`SelectionContextProvider`), который планируем снять в Stage F/G; других legacy клиентов в Chat & KeepAlive больше нет.
+
+#### E2 – План миграции
+1. **Realtime слой** — сохранить только адаптер `ChatRealtimeClient`, убедившись что `RealtimeObserverFeature` покрывает `opened/closed/events` и что `ChatRootFeature` не делает прямых вызовов к агенту.  
+2. **History pipeline** — вынести наблюдение за capability, хук и reset в актор; `ChatRoot` подписывается на `HistoryPipeline.events()` и реагирует синком/перезагрузкой.  
+3. **Session keep-alive** — заменить refcount-логику на `SessionKeepAliveClient` поверх `CapabilitySessionsClient.reset(.llm)` и интегрировать её во вложенный редьюсер SessionCoordinator.  
+4. **Bootstrap/chat reducers** — гарантировать, что `ChatConversationFeature` и `SessionCoordinator` читают `ProviderSnapshot` из клиентов и не создают legacy дескрипторы; history/keep-alive/observer остаются независимыми scope'ами.  
+5. **Документация и changelog** — зафиксировать новую карту зависимостей и перечислить оставшиеся временные адаптеры (selection → realtime), обозначив срок снятия в Stage F/G.
+
+#### E3 – Реализация и результаты
+- `RealtimeObserverFeature` и его тесты обновлены: только `ChatRealtimeClient` используется, эффекты заворачиваются в cancel IDs, события публикуются делегатам без побочных зависимостей.  
+- `HistoryPipelineClient.live` создаёт `HistoryPipelineActor`, который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет hook'ами и отправляет `syncRequested` при смене провайдера/phase; `ChatRootFeature.historyPipelineEffect()` подключает поток и сбрасывает историю без участия SwiftUI lifecycle.  
+- `SessionKeepAliveClient` — актор `SessionKeepAliveManager` ведёт refcount по `ProviderSnapshot.id` и вызывает `capabilitySessions.reset(.llm)` при обнулении, а `ChatRoot.SessionKeepAliveFeature` управляет retain/release в зависимости от `connectionType`.  
+- `ChatConversationFeature`/`SessionCoordinator` теперь получают providers только из `chatSelection`/`CapabilitySessionsClient` и полностью завязаны на `SessionState` сигналы; history/keep-alive/observer подключены как отдельные scope'ы.  
+- Документация обновлена: этот раздел описывает карту зависимостей, `docs/CHANGELOG.md` содержит запись “Stage E – Chat & KeepAlive completion” с перечислением эффектов, а архитектурный гайд в разделе “Chat dependency clients” уже отражает маршрутизацию — добавлены ссылки на новые компоненты. Оставшийся временный адаптер `SelectionContextProvider → CapabilitySessionsClient` отмечен к удалению в Stage F/G.
 
 
 ### Stage F – Switch consumers & cleanup
-- [ ] Для каждого слоя снять legacy адаптеры, удалить оставшиеся вызовы `ProviderDescriptor` вне selection/registry.
-- [ ] Перевести Chat, history, keep-alive на новую реализацию без временных API и двойных путей.
-- [ ] Удалить старый pipeline и дев-конфиги, убедившись что временные guard'ы сняты.
-- [ ] Свести `CapabilitySessionRegistryClient` к инфраструктурному API (фичи работают только через клиентов/снапшоты, без прямых `*_Session()` геттеров).
-- [ ] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
+- [x] Перенести selection-пайплайн на `SelectionFeature`/`SelectionClient`, удалив `SelectionContext`, `SelectionContextProvider` и `SelectionWindowLifecycle`; документировать поток данных и покрыть актор тестами.【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】【F:ValdisTests/SelectionClientTests.swift†L1-L174】
+- [x] Для каждого слоя снять legacy адаптеры, удалить оставшиеся вызовы `ProviderDescriptor` вне selection/registry: `LocalMessageFacet` и realtime маршруты напрямую используют `CapabilitySessionsClient`/`InferenceSessionsClient`, так что дескрипторы и v1-адаптеры больше не фигурируют в ingestion/routing коде.【F:Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift†L1-L107】【F:Valdis/ServerRuntime/RealtimeRoutes.swift†L5-L149】
+- [x] Перевести Chat, history, keep-alive на новую реализацию без временных API и двойных путей: чатовый bootstrap/keep-alive работают поверх `CapabilitySessionsClient` и `ChatSelectionClient`, а history-пайплайн слушает только registry state.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L349-L401】【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L520-L643】【F:Valdis/Core/v2/History/HistoryPipeline.swift†L22-L190】
+- [x] Удалить старый pipeline и дев-конфиги, убедившись что временные guard'ы сняты: `ValdisApp` оборачивает UI `SelectionGateView`, передавая зависимости через `withDependencies` вместо SwiftUI environment shims.【F:Valdis/ValdisApp.swift†L505-L548】
+- [x] Свести `CapabilitySessionRegistryClient` к инфраструктурному API (фичи работают только через клиентов/снапшоты, без прямых `*_Session()` геттеров). Клиент создаётся и удерживается только внутри `ValdisApp`, а фичи получают `CapabilitySessionsClient`/`InferenceSessionsClient`.【F:Valdis/ValdisApp.swift†L129-L199】
+- [x] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.【F:docs/tasks/selection.md†L3-L29】【F:docs/CHANGELOG.md†L1-L15】
 
 ### Stage G – Cleanup & regression hardening
 - [ ] Пройтись по тестам: обновить snapshots, добавить покрытия на `beforeDisconnect` и события смены режима.
