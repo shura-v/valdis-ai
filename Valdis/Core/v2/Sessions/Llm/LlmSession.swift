@@ -104,4 +104,8 @@ actor LlmSession {
     func transportConnection() -> (any TransportConnection)? {
         sharedTransport
     }
+
+    func currentConversationsFacet() -> LlmConversationsFacet? {
+        conversationsFacet
+    }
 }

@@ -101,10 +101,6 @@ final class HistoryClientStateTests: XCTestCase {
         let transport = TestTransportConnection(recorder: transportRecorder)
         let historySession = HistorySession(mode: .sharedWithLlm, transport: transport)
 
-        let transportRecorder = HistoryTransportRecorder()
-        let transport = TestTransportConnection(recorder: transportRecorder)
-        let historySession = HistorySession(mode: .sharedWithLlm, transport: transport)
-
         let capabilitySessions = CapabilitySessionsClient(
             current: { capability in
                 guard capability == .history else { return nil }
@@ -239,6 +235,10 @@ final class HistoryClientStateTests: XCTestCase {
         let stream = AsyncStream<SessionState>.makeStream()
         let continuation = stream.continuation
 
+        let transportRecorder = HistoryTransportRecorder()
+        let transport = TestTransportConnection(recorder: transportRecorder)
+        let historySession = HistorySession(mode: .sharedWithLlm, transport: transport)
+
         let capabilitySessions = CapabilitySessionsClient(
             current: { capability in
                 guard capability == .history else { return nil }
@@ -348,9 +348,9 @@ actor HistoryTransportRecorder {
 
     func record(_ command: TransportCommand) {
         guard case let .realtime(envelope) = command.payload else { return }
-        if let items = envelope.event as? ConversationItemsCreateEvent {
+        if let items = envelope.decode(ConversationItemsCreateEvent.self) {
             itemEvents.append(items)
-        } else if let response = envelope.event as? ConversationResponseCreateEvent {
+        } else if let response = envelope.decode(ConversationResponseCreateEvent.self) {
             responseEvents.append(response)
         }
     }
@@ -377,17 +377,17 @@ actor TestTransportConnection: TransportConnection {
         await recorder.record(command)
     }
 
-    func events() -> AsyncStream<RealtimeSessionEvent> {
+    nonisolated func events() -> AsyncStream<RealtimeSessionEvent> {
         AsyncStream { continuation in
             continuation.finish()
         }
     }
 
-    func provisioningEvents() -> AsyncStream<ProvisionEvent> {
+    nonisolated func provisioningEvents() -> AsyncStream<ProvisionEvent> {
         AsyncStream { continuation in
             continuation.finish()
         }
     }
 
-    func cancel(id: TransportCancellation) {}
+    nonisolated func cancel(id: TransportCancellation) {}
 }

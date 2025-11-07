@@ -167,21 +167,21 @@
 - [x] Обновить `docs/changelog.md` и гайды, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 #### E1 – Анализ слоя
-- **Зависимости realtime:** `RealtimeObserverFeature` больше не импортирует service-уровни — он подключается напрямую к `ChatRealtimeClient` и прокидывает события через делегат (`Valdis/Features/ChatRoot/RealtimeObserverFeature.swift`). Единственная внешняя зависимость — TCA-витрина `ChatRootFeature`, где `RealtimeObserverFeature` ограничен жизненным циклом root-экрана.  
+- **Зависимости realtime:** `RealtimeObserverFeature` больше не импортирует service-уровни — он подписывается на `CapabilitySessionsClient.observe(.llm)`, при смене `connectionId` берет `transportConnection().events()` и прокидывает envelopes в делегат (`Valdis/Features/ChatRoot/RealtimeObserverFeature.swift`). Единственная внешняя зависимость — TCA-витрина `ChatRootFeature`, где `RealtimeObserverFeature` ограничен жизненным циклом root-экрана.  
 - **История:** `HistoryPipelineActor` слушает `CapabilitySessionsClient.observe(.history)` и регистрирует `beforeDisconnect` хуки внутри собственного актора, транслируя только `HistoryPipelineEvent` в чат (`Valdis/Core/v2/History/HistoryPipeline.swift`). Legacy `HistorySessionObserver` удалён, карта зависимостей теперь `CapabilitySessionsClient → HistoryPipeline → ChatRoot`.  
 - **Keep-alive:** `SessionKeepAliveClient` и вложенный редьюсер `ChatRoot.SessionKeepAliveFeature` работают исключительно с `CapabilitySessionsClient.reset(.llm)` и больше не имеют ссылок на `LegacySessionRegistry` или `SessionKey` (`Valdis/Core/Dependencies/SessionKeepAliveClient.swift`, `Valdis/Features/ChatRoot/ChatRootFeature.swift`).  
 - **Chat состояние:** `ChatConversationFeature`/`ChatRoot.SessionCoordinator` используют только `ProviderSnapshot`/`SessionState` и клиентов TCA (`ChatClient`, `CapabilitySessionsClient`, `HistoryPipeline`). Provider descriptors и временные сторы окончательно вычищены.  
 - **Оставшиеся адаптеры:** единственный временный слой — selection → realtime (`SelectionContextProvider`), который планируем снять в Stage F/G; других legacy клиентов в Chat & KeepAlive больше нет.
 
 #### E2 – План миграции
-1. **Realtime слой** — сохранить только адаптер `ChatRealtimeClient`, убедившись что `RealtimeObserverFeature` покрывает `opened/closed/events` и что `ChatRootFeature` не делает прямых вызовов к агенту.  
+1. **Realtime слой** — оставить в UI только адаптер над `CapabilitySessionsClient`: `RealtimeObserverFeature` слушает `.llm`, поднимает события `opened/closed` и ретранслирует envelopes без прямых вызовов к сервисам или агентам.  
 2. **History pipeline** — вынести наблюдение за capability, хук и reset в актор; `ChatRoot` подписывается на `HistoryPipeline.events()` и реагирует синком/перезагрузкой.  
 3. **Session keep-alive** — заменить refcount-логику на `SessionKeepAliveClient` поверх `CapabilitySessionsClient.reset(.llm)` и интегрировать её во вложенный редьюсер SessionCoordinator.  
 4. **Bootstrap/chat reducers** — гарантировать, что `ChatConversationFeature` и `SessionCoordinator` читают `ProviderSnapshot` из клиентов и не создают legacy дескрипторы; history/keep-alive/observer остаются независимыми scope'ами.  
 5. **Документация и changelog** — зафиксировать новую карту зависимостей и перечислить оставшиеся временные адаптеры (selection → realtime), обозначив срок снятия в Stage F/G.
 
 #### E3 – Реализация и результаты
-- `RealtimeObserverFeature` и его тесты обновлены: только `ChatRealtimeClient` используется, эффекты заворачиваются в cancel IDs, события публикуются делегатам без побочных зависимостей.  
+- `RealtimeObserverFeature` и его тесты обновлены: только `CapabilitySessionsClient` используется, эффекты заворачиваются в cancel IDs, события публикуются делегатам без побочных зависимостей.  
 - `HistoryPipelineClient.live` создаёт `HistoryPipelineActor`, который подписывается на `CapabilitySessionsClient.observe(.history)`, управляет hook'ами и отправляет `syncRequested` при смене провайдера/phase; `ChatRootFeature.historyPipelineEffect()` подключает поток и сбрасывает историю без участия SwiftUI lifecycle.  
 - `SessionKeepAliveClient` — актор `SessionKeepAliveManager` ведёт refcount по `ProviderSnapshot.id` и вызывает `capabilitySessions.reset(.llm)` при обнулении, а `ChatRoot.SessionKeepAliveFeature` управляет retain/release в зависимости от `connectionType`.  
 - `ChatConversationFeature`/`SessionCoordinator` теперь получают providers только из `chatSelection`/`CapabilitySessionsClient` и полностью завязаны на `SessionState` сигналы; history/keep-alive/observer подключены как отдельные scope'ы.  

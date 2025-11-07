@@ -109,9 +109,9 @@ final class SessionOrchestrator {
 
 **Chat dependencies (must)**
 - Resolve chat reducers through clients, not services/agents directly:
-  `ChatRealtimeClient`, `ChatClockClient`, `ConversationsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`, `ChatClient`.  
-  Live implementations bridge legacy services to keep side effects testable.  
-  See: `Valdis/Core/Dependencies/ChatRealtimeClient.swift`, `ChatSelectionClient.swift`.
+  `ChatClockClient`, `ConversationsClient`, `ConversationCommandsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`, `ChatClient`.  
+  Live implementations bridge capability sessions to keep side effects testable.  
+  See: `Valdis/Core/v2/Conversations/ConversationCommandsClient.swift`, `ChatSelectionClient.swift`.
 
 **Reference pattern**
 - See `CapabilitySetupView` for preferred scoping, validation, and SwiftUI bindings.

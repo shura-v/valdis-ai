@@ -63,11 +63,15 @@ extension HistoryClientActor {
 
     func updateActiveTransport(connectionId: UUID?) async {
         guard let connectionId else {
-            activeTransport = nil
+            storeActiveTransport(nil)
             return
         }
-        await capabilitySessions.withHistorySession(connectionId) { session in
-            self.activeTransport = session.transport
+        await capabilitySessions.withHistorySession(connectionId) { [weak self] session in
+            await self?.storeActiveTransport(session.transport)
         }
+    }
+
+    func storeActiveTransport(_ transport: (any TransportConnection)?) {
+        activeTransport = transport
     }
 }

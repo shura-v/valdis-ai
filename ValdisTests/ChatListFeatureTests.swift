@@ -30,7 +30,12 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
-        store.dependencies.chatRealtime.connectionState = { .disconnected }
+        store.dependencies.capabilitySessions = .stub(currentState: nil)
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in }
+        )
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
                 Task<Void, Never> { @Sendable () async -> Void in
@@ -90,7 +95,12 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
-        store.dependencies.chatRealtime.connectionState = { .disconnected }
+        store.dependencies.capabilitySessions = .stub(currentState: nil)
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { _ in }
+        )
         store.dependencies.conversations.listOrderedByActivity = {
             try await withCheckedThrowingContinuation { continuation in
                 Task<Void, Never> { @Sendable () async -> Void in
@@ -135,15 +145,31 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
-        store.dependencies.chatRealtime.connectionState = { .connected }
-        var capturedEvent: ConversationListRequestEvent?
-        store.dependencies.chatRealtime.send = { event in
-            guard let request = event as? ConversationListRequestEvent else {
-                XCTFail("Unexpected event type: \(event)")
-                return
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Provider",
+            baseURL: "https://example.com"
+        )
+        let connectedState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: .init(),
+            failure: nil
+        )
+
+        store.dependencies.capabilitySessions = .stub(currentState: connectedState)
+        let capturedRequest = LockedValue<UUID?>(nil)
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { _ in },
+            requestList: { requestId in
+                capturedRequest.set(requestId)
             }
-            capturedEvent = request
-        }
+        )
         store.dependencies.conversations.listOrderedByActivity = {
             []
         }
@@ -172,13 +198,113 @@ final class ChatListFeatureTests: XCTestCase {
             state.status = .idle
         }
 
-        XCTAssertEqual(capturedEvent?.request_id, expectedRequestId)
+        XCTAssertEqual(capturedRequest.get(), expectedRequestId)
+    }
+
+    func testRenameConfirmedUsesConversationCommands() async {
+        let conversationID = UUID()
+        let expectation = expectation(description: "rename called")
+        let capture = LockedValue<(UUID, String?)?>(nil)
+
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+
+        store.dependencies.conversationCommands = .init(
+            rename: { id, title in
+                capture.set((id, title))
+                expectation.fulfill()
+            },
+            delete: { _ in },
+            requestList: { _ in }
+        )
+
+        await store.send(.renameConfirmed(id: conversationID, title: "  Hello  "))
+        await fulfillment(of: [expectation], timeout: 0.1)
+        await store.finish()
+
+        let recorded = capture.get()
+        XCTAssertEqual(recorded?.0, conversationID)
+        XCTAssertEqual(recorded?.1, "Hello")
+    }
+
+    func testRenameConfirmedNormalizesEmptyStringsToNil() async {
+        let conversationID = UUID()
+        let expectation = expectation(description: "rename called")
+        let capture = LockedValue<(UUID, String?)?>(nil)
+
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+
+        store.dependencies.conversationCommands = .init(
+            rename: { id, title in
+                capture.set((id, title))
+                expectation.fulfill()
+            },
+            delete: { _ in },
+            requestList: { _ in }
+        )
+
+        await store.send(.renameConfirmed(id: conversationID, title: "   "))
+        await fulfillment(of: [expectation], timeout: 0.1)
+        await store.finish()
+
+        let recorded = capture.get()
+        XCTAssertEqual(recorded?.0, conversationID)
+        XCTAssertNil(recorded?.1)
+    }
+
+    func testDeleteConfirmedUsesConversationCommands() async {
+        let conversationID = UUID()
+        let expectation = expectation(description: "delete called")
+        let capture = LockedValue<UUID?>(nil)
+
+        let store = TestStore(initialState: ChatListFeature.State()) {
+            ChatListFeature()
+        }
+
+        store.dependencies.conversationCommands = .init(
+            rename: { _, _ in },
+            delete: { id in
+                capture.set(id)
+                expectation.fulfill()
+            },
+            requestList: { _ in }
+        )
+
+        await store.send(.deleteConfirmed(id: conversationID))
+        await fulfillment(of: [expectation], timeout: 0.1)
+        await store.finish()
+
+        XCTAssertEqual(capture.get(), conversationID)
     }
 }
 
 private extension ConversationSnapshot {
     func toDTO() -> ConversationDTO {
         ConversationDTO(snapshot: self)
+    }
+}
+
+private extension CapabilitySessionsClient {
+    static func stub(currentState: SessionState?) -> Self {
+        Self(
+            current: { capability in
+                guard capability == .llm else { return nil }
+                return currentState
+            },
+            observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
+            withLlmSession: { _, _ in },
+            withLlmLease: { _, _ in },
+            withSttSession: { _, _ in },
+            withTtsSession: { _, _ in },
+            withHistorySession: { _, _ in },
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in }
+        )
     }
 }
 
