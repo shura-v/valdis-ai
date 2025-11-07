@@ -158,18 +158,26 @@ struct SelectionContextProvider<Content: View>: View {
             history: historyProvider
         )
 
-        selectionLifecycle.applyCapabilitySelection(
-            capabilitySelection,
-            using: capabilitySessionsClient,
-            logger: capabilitySessionsLogger
-        )
+        let llmChanged = selectionLifecycle.providerSelectionDidChange(to: store.llm?.instanceId)
+        let applySelection: @MainActor () -> Void = {
+            selectionLifecycle.applyCapabilitySelection(
+                capabilitySelection,
+                using: capabilitySessionsClient,
+                logger: capabilitySessionsLogger
+            )
+        }
 
-        if selectionLifecycle.providerSelectionDidChange(to: store.llm?.instanceId) {
+        if llmChanged {
             Task {
                 await capabilitySessionsClient.reset(.llm)
                 await chatClient.reset()
                 await sessionKeepAlive.reset()
+                await MainActor.run {
+                    applySelection()
+                }
             }
+        } else {
+            applySelection()
         }
     }
 

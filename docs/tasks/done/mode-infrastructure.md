@@ -8,7 +8,7 @@
 ## Основные шаги
 1. **Инвентаризация текущих флагов подключения**
    - [x] Проверить, где сегодня читается `connectionType` и какие значения реально используются.
-     - Доменные слои (`ProviderInstance`, `ProviderDescriptor`) вычисляют транспорт из `ProviderKind` и ветвятся только на `.serverBacked` против `.http`/`.onDevice`, одновременно выводя `conversationAuthority`. 【F:Valdis/Core/Domain/Models/ProviderInstance.swift†L10-L110】【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L10-L83】
+     - Доменные слои (`ProviderInstance`, `ProviderSnapshot`) вычисляют транспорт из `ProviderKind` и ветвятся только на `.serverBacked` против `.http`/`.onDevice`, одновременно выводя `conversationAuthority`. 【F:Valdis/Core/Domain/Models/ProviderInstance.swift†L10-L160】
      - Инфраструктура исполнения (`TransportFactory`, `SelectionChangeMonitor`) инициализирует очереди/сбросы лишь для трёх сценариев (`.serverBacked`, `.http`, `.onDevice`). 【F:Valdis/Core/v2/Transports/TransportFactory.swift†L4-L78】【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L35-L144】
    - [x] Зафиксировать единый источник истины: `RoleSelection.ProviderInstance.llm.connectionType`.
    - [x] Определить места, где используется capability `.history`, и подготовить замену на чтение `connectionType`.
@@ -17,7 +17,7 @@
 
 2. **Расширение `chatSelection`**
    - [x] Расширить `SelectionContext`, чтобы он публиковал вычисленный `conversationAuthority` рядом с текущими снапшотами и провайдерами, а `SelectionContextProvider.sync()` заполнял это поле при каждой синхронизации выбора.【F:Valdis/Core/Presentation/Selection/SelectionContext.swift†L18-L26】【F:Valdis/Core/Presentation/Selection/SelectionContextProvider.swift†L98-L158】
-   - [x] Дополнить `ChatSelectionClient` передачей лёгкого DTO, где одновременно доступны `RoleSelectionSnapshot` и `ProviderDescriptor.conversationAuthority`, чтобы редьюсеры могли считывать режим через клиент вместо capability `.history`.【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L10-L87】【F:Valdis/Core/v2/Providers/ProviderDescriptor.swift†L10-L83】
+   - [x] Дополнить `ChatSelectionClient` передачей лёгкого DTO, где одновременно доступны `RoleSelectionSnapshot` и `ProviderSnapshot.conversationAuthority`, чтобы редьюсеры могли считывать режим через клиент вместо capability `.history`.【F:Valdis/Core/Dependencies/ChatSelectionClient.swift†L10-L87】【F:Valdis/Core/Domain/Models/ProviderInstance.swift†L100-L176】
    - [x] Перевести `SelectionChangeMonitor` на потребление опубликованного `conversationAuthority`, устранив дублирование вычислений и подготовив инфраструктуру к дальнейшей передаче режима вниз по стеку.【F:Valdis/Core/Presentation/Selection/SelectionChangeMonitor.swift†L18-L132】
 
 3. **Актуализация `LlmCapabilityFactory`**

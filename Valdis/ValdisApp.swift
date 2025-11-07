@@ -129,7 +129,6 @@ struct ValdisApp: App {
             _selection = StateObject(wrappedValue: selection)
 
             let sessionPolicy = SessionPolicy()
-            let sessionRegistry = LegacySessionRegistry()
             let transportFactory = TransportFactory(
                 serverBackedRemote: { snapshot in
                     try ServerBackedWebSocketConnection(
@@ -194,10 +193,8 @@ struct ValdisApp: App {
             self.setupSessionsClient = setupSessionsClient
             self.setupSelectionClient = setupSelectionClient
             let sessionKeepAliveClient = SessionKeepAliveClient.live(
-                registry: sessionRegistry,
-                capabilityFactory: llmCapabilityFactory,
-                policy: sessionPolicy,
-                sessionEvents: capabilitySessionRegistryClient.events
+                capabilitySessions: capabilitySessionsClient,
+                logger: Logger(label: "App.SessionKeepAlive")
             )
             self.sessionKeepAliveClient = sessionKeepAliveClient
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {

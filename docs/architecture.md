@@ -140,22 +140,19 @@ parts and how they collaborate without leaking transport rules into features.
 - **Server (optional)** – responds to commands, records its own history, and
   streams events to clients over the active transport.
 
-### Provider descriptor & policies
+### Provider snapshots & policies
 
-`ProviderDescriptor` remains the passport for a provider: kind, base URL,
-credentials, `connectionType`, and now an optional `endpointScope`. The
-connection type is explicit (`.local` / `.rest` / `.webSocket`) so adapters can
-choose transports and reconnection logic without additional metadata. The
-endpoint scope lives on `ProviderInstance` (defaulting to
-`.unknown`) and is threaded unchanged into the descriptor so future policy work
-can distinguish fully local and remote runtimes without breaking storage.
-Features can ignore the value until we start applying scoped retry or keep-alive
-rules.
+`ProviderSnapshot` is the passport for a provider: kind, base URL, credentials,
+`connectionType`, and an optional `endpointScope`. The connection type is explicit
+(`.local` / `.rest` / `.webSocket`) so adapters can choose transports and reconnection
+logic without additional metadata. The endpoint scope lives on `ProviderInstance`
+(`.unknown` by default) and flows through the snapshot so future policy work can
+distinguish fully local and remote runtimes without breaking storage. Features can
+ignore the value until we start applying scoped retry or keep-alive rules.
 
 Policy objects (`policy(for:)`) derive timeouts, backoff windows, and keep-alive
-behaviour from the descriptor. `webSocket` sessions, for example, can opt into
-aggressive liveness probing, while `rest` sessions restrict retries to
-idempotent work.
+behaviour from the snapshot. `webSocket` sessions, for example, can opt into
+aggressive liveness probing, while `rest` sessions restrict retries to idempotent work.
 
 ### Session observation semantics
 
@@ -218,12 +215,12 @@ not touch the lower-level registry directly. 【F:Valdis/Core/v2/Dependencies/Ca
   `ConnectionType`-specific behaviour stays centralised and logged when
   unsupported.
 - **Conversation authority** – Some transports own server-side history while
-  others rely entirely on the client. `ProviderDescriptor` therefore derives a
+  others rely entirely on the client. `ProviderSnapshot` therefore derives a
   computed `conversationAuthority`:
 
   ```swift
   enum ConversationAuthority { case local, remote }
-  extension ProviderDescriptor {
+  extension ProviderSnapshot {
       var conversationAuthority: ConversationAuthority {
           kind == .serverBacked ? .remote : .local
       }
@@ -240,7 +237,7 @@ not touch the lower-level registry directly. 【F:Valdis/Core/v2/Dependencies/Ca
   reducers the correct facet implementation; reducers never downcast with
   `as?`. Facet calls must be idempotent so retries or reconnects remain safe.
   The adapter-level `switch` now branches on `providerKind`: `.serverBacked`
-  descriptors resolve the real facet, whereas every other kind returns a
+  snapshots resolve the real facet, whereas every other kind returns a
   no-op implementation. This keeps the routing local to adapters while letting
   the compiler enforce exhaustiveness when a new provider kind lands.
 
@@ -456,7 +453,7 @@ writes, enabling fine-grained assertions on previously opaque behaviour.
 `StorageSelectionClient.apply`, eliminating the view layer's dependency on the
 global `Storage` container while keeping IO isolated inside reducer effects.
 
-`ProviderDescriptor.connectionType` is the single source of truth for the transport
+`ProviderSnapshot.connectionType` is the single source of truth for the transport
 topology. Setup flows can branch on explicit values (`local`, `rest`, `webSocket`)
 to decide whether to probe liveness, present `webSocket`-only affordances, or fall
 back to offline UX without introducing capability-specific conditionals. Future
@@ -521,7 +518,7 @@ those resets directly to guarantee the DI surface—not feature-local wiring—o
 reconnect semantics.【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L339-L470】【F:ValdisTests/v2/Root/ChatRootSessionCoordinatorTests.swift†L294-L352】
 
 On the registry level, calling `CapabilitySessionRegistry.reset` now behaves as a
-first-class reconnection hook: the next `llmSession()` request spins up a new
+first-class reconnection hook: the next `withLlmLease` acquisition spins up a new
 capability via the factory, proving that transient failures or intentional
 teardowns do not strand downstream features without a replacement session.
 Dedicated coverage keeps the reconnection contract explicit and protects the

@@ -23,8 +23,8 @@
 - Cancellation обязан очищать `InferenceContextStore` и запускать `CapabilitySessionsClient.clearDisconnectHooks` при принудительном сбое.
 
 ## ProviderDescriptor removal
-- `ProviderDescriptor` последовательно удаляется из всех моделей и клиентов inference-слоя; вместо него прокидываем `ProviderSnapshot` или поля из `SessionState`/payload.
-- `LegacySessionRegistry` и фабрики, которые ещё требуют descriptor, остаются неизменными, но новые вызовы к ним не добавляются. Старые entrypoints переписываем на `CapabilitySessionsClient`/`InferenceSessionsClient`.
+- ✅ `ProviderDescriptor` удалён; все модели и клиенты inference-слоя используют `ProviderSnapshot` или поля из `SessionState`/payload.
+- Legacy регистры удалены; старые entrypoints уже переписаны на `CapabilitySessionsClient`/`InferenceSessionsClient`. Любые новые фичи не должны ссылаться на дескрипторные фабрики.
 - Для совместимости на время катки используем существующий флаг отката (`useLegacyInferencePipeline`) без введения дополнительных адаптеров.
 
 ## Rollout & validation plan

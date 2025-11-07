@@ -20,19 +20,12 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
             stateRegistry: stateRegistry
         )
 
-        let descriptor = ProviderDescriptor(
-            id: UUID(),
-            kind: .serverBacked,
-            baseURL: "https://history.example.com"
-        )
         let snapshot = ProviderSnapshot(
-            id: descriptor.id,
+            id: UUID(),
             capability: .history,
-            kind: descriptor.kind,
+            kind: .serverBacked,
             label: "History Provider",
-            baseURL: descriptor.baseURL,
-            authKind: descriptor.authKind,
-            keychainRef: descriptor.keychainRef,
+            baseURL: "https://history.example.com",
             updatedAt: Date(timeIntervalSince1970: 0)
         )
 
@@ -92,15 +85,12 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
             stateRegistry: stateRegistry
         )
 
-        let descriptor = ProviderDescriptor(id: UUID(), kind: .apple)
         let snapshot = ProviderSnapshot(
-            id: descriptor.id,
+            id: UUID(),
             capability: .history,
-            kind: descriptor.kind,
+            kind: .apple,
             label: "On-device History",
-            baseURL: descriptor.baseURL,
-            authKind: descriptor.authKind,
-            keychainRef: descriptor.keychainRef,
+            baseURL: "",
             updatedAt: Date(timeIntervalSince1970: 0)
         )
 

@@ -4,19 +4,19 @@
 > Каждое завершённое изменение сопровождаем записью в `changelog.md`.
 
 ## Target state
-- [ ] `ProviderDescriptor` создаётся и управляется только selection/registry.
+- [x] `ProviderDescriptor` создаётся и управляется только selection/registry. *(Тип удалён; selection работает со снапшотами.)*
 - [ ] `CapabilitySessionRegistry` публикует изменение активных провайдеров, хранит метаданные режима и реализует `beforeDisconnect` хук.
-- [ ] Фичи и клиенты работают через `CapabilitySessionRegistry`/session API, не конструируют `ProviderDescriptor`, используют свойства сессии (например, `mode`, `requiresConnection`).
+- [x] Фичи и клиенты работают через `CapabilitySessionRegistry`/session API, не конструируют `ProviderDescriptor`, используют свойства сессии (например, `mode`, `requiresConnection`).
 - [x] Setup-UI обновляет selection и читает состояние из registry; временные `SessionsClient` проверки отсутствуют.
 - [ ] Один конвейер запуска сессий, без параллельных реализаций после миграции.
-- [ ] UI не передаёт `ProviderDescriptor` в инфраструктурные клиенты ни при каких условиях.
+- [x] UI не передаёт `ProviderDescriptor` в инфраструктурные клиенты ни при каких условиях.
 
 ## Guiding principles
 1. Параллельная реализация допускается только на время миграции и держится за счёт временных адаптеров/инъекций (без feature-флагов).
 2. Все события смены selection/эвикшены/ручные перезапуски проходят через единый `beforeDisconnect` в registry.
 3. Никаких `ensure*`/`recreate*` API в публичных сервисах: lifecycle целиком в registry/ConnectionEntry, наружу торчат только события и снапшоты.
 4. После завершения работ старый pipeline удаляется целиком.
-5. Новый pipeline не использует `ProviderDescriptor`; убедиться, что он остаётся только в легаси-адаптерах на время перехода.
+5. Новый pipeline не использует `ProviderDescriptor`; убедиться, что он остаётся только в легаси-адаптерах на время перехода. ✅ Завершено.
 
 ## Rollout plan
 
@@ -27,7 +27,7 @@
 - [x] Ввести `ConnectionEntry` в registry (по capability, под активным `currentConnectionId`): статус (`connecting/connected/failed`), `revision`, атомарные переключения `currentConnectionId` без промежуточного `idle`, публикация `SessionStateChanged` после заполнения метаданных.
 - [x] Добавить `SessionState` поток (новый `CapabilitySessionStateRegistry` в акторе) и хранить lifecycle через `ConnectionEntry`; события `CapabilitySessionEvent` доступны клиентам.
 - [x] Перевести registry и клиентов на единый `ProviderSnapshot` (без промежуточных DTO) и убедиться, что `ProviderDescriptor` остаётся только в легаси адаптерах.
-- [x] Зафиксировать требования к мостам в legacy (`ChatClient`, keep-alive): при любом релизе они вызывают `LegacySessionRegistry.reset` для capability, чтобы не оставлять фоновые сессии.
+- [x] Зафиксировать требования к мостам в legacy (`ChatClient`, keep-alive): при любом релизе они вызывают `CapabilitySessionsClient.reset` для capability, чтобы не оставлять фоновые сессии.
 - [x] Пометить легаси API (`ProviderDescriptor`, `CapabilitySessionStateRegistry`, `llm/stt/ttsSession`, `existing*`, `ensureSession`) как deprecated.
 - [x] Обновить `ChatClient`, `SessionKeepAliveManager`, history/runtime сервисы, чтобы они слушали эти уведомления, сохранив существующие ручные вызовы до завершения миграции (временный guard вместо фича-флага).
 - [x] Пометить `CapabilitySessionRegistry`/`CapabilitySessionRegistryClient` как deprecated; дальнейшие этапы миграции используют потоки `CapabilitySessionStateRegistry` и capability-специфические адаптеры без этого фасада.
@@ -35,7 +35,7 @@
 - [x] Зафиксировать карту слоёв и критерии «готово», согласовать адаптеры на время миграции:
   - **History** – `Core/v2/ChatShell`, `HistoryProviderFactory`, `HistorySyncRequestDispatcher`, связанные SwiftUI. ✅ Перенесли orchestration в `HistoryPipeline`, всё работает на snapshots/SessionState.
   - **Setup** – `Valdis/Features/Setup/**`, `SetupHealthRunner`, `SelectionContextProvider`, `SelectionBootstrapper`, `AppSettings`, клиенты `SessionsClient`, selection/storage. Особенность: много прямых `ProviderDescriptor`; переводим первым, вводим snapshots/SessionState, legacy (`SessionsClient`, health) оставляем через адаптеры. После завершения подготавливаем lint/ревью-правила, но не включаем до финала слоя.
-  - **Inference** – `Core/v2/Conversations/LocalMessageFacet`, `Core/v2/Inference/InferenceRunner`, `Core/Dependencies/ChatClient`, `ServerBackedMessageFacet`, `ServerRuntime/RealtimeRoutes`, realtime bridges, TCA эффекты отправки. После Setup переводим на `ProviderSnapshot`/SessionState, `LegacySessionRegistry`/legacy `ChatClient` получают дескриптор через адаптер.
+  - **Inference** – `Core/v2/Conversations/LocalMessageFacet`, `Core/v2/Inference/InferenceRunner`, `Core/Dependencies/ChatClient`, `ServerBackedMessageFacet`, `ServerRuntime/RealtimeRoutes`, realtime bridges, TCA эффекты отправки. После Setup переводим на `ProviderSnapshot`/SessionState`; временные адаптеры под legacy путь отключены.
   - **Capability selection pipeline** – цель: убрать зависимость `CapabilitySessionRegistry.updateSelection` от SwiftUI сцены. После переноса history reducers на SessionState: вытащить `SelectionContext` из SwiftUI-провайдера в актор/service, запускать `updateSelection` без `SelectionWindowLifecycle`, а UI оставить наблюдателем. Учесть health-checkи и legacy keep-alive при замене.
 - **Chat & KeepAlive** – `Features/ChatRoot`, `Features/ChatConversation`, `Features/ChatRoot/RealtimeObserverFeature.swift`, `Core/v2/History/HistoryPipeline.swift`, `Features/ChatRoot/ChatRootFeature.SessionKeepAliveFeature`, `SessionKeepAliveClient`, чатовые координации, keep-alive. Заключительный этап: reducers и клиенты используют snapshot/SessionState, legacy пути закрыты; после этого Stage G снимает адаптеры и удаляет `ProviderDescriptor` из фич.
 
@@ -89,18 +89,18 @@
 - [x] Обновить `docs/changelog.md` и гайды по setup, отразив новый поток данных, перечислив оставшиеся временные адаптеры и сроки их удаления.
 
 ### Stage D – Inference слой
-- [x] **Stage D завершён:** локальный и server-backed inference (включая realtime маршруты и `ChatClient`) работают поверх `CapabilitySessionsClient`/`InferenceSessionsClient`, не создают `ProviderDescriptor`; `LegacySessionRegistry` остался только в keep-alive/health слоях до Stage E.
+- [x] **Stage D завершён:** локальный и server-backed inference (включая realtime маршруты и `ChatClient`) работают поверх `CapabilitySessionsClient`/`InferenceSessionsClient`, не создают `ProviderDescriptor`; `LegacySessionRegistry` удалён.
 
 #### D1 – Анализ inference слоя
 - [x] Проинвентаризировать локальный inference (`Valdis/Core/Dependencies/LocalMessageFacetClient.swift`, `Valdis/Core/v2/Conversations/Facets/LocalMessageFacet.swift`, `Valdis/Core/v2/Inference/InferenceRunner.swift`):
   - `LocalMessageRequest` и `InferenceRequest` хранят `ProviderDescriptor`; дескриптор создаётся в UI (`Valdis/Features/ChatConversation/ChatConversationFeature.swift:764`, `Valdis/ServerRuntime/RealtimeRoutes.swift:128`) перед передачей в локальный поток.
-  - `LocalMessageFacet` передаёт дескриптор в `LocalMessageRequest` и инициирует `InferenceRunner.run`, не видит `SessionState`; отмены выполняются через `InferenceContextStore.cancel` и ручные вызовы `applyErrorState`.
-  - `InferenceRunner` строит `SessionKey` и использует `LegacySessionRegistry.acquire`/`release` для работы с `LlmSession`; события обрабатываются напрямую из `LlmSession.events`, а отмены rely on `registry.release` и `inferenceStore`.
-  - Нет привязки к `CapabilitySessionsClient` или `beforeDisconnect` hook'ам; `LegacySessionRegistry.reset` — единственный способ очистки.
+  - `LocalMessageFacet` передавал дескриптор в `LocalMessageRequest` и инициировал `InferenceRunner.run`, не видел `SessionState`; отмены выполнялись через `InferenceContextStore.cancel` и ручные вызовы `applyErrorState`. *(Устранено: фасет работает с `SessionState` и lease.)*
+  - `InferenceRunner` строил `SessionKey` и использовал `LegacySessionRegistry.acquire`/`release` для работы с `LlmSession`; события обрабатывались напрямую из `LlmSession.events`, а отмены опирались на `registry.release` и `inferenceStore`. *(Устранено: теперь используется `InferenceSessionsClient.withSession`.)*
+  - Не было привязки к `CapabilitySessionsClient` или `beforeDisconnect` hook'ам; `LegacySessionRegistry.reset` был единственным способом очистки. *(Устранено: cleanup проходит через before-disconnect хуки клиента.)*
 - [x] Проанализировать server-backed пайплайн (`Valdis/Core/Dependencies/ServerBackedMessageFacetClient.swift`, `Valdis/Core/v2/Conversations/Facets/ServerBackedMessageFacet.swift`, `Valdis/Core/Dependencies/ChatClient.swift`):
-  - `ServerBackedMessageFacet` требует `ProviderDescriptor` для stage/submit, прокидывает его в `ChatClient` и temp history.
-  - `ChatClient` хранит `conversationDescriptors`, строит `SessionKey`, использует `LegacySessionRegistry.acquire/withSession` и вручную управляет жизненным циклом через `registry.release` и собственный учёт activeResponses.
-  - Поведение по `requiresConnection` вычисляется из `descriptor.connectionType`, нет зависимости от `SessionState`; cancel и retry реализованы поверх `LegacySessionRegistry` и `LlmSession`.
+  - `ServerBackedMessageFacet` требовал `ProviderDescriptor` для stage/submit, прокидывал его в `ChatClient` и temp history. *(Устранено: работает с `ProviderSnapshot`/`SessionState`.)*
+  - `ChatClient` хранил `conversationDescriptors`, строил `SessionKey`, использовал `LegacySessionRegistry.acquire/withSession` и вручную управлял жизненным циклом через `registry.release` и собственный учёт activeResponses. *(Устранено: теперь только `withLlmSession`/lease.)*
+  - Поведение по `requiresConnection` вычислялось из `descriptor.connectionType`, без зависимости от `SessionState`; cancel и retry реализовывались поверх `LegacySessionRegistry` и `LlmSession`. *(Устранено: логика читает `SessionState.requiresConnection` и использует lease.)*
 - [x] Задокументировать realtime- и UI-маршрутизацию (`Valdis/ServerRuntime/RealtimeRoutes.swift`, `Valdis/Features/ChatConversation/ChatConversationFeature.swift`, `docs/inference.md`):
   - Реалтайм хендлеры используют `CapabilitySessionsClient` лизы для probe/list, а `LocalMessageFacet` запускает локальный inference напрямую через `InferenceSessionsClient`.
   - UI (`ChatConversationFeature.flushEffect`) опирается на `SessionState` и `CapabilitySessionsClient` для выбора локального/серверного пути, избегая `ProviderDescriptor`.

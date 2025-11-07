@@ -91,10 +91,9 @@
 > - ✅ Conversation authority surface implemented in
 >   `Valdis/Core/v2/Conversations/ConversationAuthority.swift` with focused
 >   coverage in `ValdisTests/v2/ConversationAuthorityTests.swift`.
-> - ✅ Provider descriptor routing exposes
->   `conversationAuthority` (see
->   `Valdis/Core/v2/Providers/ProviderDescriptor.swift`)
->   and is covered by `ValdisTests/v2/ProviderDescriptorConversationAuthorityTests.swift`.
+- ✅ Provider snapshot routing exposes `conversationAuthority` (see
+  `Valdis/Core/Domain/Models/ProviderInstance.swift`) and is covered by
+  `ValdisTests/v2/ProviderSnapshotConversationAuthorityTests.swift`.
 > - ✅ Server-backed queue lifecycle and rename replay exercised by
 >   `ValdisTests/v2/LlmSessionServerBackedQueueTests.swift`, confirming the
 >   `attach → hydrate → flush` contract and warn-level logging on retry
@@ -176,7 +175,7 @@
 3. **Session actors built on the new interfaces**
    - Implement `LlmSession`, `SttSession`, and `TtsSession` actors that depend on
      the capability protocols above. Each session asks a factory for the correct
-     capability implementation given a `ProviderDescriptor`.
+     capability implementation given a `ProviderSnapshot`.
    - Encapsulate reconnection logic per `connectionType`:
      - `webSocket`: persistent link with liveness pings and aggressive reconnect
        (fixed `0.1s`, no exponential backoff or jitter).
@@ -196,12 +195,11 @@
        pipeline.
 
 4. **Conversation authority and facets** (✅ implemented in v2 sessions)
-   - **Descriptor surface**
-     - Extend `ProviderDescriptor` (in `Valdis/Core/v2/Providers/ProviderDescriptor.swift`)
-       with a computed `conversationAuthority` that surfaces the routing
-      decision (`.remote` when `providerKind == .serverBacked`, `.local`
-      otherwise). Document this via `///` comments and back the behaviour with
-       focused unit tests (`ProviderDescriptorConversationAuthorityTests`).
+   - **Snapshot surface**
+     - Extend `ProviderSnapshot` (in `Valdis/Core/Domain/Models/ProviderInstance.swift`)
+       с вычисляемым `conversationAuthority`, который сообщает, куда направлять историю
+       (`.remote` когда `providerKind == .serverBacked`, `.local` иначе). Снабдить `///` комментариями
+       и покрыть поведением юнит-тестов (`ProviderSnapshotConversationAuthorityTests`).
    - **Authority model**
      - Define `ConversationAuthority: Equatable & Sendable` under
        `Valdis/Core/v2/Conversations`. Provide helpers such as `isServerBacked`
@@ -636,4 +634,3 @@ phases.
 - Loopback guard: loopback `baseURL` still forces `.local` history, but coverage
   moves to Phase 7 because the current product configuration never exposes a
   loopback override in Phase 5.
-
