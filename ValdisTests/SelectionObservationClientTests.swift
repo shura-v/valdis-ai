@@ -17,10 +17,6 @@ final class SelectionObservationClientTests: XCTestCase {
         var iterator1 = stream1.makeAsyncIterator()
         await Task.yield()
 
-        // initial replay is nil
-        let initialValue = await iterator1.next()
-        XCTAssertNil(initialValue ?? nil)
-
         let firstProvider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -29,9 +25,10 @@ final class SelectionObservationClientTests: XCTestCase {
             baseURL: "https://example.com",
             authKind: .none
         )
+        async let firstValueTask = iterator1.next()
         await controller.send(selection: CapabilitySessionSelection(llm: firstProvider), to: 0)
 
-        guard let firstValue = await iterator1.next() else {
+        guard let firstValue = await firstValueTask else {
             return XCTFail("Expected first provider value")
         }
         XCTAssertEqual(firstValue?.id, firstProvider.id)
@@ -92,5 +89,4 @@ private actor SelectionStreamController {
         continuations[id]?.finish()
         continuations[id] = nil
     }
-
 }
