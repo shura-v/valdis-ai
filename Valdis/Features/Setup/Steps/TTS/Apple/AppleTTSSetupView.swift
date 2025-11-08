@@ -11,12 +11,6 @@ import SwiftUI
 
 struct AppleTTSSetupView: View {
     private var store: StoreOf<TTSSelectionFeature>
-    @Environment(\.setupSelectionClient) private var setupSelection
-    @Environment(\.capabilitySessionsClient) private var capabilitySessions
-    @State private var sessionState: SessionState?
-    @State private var selectionRecord: RoleSelectionRecord?
-    @State private var providerSnapshot: ProviderSnapshot?
-    @State private var providerTask: Task<Void, Never>?
 
     init(store: StoreOf<TTSSelectionFeature>) {
         self.store = store
@@ -25,10 +19,7 @@ struct AppleTTSSetupView: View {
     var body: some View {
         content
             .task {
-                await observeStreams()
-            }
-            .onDisappear {
-                providerTask?.cancel()
+                await store.send(.task).finish()
             }
     }
 
@@ -62,7 +53,7 @@ struct AppleTTSSetupView: View {
             }
         }
         .pickerStyle(.menu)
-        .disabled(providerSnapshot == nil)
+        .disabled(store.provider == nil)
     }
 
     @ViewBuilder
@@ -94,13 +85,13 @@ struct AppleTTSSetupView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .disabled(providerSnapshot == nil)
+                .disabled(store.provider == nil)
             }
 
             Button("Refresh Voices") {
                 store.send(.refreshVoices(forceRefresh: true))
             }
-            .disabled(providerSnapshot == nil)
+            .disabled(store.provider == nil)
         }
     }
 
@@ -124,82 +115,5 @@ struct AppleTTSSetupView: View {
                 }
             #endif
         }
-    }
-}
-
-extension AppleTTSSetupView {
-    private func observeStreams() async {
-        let selectionClient = setupSelection
-        let capabilitySessions = capabilitySessions
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                await observeSessionStream(capabilitySessions: capabilitySessions)
-            }
-            group.addTask {
-                await observeTtsSelectionStream(selectionClient: selectionClient)
-            }
-        }
-    }
-
-    private func observeSessionStream(capabilitySessions: CapabilitySessionsClient) async {
-        let stream = capabilitySessions.observe(.tts)
-        for await state in stream {
-            await MainActor.run {
-                sessionState = state
-            }
-        }
-    }
-
-    private func observeTtsSelectionStream(selectionClient: SetupSelectionClient) async {
-        let stream = await selectionClient.observe(.tts)
-        for await record in stream {
-            await MainActor.run {
-                let previousRecord = selectionRecord
-                selectionRecord = record
-
-                if let record {
-                    if providerSnapshot?.id != record.instanceId {
-                        providerSnapshot = nil
-                        providerTask?.cancel()
-                        let instanceId = record.instanceId
-                        providerTask = Task {
-                            let snapshot = await selectionClient.providerSnapshot(instanceId)
-                            await MainActor.run {
-                                if selectionRecord?.instanceId == instanceId {
-                                    providerSnapshot = snapshot
-                                    applyCurrentPayload()
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    providerTask?.cancel()
-                    providerSnapshot = nil
-                }
-
-                if previousRecord != record || previousRecord == nil {
-                    applyCurrentPayload()
-                }
-            }
-        }
-    }
-
-    @MainActor
-    private func applyCurrentPayload() {
-        let snapshot: RoleSelectionSnapshot<TTSParams>? = selectionRecord.flatMap { record in
-            return RoleSelectionSnapshot(
-                instanceId: record.instanceId,
-                resourceID: record.resourceID,
-                params: TTSParams.from(data: record.paramsJSON),
-                updatedAt: record.updatedAt
-            )
-        }
-
-        let payload = TTSSelectionFeature.InitialPayload(
-            instanceId: providerSnapshot?.id ?? snapshot?.instanceId,
-            provider: providerSnapshot,
-            snapshot: snapshot
-        )
-        _ = store.send(.loadInitial(payload))
     }
 }

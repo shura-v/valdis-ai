@@ -29,6 +29,7 @@ struct ValdisApp: App {
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var featureFlags: FeatureFlags
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
+    @StateObject private var mainStore: StoreOf<MainFeature>
     @StateObject private var llmSetupStore: StoreOf<CapabilitySetupFeature>
     @StateObject private var sttSetupStore: StoreOf<CapabilitySetupFeature>
     @StateObject private var ttsSetupStore: StoreOf<CapabilitySetupFeature>
@@ -383,6 +384,13 @@ struct ValdisApp: App {
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
+            let mainStore = Store(initialState: MainFeature.State()) {
+                MainFeature()
+            } withDependencies: {
+                $0.capabilitySessions = capabilitySessionsClient
+            }
+            _mainStore = StateObject(wrappedValue: mainStore)
+
             let initialSetupStore = Store(
                 initialState: InitialSetupFeature.State(
                     isLocalRealtimeServerEnabled: initialSettingsState.isLocalRealtimeServerEnabled
@@ -467,7 +475,7 @@ struct ValdisApp: App {
         #if os(macOS)
             Window(appName, id: appIdentifier) {
                 applyAppEnvironment {
-                    RootView(appSettingsStore: appSettingsStore)
+                    RootView(appSettingsStore: appSettingsStore, mainStore: mainStore)
                         .frame(minWidth: 600, minHeight: 400)
                 }
             }
@@ -480,7 +488,7 @@ struct ValdisApp: App {
         #else
             WindowGroup(appName, id: appIdentifier) {
                 applyAppEnvironment {
-                    RootView(appSettingsStore: appSettingsStore)
+                    RootView(appSettingsStore: appSettingsStore, mainStore: mainStore)
                         .fullScreenCover(isPresented: $setupPresentation.isSheetPresented) {
                             NavigationStack {
                                 applyAppEnvironment {
@@ -520,9 +528,6 @@ struct ValdisApp: App {
                 content()
             }
         }
-        .environment(\.setupSessionsClient, setupSessionsClient)
-        .environment(\.setupSelectionClient, setupSelectionClient)
-        .environment(\.capabilitySessionsClient, capabilitySessionsClient)
         .onAppear {
             environmentCoordinator.handleAppear()
         }

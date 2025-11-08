@@ -165,6 +165,121 @@ final class TTSSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(requests.first?.0.id, provider.id)
         XCTAssertEqual(requests.first?.1, false)
     }
+
+    func testTaskObservesSelectionAndSessionStreams() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
+        let existingVoice = TTSVoice(id: "ava", name: "Ava", language: "en")
+
+        var initialState = TTSSelectionFeature.State()
+        initialState.instanceId = instanceId
+        initialState.voices = [existingVoice]
+        initialState.languages = ["en"]
+        initialState.selectedLanguage = "en"
+        initialState.selectedVoiceID = existingVoice.id
+        initialState.isSelectionValid = true
+
+        let store = TestStore(initialState: initialState) {
+            TTSSelectionFeature()
+        }
+
+        store.dependencies.storageClient = .testNoop
+
+        var capabilitySessions = CapabilitySessionsClient.noop
+        let sessionContinuation = LockIsolated<AsyncStream<SessionState>.Continuation?>(nil)
+        capabilitySessions.observeStream = { capability, _ in
+            XCTAssertEqual(capability, .tts)
+            return AsyncStream { continuation in
+                sessionContinuation.withValue { $0 = continuation }
+            }
+        }
+        store.dependencies.capabilitySessions = capabilitySessions
+
+        var setupSelection = SetupSelectionClient.testValue
+        let selectionContinuation = LockIsolated<AsyncStream<RoleSelectionRecord?>.Continuation?>(nil)
+        setupSelection.observeStream = { capability, _ in
+            XCTAssertEqual(capability, .tts)
+            return AsyncStream { continuation in
+                selectionContinuation.withValue { $0 = continuation }
+            }
+        }
+        setupSelection.providerSnapshot = { id in
+            XCTAssertEqual(id, instanceId)
+            return provider
+        }
+        store.dependencies.setupSelection = setupSelection
+        store.dependencies.setupSessions = .unimplemented
+
+        let params = TTSParams(voiceID: existingVoice.id)
+        let paramsData = try XCTUnwrap(params.toData())
+        let record = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: instanceId,
+            resourceID: "en",
+            paramsJSON: paramsData,
+            updatedAt: Date(timeIntervalSince1970: 3_000)
+        )
+        let expectedSnapshot = RoleSelectionSnapshot(
+            instanceId: instanceId,
+            resourceID: record.resourceID,
+            params: params,
+            updatedAt: record.updatedAt
+        )
+        let expectedPayload = TTSSelectionFeature.InitialPayload(
+            instanceId: provider.id,
+            provider: provider,
+            snapshot: expectedSnapshot
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(timeIntervalSince1970: 0),
+            failure: nil
+        )
+
+        await store.send(.task)
+
+        let sessionStream = try XCTUnwrap(sessionContinuation.value)
+        sessionStream.yield(sessionState)
+
+        await store.receive(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        let selectionStream = try XCTUnwrap(selectionContinuation.value)
+        selectionStream.yield(record)
+
+        await store.receive(.loadInitial(expectedPayload)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedLanguage = record.resourceID
+            state.selectedVoiceID = params.voiceID
+            state.isSelectionValid = true
+            state.error = nil
+        }
+
+        await store.receive(.validateSelection)
+        await store.receive(
+            .response(
+                .validationUpdated(
+                    .init(instanceId: instanceId, isValid: true)
+                )
+            )
+        )
+
+        sessionStream.finish()
+        selectionStream.finish()
+        await store.finish()
+    }
 }
 
 private actor SelectionWriteRecorder {
