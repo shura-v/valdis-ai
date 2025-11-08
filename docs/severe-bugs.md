@@ -5,6 +5,13 @@
 - Toolbar reconnect badge reads `ChatConversationFeature.State.connectionState`, which may never flip back to `.connected` if the chat reducer cancelled its stream. Meanwhile capability sessions already report `connected`, so the two surfaces contradict each other.
 - Outcome: after a successful reconnect the badge keeps blinking, health overlay still shows the old error, and users think the app is still offline.
 
+### План фикса
+- [x] CapabilitySessionStateRegistry получает прямой сигнал от транспорта о `connected/disconnected`, обновляет `SessionState.phase` и распространяет причины ошибок, покрыто тестами.
+- [ ] ChatRootFeature держит единый observer за `capabilitySessions.observe(.llm)` и рассылает унифицированный `SessionConnectivity` в чат и список вместо локальных флагов.
+- [ ] ChatConversationFeature на `connected` автоматически запускает history sync/flush, сбрасывает `hasRequestedPrimarySync`, а на `connecting/failed` помечает состояние как stale; сценарии покрыты тестами.
+- [ ] ChatListFeature слушает тот же `SessionConnectivity`, при переходе в `connected` автозагружает список, при потере связи инвалидирует кэш и отменяет pending запросы, тест покрывает offline→reconnect.
+- [ ] MainView и SetupHealthCheckFeature используют `SessionState` из capability observer (badge/overlay больше не завязаны на локальные флаги, health overlay всегда в онлайне и актуализируется даже закрытым).
+
 ## Missing conversation.item events on client
 - Server logs show `RealtimeEventEmitter` emitting `conversation.item.added` and `conversation.updated` for connection `4C746CA0-...`, but the client never logs `Transports.ServerBackedWebSocket inbound` for those events.
 - Without the event, `ServerBackedMessageFacet.handleMessageCreated` never runs, temp messages remain unpromoted, and the chat UI never shows the assistant response even though durable storage contains it.
