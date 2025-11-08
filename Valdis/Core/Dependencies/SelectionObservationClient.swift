@@ -46,7 +46,6 @@ private actor SelectionObservationActor {
     private let logger: Logger
 
     private var latestSelection: CapabilitySessionSelection?
-    private var hasLoadedInitialSelection = false
     private var continuations: [Capability: [UUID: AsyncStream<ProviderSnapshot?>.Continuation]] = [:]
     private var streamTask: Task<Void, Never>?
 
@@ -67,9 +66,10 @@ private actor SelectionObservationActor {
 
         return AsyncStream { continuation in
             let id = UUID()
-            if hasLoadedInitialSelection {
-                let snapshot = latestSelection?.snapshot(for: capability)
+            if let snapshot = latestSelection?.snapshot(for: capability) {
                 continuation.yield(snapshot)
+            } else {
+                continuation.yield(nil)
             }
 
             if continuations[capability] != nil {
@@ -124,7 +124,6 @@ private actor SelectionObservationActor {
 
     private func publish(selection: CapabilitySessionSelection) async {
         latestSelection = selection
-        hasLoadedInitialSelection = true
         for capability in Capability.allCases {
             guard let capabilityContinuations = continuations[capability] else { continue }
             let provider = selection.snapshot(for: capability)
