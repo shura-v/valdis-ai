@@ -569,6 +569,55 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(current.failure?.message, "codec failure")
     }
 
+    func testTransportReconnectTriggersHandshake() async throws {
+        let capability = CountingLlmCapability()
+        let llmFactory = LlmCapabilityFactory { _ in
+            (capability, nil)
+        }
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: llmFactory,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
+            policy: SessionPolicy()
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        let connected = await awaitState(sessionRegistry, capability: .llm) { $0.phase == .connected }
+        XCTAssertTrue(connected)
+        let initialCount = await capability.count()
+        XCTAssertEqual(initialCount, 1)
+
+        let connectionId = await sessionRegistry.currentState(for: .llm).connectionId
+        XCTAssertNotNil(connectionId)
+        guard let connectionId else { return }
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            connectionId: connectionId,
+            event: .disconnected(RealtimeSessionDisconnection(reason: nil, willRetry: true))
+        )
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            connectionId: connectionId,
+            event: .connected
+        )
+
+        let reconnectCount = await capability.count()
+        XCTAssertEqual(reconnectCount, 2)
+    }
+
     func testLlmPeriodicProbeFailureEmitsSyntheticDisconnection() async {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(

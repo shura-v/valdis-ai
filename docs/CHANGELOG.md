@@ -1,3 +1,16 @@
+## 2025-11-08 09:08 – Capability pipeline global state doc
+- Added `docs/tasks/global-state.md` describing the Selection → Transport → Session pipeline, the single orchestrator, and how UI reads canonical per-capability states without subscribing to transports directly.
+- Captured the event flow (selection change, transport restart, handshake reporting) plus the migration checklist so future capability work stays aligned with the new coordinator pattern.
+- Clarified that the coordinator is a reducer-driven action sink that starts/stops effects while transport logic lives in dependencies.
+
+## 2025-11-08 06:59 – Shared session connectivity observer
+- ChatRootFeature now listens to the LLM capability stream once and forwards each `SessionState` update to ChatList/ChatConversation, so reducers stop guessing about connection status.
+- ChatListFeature dropped its realtime observer hooks and ChatConversationFeature now derives `.connected/.failed` transitions from the shared state, so history sync/flush + list reloads depend solely on the canonical session.
+- Added `SessionState.isConnected` helper, new tests for the ChatList flow, and documented the checklist progress in `docs/severe-bugs.md`.
+- ChatConversation reactively replays the current session snapshot when switching conversations and routes all future `connected/failed` transitions through the shared state, guaranteeing history sync/flush + primary-sync flags reset even if the bootstrap stream was already cancelled.
+- ChatList reconnection logic now invalidates pending requests on disconnect and automatically reloads when the session flips back to `.connected`, fully covering the offline→reconnect scenario in tests.
+- MainView now lights the toolbar badge off that shared session state, and the health overlay runs its observers continuously (store starts once at app launch instead of only when the sheet appears).
+
 ## 2025-11-08 06:33 – Transport-driven connection state
 - CapabilitySessionRegistry now listens to realtime transport events per capability and turns them into `SessionState` updates, so toolbar badges, chat reducers, and health overlays get a single source of truth instead of drifting copies.
 - Periodic probe failures emit synthetic disconnect events via the same path (rather than mutating `SessionState` directly) and immediately reset the session, keeping reconnect UX consistent with genuine transport drops.

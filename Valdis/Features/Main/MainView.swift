@@ -177,12 +177,13 @@ struct MainView: View {
     }
 
     private var isServerBackedReconnectActive: Bool {
-        guard viewStore.llmSessionState?.provider?.conversationAuthority.isServerBacked == true else {
-            return false
-        }
-
         return chatRootStore.withState { state in
-            state.conversation.connectionState != .connected
+            guard let sessionState = state.sessionState,
+                  sessionState.provider?.conversationAuthority.isServerBacked == true
+            else {
+                return false
+            }
+            return sessionState.phase != .connected
         }
     }
 

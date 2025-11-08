@@ -14,24 +14,25 @@ struct ChatListFeature {
         var status: Status
         var conversations: IdentifiedArrayOf<ConversationSummary>
         var pendingRequestId: UUID?
-        var shouldRequestOnConnect: Bool
         var hasLoadedConversationList: Bool
-        var isAgentConnected: Bool
+        var sessionState: SessionState?
 
         init(
             status: Status = .idle,
             conversations: IdentifiedArrayOf<ConversationSummary> = [],
             pendingRequestId: UUID? = nil,
-            shouldRequestOnConnect: Bool = false,
             hasLoadedConversationList: Bool = false,
-            isAgentConnected: Bool = false
+            sessionState: SessionState? = nil
         ) {
             self.status = status
             self.conversations = conversations
             self.pendingRequestId = pendingRequestId
-            self.shouldRequestOnConnect = shouldRequestOnConnect
             self.hasLoadedConversationList = hasLoadedConversationList
-            self.isAgentConnected = isAgentConnected
+            self.sessionState = sessionState
+        }
+
+        var isConnected: Bool {
+            sessionState?.isConnected ?? false
         }
     }
 
@@ -84,28 +85,22 @@ struct ChatListFeature {
         case deleted(UUID)
     }
 
-    enum AgentAction: Equatable {
-        case didOpen
-        case didClose
-    }
-
     @CasePathable
     enum Action: Equatable {
         case onAppear
         case load
         case reload
-        case agent(AgentAction)
+        case sessionConnectivityChanged(SessionState)
         case listResponse(ConversationListResponse)
         case listError(ConversationListError)
         case conversationEvent(ConversationEvent)
         case renameConfirmed(id: UUID, title: String?)
         case deleteConfirmed(id: UUID)
-        case _startListRequest(forceLoadingState: Bool, isAgentConnected: Bool)
+        case _startListRequest(forceLoadingState: Bool)
     }
 
     @Dependency(\.conversationCommands) var conversationCommands
     @Dependency(\.conversations) var conversations
-    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.uuid) var uuid
 
     private enum CancelID: Hashable {
@@ -139,22 +134,21 @@ struct ChatListFeature {
                     forceLoadingState: true
                 )
 
-            case .agent(.didOpen):
-                state.isAgentConnected = true
-                guard state.pendingRequestId == nil,
-                      (state.shouldRequestOnConnect || state.hasLoadedConversationList == false)
-                else {
-                    return .none
-                }
-                return requestConversationList(state: &state, forceLoadingState: false)
+            case let .sessionConnectivityChanged(sessionState):
+                let wasConnected = state.isConnected
+                state.sessionState = sessionState
+                let isConnected = state.isConnected
 
-            case .agent(.didClose):
-                state.isAgentConnected = false
-                state.shouldRequestOnConnect = false
-                state.pendingRequestId = nil
-                state.hasLoadedConversationList = false
-                state.status = .idle
-                return .cancel(id: CancelID.listRequest)
+                if isConnected {
+                    guard state.pendingRequestId == nil else { return .none }
+                    return requestConversationList(state: &state, forceLoadingState: !state.hasLoadedConversationList)
+                } else if wasConnected {
+                    state.pendingRequestId = nil
+                    state.hasLoadedConversationList = false
+                    state.status = .idle
+                    return .cancel(id: CancelID.listRequest)
+                }
+                return .none
 
             case let .listResponse(response):
                 guard response.requestId == state.pendingRequestId else {
@@ -162,9 +156,6 @@ struct ChatListFeature {
                 }
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = true
-                if state.isAgentConnected {
-                    state.shouldRequestOnConnect = false
-                }
                 state.status = .idle
                 let summaries = response.conversations
                     .map(ConversationSummary.init)
@@ -179,9 +170,6 @@ struct ChatListFeature {
                 }
                 state.pendingRequestId = nil
                 state.hasLoadedConversationList = false
-                if state.isAgentConnected {
-                    state.shouldRequestOnConnect = false
-                }
                 state.status = .error(error.message)
                 return .cancel(id: CancelID.listRequest)
 
@@ -233,9 +221,8 @@ struct ChatListFeature {
                     try await conversationCommands.delete(id)
                 }
 
-            case let ._startListRequest(forceLoadingState, isAgentConnected):
-                state.isAgentConnected = isAgentConnected
-                state.shouldRequestOnConnect = isAgentConnected == false
+            case let ._startListRequest(forceLoadingState):
+                let isConnected = state.isConnected
                 let requestId = uuid.next()
                 state.pendingRequestId = requestId
                 state.hasLoadedConversationList = false
@@ -245,7 +232,7 @@ struct ChatListFeature {
 
                 var effects: [Effect<Action>] = []
 
-                if isAgentConnected {
+                if isConnected {
                     effects.append(
                         .run { _ in
                             try await conversationCommands.requestList(requestId)
@@ -294,16 +281,7 @@ struct ChatListFeature {
         state: inout State,
         forceLoadingState: Bool
     ) -> Effect<Action> {
-        .run { [capabilitySessions] send in
-            let sessionState = await capabilitySessions.current(.llm)
-            let isConnected = (sessionState?.phase == .connected) && (sessionState?.provider != nil)
-            await send(
-                ._startListRequest(
-                    forceLoadingState: forceLoadingState,
-                    isAgentConnected: isConnected
-                )
-            )
-        }
+        .send(._startListRequest(forceLoadingState: forceLoadingState))
     }
 
     private func upsertConversation(

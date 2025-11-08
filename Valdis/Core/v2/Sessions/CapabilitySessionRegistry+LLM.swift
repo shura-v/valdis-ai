@@ -100,12 +100,25 @@ extension CapabilitySessionRegistry {
 
     func performLlmHandshake(connectionId: UUID, session: LlmSession, snapshot: ProviderSnapshot) async {
         do {
+            logger.info(
+                "LLM handshake listModels",
+                metadata: [
+                    "providerID": .string(snapshot.id.uuidString),
+                    "connectionId": .string(connectionId.uuidString)
+                ]
+            )
             _ = try await session.listModels(LlmModelListRequest(requestID: UUID()))
             guard let current = llmConnection, current.connectionId == connectionId else { return }
             await markConnectionReady(capability: Capability.llm, connectionId: connectionId)
         } catch {
             await handleLlmHandshakeFailure(connectionId: connectionId, session: session, snapshot: snapshot, error: error)
         }
+    }
+
+    func rehandshakeLlmConnection(connectionId: UUID) async {
+        guard let entry = llmConnection, entry.connectionId == connectionId else { return }
+        guard let session = await resolveSession(from: entry) else { return }
+        await performLlmHandshake(connectionId: connectionId, session: session, snapshot: entry.snapshot)
     }
 
     func handleLlmPeriodicProbeFailure(

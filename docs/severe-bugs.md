@@ -7,10 +7,10 @@
 
 ### План фикса
 - [x] CapabilitySessionStateRegistry получает прямой сигнал от транспорта о `connected/disconnected`, обновляет `SessionState.phase` и распространяет причины ошибок, покрыто тестами.
-- [ ] ChatRootFeature держит единый observer за `capabilitySessions.observe(.llm)` и рассылает унифицированный `SessionConnectivity` в чат и список вместо локальных флагов.
-- [ ] ChatConversationFeature на `connected` автоматически запускает history sync/flush, сбрасывает `hasRequestedPrimarySync`, а на `connecting/failed` помечает состояние как stale; сценарии покрыты тестами.
-- [ ] ChatListFeature слушает тот же `SessionConnectivity`, при переходе в `connected` автозагружает список, при потере связи инвалидирует кэш и отменяет pending запросы, тест покрывает offline→reconnect.
-- [ ] MainView и SetupHealthCheckFeature используют `SessionState` из capability observer (badge/overlay больше не завязаны на локальные флаги, health overlay всегда в онлайне и актуализируется даже закрытым).
+- [x] ChatRootFeature держит единый observer за `capabilitySessions.observe(.llm)` и рассылает унифицированный `SessionConnectivity` в чат и список вместо локальных флагов.
+- [x] ChatConversationFeature на `connected` автоматически запускает history sync/flush, сбрасывает `hasRequestedPrimarySync`, а на `connecting/failed` помечает состояние как stale; сценарии покрыты тестами.
+- [x] ChatListFeature слушает тот же `SessionConnectivity`, при переходе в `connected` автозагружает список, при потере связи инвалидирует кэш и отменяет pending запросы, тест покрывает offline→reconnect.
+- [x] MainView и SetupHealthCheckFeature используют `SessionState` из capability observer (badge/overlay больше не завязаны на локальные флаги, health overlay всегда в онлайне и актуализируется даже закрытым).
 
 ## Missing conversation.item events on client
 - Server logs show `RealtimeEventEmitter` emitting `conversation.item.added` and `conversation.updated` for connection `4C746CA0-...`, but the client never logs `Transports.ServerBackedWebSocket inbound` for those events.
