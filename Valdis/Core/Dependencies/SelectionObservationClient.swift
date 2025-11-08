@@ -95,26 +95,30 @@ private actor SelectionObservationActor {
     private func ensureStream() {
         guard streamTask == nil else { return }
         streamTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let stream = await selectionClient.stream()
-                var iterator = stream.makeAsyncIterator()
-                while let event = try await iterator.next() {
-                    switch event {
-                    case let .selectionApplied(selection):
-                        await self.publish(selection: selection)
-                    }
+            await self?.runStream()
+        }
+    }
+
+    private func runStream() async {
+        defer { streamTask = nil }
+        do {
+            let stream = await selectionClient.stream()
+            var iterator = stream.makeAsyncIterator()
+            while let event = try await iterator.next() {
+                switch event {
+                case let .selectionApplied(selection):
+                    await publish(selection: selection)
                 }
-                await self.finishContinuations()
-            } catch is CancellationError {
-                await self.finishContinuations()
-            } catch {
-                logger.error(
-                    "Selection observation failed",
-                    metadata: ["error": .string(String(describing: error))]
-                )
-                await self.finishContinuations()
             }
+            await finishContinuations()
+        } catch is CancellationError {
+            await finishContinuations()
+        } catch {
+            logger.error(
+                "Selection observation failed",
+                metadata: ["error": .string(String(describing: error))]
+            )
+            await finishContinuations()
         }
     }
 

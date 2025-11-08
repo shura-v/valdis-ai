@@ -3,6 +3,7 @@
 - Introduced `SelectionObservationClient` (backed by a lightweight broadcaster over `SelectionClient.stream()`) and wired it through `AppDependencies`, plus refreshed `docs/tasks/global-state.md` to reflect the observe-based flow.
 - Added a `.localReady` transport phase + computed `PipelineState.isReady` so on-device providers short-circuit transport handshakes while downstream clients still get a single “ready” signal.
 - Added `CapabilityTransportFailure` metadata to capture reason/description for `.failed` states, giving the UI a single place to derive user-facing error text.
+- Fixed `SelectionObservationClient` to clear its background task after the selection stream completes so observers keep receiving updates, and added regression coverage in `SelectionObservationClientTests`.
 
 ## 2025-11-08 09:08 – Capability pipeline global state doc
 - Added `docs/tasks/global-state.md` describing the Selection → Transport → Session pipeline, the single orchestrator, and how UI reads canonical per-capability states without subscribing to transports directly.
