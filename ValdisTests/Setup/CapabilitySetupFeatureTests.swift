@@ -16,6 +16,33 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         ]
 
         let initialProviderID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost",
+            authKind: .none
+        )
+        let hydrationPayload = CapabilitySetupFeature.ProviderHydration.ollama(
+            .init(
+                instanceId: provider.id,
+                providerKind: provider.kind,
+                baseURL: provider.baseURL,
+                keychainRef: provider.keychainRef,
+                hasStoredSecret: false,
+                authKind: provider.authKind
+            )
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
                 capability: .llm,
@@ -35,6 +62,16 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         }
 
         store.dependencies.uuid = IdGenerator { UUID() }
+        var setupSessions = SetupSessionsClient.unimplemented
+        setupSessions.observeStream = { capability, replay in
+            XCTAssertEqual(capability, .llm)
+            XCTAssertTrue(replay)
+            return AsyncStream { continuation in
+                continuation.yield(sessionState)
+                continuation.finish()
+            }
+        }
+        store.dependencies.setupSessions = setupSessions
         store.dependencies.storageClient = StorageClient(
             selections: StorageSelectionClient(
                 apply: { _ in },
@@ -55,26 +92,56 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             tempHistory: .unimplemented
         )
 
-        let payload = CapabilitySetupFeature.TaskPayload(
-            capability: .llm,
-            currentProviderId: nil,
-            hydration: .none
-        )
+        await store.send(.task)
 
-        await store.send(.task(payload)) { state in
-            state.currentProviderId = payload.currentProviderId
-            state.selectedProviderId = payload.currentProviderId
-            state.lastHydration = payload.hydration
+        await store.receive(.sessionStateUpdated(sessionState)) { state in
+            state.currentProviderId = provider.id
+            state.selectedProviderId = provider.id
+            state.lastHydration = hydrationPayload
         }
 
-        await store.receive(.hydrate(.none)) { state in
-            state.providerKind = nil
-            state.mode = .idle
+        await store.receive(.hydrate(hydrationPayload)) { state in
+            state.providerKind = .ollama
+            state.mode = .ollama(OllamaSetupFeature.State())
+        }
+
+        guard case let .ollama(initialPayload) = hydrationPayload else {
+            return XCTFail("Expected ollama hydration payload")
+        }
+
+        await store.receive(.mode(.ollama(.loadInitial(initialPayload)))) { state in
+            guard case var .ollama(childState) = state.mode else {
+                return XCTFail("Expected ollama child state")
+            }
+            childState.instanceId = initialPayload.instanceId
+            childState.providerKind = initialPayload.providerKind
+            childState.baseURL = initialPayload.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL
+            childState.keychainRef = initialPayload.keychainRef
+            childState.hasStoredSecret = initialPayload.hasStoredSecret
+            childState.status = .idle
+            childState.isValid = false
+            childState.sessionPhase = .idle
+            childState.sessionFailureMessage = nil
+            state.mode = .ollama(childState)
         }
 
         await store.receive(.providerSnapshotsResponse(snapshots)) { state in
             state.providerSnapshots = snapshots
         }
+
+        await store.receive(.mode(.ollama(.sessionStateChanged(sessionState)))) { state in
+            guard case var .ollama(childState) = state.mode else {
+                return XCTFail("Expected ollama child state")
+            }
+            childState.sessionPhase = sessionState.phase
+            childState.sessionFailureMessage = sessionState.failure?.message
+            childState.isChecking = false
+            childState.status = .success
+            childState.isValid = true
+            state.mode = .ollama(childState)
+        }
+
+        await store.finish()
     }
 
     @MainActor

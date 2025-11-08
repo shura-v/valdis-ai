@@ -125,11 +125,22 @@ struct ServerBackedSetupView: View {
     }
 
     private func failureText(message: String) -> String {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
+        let simplified = simplifiedFailureMessage(from: message)
+        if simplified.isEmpty {
             return "No response from server."
         }
-        return "No response from server. \(trimmed)"
+        return "No response from server. \(simplified)"
+    }
+
+    private func simplifiedFailureMessage(from message: String) -> String {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false else { return "" }
+
+        if trimmed.range(of: "invalid base url", options: .caseInsensitive) != nil {
+            return "Invalid base URL."
+        }
+
+        return trimmed
     }
 
 }

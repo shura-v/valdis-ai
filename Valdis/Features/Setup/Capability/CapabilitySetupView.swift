@@ -6,31 +6,19 @@
 //
 
 import ComposableArchitecture
-import Dependencies
 import SwiftUI
 
 struct CapabilitySetupView: View {
     private let store: StoreOf<CapabilitySetupFeature>
-    private let sessionObserver: StoreOf<CapabilitySetupViewFeature>
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @State private var resourceIsValid: Bool = false
-    @State private var sessionStateTask: Task<Void, Never>?
-    @State private var providerTask: Task<Void, Never>?
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
         self._isValid = isValid
-        let dependencies = DependencyValues._current
-        self.sessionObserver = Store(
-            initialState: CapabilitySetupViewFeature.State(capability: store.capability)
-        ) {
-            CapabilitySetupViewFeature()
-        } withDependencies: {
-            $0 = dependencies
-        }
     }
 
     var body: some View {
@@ -61,17 +49,9 @@ struct CapabilitySetupView: View {
             syncValidity(providerValid: newValue, resourceValid: resourceIsValid)
         }
         .task {
-            await sessionObserver.send(.task).finish()
-        }
-        .onChange(of: sessionObserver.latestSessionState) { _, newValue in
-            sessionStateTask?.cancel()
-            sessionStateTask = Task {
-                await handleTask(for: store.capability, sessionState: newValue)
-            }
+            await store.send(.task).finish()
         }
         .onDisappear {
-            sessionStateTask?.cancel()
-            providerTask?.cancel()
         }
     }
 }
@@ -291,73 +271,6 @@ extension CapabilitySetupView {
             }
         case .history:
             return ""
-        }
-    }
-
-    fileprivate func providerHydration(
-        for capability: Capability,
-        sessionState: SessionState?
-    ) async -> CapabilitySetupFeature.ProviderHydration {
-        switch capability {
-        case .llm:
-            guard let provider = sessionState?.provider else { return .none }
-            switch provider.kind {
-            case .ollama:
-                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
-                return .ollama(
-                    .init(
-                        instanceId: provider.id,
-                        providerKind: provider.kind,
-                        baseURL: provider.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL,
-                        keychainRef: provider.keychainRef,
-                        hasStoredSecret: hasSecret,
-                        authKind: provider.authKind
-                    )
-                )
-
-            case .serverBacked:
-                return .serverBacked(
-                    .init(
-                        instanceId: provider.id,
-                        baseURL: provider.baseURL,
-                        isPersisted: provider.baseURL.nonEmpty != nil
-                    )
-                )
-
-            default:
-                return .none
-            }
-
-        case .stt:
-            return .whisper(sessionState?.provider?.id)
-
-        case .tts:
-            return .apple(sessionState?.provider?.id)
-        case .history:
-            return .none
-        }
-    }
-
-    fileprivate func hasStoredSecret(keychainRef: String) -> Bool {
-        guard keychainRef.isEmpty == false else { return false }
-        let stored = try? SecretRepo.shared.get(for: keychainRef)
-        return stored?.isEmpty == false
-    }
-
-    fileprivate func handleTask(for capability: Capability, sessionState: SessionState?) async {
-        let hydration = await providerHydration(for: capability, sessionState: sessionState)
-        let currentId = sessionState?.provider?.id
-
-        let payload = CapabilitySetupFeature.TaskPayload(
-            capability: capability,
-            currentProviderId: currentId,
-            hydration: hydration
-        )
-
-        await MainActor.run {
-            store.send(.task(payload))
-            let resourceValid = resourceValidity(for: capability)
-            syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
         }
     }
 

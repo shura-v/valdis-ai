@@ -55,7 +55,8 @@ struct CapabilitySetupFeature {
 
     @CasePathable
     enum Action: Equatable {
-        case task(TaskPayload)
+        case task
+        case sessionStateUpdated(SessionState)
         case providerSnapshotsResponse([ProviderSnapshot])
         case selectProvider(UUID?)
         case hydrate(ProviderHydration)
@@ -63,40 +64,31 @@ struct CapabilitySetupFeature {
     }
 
     @Dependency(\.storageClient) private var storageClient
+    @Dependency(\.setupSessions) private var setupSessions
+
+    enum CancelID { case sessionObservation }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case let .task(payload):
-                state.currentProviderId = payload.currentProviderId
-                if state.pendingProviderId == payload.currentProviderId {
-                    state.pendingProviderId = nil
-                }
-
-                let target = state.pendingProviderId ?? payload.currentProviderId
-                if state.selectedProviderId != target {
-                    state.selectedProviderId = target
-                }
-
-                var effects: [Effect<Action>] = []
-
-                if state.lastHydration != payload.hydration {
-                    state.lastHydration = payload.hydration
-                    effects.append(.send(.hydrate(payload.hydration)))
-                }
-
-                let capability = payload.capability
-                let storage = storageClient
-
-                effects.append(
-                    .run { [capability, storage] send in
-                        let snapshots = await storage.providerInstances.list(capability)
-                            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-                        await send(.providerSnapshotsResponse(snapshots))
+            case .task:
+                let capability = state.capability
+                let sessions = setupSessions
+                return .run { send in
+                    let stream = sessions.observe(capability)
+                    for await sessionState in stream {
+                        await send(.sessionStateUpdated(sessionState))
                     }
-                )
+                }
+                .cancellable(id: CancelID.sessionObservation, cancelInFlight: true)
 
-                return .merge(effects)
+            case let .sessionStateUpdated(sessionState):
+                let payload = TaskPayload(
+                    capability: state.capability,
+                    currentProviderId: sessionState.provider?.id,
+                    hydration: providerHydration(for: state.capability, sessionState: sessionState)
+                )
+                return handleTaskPayload(payload, state: &state)
 
             case let .providerSnapshotsResponse(snapshots):
                 state.providerSnapshots = snapshots
@@ -180,6 +172,89 @@ struct CapabilitySetupFeature {
         Scope(state: \State.mode, action: \.mode) {
             ModeReducer()
         }
+    }
+
+    private func handleTaskPayload(_ payload: TaskPayload, state: inout State) -> Effect<Action> {
+        state.currentProviderId = payload.currentProviderId
+        if state.pendingProviderId == payload.currentProviderId {
+            state.pendingProviderId = nil
+        }
+
+        let target = state.pendingProviderId ?? payload.currentProviderId
+        if state.selectedProviderId != target {
+            state.selectedProviderId = target
+        }
+
+        var effects: [Effect<Action>] = []
+
+        if state.lastHydration != payload.hydration {
+            state.lastHydration = payload.hydration
+            effects.append(.send(.hydrate(payload.hydration)))
+        }
+
+        let capability = payload.capability
+        let storage = storageClient
+
+        effects.append(
+            .run { [capability, storage] send in
+                let snapshots = await storage.providerInstances.list(capability)
+                    .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+                await send(.providerSnapshotsResponse(snapshots))
+            }
+        )
+
+        return .merge(effects)
+    }
+
+    private func providerHydration(
+        for capability: Capability,
+        sessionState: SessionState
+    ) -> ProviderHydration {
+        switch capability {
+        case .llm:
+            guard let provider = sessionState.provider else { return .none }
+            switch provider.kind {
+            case .ollama:
+                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
+                return .ollama(
+                    .init(
+                        instanceId: provider.id,
+                        providerKind: provider.kind,
+                        baseURL: provider.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL,
+                        keychainRef: provider.keychainRef,
+                        hasStoredSecret: hasSecret,
+                        authKind: provider.authKind
+                    )
+                )
+
+            case .serverBacked:
+                return .serverBacked(
+                    .init(
+                        instanceId: provider.id,
+                        baseURL: provider.baseURL,
+                        isPersisted: provider.baseURL.nonEmpty != nil
+                    )
+                )
+
+            default:
+                return .none
+            }
+
+        case .stt:
+            return .whisper(sessionState.provider?.id)
+
+        case .tts:
+            return .apple(sessionState.provider?.id)
+
+        case .history:
+            return .none
+        }
+    }
+
+    private func hasStoredSecret(keychainRef: String) -> Bool {
+        guard keychainRef.isEmpty == false else { return false }
+        let stored = try? SecretRepo.shared.get(for: keychainRef)
+        return stored?.isEmpty == false
     }
 }
 
