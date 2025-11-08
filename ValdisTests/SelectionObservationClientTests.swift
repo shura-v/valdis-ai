@@ -15,8 +15,11 @@ final class SelectionObservationClientTests: XCTestCase {
         // First observation
         let stream1 = await client.observe(.llm)
         var iterator1 = stream1.makeAsyncIterator()
-        let firstCount = await controller.streamCount()
-        XCTAssertEqual(firstCount, 1)
+        await Task.yield()
+
+        // initial replay is nil
+        let initialValue = await iterator1.next()
+        XCTAssertNil(initialValue ?? nil)
 
         let firstProvider = ProviderSnapshot(
             id: UUID(),
@@ -39,8 +42,10 @@ final class SelectionObservationClientTests: XCTestCase {
         // Second observation should start a new selection stream
         let stream2 = await client.observe(.llm)
         var iterator2 = stream2.makeAsyncIterator()
-        let secondCount = await controller.streamCount()
-        XCTAssertEqual(secondCount, 2)
+        await Task.yield()
+
+        let replayedSelection = await iterator2.next()
+        XCTAssertEqual(replayedSelection??.id, firstProvider.id)
 
         let secondProvider = ProviderSnapshot(
             id: UUID(),
@@ -88,7 +93,4 @@ private actor SelectionStreamController {
         continuations[id] = nil
     }
 
-    func streamCount() async -> Int {
-        nextID
-    }
 }

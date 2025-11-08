@@ -42,7 +42,7 @@
 * Никаких `WithViewStore`/`SwitchStore`: используем `@ObservableState` + стандартный SwiftUI control flow, хранение стора — на вью.
 
 ### План миграции
-- [ ] **Pipeline → CapabilitySessionsClient мост.** Добавить временный адаптер, который зеркалирует новые transporter/session состояния из `CapabilityPipelineFeature` в `CapabilitySessionStateRegistry`, чтобы текущие клиенты (`CapabilitySessionsClient.observe`) не сломались.
+- [x] **Pipeline → CapabilitySessionsClient мост.** Добавили `CapabilityPipelineMirrorClient`, который зеркалирует `CapabilityPipelineFeature` в `CapabilitySessionStateRegistry`, так что любой `CapabilitySessionsClient.observe` продолжает получать обновления до завершения миграции.
 - [ ] **History/Chat → Pipeline.** Перевести `HistoryClient`, `ChatClient`, а также основные фичи (ChatRoot, ChatConversation, Setup) на чтение состояния через новый `CapabilityPipelineClient`/scoped store вместо `CapabilitySessionsClient`.
 - [ ] **Shared realtime связь.** Научить пайплайн координировать общий транспорт для LLM/History (derive history snapshot из LLM selection, делиться connectionId и lifecycle).
 - [ ] **Транспорт/сессии out of registry.** Вынести логику старт/стоп/phase из `CapabilitySessionRegistry` в пайплайн, оставив в реестре только выдачу `withLlmSession`/lease и disconnect hooks.
