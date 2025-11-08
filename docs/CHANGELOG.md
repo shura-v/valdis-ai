@@ -1,3 +1,8 @@
+## 2025-11-08 11:50 – Chat pipeline observation
+- Added `CapabilityPipelineStateClient` plus a headless `CapabilityPipelineFeature` store in `ValdisApp`, so every selection update now broadcasts a behavior-style pipeline snapshot in addition to mirroring the legacy registry.
+- ChatRootFeature switched its session observation effect to `CapabilityPipelineStateClient.observe(.llm)`, converting pipeline snapshots into `SessionState` without touching `CapabilitySessionsClient.observe`.
+- Documented the new client in `docs/tasks/global-state.md` and noted the incremental progress on the “History/Chat → Pipeline” checklist.
+
 ## 2025-11-08 11:05 – Pipeline mirror for legacy clients
 - Added `CapabilityPipelineMirrorClient` plus wiring in `CapabilityPipelineFeature`/`ValdisApp`, so every pipeline state change now mirrors into `CapabilitySessionStateRegistry` and existing `CapabilitySessionsClient.observe` consumers keep working during the migration.
 - Introduced `SelectionObservationClientTests` and extended pipeline reducer tests to verify mirror invocations, ensuring the adapter restarts streams and emits the right transport phases.
