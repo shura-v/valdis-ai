@@ -254,7 +254,8 @@ struct ServerBackedSetupFeature {
             state.host = sanitizedHost
 
             guard sanitizedHost.isEmpty == false else {
-                state.status = .failure("Remote host is empty")
+                state.status = .idle
+                state.sessionFailureMessage = nil
                 state.updateValidity()
                 return .none
             }

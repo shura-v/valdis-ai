@@ -20,9 +20,9 @@ This document captures the current state of the setup flow (November 2025) aft
 
 ## Provider Selection Flow
 
-1. **Hydration** – When a setup screen appears it dispatches `CapabilitySetupFeature.Action.task` with the `ProviderHydration` payload supplied by the parent (usually `InitialSetupFeature` or Settings). The reducer stores `currentProviderId`, clears pending selections, and kicks off two effects:
-   - Load provider snapshots from storage (`StorageProviderInstancesClient.list`) and sort them for display.
-   - Trigger provider-specific hydration (`.hydrate`), which instantiates the appropriate nested reducer (`OllamaSetupFeature`, `ServerBackedSetupFeature`, etc.) with saved configuration.
+1. **Hydration** – When a setup screen appears it sends `CapabilitySetupFeature.Action.task`, which now starts an observation on `SetupSessionsClient.observe(capability)`. Every `SessionState` update feeds back into the reducer, which derives the `ProviderHydration` payload (based on the provider embedded in the session), stores `currentProviderId`, clears pending selections, and then kicks off:
+   - Loading provider snapshots from storage (`StorageProviderInstancesClient.list`) and sorting them for display.
+   - Triggering provider-specific hydration (`.hydrate`), which instantiates the appropriate nested reducer (`OllamaSetupFeature`, `ServerBackedSetupFeature`, etc.) with session-derived configuration instead of SwiftUI-managed payloads.
 
 2. **Selection** – Choosing a provider updates `pendingProviderId` and immediately writes the selection via `StorageSelectionClient.apply`. Because storage is the single writer, the background `SelectionClient` picks up the change, resets the LLM stack if needed, and reapplies the aggregated `CapabilitySessionSelection` so chat/history/state registries stay in sync.
 

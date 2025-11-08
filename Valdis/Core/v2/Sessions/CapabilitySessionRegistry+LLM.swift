@@ -1,4 +1,5 @@
 import Foundation
+import Logging
 
 extension CapabilitySessionRegistry {
     func sessionForLlm(connectionId: UUID?) async -> LlmSession? {
@@ -15,6 +16,23 @@ extension CapabilitySessionRegistry {
 
     func ensureLlmConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
+            if snapshot.connectionType == .serverBacked, snapshot.hasConfiguredEndpoint == false {
+                logger.info(
+                    "Skipping LLM connection: server-backed provider has no endpoint",
+                    metadata: ["providerID": .string(snapshot.id.uuidString)]
+                )
+                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
+                await sessionStateRegistry.updateState(for: .llm) { state in
+                    state.connectionId = nil
+                    state.provider = snapshot
+                    state.phase = .idle
+                    state.failure = nil
+                }
+                periodicProbeTasks[.llm]?.cancel()
+                periodicProbeTasks.removeValue(forKey: .llm)
+                return
+            }
             if var current = llmConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
                     let connectionId = current.connectionId
@@ -36,6 +54,13 @@ extension CapabilitySessionRegistry {
 
     func startLlmConnection(snapshot: ProviderSnapshot) async {
         let connectionId = UUID()
+        logger.info(
+            "Starting LLM connection",
+            metadata: [
+                "providerID": .string(snapshot.id.uuidString),
+                "connectionId": .string(connectionId.uuidString)
+            ]
+        )
         emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.llm, provider: snapshot))
         await sessionStateRegistry.updateState(for: Capability.llm) { state in
             state.connectionId = connectionId

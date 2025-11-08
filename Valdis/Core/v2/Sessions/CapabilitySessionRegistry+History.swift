@@ -1,4 +1,5 @@
 import Foundation
+import Logging
 
 extension CapabilitySessionRegistry {
     // Всё, что ниже — особый ад для history,
@@ -139,6 +140,13 @@ extension CapabilitySessionRegistry {
     func resolveHistoryConfiguration(selectionSnapshot: ProviderSnapshot?) -> HistoryConfiguration? {
         if let snapshot = selectionSnapshot {
             let normalized = normalizeHistorySnapshot(snapshot)
+            if normalized.connectionType == .serverBacked, normalized.hasConfiguredEndpoint == false {
+                logger.info(
+                    "Skipping history connection: provider has no endpoint",
+                    metadata: ["providerID": .string(normalized.id.uuidString)]
+                )
+                return nil
+            }
             return HistoryConfiguration(
                 snapshot: normalized,
                 shareWithLlm: shouldShareHistoryWithLlm(snapshot: normalized),
@@ -148,6 +156,10 @@ extension CapabilitySessionRegistry {
 
         guard let llmSnapshot = selection.llm else { return nil }
         guard llmSnapshot.requiresRealtime else { return nil }
+        guard llmSnapshot.hasConfiguredEndpoint else {
+            logger.info("Skipping derived history connection: LLM has no endpoint")
+            return nil
+        }
         return HistoryConfiguration(
             snapshot: deriveHistorySnapshot(from: llmSnapshot),
             shareWithLlm: true,
@@ -159,7 +171,16 @@ extension CapabilitySessionRegistry {
         var usesSharedConnection = false
         var connectionId: UUID
 
-        let requiresConnection = configuration.isNoop ? false : configuration.snapshot.requiresConnection
+        let requiresConnection: Bool
+        if configuration.isNoop {
+            requiresConnection = false
+        } else if configuration.snapshot.connectionType == .serverBacked,
+            configuration.snapshot.hasConfiguredEndpoint == false
+        {
+            requiresConnection = false
+        } else {
+            requiresConnection = configuration.snapshot.requiresConnection
+        }
 
         if requiresConnection {
             if configuration.shareWithLlm, let llmConnection {
@@ -191,6 +212,10 @@ extension CapabilitySessionRegistry {
         publishHistoryProviderChanged(plan.snapshot)
 
         guard plan.requiresConnection else {
+            logger.info(
+                "History provider does not require connection; marking as noop",
+                metadata: ["providerID": .string(plan.snapshot.id.uuidString)]
+            )
             historyConnection = nil
             await updateState(for: .history) { state in
                 state.provider = plan.snapshot
@@ -209,6 +234,17 @@ extension CapabilitySessionRegistry {
         }
 
         let historyFactory = self.historyFactory
+        if plan.usesSharedConnection {
+            logger.info(
+                "Sharing LLM transport with history session",
+                metadata: ["providerID": .string(plan.snapshot.id.uuidString)]
+            )
+        } else {
+            logger.info(
+                "Starting dedicated history connection",
+                metadata: ["providerID": .string(plan.snapshot.id.uuidString)]
+            )
+        }
         let task = Task<HistorySession, Error> {
             if plan.usesSharedConnection {
                 let transport = await self.sharedTransportForHistory(connectionId: plan.connectionId)
@@ -332,8 +368,10 @@ extension CapabilitySessionRegistry {
 
     func shouldShareHistoryWithLlm(snapshot: ProviderSnapshot) -> Bool {
         guard snapshot.requiresConnection else { return false }
+        guard snapshot.hasConfiguredEndpoint else { return false }
         guard let llmSnapshot = selection.llm else { return false }
         guard llmSnapshot.requiresRealtime else { return false }
+        guard llmSnapshot.hasConfiguredEndpoint else { return false }
         return llmSnapshot.id == snapshot.id
     }
 
