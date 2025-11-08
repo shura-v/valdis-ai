@@ -251,6 +251,10 @@ struct ValdisApp: App {
                 logger: Logger(label: "App.SelectionClient")
             )
             self.selectionClient = selectionClient
+            let selectionObservation = SelectionObservationClient.live(
+                selectionClient: selectionClient,
+                logger: Logger(label: "App.SelectionObservation")
+            )
 
             let conversationCommands = ConversationCommandsClient.live(
                 capabilitySessions: capabilitySessionsClient
@@ -312,6 +316,7 @@ struct ValdisApp: App {
                 setupSessions: setupSessionsClient,
                 setupSelection: setupSelectionClient,
                 selectionClient: selectionClient,
+                selectionObservation: selectionObservation,
                 selectionBootstrapper: selectionBootstrapperClient,
                 storageClient: storageClient,
                 appleTTSVoices: appleTTSVoicesClient,
@@ -558,6 +563,7 @@ private struct AppDependencies {
     let setupSessions: SetupSessionsClient
     let setupSelection: SetupSelectionClient
     let selectionClient: SelectionClient
+    let selectionObservation: SelectionObservationClient
     let selectionBootstrapper: SelectionBootstrapperClient
     let storageClient: StorageClient
     let appleTTSVoices: AppleTTSVoicesClient
@@ -579,6 +585,7 @@ private struct AppDependencies {
         values.setupSessions = setupSessions
         values.setupSelection = setupSelection
         values.selectionClient = selectionClient
+        values.selectionObservation = selectionObservation
         values.selectionBootstrapper = selectionBootstrapper
         values.storageClient = storageClient
         values.appleTTSVoices = appleTTSVoices
