@@ -129,5 +129,6 @@ final class SessionOrchestrator {
 - Document additional migration findings here to prevent regressions.
 - Current work targets the in-flight MVP only; assume a closed system with no legacy clients or phased deployments. Plan migrations accordingly (no mixed-client rollout phase).
 - **Incremental guardrail:** перед началом миграции проговаривай с пользователем границы шага. Не выполняй широкие рефакторинги “по цепочке”, если чеклист требует поэтапного включения. Сначала зафиксируй минимальный инкремент (scope, затрагиваемые подпункты), затем действуй в его рамках и синхронизируй дальнейшие шаги отдельно.
+- **Code review etiquette:** после ревью обсуждай замечания, прежде чем вносить правки. Не начинай фиксы “с места в карьер” — сначала уточни намерение (особенно если поведение могло быть ожидаемым) и жди явного “поправь” от пользователя.
 - For full detail and rationale, see `docs/codestyle.md`.
 - Audience context: single-user deployment where realtime bridges an iPhone client to the Mac-hosted LLM; prioritize this remote-control workflow in tradeoffs.

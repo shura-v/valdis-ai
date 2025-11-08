@@ -26,7 +26,8 @@
 * state на capability с `CapabilitySelectionState`, `CapabilityTransportState`, `CapabilitySessionState`;
 * `SelectionObservationClient` (новый dependency) отдаёт BehaviorSubject-поток per capability; на `.task` фича запускает `selectionObservation.observe(capability)` и диспатчит `selectionObserved(capability:)` без доп. гардов;
 * минимальные переходы (каждое `selectionObserved` мгновенно блокирует транспорт при `nil` selection, ставит `.localReady` для on-device провайдеров, иначе `.idle`), а вычислимый `PipelineState.isReady` сообщает остальным слоям, что capability уже готов;
-* `CapabilityTransportFailure` хранит причину и текст ошибки, чтобы UI не генерировал сообщения самостоятельно.
+* `CapabilityTransportFailure` хранит причину и текст ошибки, чтобы UI не генерировал сообщения самостоятельно;
+* `CapabilityPipelineStateClient` публикует каждый снапшот пайплайна в виде BehaviorStream, чтобы History/Chat могли читать новое состояние напрямую, не трогая `CapabilitySessionRegistry`.
 
 ### Поток событий
 1. `SelectionObservationClient` отдаёт актуальный снапшот по capability → `selectionObserved`.
@@ -43,7 +44,9 @@
 
 ### План миграции
 - [x] **Pipeline → CapabilitySessionsClient мост.** Добавили `CapabilityPipelineMirrorClient`, который зеркалирует `CapabilityPipelineFeature` в `CapabilitySessionStateRegistry`, так что любой `CapabilitySessionsClient.observe` продолжает получать обновления до завершения миграции.
-- [ ] **History/Chat → Pipeline.** Перевести `HistoryClient`, `ChatClient`, а также основные фичи (ChatRoot, ChatConversation, Setup) на чтение состояния через новый `CapabilityPipelineClient`/scoped store вместо `CapabilitySessionsClient`.
+- [ ] **History/Chat → Pipeline.**
+  - [x] ChatRootFeature теперь читает соединение через `CapabilityPipelineStateClient.observe(.llm)` и перестал подписываться на `CapabilitySessionsClient.observe`.
+  - [ ] HistoryClient/ChatClient и Setup‑фичи переводим на те же снапшоты, убирая зависимость от legacy registry.
 - [ ] **Shared realtime связь.** Научить пайплайн координировать общий транспорт для LLM/History (derive history snapshot из LLM selection, делиться connectionId и lifecycle).
 - [ ] **Транспорт/сессии out of registry.** Вынести логику старт/стоп/phase из `CapabilitySessionRegistry` в пайплайн, оставив в реестре только выдачу `withLlmSession`/lease и disconnect hooks.
 - [ ] **Удаление зеркала.** После переезда всех зависимостей отказаться от зеркалирования состояния в `CapabilitySessionStateRegistry` и убрать/упростить `CapabilitySessionsClient`.

@@ -26,6 +26,7 @@ struct ValdisApp: App {
     @StateObject private var chatRootStore: StoreOf<ChatRootFeature>
     @StateObject private var realtimeConnection: RealtimeServerConnectionContext
     @StateObject private var selectionFeatureStore: StoreOf<SelectionFeature>
+    @StateObject private var capabilityPipelineStore: StoreOf<CapabilityPipelineFeature>
     @StateObject private var environmentCoordinator: AppEnvironmentCoordinator
     @StateObject private var featureFlags: FeatureFlags
     @StateObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
@@ -258,6 +259,7 @@ struct ValdisApp: App {
             let capabilityPipelineMirror = CapabilityPipelineMirrorClient.live(
                 stateRegistry: capabilitySessionStateRegistry
             )
+            let capabilityPipelineState = CapabilityPipelineStateClient.live()
 
             let conversationCommands = ConversationCommandsClient.live(
                 capabilitySessions: capabilitySessionsClient
@@ -321,6 +323,7 @@ struct ValdisApp: App {
                 selectionClient: selectionClient,
                 selectionObservation: selectionObservation,
                 capabilityPipelineMirror: capabilityPipelineMirror,
+                capabilityPipelineState: capabilityPipelineState,
                 selectionBootstrapper: selectionBootstrapperClient,
                 storageClient: storageClient,
                 appleTTSVoices: appleTTSVoicesClient,
@@ -388,6 +391,16 @@ struct ValdisApp: App {
                 appDependencies.apply(to: &$0)
             }
             _selectionFeatureStore = StateObject(wrappedValue: selectionFeatureStore)
+
+            let capabilityPipelineStore = Store(initialState: CapabilityPipelineFeature.State()) {
+                CapabilityPipelineFeature()
+            } withDependencies: {
+                appDependencies.apply(to: &$0)
+            }
+            _capabilityPipelineStore = StateObject(wrappedValue: capabilityPipelineStore)
+            Task {
+                await capabilityPipelineStore.send(.task).finish()
+            }
 
             let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {
                 CapabilitySelectionFeature()
@@ -569,6 +582,7 @@ private struct AppDependencies {
     let selectionClient: SelectionClient
     let selectionObservation: SelectionObservationClient
     let capabilityPipelineMirror: CapabilityPipelineMirrorClient
+    let capabilityPipelineState: CapabilityPipelineStateClient
     let selectionBootstrapper: SelectionBootstrapperClient
     let storageClient: StorageClient
     let appleTTSVoices: AppleTTSVoicesClient
@@ -592,6 +606,7 @@ private struct AppDependencies {
         values.selectionClient = selectionClient
         values.selectionObservation = selectionObservation
         values.capabilityPipelineMirror = capabilityPipelineMirror
+        values.capabilityPipelineState = capabilityPipelineState
         values.selectionBootstrapper = selectionBootstrapper
         values.storageClient = storageClient
         values.appleTTSVoices = appleTTSVoices
