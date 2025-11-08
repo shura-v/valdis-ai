@@ -41,7 +41,6 @@ struct ChatRootFeature {
     @Dependency(\.chatSettings) var chatSettings
     @Dependency(\.historyPipeline) var historyPipeline
     @Dependency(\.capabilitySessions) var capabilitySessions
-    @Dependency(\.capabilityPipelineState) var capabilityPipelineState
 
 
     var body: some ReducerOf<Self> {
@@ -165,50 +164,14 @@ private extension ChatRootFeature {
     }
 
     func sessionStateObservationEffect() -> Effect<Action> {
-        .run { [capabilityPipelineState] send in
-            let stream = await capabilityPipelineState.observe(.llm)
-            for await pipelineState in stream {
+        .run { [capabilitySessions] send in
+            let stream = capabilitySessions.observe(.llm)
+            for await sessionState in stream {
                 guard Task.isCancelled == false else { break }
-                let sessionState = makeSessionState(from: pipelineState)
                 await send(.sessionStateUpdated(sessionState))
             }
         }
         .cancellable(id: CancelID.sessionState, cancelInFlight: true)
-    }
-
-    func makeSessionState(from pipeline: CapabilityPipelineFeature.PipelineState) -> SessionState {
-        let phase: SessionPhase
-        switch pipeline.transport.phase {
-        case .idle:
-            phase = .idle
-        case .stopping:
-            phase = .disconnecting
-        case .connecting:
-            phase = .connecting
-        case .ready, .localReady:
-            phase = .connected
-        case .failed:
-            phase = .failed
-        case .blocked:
-            phase = .idle
-        }
-
-        let failure = pipeline.transport.failure.map {
-            SessionFailure(
-                reason: nil,
-                message: $0.displayMessage,
-                occurredAt: $0.occurredAt
-            )
-        }
-
-        return SessionState(
-            capability: pipeline.capability,
-            connectionId: pipeline.transport.connectionId,
-            provider: pipeline.selection.provider,
-            phase: phase,
-            lastTransitionAt: .now,
-            failure: failure
-        )
     }
 }
 

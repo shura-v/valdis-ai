@@ -1,3 +1,12 @@
+## 2025-11-08 15:55 – Connected/local transport plan
+- Added `docs/tasks/connected-mode.md` detailing the new connected vs local architecture, single websocket controller, and migration checklist.
+- Marked `docs/tasks/global-state.md` as deprecated to retire the Selection→Transport→Session guidance that no longer applies.
+
+## 2025-11-08 15:00 – Live capability transports
+- Replaced the CapabilityTransportClient placeholder with a live implementation that spins up LLM/history connections via their factories, maps realtime events into pipeline actions, and reuses the LLM websocket whenever history derives from the same server-backed provider.
+- ValdisApp now injects the real client so CapabilityPipelineFeature starts actual transports instead of the stub, paving the way for downstream session work.
+- Marked the transport-orchestrator checklist item as complete in `docs/tasks/global-state.md`.
+
 ## 2025-11-08 14:44 – Capability pipeline transport orchestration
 - CapabilityPipelineFeature now owns transport lifecycles: it reacts to selection snapshots, starts/stops transports via CapabilityTransportClient, and mirrors/broadcasts every transport event before updating the session layer.
 - Added CapabilityTransportClient placeholder plus dependency wiring in ValdisApp so the new reducer path works end-to-end without the legacy session registry.
