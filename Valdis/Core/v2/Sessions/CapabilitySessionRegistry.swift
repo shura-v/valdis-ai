@@ -148,6 +148,7 @@ actor CapabilitySessionRegistry {
     var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
     var disconnectingHistoryConnections: [UUID: HistoryConnectionEntry] = [:]
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
+    var pendingLlmRehandshakeConnectionIds: Set<UUID> = []
     var historySelectionSnapshot: ProviderSnapshot?
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
     var leaseWaiters: [Capability: [LeaseWaiter]] = [:]
@@ -559,6 +560,25 @@ extension CapabilitySessionRegistry {
             case .message:
                 break
             }
+        }
+
+        var shouldRehandshake = false
+        switch event {
+        case .connected:
+            if capability == .llm,
+               pendingLlmRehandshakeConnectionIds.remove(connectionId) != nil {
+                shouldRehandshake = true
+            }
+        case .disconnected:
+            if capability == .llm {
+                pendingLlmRehandshakeConnectionIds.insert(connectionId)
+            }
+        case .failure, .message:
+            break
+        }
+
+        if shouldRehandshake {
+            await rehandshakeLlmConnection(connectionId: connectionId)
         }
     }
 

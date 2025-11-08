@@ -30,7 +30,6 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
-        store.dependencies.capabilitySessions = .stub(currentState: nil)
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
@@ -47,11 +46,9 @@ final class ChatListFeatureTests: XCTestCase {
 
         await store.send(.onAppear)
 
-        await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: false)) { state in
+        await store.receive(._startListRequest(forceLoadingState: false)) { state in
             state.pendingRequestId = expectedRequestId
             state.hasLoadedConversationList = false
-            state.shouldRequestOnConnect = true
-            state.isAgentConnected = false
             state.status = .loading
         }
 
@@ -80,8 +77,6 @@ final class ChatListFeatureTests: XCTestCase {
             state.pendingRequestId = nil
             state.hasLoadedConversationList = true
             state.conversations = IdentifiedArray(uniqueElements: expectedSummaries)
-            state.shouldRequestOnConnect = true
-            state.isAgentConnected = false
             state.status = .idle
         }
     }
@@ -95,7 +90,6 @@ final class ChatListFeatureTests: XCTestCase {
             ChatListFeature()
         }
 
-        store.dependencies.capabilitySessions = .stub(currentState: nil)
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
             delete: { _ in },
@@ -112,11 +106,9 @@ final class ChatListFeatureTests: XCTestCase {
 
         await store.send(.onAppear)
 
-        await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: false)) { state in
+        await store.receive(._startListRequest(forceLoadingState: false)) { state in
             state.pendingRequestId = expectedRequestId
             state.hasLoadedConversationList = false
-            state.shouldRequestOnConnect = true
-            state.isAgentConnected = false
             state.status = .loading
         }
 
@@ -133,8 +125,6 @@ final class ChatListFeatureTests: XCTestCase {
         await store.receive(.listError(expectedError)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = false
-            state.shouldRequestOnConnect = true
-            state.isAgentConnected = false
             state.status = .error("Failed to load chats. Please try again.")
         }
     }
@@ -161,7 +151,6 @@ final class ChatListFeatureTests: XCTestCase {
             failure: nil
         )
 
-        store.dependencies.capabilitySessions = .stub(currentState: connectedState)
         let capturedRequest = LockedValue<UUID?>(nil)
         store.dependencies.conversationCommands = .init(
             rename: { _, _ in },
@@ -175,13 +164,12 @@ final class ChatListFeatureTests: XCTestCase {
         }
         store.dependencies.uuid = IdGenerator { expectedRequestId }
 
-        await store.send(.onAppear)
+        await store.send(.sessionConnectivityChanged(connectedState)) {
+            $0.sessionState = connectedState
+        }
 
-        await store.receive(._startListRequest(forceLoadingState: false, isAgentConnected: true)) { state in
+        await store.receive(._startListRequest(forceLoadingState: true)) { state in
             state.pendingRequestId = expectedRequestId
-            state.hasLoadedConversationList = false
-            state.shouldRequestOnConnect = false
-            state.isAgentConnected = true
             state.status = .loading
         }
 
@@ -193,7 +181,6 @@ final class ChatListFeatureTests: XCTestCase {
         await store.receive(.listResponse(expectedResponse)) { state in
             state.pendingRequestId = nil
             state.hasLoadedConversationList = true
-            state.shouldRequestOnConnect = false
             state.conversations = []
             state.status = .idle
         }
@@ -284,27 +271,6 @@ final class ChatListFeatureTests: XCTestCase {
 private extension ConversationSnapshot {
     func toDTO() -> ConversationDTO {
         ConversationDTO(snapshot: self)
-    }
-}
-
-private extension CapabilitySessionsClient {
-    static func stub(currentState: SessionState?) -> Self {
-        Self(
-            current: { capability in
-                guard capability == .llm else { return nil }
-                return currentState
-            },
-            observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
-            withLlmSession: { _, _ in },
-            withLlmLease: { _, _ in },
-            withSttSession: { _, _ in },
-            withTtsSession: { _, _ in },
-            withHistorySession: { _, _ in },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
-            reset: { _ in }
-        )
     }
 }
 

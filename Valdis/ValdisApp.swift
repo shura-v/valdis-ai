@@ -342,6 +342,9 @@ struct ValdisApp: App {
                 appDependencies.apply(to: &$0)
             }
             _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
+            Task {
+                await healthStore.send(.start).finish()
+            }
 
             let setupTabsStore = Store(initialState: SetupTabsFeature.State()) {
                 SetupTabsFeature()

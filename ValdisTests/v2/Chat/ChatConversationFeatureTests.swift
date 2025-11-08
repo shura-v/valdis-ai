@@ -1082,6 +1082,282 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testSessionConnectivityChangedEmitsConnectedEvent() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+
+        let sessionState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: .now,
+            failure: nil
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .loading,
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                connectionState: .connecting,
+                historyPhase: .idle
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = HistoryClient(
+                syncConversation: { _ in .success },
+                state: { _ in .initial }
+            )
+            $0.chatSelection = .testValue
+            $0.chatSettings = .testValue
+            $0.chat = .testValue
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = .testValue
+            $0.messages = .testValue
+            $0.conversations = .testValue
+        }
+
+        await store.send(.sessionConnectivityChanged(sessionState)) {
+            $0.sessionState = sessionState
+        }
+
+        await store.receive(.sessionEvent(.connected)) {
+            $0.isSessionConnected = true
+            $0.connectionState = .connected
+            $0.mode = .idle
+            $0.historyPhase = .syncing
+            $0.hasRequestedPrimarySync = true
+        }
+
+        await store.receive(.delegate(.requestPrimarySync))
+
+        await store.receive(._historySyncFinished(conversationID, .success)) {
+            $0.historyPhase = .idle
+            $0.isFlushInFlight = false
+        }
+    }
+
+    func testSessionConnectivityChangedEmitsDisconnectedEvent() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+
+        let sessionState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connecting,
+            lastTransitionAt: .now,
+            failure: nil
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                mode: .idle,
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                isSessionConnected: true,
+                hasRequestedPrimarySync: true,
+                connectionState: .connected
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = .noop
+            $0.chatSelection = .testValue
+            $0.chatSettings = .testValue
+            $0.chat = .testValue
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = .testValue
+            $0.messages = .testValue
+            $0.conversations = .testValue
+        }
+
+        await store.send(.sessionConnectivityChanged(sessionState)) {
+            $0.sessionState = sessionState
+        }
+
+        await store.receive(
+            .sessionEvent(
+                .disconnected(
+                    RealtimeSessionDisconnection(reason: nil, willRetry: true)
+                )
+            )
+        ) {
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.connectionState = .connecting
+            $0.isFlushInFlight = false
+            $0.mode = .idle
+        }
+    }
+
+    func testReconnectFlushesTempMessagesAndPromotesDurable() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+        let selectionSnapshot = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model-x",
+            params: .init(maxContextMessages: 16),
+            updatedAt: Date()
+        )
+
+        let messageID = UUID(uuidString: "00000000-0000-0000-0000-000000000111")!
+        let firstResponseID = UUID(uuidString: "00000000-0000-0000-0000-000000000222")!
+        let secondResponseID = UUID(uuidString: "00000000-0000-0000-0000-000000000333")!
+        let uuidValues = LockIsolated([messageID, firstResponseID, secondResponseID])
+
+        let historySyncCount = LockIsolated(0)
+        let submitCount = LockIsolated(0)
+
+        var messagesClient = MessagesClient.testValue
+        messagesClient.orderedMessages = { _ in [] }
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selectionSnapshot },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selectionSnapshot, provider: provider)
+            }
+        )
+
+        var serverFacet = ServerBackedMessageFacetClient.testValue
+        serverFacet.submit = { request in
+            submitCount.withValue { $0 += 1 }
+            XCTAssertEqual(request.items.map(\.id), [messageID])
+            return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
+        }
+
+        let historyClient = HistoryClient(
+            syncConversation: { id in
+                XCTAssertEqual(id, conversationID)
+                historySyncCount.withValue { $0 += 1 }
+                return .success
+            },
+            state: { _ in .initial }
+        )
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
+            cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        var initialState = ChatConversationFeature.State()
+        initialState.activeConversationId = conversationID
+        initialState.activeProvider = provider
+        initialState.historyPhase = .idle
+        initialState.connectionState = .connecting
+        initialState.isSessionConnected = false
+        initialState.hasRequestedPrimarySync = false
+
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let store = TestStore(
+            initialState: initialState
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chat = chatClient
+            $0.history = historyClient
+            $0.serverBackedMessageFacet = serverFacet
+            $0.localMessageFacet = .testValue
+            $0.messages = messagesClient
+            $0.conversations = .testValue
+            $0.chatSettings = .testValue
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+            $0.date = DateGenerator { fixedDate }
+        }
+
+        await store.send(.sendText("Hello temp")) {
+            $0.nextBufferedOrder = 1
+            $0.bufferedMessages[messageID] = .init(
+                id: messageID,
+                conversationId: conversationID,
+                payload: .init(text: "Hello temp", id: messageID),
+                order: 1,
+                createdAt: fixedDate
+            )
+        }
+
+        await store.receive(.flushBufferedMessages) {
+            $0.isFlushInFlight = true
+            $0.mode = .loading
+        }
+
+        await store.receive(._flushDeferred(conversationID)) {
+            $0.mode = .idle
+            $0.isFlushInFlight = false
+        }
+
+        let connectedState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: .now,
+            failure: nil
+        )
+
+        await store.send(.sessionConnectivityChanged(connectedState)) {
+            $0.sessionState = connectedState
+        }
+
+        await store.receive(.sessionEvent(.connected)) {
+            $0.isSessionConnected = true
+            $0.connectionState = .connected
+            $0.mode = .idle
+            $0.historyPhase = .syncing
+            $0.hasRequestedPrimarySync = true
+        }
+
+        await store.receive(.delegate(.requestPrimarySync))
+
+        await store.receive(._historySyncFinished(conversationID, .success)) {
+            $0.historyPhase = .idle
+            $0.mode = .loading
+            $0.isFlushInFlight = true
+        }
+
+        await store.receive(._serverSubmissionFinished(conversationID, [messageID])) {
+            $0.isFlushInFlight = false
+            $0.mode = .idle
+            $0.bufferedMessages = [:]
+        }
+
+        XCTAssertEqual(historySyncCount.value, 1)
+        XCTAssertEqual(submitCount.value, 1)
+    }
     func testHistorySyncDoesNotStartResponseWhenLastMessageIsAssistant() async {
         let conversationID = UUID()
         let provider = ProviderSnapshot(

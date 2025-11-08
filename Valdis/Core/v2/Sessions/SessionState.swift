@@ -39,3 +39,9 @@ enum SessionDisconnectReason: Sendable, Equatable {
     case idleEviction // реестр погасил сессию по таймауту бездействия
     case networkLost // связь оборвалась извне — провайдер отключился или потерян транспорт
 }
+
+extension SessionState {
+    var isConnected: Bool {
+        provider != nil && phase == .connected
+    }
+}

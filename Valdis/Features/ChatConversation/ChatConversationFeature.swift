@@ -43,6 +43,7 @@ struct ChatConversationFeature {
         var isFlushInFlight: Bool
         var connectionState: ConnectionState
         var historyPhase: HistoryPhase
+        var sessionState: SessionState?
 
         init(
             mode: Mode = .idle,
@@ -54,7 +55,8 @@ struct ChatConversationFeature {
             hasRequestedPrimarySync: Bool = false,
             isFlushInFlight: Bool = false,
             connectionState: ConnectionState? = nil,
-            historyPhase: HistoryPhase = .idle
+            historyPhase: HistoryPhase = .idle,
+            sessionState: SessionState? = nil
         ) {
             self.mode = mode
             self.activeConversationId = activeConversationId
@@ -73,6 +75,7 @@ struct ChatConversationFeature {
                 self.connectionState = isSessionConnected ? .connected : .idle
             }
             self.historyPhase = historyPhase
+            self.sessionState = sessionState
         }
     }
 
@@ -103,6 +106,7 @@ struct ChatConversationFeature {
         case _pruneBuffered(UUID, [UUID])
         case _localSubmissionFailed(UUID)
         case _conversationCreationFailed(UUID, String)
+        case sessionConnectivityChanged(SessionState)
     }
 
     struct SessionStartup: Equatable, Sendable {
@@ -136,6 +140,29 @@ struct ChatConversationFeature {
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
+            case let .sessionConnectivityChanged(sessionState):
+                state.sessionState = sessionState
+                guard state.activeConversationId != nil else { return .none }
+                switch sessionState.phase {
+                case .connected, .noop:
+                    guard state.connectionState != .connected else { return .none }
+                    return .send(.sessionEvent(.connected))
+
+                case .failed:
+                    guard state.connectionState != .failed else { return .none }
+                    let message = sessionState.failure?.message ?? "Session failed"
+                    let payload = RealtimeErrorPayload(message: message)
+                    return .send(.sessionEvent(.error(payload)))
+
+                case .connecting, .idle, .disconnecting:
+                    guard state.connectionState == .connected else { return .none }
+                    let disconnection = RealtimeSessionDisconnection(
+                        reason: sessionState.failure?.message,
+                        willRetry: sessionState.phase == .connecting
+                    )
+                    return .send(.sessionEvent(.disconnected(disconnection)))
+                }
+
             case let .setActiveConversation(id):
                 let previousConversationId = state.activeConversationId
                 let isSameConversation = previousConversationId == id
@@ -185,6 +212,9 @@ struct ChatConversationFeature {
                     state.historyPhase = .syncing
                     effects.append(historySyncEffect(conversationId: id))
                     effects.append(bootstrapSessionEffect(conversationId: id))
+                }
+                if let sessionState = state.sessionState {
+                    effects.append(.send(.sessionConnectivityChanged(sessionState)))
                 }
 
                 return .merge(effects)
@@ -575,43 +605,6 @@ struct ChatConversationFeature {
                     await send(.sessionEvent(.error(payload)))
                 }
                 return
-            }
-
-            let stream = capabilitySessions.observe(.llm, replayCurrent: true)
-            var lastProviderId: UUID?
-            var lastPhase: SessionPhase?
-
-            for await state in stream {
-                guard Task.isCancelled == false else { break }
-                guard state.capability == .llm else { continue }
-
-                let providerId = state.provider?.id
-
-                if providerId == provider.id {
-                    if lastPhase != .connected, state.phase == .connected {
-                        await send(.sessionEvent(.connected))
-                    } else if state.phase == .failed {
-                        let message = state.failure?.message ?? "Session failed"
-                        let payload = RealtimeErrorPayload(message: message)
-                        await send(.sessionEvent(.error(payload)))
-                    } else if lastPhase == .connected,
-                              state.phase != .connected {
-                        let disconnection = RealtimeSessionDisconnection(
-                            reason: state.failure?.message,
-                            willRetry: state.phase == .connecting
-                        )
-                        await send(.sessionEvent(.disconnected(disconnection)))
-                    }
-                } else if lastProviderId == provider.id {
-                    let disconnection = RealtimeSessionDisconnection(
-                        reason: "Provider changed",
-                        willRetry: false
-                    )
-                    await send(.sessionEvent(.disconnected(disconnection)))
-                }
-
-                lastProviderId = providerId
-                lastPhase = state.phase
             }
         }
         .cancellable(id: CancelID.sessionStream, cancelInFlight: true)
