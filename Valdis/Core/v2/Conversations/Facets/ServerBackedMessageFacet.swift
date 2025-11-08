@@ -397,6 +397,14 @@ actor ServerBackedMessageFacet {
     }
 
     func handleMessageCreated(_ event: ConversationItemAddedEvent) async {
+        logger.info(
+            "Promoting temp message after conversation.item.added",
+            metadata: [
+                "conversationId": .string(event.conversationID.uuidString),
+                "messageId": .string(event.messageID.uuidString),
+                "role": .string(event.role.rawValue)
+            ]
+        )
         let tempMessage = TempMessageSnapshot(
             id: event.messageID,
             conversationId: event.conversationID,
@@ -432,6 +440,13 @@ actor ServerBackedMessageFacet {
 
         do {
             _ = try await tempHistory.promoteMessage(tempMessage, durableMessage)
+            logger.debug(
+                "Temp message promotion completed",
+                metadata: [
+                    "conversationId": .string(event.conversationID.uuidString),
+                    "messageId": .string(event.messageID.uuidString)
+                ]
+            )
         } catch {
             logger.error(
                 "Failed to promote temp message",
@@ -476,6 +491,13 @@ actor ServerBackedMessageFacet {
     }
 
     func handleConversationUpdated(_ event: ConversationUpdatedEvent) async {
+        logger.info(
+            "Promoting conversation after conversation.updated",
+            metadata: [
+                "conversationId": .string(event.conversation_id.uuidString),
+                "state": conversationStateMetadata(event.conversation.state)
+            ]
+        )
         let snapshots = snapshots(from: event.conversation)
         await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
         await importConversation(event.conversation)
@@ -560,6 +582,19 @@ actor ServerBackedMessageFacet {
                     "error": .string(String(describing: error))
                 ]
             )
+        }
+    }
+
+    private func conversationStateMetadata(_ state: ConversationState) -> Logger.MetadataValue {
+        switch state {
+        case .idle:
+            return .string("idle")
+        case .sending:
+            return .string("sending")
+        case .streaming:
+            return .string("streaming")
+        case let .error(message):
+            return .string("error:\(message)")
         }
     }
 }

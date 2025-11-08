@@ -1,3 +1,19 @@
+## 2025-11-08 05:31 – Temp promotion logging
+- Added structured logging in ServerBackedMessageFacet for \`conversation.item.added\` and \`conversation.updated\` so we can trace temp promotion + conversation state changes when diagnosing stuck sends.
+
+## 2025-11-08 05:05 – Client-first messaging contract
+- Clarified the global rule in `AGENTS.md` that UX wins over extra “server safety” layers and that we must not re-implement deduplication the server already guarantees.
+- Documented in `docs/architecture/history.md` and `docs/architecture/inference.md` that message IDs provide idempotency, temp messages flush immediately after history, and any guard beyond transport/history availability is forbidden.
+- `ChatConversationFeature.flushEffect` no longer checks `ConversationSnapshot.state` before submitting, so new messages send immediately after history sync; the remaining deferrals are history readiness or missing transport only, matching the documented contract.
+
+## 2025-11-08 04:48 – Chat send diagnostics
+- Instrumented `ChatConversationFeature` flush path with structured logs (buffered counts, deferrals, submit success/failure) so we can trace why messages stay in `sending` on device builds.
+- Added dedicated metadata helpers to keep log output consistent and avoid leaking provider IDs outside structured metadata.
+
+## 2025-11-08 04:42 – History sync dedupe on reconnect
+- Prevented `ChatConversationFeature` from launching a second `historySyncEffect` when the LLM session reports `.connected` while a sync is already running, eliminating duplicate `history.sync.request` storms and the resulting “Reporter disconnected” spam.
+- Added `testSessionConnectedDoesNotTriggerDuplicateHistorySync` to ensure the reducer keeps history sync single-threaded when the phase is already `.syncing`.
+
 ## 2025-11-07 17:19 – Selection reducer instrumentation
 - `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now expose `.task` actions that observe capability + selection streams via `CapabilitySessionsClient`/`SetupSelectionClient`, hydrate provider snapshots inside the reducers, and keep the latest `SessionState` in reducer state instead of relying on SwiftUI environment keys.
 - Added reducer tests that drive the new observation paths to verify provider hydration + validation still fire without the SwiftUI tasks, preparing the UI cleanup step in `docs/tasks/selection-refactor.md`.

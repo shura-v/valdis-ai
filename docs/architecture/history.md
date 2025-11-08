@@ -6,6 +6,7 @@ This document summarizes the current history pipeline after the Stage B migrat
 
 - Durable chat history lives in app storage (SwiftData) and mirrors the provider’s source of truth.
 - Temp messages exist only until the server acknowledges them; they never appear in sync requests.
+- The server already deduplicates by `message_id`. Never add extra “just in case” filters on the client: if the user sends the same payload 20 times with the same id, the server will coalesce it. Always pick the path that favours the user experience, even if it adds redundant work for the local server process.
 - The history pipeline must survive reconnects, provider switches, and offline resume without duplicating messages or losing cursor progress.
 - UI code should treat the history layer as passive: it triggers sync and displays storage contents, but temp replay and durability guarantees live inside the history clients.
 
@@ -47,4 +48,3 @@ This document summarizes the current history pipeline after the Stage B migrat
 - `docs/tasks/done/history-migration.md`
 - `docs/tasks/done/history-durable-sync.md`
 - `docs/tasks/done/history-replay-after-disconnect.md`
-
