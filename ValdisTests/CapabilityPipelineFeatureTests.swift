@@ -19,10 +19,23 @@ actor SelectionContinuationStore {
     }
 }
 
+actor PipelineMirrorRecorder {
+    private var statesByCapability: [Capability: [CapabilityPipelineFeature.PipelineState]] = [:]
+
+    func record(_ state: CapabilityPipelineFeature.PipelineState) {
+        statesByCapability[state.capability, default: []].append(state)
+    }
+
+    func states(for capability: Capability) -> [CapabilityPipelineFeature.PipelineState] {
+        statesByCapability[capability] ?? []
+    }
+}
+
 @MainActor
 final class CapabilityPipelineFeatureTests: XCTestCase {
     func testRemoteProviderSelectionUpdatesPipeline() async {
         let continuationStore = SelectionContinuationStore()
+        let mirrorRecorder = PipelineMirrorRecorder()
 
         let store = TestStore(initialState: CapabilityPipelineFeature.State()) {
             CapabilityPipelineFeature()
@@ -31,6 +44,9 @@ final class CapabilityPipelineFeatureTests: XCTestCase {
                 AsyncStream { continuation in
                     Task { await continuationStore.set(continuation, for: capability) }
                 }
+            }
+            $0.capabilityPipelineMirror.update = { state in
+                await mirrorRecorder.record(state)
             }
         }
 
@@ -62,6 +78,9 @@ final class CapabilityPipelineFeatureTests: XCTestCase {
 
         let pipeline = store.state.pipelines[.llm]!
         XCTAssertFalse(pipeline.isReady) // remote provider still needs transport handshake
+        let recorded = await mirrorRecorder.states(for: .llm)
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.transport.phase, .idle)
 
         await continuationStore.finishAll()
         await store.finish()
@@ -69,6 +88,7 @@ final class CapabilityPipelineFeatureTests: XCTestCase {
 
     func testLocalProviderBecomesReadyImmediately() async {
         let continuationStore = SelectionContinuationStore()
+        let mirrorRecorder = PipelineMirrorRecorder()
 
         let store = TestStore(initialState: CapabilityPipelineFeature.State()) {
             CapabilityPipelineFeature()
@@ -77,6 +97,9 @@ final class CapabilityPipelineFeatureTests: XCTestCase {
                 AsyncStream { continuation in
                     Task { await continuationStore.set(continuation, for: capability) }
                 }
+            }
+            $0.capabilityPipelineMirror.update = { state in
+                await mirrorRecorder.record(state)
             }
         }
 
@@ -109,6 +132,9 @@ final class CapabilityPipelineFeatureTests: XCTestCase {
         let pipeline = store.state.pipelines[.tts]!
         XCTAssertTrue(pipeline.isReady)
         XCTAssertNil(pipeline.transport.failure)
+        let recorded = await mirrorRecorder.states(for: .tts)
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.transport.phase, .localReady)
 
         await continuationStore.finishAll()
         await store.finish()

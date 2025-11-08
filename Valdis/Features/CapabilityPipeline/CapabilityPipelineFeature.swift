@@ -28,6 +28,7 @@ struct CapabilityPipelineFeature {
     }
 
     @Dependency(\.selectionObservation) private var selectionObservation
+    @Dependency(\.capabilityPipelineMirror) private var pipelineMirror
 
     var body: some Reducer<State, Action> {
         Reduce { state, action in
@@ -39,7 +40,8 @@ struct CapabilityPipelineFeature {
 
             case let .selectionObserved(capability, provider):
                 updatePipeline(&state.pipelines, capability: capability, provider: provider)
-                return .none
+                guard let pipelineState = state.pipelines[capability] else { return .none }
+                return mirrorEffect(for: pipelineState)
 
             }
         }
@@ -120,6 +122,12 @@ struct CapabilityPipelineFeature {
         provider _: ProviderSnapshot?
     ) -> CapabilitySessionState {
         CapabilitySessionState(phase: .idle)
+    }
+
+    private func mirrorEffect(for pipeline: PipelineState) -> Effect<Action> {
+        .run { [pipelineMirror] _ in
+            await pipelineMirror.update(pipeline)
+        }
     }
 }
 

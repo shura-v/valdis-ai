@@ -1,3 +1,7 @@
+## 2025-11-08 11:05 – Pipeline mirror for legacy clients
+- Added `CapabilityPipelineMirrorClient` plus wiring in `CapabilityPipelineFeature`/`ValdisApp`, so every pipeline state change now mirrors into `CapabilitySessionStateRegistry` and existing `CapabilitySessionsClient.observe` consumers keep working during the migration.
+- Introduced `SelectionObservationClientTests` and extended pipeline reducer tests to verify mirror invocations, ensuring the adapter restarts streams and emits the right transport phases.
+
 ## 2025-11-08 09:25 – Capability pipeline reducer skeleton
 - Added `Valdis/Features/CapabilityPipeline/CapabilityPipelineFeature.swift`, a reducer that holds per-capability Selection/Transport/Session state and subscribes to `SelectionObservationClient.observe(capability)` so every capability gets a Behavior-style stream without extra guards.
 - Introduced `SelectionObservationClient` (backed by a lightweight broadcaster over `SelectionClient.stream()`) and wired it through `AppDependencies`, plus refreshed `docs/tasks/global-state.md` to reflect the observe-based flow.
