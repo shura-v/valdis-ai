@@ -131,7 +131,7 @@ struct ValdisApp: App {
                 },
                 serverBackedOnDevice: { snapshot in
                     assertionFailure("serverBackedOnDevice transport is not supported")
-                    throw CapabilitySessionRegistryError.unsupportedCapability
+                    throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
                 }
             )
             let llmCapabilityFactory = LlmCapabilityFactory.live(

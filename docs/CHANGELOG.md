@@ -1,3 +1,6 @@
+## 2025-11-08 05:32 – Severe bugs backlog
+- Documented three blocking inconsistencies: (1) capability session reconnects don't clear health badge/overlay because MainFeature and SetupHealthCheck observe different sources; (2) server emits conversation.item events but clients miss them so messages never promote; (3) chat view hides existing SwiftData history when disconnected, leaving only an error.
+
 ## 2025-11-08 05:31 – Temp promotion logging
 - Added structured logging in ServerBackedMessageFacet for \`conversation.item.added\` and \`conversation.updated\` so we can trace temp promotion + conversation state changes when diagnosing stuck sends.
 
