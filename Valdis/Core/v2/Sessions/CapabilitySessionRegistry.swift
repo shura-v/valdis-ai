@@ -147,6 +147,7 @@ actor CapabilitySessionRegistry {
     var disconnectingSttConnections: [UUID: ConnectionEntry<SttSession>] = [:]
     var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
     var disconnectingHistoryConnections: [UUID: HistoryConnectionEntry] = [:]
+    var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
     var historySelectionSnapshot: ProviderSnapshot?
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
     var leaseWaiters: [Capability: [LeaseWaiter]] = [:]
@@ -500,6 +501,94 @@ extension CapabilitySessionRegistry {
         -> SessionState
     {
         await sessionStateRegistry.updateState(for: capability, mutation: mutation)
+    }
+
+    func startTransportObserver(
+        capability: Capability,
+        connectionId: UUID,
+        transport: any TransportConnection
+    ) {
+        stopTransportObserver(for: capability)
+        transportMonitorTasks[capability] = Task { [weak self] in
+            guard let self else { return }
+            let events = transport.events()
+            for await event in events {
+                guard Task.isCancelled == false else { break }
+                await self.handleTransportEvent(
+                    capability: capability,
+                    connectionId: connectionId,
+                    event: event
+                )
+            }
+        }
+    }
+
+    func stopTransportObserver(for capability: Capability) {
+        transportMonitorTasks[capability]?.cancel()
+        transportMonitorTasks.removeValue(forKey: capability)
+    }
+
+    func handleTransportEvent(
+        capability: Capability,
+        connectionId: UUID,
+        event: RealtimeSessionEvent
+    ) async {
+        await updateState(for: capability) { state in
+            guard state.connectionId == connectionId else { return }
+            switch event {
+            case .connected:
+                state.phase = .connected
+                state.failure = nil
+
+            case let .disconnected(disconnection):
+                state.phase = disconnection.willRetry ? .connecting : .failed
+                state.failure = SessionFailure(
+                    reason: .networkLost,
+                    message: disconnection.reason,
+                    occurredAt: .now
+                )
+
+            case let .failure(failure):
+                state.phase = .failed
+                state.failure = SessionFailure(
+                    reason: .networkLost,
+                    message: failure.error.message,
+                    occurredAt: .now
+                )
+
+            case .message:
+                break
+            }
+        }
+    }
+
+    func emitSyntheticDisconnection(
+        capability: Capability,
+        connectionId: UUID,
+        reason: String?,
+        willRetry: Bool
+    ) async {
+        let disconnection = RealtimeSessionDisconnection(reason: reason, willRetry: willRetry)
+        await handleTransportEvent(
+            capability: capability,
+            connectionId: connectionId,
+            event: .disconnected(disconnection)
+        )
+    }
+
+    func emitSyntheticFailure(
+        capability: Capability,
+        connectionId: UUID,
+        message: String,
+        details: [String: String] = [:]
+    ) async {
+        let payload = RealtimeErrorPayload(message: message, details: details)
+        let failure = RealtimeSessionFailure(error: payload)
+        await handleTransportEvent(
+            capability: capability,
+            connectionId: connectionId,
+            event: .failure(failure)
+        )
     }
 
 }

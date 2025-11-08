@@ -503,6 +503,126 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         await assertRecorderCount(historyRecorder, equals: 0)
     }
 
+    func testTransportEventsUpdateSessionState() async {
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
+            policy: SessionPolicy()
+        )
+
+        let connectionId = UUID()
+        await registry.updateState(for: .llm) { state in
+            state.connectionId = connectionId
+            state.provider = makeSnapshot(
+                capability: .llm,
+                kind: .ollama,
+                baseURL: "http://example.local"
+            )
+            state.phase = .connecting
+            state.failure = nil
+        }
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            connectionId: connectionId,
+            event: .connected
+        )
+
+        var current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.phase, .connected)
+        XCTAssertNil(current.failure)
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            connectionId: connectionId,
+            event: .disconnected(RealtimeSessionDisconnection(reason: "network jitter", willRetry: true))
+        )
+
+        current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.phase, .connecting)
+        XCTAssertEqual(current.failure?.message, "network jitter")
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            connectionId: connectionId,
+            event: .disconnected(RealtimeSessionDisconnection(reason: "fatal drop", willRetry: false))
+        )
+
+        current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.phase, .failed)
+        XCTAssertEqual(current.failure?.message, "fatal drop")
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            connectionId: connectionId,
+            event: .failure(RealtimeSessionFailure(error: RealtimeErrorPayload(message: "codec failure")))
+        )
+
+        current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.phase, .failed)
+        XCTAssertEqual(current.failure?.message, "codec failure")
+    }
+
+    func testLlmPeriodicProbeFailureEmitsSyntheticDisconnection() async {
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            historyFactory: HistoryCapabilityFactory { _ in
+                HistorySession(mode: .noop)
+            },
+            policy: SessionPolicy()
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "wss://example.com"
+        )
+        let connectionId = UUID()
+
+        await registry.updateState(for: .llm) { state in
+            state.connectionId = connectionId
+            state.provider = snapshot
+            state.phase = .connected
+            state.failure = nil
+        }
+
+        let session = LlmSession(
+            snapshot: snapshot,
+            capability: TestLlmCapability(),
+            policy: SessionPolicy()
+        )
+
+        await registry._testInjectLlmConnection(
+            snapshot: snapshot,
+            connectionId: connectionId,
+            session: session
+        )
+
+        await registry.handleLlmPeriodicProbeFailure(
+            connectionId: connectionId,
+            session: session,
+            snapshot: snapshot,
+            error: ProviderError.operationFailed("probe failed")
+        )
+
+        let current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.phase, .connecting)
+        XCTAssertEqual(current.failure?.message, "probe failed")
+
+        let activeConnection = await registry._testCurrentLlmConnectionId()
+        XCTAssertNil(activeConnection)
+    }
+
     private func assertRecorderCount<Value: Sendable>(
         _ recorder: InvocationRecorder<Value>,
         equals expected: Int,
@@ -632,6 +752,25 @@ private func awaitState(
     }
 
     return false
+}
+
+extension CapabilitySessionRegistry {
+    func _testInjectLlmConnection(
+        snapshot: ProviderSnapshot,
+        connectionId: UUID,
+        session: LlmSession
+    ) async {
+        llmConnection = ConnectionEntry(
+            snapshot: snapshot,
+            connectionId: connectionId,
+            sessionTask: Task { session },
+            session: session
+        )
+    }
+
+    func _testCurrentLlmConnectionId() async -> UUID? {
+        llmConnection?.connectionId
+    }
 }
 
 private final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
