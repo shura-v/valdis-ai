@@ -43,6 +43,16 @@ This document captures the current shape of Valdis’s inference pipeline after 
 - When a websocket connection drops, realtime invokes `cancelAllForConnection`. The chat client marks responses as cancelling, listens for terminal events, and clears state even if the event stream ends abruptly.
 - `ChatConversationFeature` differentiates between transient errors (`sessionUnavailable` / `sessionNotConnected`) and fatal ones. Transient cases leave the conversation in `.sending` and rely on the toolbar reconnect indicator for user feedback.
 
+### Ordering & “Sending” Guard Rails
+
+- Temp messages are created immediately upon user input. The UI never waits for network round-trips to render them; durable history sync is the only prerequisite for flushing buffered messages.
+- Once `historyPhase` flips back to `.idle`, the reducer must flush regardless of the current `ConversationSnapshot.state`. Storage may still say “sending/streaming”, but that flag is informational; it must not block new submits.
+- The only valid reasons to defer flushing are:
+  1. History is still syncing (we need the durable snapshot before replaying temp items).
+  2. The selected provider requires an active transport and `CapabilitySessionsClient` reports it as unavailable (`ChatClientError.sessionUnavailable` / `.sessionNotConnected`).
+- Server-backed providers already deduplicate by `message_id`. Never add extra “safety” logic that prevents a user send: correctness lives in the upstream contract, UX wins even if the local server does extra work.
+- Conversation state transitions should still happen (they keep the UI honest), but if the state lags behind reality we continue to push new messages. Limiting flushes “just in case” is forbidden per `AGENTS.md`.
+
 ## Error Handling Snapshot
 
 - **Local pipeline** – Exceptions inside `InferenceRunner` propagate back to `LocalMessageFacet`, which logs the failure and flips the conversation to `.error` via `applyErrorState`. This matches legacy behaviour; once leases/barriers are in place we may replace it with a retry similar to the server-backed flow.

@@ -366,24 +366,28 @@ struct ChatConversationFeature {
                     state.isFlushInFlight = false
                     return .none
 
-                case .skipped:
-                    if let provider = state.activeProvider,
-                       provider.conversationAuthority.isServerBacked == false {
-                        state.historyPhase = .idle
-                        if case .error = state.mode {
-                            // Preserve existing error state until explicit retry.
-                        } else {
-                            state.mode = .idle
-                        }
+            case .skipped:
+                    state.historyPhase = .idle
+                    state.isFlushInFlight = false
+                    if case .error = state.mode {
+                        // Preserve existing error state until explicit retry.
+                    } else {
+                        state.mode = .idle
+                    }
+                    guard let provider = state.activeProvider else {
                         return flushBufferedIfNeeded(state: &state, conversationId: conversationId)
                     }
-                    state.historyPhase = .syncing
-                    state.isFlushInFlight = false
-                    return .none
-                }
+                    if provider.conversationAuthority.isServerBacked {
+                        resumeLogger.debug(
+                            "history_sync_skipped_server_provider",
+                            metadata: ["provider_id": .string(provider.id.uuidString.lowercased())]
+                        )
+                    }
+                    return flushBufferedIfNeeded(state: &state, conversationId: conversationId)
+            }
 
-            case let .sessionEvent(event):
-                return handleSessionEvent(event, state: &state)
+        case let .sessionEvent(event):
+            return handleSessionEvent(event, state: &state)
 
             case let ._startSession(conversationId, provider, startup):
                 guard state.activeConversationId == conversationId else { return .none }
@@ -510,6 +514,9 @@ struct ChatConversationFeature {
     private func historySyncEffect(conversationId: UUID) -> Effect<Action> {
         .run { [history] send in
             let status = await history.syncConversation(conversationId)
+            guard Task.isCancelled == false else { return }
+            await Task.yield()
+            guard Task.isCancelled == false else { return }
             await send(._historySyncFinished(conversationId, status))
         }
         .cancellable(id: CancelID.historySync(conversationId), cancelInFlight: true)
@@ -629,8 +636,10 @@ struct ChatConversationFeature {
             if let conversationId = state.activeConversationId {
                 let shouldSyncHistory = state.activeProvider?.conversationAuthority.isServerBacked ?? true
                 if shouldSyncHistory {
-                    state.historyPhase = .syncing
-                    effects.append(historySyncEffect(conversationId: conversationId))
+                    if state.historyPhase != .syncing {
+                        state.historyPhase = .syncing
+                        effects.append(historySyncEffect(conversationId: conversationId))
+                    }
                 } else if state.historyPhase == .idle {
                     effects.append(flushBufferedIfNeeded(state: &state, conversationId: conversationId))
                 }
@@ -788,21 +797,11 @@ struct ChatConversationFeature {
             chatSelection,
             localMessageFacet,
             serverBackedMessageFacet,
-            conversations,
             messages,
             uuid
         ] send in
-            if let snapshot = try? await conversations.snapshot(conversationId) {
-                switch snapshot.state {
-                case .idle, .error:
-                    break
-                case .sending, .streaming:
-                    await send(._flushDeferred(conversationId))
-                    return
-                }
-            }
-
             var pendingItems = items
+            let requestedCount = items.count
             if let stored = try? await messages.orderedMessages(conversationId) {
                 let persistedIds = Set(stored.map(\.id))
                 let completed = pendingItems.filter { persistedIds.contains($0.id) }
@@ -812,13 +811,34 @@ struct ChatConversationFeature {
                 pendingItems = pendingItems.filter { persistedIds.contains($0.id) == false }
             }
 
+            sendLogger.debug(
+                "flush_pending_ready",
+                metadata: sendMetadata(
+                    conversationId: conversationId,
+                    extra: [
+                        "requested_count": .string("\(requestedCount)"),
+                        "ready_count": .string("\(pendingItems.count)")
+                    ]
+                )
+            )
+
             guard pendingItems.isEmpty == false else {
+                sendLogger.debug(
+                    "flush_resolved_no_pending",
+                    metadata: sendMetadata(conversationId: conversationId)
+                )
                 await send(._flushResolved(conversationId))
                 return
             }
 
             let selectionContext = await chatSelection.llmContext()
-            guard let provider = selectionContext.provider else { return }
+            guard let provider = selectionContext.provider else {
+                sendLogger.error(
+                    "flush_failed_missing_provider",
+                    metadata: sendMetadata(conversationId: conversationId)
+                )
+                return
+            }
             let selection = selectionContext.selection
             let requestID = pendingItems.first?.id ?? uuid.next()
             let responseID = uuid.next()
@@ -833,6 +853,13 @@ struct ChatConversationFeature {
                 )
 
                 do {
+                    sendLogger.info(
+                        "local_submit_started",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: ["item_count": .string("\(pendingItems.count)")]
+                        )
+                    )
                     try await localMessageFacet.ingest(ingestRequest)
                     let responseRequest = LocalMessageRequest(
                         session: nil,
@@ -846,6 +873,13 @@ struct ChatConversationFeature {
                         responseID: responseID
                     )
                     try await localMessageFacet.startResponse(responseRequest)
+                    sendLogger.info(
+                        "local_submit_finished",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: ["item_count": .string("\(pendingItems.count)")]
+                        )
+                    )
                     let messageIds = pendingItems.map(\.id)
                     await send(
                         ._localSubmissionFinished(
@@ -854,6 +888,13 @@ struct ChatConversationFeature {
                         )
                     )
                 } catch {
+                    sendLogger.error(
+                        "local_submit_failed",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: ["error": .string(error.localizedDescription)]
+                        )
+                    )
                     let payload = RealtimeErrorPayload(message: error.localizedDescription)
                     await send(.sessionEvent(.error(payload)))
                     await send(._localSubmissionFailed(conversationId))
@@ -863,6 +904,13 @@ struct ChatConversationFeature {
 
             let requiresConnection = await chatClient.requiresConnection(conversationId)
             if requiresConnection && isConnected == false {
+                sendLogger.debug(
+                    "flush_deferred_waiting_connection",
+                    metadata: sendMetadata(
+                        conversationId: conversationId,
+                        extra: ["requires_connection": .bool(true)]
+                    )
+                )
                 await send(._flushDeferred(conversationId))
                 return
             }
@@ -876,7 +924,27 @@ struct ChatConversationFeature {
                 params: selection?.params
             )
             do {
+                sendLogger.info(
+                    "server_submit_started",
+                    metadata: sendMetadata(
+                        conversationId: conversationId,
+                        extra: [
+                            "item_count": .string("\(pendingItems.count)"),
+                            "provider_id": .string(provider.id.uuidString.lowercased())
+                        ]
+                    )
+                )
                 let result = try await serverBackedMessageFacet.submit(submitRequest)
+                sendLogger.info(
+                    "server_submit_finished",
+                    metadata: sendMetadata(
+                        conversationId: conversationId,
+                        extra: [
+                            "message_count": .string("\(result.messageIDs.count)"),
+                            "provider_id": .string(provider.id.uuidString.lowercased())
+                        ]
+                    )
+                )
                 await send(
                     ._serverSubmissionFinished(
                         conversationId,
@@ -886,12 +954,39 @@ struct ChatConversationFeature {
             } catch let error as ChatClientError {
                 switch error {
                 case .sessionUnavailable, .sessionNotConnected:
+                    sendLogger.debug(
+                        "server_submit_deferred_session_unavailable",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: ["provider_id": .string(provider.id.uuidString.lowercased())]
+                        )
+                    )
                     await send(._flushDeferred(conversationId))
                 default:
+                    sendLogger.error(
+                        "server_submit_failed",
+                        metadata: sendMetadata(
+                            conversationId: conversationId,
+                            extra: [
+                                "provider_id": .string(provider.id.uuidString.lowercased()),
+                                "error": .string(String(describing: error))
+                            ]
+                        )
+                    )
                     let payload = RealtimeErrorPayload(message: String(describing: error))
                     await send(.sessionEvent(.error(payload)))
                 }
             } catch {
+                sendLogger.error(
+                    "server_submit_failed",
+                    metadata: sendMetadata(
+                        conversationId: conversationId,
+                        extra: [
+                            "provider_id": .string(provider.id.uuidString.lowercased()),
+                            "error": .string(String(describing: error))
+                        ]
+                    )
+                )
                 let payload = RealtimeErrorPayload(message: String(describing: error))
                 await send(.sessionEvent(.error(payload)))
             }
@@ -913,6 +1008,16 @@ struct ChatConversationFeature {
         } else {
             state.mode = .loading
         }
+        sendLogger.debug(
+            "flush_buffered_start",
+            metadata: sendMetadata(
+                conversationId: conversationId,
+                extra: [
+                    "buffered_count": .string("\(buffered.count)"),
+                    "is_connected": .bool(state.isSessionConnected)
+                ]
+            )
+        )
         return flushEffect(
             conversationId: conversationId,
             items: buffered,
@@ -1062,6 +1167,16 @@ private extension ChatConversationFeature {
 }
 
 private let resumeLogger = Logger(label: "ChatConversationFeature.Resume")
+private let sendLogger = Logger(label: "ChatConversationFeature.Send")
+
+private func sendMetadata(
+    conversationId: UUID,
+    extra: Logger.Metadata = [:]
+) -> Logger.Metadata {
+    var metadata = extra
+    metadata["conversation_id"] = .string(conversationId.uuidString.lowercased())
+    return metadata
+}
 
 private func errorMessage(_ payload: RealtimeErrorPayload) -> String {
     let trimmed = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1070,4 +1185,10 @@ private func errorMessage(_ payload: RealtimeErrorPayload) -> String {
         return head
     }
     return "\(head)."
+}
+
+private extension Logger.MetadataValue {
+    static func bool(_ value: Bool) -> Logger.MetadataValue {
+        .string(value ? "true" : "false")
+    }
 }
