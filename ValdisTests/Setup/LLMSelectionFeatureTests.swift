@@ -158,6 +158,119 @@ final class LLMSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.params, .none)
         XCTAssertTrue(write.clearParams)
     }
+
+    func testTaskObservesSelectionAndSessionStreams() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .none
+        )
+        var initialState = LLMSelectionFeature.State(
+            instanceId: instanceId,
+            provider: nil,
+            models: ["cached"],
+            selectedModel: "cached",
+            isLoading: false,
+            isSelectionValid: true,
+            lastPersistedModel: "cached"
+        )
+        initialState.missingPreviouslySelectedModel = nil
+
+        let store = TestStore(initialState: initialState) {
+            LLMSelectionFeature()
+        }
+
+        store.dependencies.storageClient = .testNoop
+
+        var capabilitySessions = CapabilitySessionsClient.noop
+        let sessionContinuation = LockIsolated<AsyncStream<SessionState>.Continuation?>(nil)
+        capabilitySessions.observeStream = { capability, _ in
+            XCTAssertEqual(capability, .llm)
+            return AsyncStream { continuation in
+                sessionContinuation.withValue { $0 = continuation }
+            }
+        }
+        store.dependencies.capabilitySessions = capabilitySessions
+
+        var setupSelection = SetupSelectionClient.testValue
+        let selectionContinuation = LockIsolated<AsyncStream<RoleSelectionRecord?>.Continuation?>(nil)
+        setupSelection.observeStream = { capability, _ in
+            XCTAssertEqual(capability, .llm)
+            return AsyncStream { continuation in
+                selectionContinuation.withValue { $0 = continuation }
+            }
+        }
+        setupSelection.providerSnapshot = { id in
+            XCTAssertEqual(id, instanceId)
+            return provider
+        }
+        store.dependencies.setupSelection = setupSelection
+        store.dependencies.setupSessions = .unimplemented
+
+        let params = LLMParams(maxContextMessages: 64)
+        let paramsData = try XCTUnwrap(params.toData())
+        let record = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: instanceId,
+            resourceID: "llama-3",
+            paramsJSON: paramsData,
+            updatedAt: Date(timeIntervalSince1970: 1_234)
+        )
+        let expectedSnapshot = RoleSelectionSnapshot(
+            instanceId: instanceId,
+            resourceID: record.resourceID,
+            params: params,
+            updatedAt: record.updatedAt
+        )
+        let expectedPayload = LLMSelectionFeature.InitialPayload(
+            instanceId: provider.id,
+            provider: provider,
+            snapshot: expectedSnapshot
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(timeIntervalSince1970: 0),
+            failure: nil
+        )
+
+        await store.send(.task)
+
+        let sessionStream = try XCTUnwrap(sessionContinuation.value)
+        sessionStream.yield(sessionState)
+
+        await store.receive(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        let selectionStream = try XCTUnwrap(selectionContinuation.value)
+        selectionStream.yield(record)
+
+        await store.receive(.loadInitial(expectedPayload)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedModel = record.resourceID
+            state.lastPersistedModel = record.resourceID
+            state.isSelectionValid = true
+            state.isLoading = false
+            state.errorMessage = nil
+            state.missingPreviouslySelectedModel = nil
+            state.pendingSelection = nil
+        }
+
+        await store.receive(.validateSelection)
+        XCTAssertTrue(store.state.isSelectionValid)
+
+        sessionStream.finish()
+        selectionStream.finish()
+        await store.finish()
+    }
 }
 
 private actor SelectionWriteRecorder {

@@ -1,3 +1,11 @@
+## 2025-11-07 17:19 – Selection reducer instrumentation
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now expose `.task` actions that observe capability + selection streams via `CapabilitySessionsClient`/`SetupSelectionClient`, hydrate provider snapshots inside the reducers, and keep the latest `SessionState` in reducer state instead of relying on SwiftUI environment keys.
+- Added reducer tests that drive the new observation paths to verify provider hydration + validation still fire without the SwiftUI tasks, preparing the UI cleanup step in `docs/tasks/selection-refactor.md`.
+- `OllamaModelSetupView`, `WhisperSetupView`, and `AppleTTSSetupView` now rely solely on their stores for state, invoke `.task` on appearance, and no longer touch the deprecated setup environment keys.
+- Shared observer plumbing now lives in `SelectionObserver`, and every selection reducer uses it for session + selection streams to avoid duplicate cancellation logic and prep future capability reducers.
+- Removed the old SwiftUI environment keys (`SetupEnvironment.swift`) and the `.environment` wiring from `ValdisApp`; setup/main surfaces now read capability + selection clients exclusively through TCA dependencies instead of SwiftUI environments.
+- Added `MainFeature` + store-backed `MainView`, so `.llm` session observation, sidebar visibility, health overlay state, and chat interaction toggles all live inside TCA rather than SwiftUI local state; `RootView`/`ValdisApp` now pass the store instead of relying on environment clients.
+
 ## 2025-11-07 15:34 – Legacy realtime client removal
 - Removed the unused `chatRealtime` dependency from `ValdisApp`, dropped the `RealtimeConnectionCoordinator` placeholder, and deleted the obsolete `ChatRealtimeClient`/`RealtimeAgent` types now that all chat features run on capability sessions.
 - Updated the style guides and history-connection checklist to reflect the new client set and transport contract.

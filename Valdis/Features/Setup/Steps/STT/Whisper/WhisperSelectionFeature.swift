@@ -14,6 +14,7 @@ struct WhisperSelectionFeature {
     struct State: Equatable {
         var instanceId: UUID?
         var provider: ProviderSnapshot?
+        var sessionState: SessionState?
         var modelSupport: STTModelSupport = .empty
         var selectedModel: String?
         var installedSize: Int64 = 0
@@ -40,6 +41,8 @@ struct WhisperSelectionFeature {
     }
 
     enum Action: Equatable {
+        case task
+        case sessionStateUpdated(SessionState)
         case loadInitial(InitialPayload)
         case refreshModelSupport
         case selectModel(String?)
@@ -57,16 +60,54 @@ struct WhisperSelectionFeature {
         var snapshot: RoleSelectionSnapshot<STTParams>?
     }
 
+    @Dependency(\.capabilitySessions) var capabilitySessions
+    @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
 
     enum CancelID: Hashable {
         case sttProbe(UUID)
         case sttDownload(UUID, String)
+        case sessionObservation
+        case selectionObservation
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
+        case .task:
+            return .merge(
+                SelectionObserver.observeSession(
+                    capability: .stt,
+                    capabilitySessions: capabilitySessions,
+                    cancelID: CancelID.sessionObservation
+                ) { .sessionStateUpdated($0) },
+                SelectionObserver.observeSelection(
+                    capability: .stt,
+                    setupSelection: setupSelection,
+                    cancelID: CancelID.selectionObservation,
+                    makeSnapshot: { record in
+                        RoleSelectionSnapshot(
+                            instanceId: record.instanceId,
+                            resourceID: record.resourceID,
+                            params: STTParams.from(data: record.paramsJSON),
+                            updatedAt: record.updatedAt
+                        )
+                    }
+                ) { provider, snapshot in
+                    .loadInitial(
+                        .init(
+                            instanceId: provider?.id ?? snapshot?.instanceId,
+                            provider: provider,
+                            snapshot: snapshot
+                        )
+                    )
+                }
+            )
+
+        case let .sessionStateUpdated(sessionState):
+            state.sessionState = sessionState
+            return .none
+
         case .loadInitial(let payload):
             let previousInstance = state.instanceId
 

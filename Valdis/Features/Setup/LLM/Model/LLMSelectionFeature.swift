@@ -14,6 +14,7 @@ struct LLMSelectionFeature {
     struct State: Equatable {
         var instanceId: UUID?
         var provider: ProviderSnapshot?
+        var sessionState: SessionState?
         var models: [String] = []
         var selectedModel: String?
         var missingPreviouslySelectedModel: String?
@@ -28,6 +29,8 @@ struct LLMSelectionFeature {
     }
 
     enum Action: Equatable {
+        case task
+        case sessionStateUpdated(SessionState)
         case loadInitial(InitialPayload)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
@@ -41,15 +44,53 @@ struct LLMSelectionFeature {
         var snapshot: RoleSelectionSnapshot<LLMParams>?
     }
 
+    @Dependency(\.capabilitySessions) var capabilitySessions
+    @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
 
     enum CancelID: Hashable {
         case llmList(UUID)
+        case sessionObservation
+        case selectionObservation
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
+        case .task:
+            return .merge(
+                SelectionObserver.observeSession(
+                    capability: .llm,
+                    capabilitySessions: capabilitySessions,
+                    cancelID: CancelID.sessionObservation
+                ) { .sessionStateUpdated($0) },
+                SelectionObserver.observeSelection(
+                    capability: .llm,
+                    setupSelection: setupSelection,
+                    cancelID: CancelID.selectionObservation,
+                    makeSnapshot: { record in
+                        RoleSelectionSnapshot(
+                            instanceId: record.instanceId,
+                            resourceID: record.resourceID,
+                            params: LLMParams.from(data: record.paramsJSON),
+                            updatedAt: record.updatedAt
+                        )
+                    }
+                ) { provider, snapshot in
+                    .loadInitial(
+                        .init(
+                            instanceId: provider?.id ?? snapshot?.instanceId,
+                            provider: provider,
+                            snapshot: snapshot
+                        )
+                    )
+                }
+            )
+
+        case let .sessionStateUpdated(sessionState):
+            state.sessionState = sessionState
+            return .none
+
         case let .loadInitial(payload):
             let previousInstance = state.instanceId
 

@@ -23,10 +23,13 @@ struct CapabilitySetupView: View {
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
         self._isValid = isValid
+        let dependencies = DependencyValues._current
         self.sessionObserver = Store(
             initialState: CapabilitySetupViewFeature.State(capability: store.capability)
         ) {
             CapabilitySetupViewFeature()
+        } withDependencies: {
+            $0 = dependencies
         }
     }
 

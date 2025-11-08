@@ -14,6 +14,7 @@ struct TTSSelectionFeature {
     struct State: Equatable {
         var instanceId: UUID?
         var provider: ProviderSnapshot?
+        var sessionState: SessionState?
         var voices: [TTSVoice] = []
         var languages: [String] = []
         var selectedLanguage: String?
@@ -113,6 +114,8 @@ struct TTSSelectionFeature {
     }
 
     enum Action: Equatable {
+        case task
+        case sessionStateUpdated(SessionState)
         case loadInitial(InitialPayload)
         case refreshLanguages
         case refreshVoices(forceRefresh: Bool)
@@ -129,15 +132,53 @@ struct TTSSelectionFeature {
         var snapshot: RoleSelectionSnapshot<TTSParams>?
     }
 
+    @Dependency(\.capabilitySessions) var capabilitySessions
+    @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
 
     enum CancelID: Hashable {
         case ttsVoices(UUID)
+        case sessionObservation
+        case selectionObservation
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
+        case .task:
+            return .merge(
+                SelectionObserver.observeSession(
+                    capability: .tts,
+                    capabilitySessions: capabilitySessions,
+                    cancelID: CancelID.sessionObservation
+                ) { .sessionStateUpdated($0) },
+                SelectionObserver.observeSelection(
+                    capability: .tts,
+                    setupSelection: setupSelection,
+                    cancelID: CancelID.selectionObservation,
+                    makeSnapshot: { record in
+                        RoleSelectionSnapshot(
+                            instanceId: record.instanceId,
+                            resourceID: record.resourceID,
+                            params: TTSParams.from(data: record.paramsJSON),
+                            updatedAt: record.updatedAt
+                        )
+                    }
+                ) { provider, snapshot in
+                    .loadInitial(
+                        .init(
+                            instanceId: provider?.id ?? snapshot?.instanceId,
+                            provider: provider,
+                            snapshot: snapshot
+                        )
+                    )
+                }
+            )
+
+        case let .sessionStateUpdated(sessionState):
+            state.sessionState = sessionState
+            return .none
+
         case .loadInitial(let payload):
             let previousInstanceId = state.instanceId
             let hadVoices = state.voices.isEmpty == false

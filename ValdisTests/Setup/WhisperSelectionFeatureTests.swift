@@ -142,6 +142,119 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         XCTAssertEqual(capturedProviders.value.map(\.id), [provider.id])
     }
+
+    func testTaskObservesSelectionAndSessionStreams() async throws {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+        var initialState = WhisperSelectionFeature.State()
+        initialState.instanceId = instanceId
+        initialState.modelSupport = STTModelSupport(defaultModel: "small", supportedModels: ["small"])
+        initialState.selectedModel = "small"
+        initialState.isSelectionValid = true
+
+        let store = TestStore(initialState: initialState) {
+            WhisperSelectionFeature()
+        }
+
+        store.dependencies.storageClient = .testNoop
+
+        var capabilitySessions = CapabilitySessionsClient.noop
+        let sessionContinuation = LockIsolated<AsyncStream<SessionState>.Continuation?>(nil)
+        capabilitySessions.observeStream = { capability, _ in
+            XCTAssertEqual(capability, .stt)
+            return AsyncStream { continuation in
+                sessionContinuation.withValue { $0 = continuation }
+            }
+        }
+        store.dependencies.capabilitySessions = capabilitySessions
+
+        var setupSelection = SetupSelectionClient.testValue
+        let selectionContinuation = LockIsolated<AsyncStream<RoleSelectionRecord?>.Continuation?>(nil)
+        setupSelection.observeStream = { capability, _ in
+            XCTAssertEqual(capability, .stt)
+            return AsyncStream { continuation in
+                selectionContinuation.withValue { $0 = continuation }
+            }
+        }
+        setupSelection.providerSnapshot = { id in
+            XCTAssertEqual(id, instanceId)
+            return provider
+        }
+        store.dependencies.setupSelection = setupSelection
+        store.dependencies.setupSessions = .unimplemented
+
+        let params = STTParams()
+        let paramsData = try XCTUnwrap(params.toData())
+        let record = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: instanceId,
+            resourceID: "medium",
+            paramsJSON: paramsData,
+            updatedAt: Date(timeIntervalSince1970: 2_000)
+        )
+        let expectedSnapshot = RoleSelectionSnapshot(
+            instanceId: instanceId,
+            resourceID: record.resourceID,
+            params: params,
+            updatedAt: record.updatedAt
+        )
+        let expectedPayload = WhisperSelectionFeature.InitialPayload(
+            instanceId: provider.id,
+            provider: provider,
+            snapshot: expectedSnapshot
+        )
+        let sessionState = SessionState(
+            capability: .stt,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(timeIntervalSince1970: 0),
+            failure: nil
+        )
+
+        await store.send(.task)
+
+        let sessionStream = try XCTUnwrap(sessionContinuation.value)
+        sessionStream.yield(sessionState)
+
+        await store.receive(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        let selectionStream = try XCTUnwrap(selectionContinuation.value)
+        selectionStream.yield(record)
+
+        await store.receive(.loadInitial(expectedPayload)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedModel = record.resourceID
+            state.installedSize = 0
+            state.isSelectionValid = false
+            state.errorMessage = nil
+            state.statusText = "Idle"
+            state.pendingAutoApplyDefault = false
+        }
+        await store.receive(.validateSelection)
+        await store.receive(
+            .response(
+                .selectionEvaluated(
+                    instanceId,
+                    .init(installedSize: 0, isValid: false)
+                )
+            )
+        )
+
+        sessionStream.finish()
+        selectionStream.finish()
+        await store.finish()
+    }
 }
 
 private actor SelectionWriteRecorder {

@@ -10,12 +10,6 @@ import SwiftUI
 
 struct OllamaModelSetupView: View {
     private var store: StoreOf<LLMSelectionFeature>
-    @Environment(\.setupSelectionClient) private var setupSelection
-    @Environment(\.capabilitySessionsClient) private var capabilitySessions
-    @State private var sessionState: SessionState?
-    @State private var selectionRecord: RoleSelectionRecord?
-    @State private var providerSnapshot: ProviderSnapshot?
-    @State private var providerTask: Task<Void, Never>?
 
     init(store: StoreOf<LLMSelectionFeature>) {
         self.store = store
@@ -24,10 +18,7 @@ struct OllamaModelSetupView: View {
     var body: some View {
         content
             .task {
-                await observeStreams()
-            }
-            .onDisappear {
-                providerTask?.cancel()
+                await store.send(.task).finish()
             }
     }
 
@@ -102,7 +93,7 @@ struct OllamaModelSetupView: View {
                     Text(model).tag(model)
                 }
             }
-            .disabled(store.isLoading || providerSnapshot == nil)
+            .disabled(store.isLoading || store.provider == nil)
 
             if store.missingPreviouslySelectedModel == store.selectedModel {
                 Label(
@@ -118,81 +109,6 @@ struct OllamaModelSetupView: View {
             store.send(.refreshModels(forceRefresh: true))
         }
         .disabled(store.isLoading)
-    }
-
-    private func observeStreams() async {
-        let selectionClient = setupSelection
-        let capabilitySessions = capabilitySessions
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                await observeSessionStream(capabilitySessions: capabilitySessions)
-            }
-            group.addTask {
-                await observeLlmSelectionStream(selectionClient: selectionClient)
-            }
-        }
-    }
-
-    private func observeSessionStream(capabilitySessions: CapabilitySessionsClient) async {
-        let stream = capabilitySessions.observe(.llm)
-        for await state in stream {
-            await MainActor.run {
-                sessionState = state
-            }
-        }
-    }
-
-    private func observeLlmSelectionStream(selectionClient: SetupSelectionClient) async {
-        let stream = await selectionClient.observe(.llm)
-        for await record in stream {
-            await MainActor.run {
-                let previousRecord = selectionRecord
-                selectionRecord = record
-
-                if let record {
-                    if providerSnapshot?.id != record.instanceId {
-                        providerSnapshot = nil
-                        providerTask?.cancel()
-                        let instanceId = record.instanceId
-                        providerTask = Task {
-                            let snapshot = await selectionClient.providerSnapshot(instanceId)
-                            await MainActor.run {
-                                if selectionRecord?.instanceId == instanceId {
-                                    providerSnapshot = snapshot
-                                    applyCurrentPayload()
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    providerTask?.cancel()
-                    providerSnapshot = nil
-                }
-
-                if previousRecord != record || previousRecord == nil {
-                    applyCurrentPayload()
-                }
-            }
-        }
-    }
-
-    @MainActor
-    private func applyCurrentPayload() {
-        let snapshot: RoleSelectionSnapshot<LLMParams>? = selectionRecord.flatMap { record in
-            return RoleSelectionSnapshot(
-                instanceId: record.instanceId,
-                resourceID: record.resourceID,
-                params: LLMParams.from(data: record.paramsJSON),
-                updatedAt: record.updatedAt
-            )
-        }
-
-        let payload = LLMSelectionFeature.InitialPayload(
-            instanceId: providerSnapshot?.id ?? snapshot?.instanceId,
-            provider: providerSnapshot,
-            snapshot: snapshot
-        )
-        _ = store.send(.loadInitial(payload))
     }
 
     var footerContent: some View {
