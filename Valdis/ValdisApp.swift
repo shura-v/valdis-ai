@@ -260,6 +260,7 @@ struct ValdisApp: App {
                 stateRegistry: capabilitySessionStateRegistry
             )
             let capabilityPipelineState = CapabilityPipelineStateClient.live()
+            let capabilityTransport = CapabilityTransportClient.placeholder()
 
             let conversationCommands = ConversationCommandsClient.live(
                 capabilitySessions: capabilitySessionsClient
@@ -324,6 +325,7 @@ struct ValdisApp: App {
                 selectionObservation: selectionObservation,
                 capabilityPipelineMirror: capabilityPipelineMirror,
                 capabilityPipelineState: capabilityPipelineState,
+                capabilityTransport: capabilityTransport,
                 selectionBootstrapper: selectionBootstrapperClient,
                 storageClient: storageClient,
                 appleTTSVoices: appleTTSVoicesClient,
@@ -583,6 +585,7 @@ private struct AppDependencies {
     let selectionObservation: SelectionObservationClient
     let capabilityPipelineMirror: CapabilityPipelineMirrorClient
     let capabilityPipelineState: CapabilityPipelineStateClient
+    let capabilityTransport: CapabilityTransportClient
     let selectionBootstrapper: SelectionBootstrapperClient
     let storageClient: StorageClient
     let appleTTSVoices: AppleTTSVoicesClient
@@ -607,6 +610,7 @@ private struct AppDependencies {
         values.selectionObservation = selectionObservation
         values.capabilityPipelineMirror = capabilityPipelineMirror
         values.capabilityPipelineState = capabilityPipelineState
+        values.capabilityTransport = capabilityTransport
         values.selectionBootstrapper = selectionBootstrapper
         values.storageClient = storageClient
         values.appleTTSVoices = appleTTSVoices

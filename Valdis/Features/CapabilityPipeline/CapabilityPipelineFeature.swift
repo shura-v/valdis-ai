@@ -25,11 +25,14 @@ struct CapabilityPipelineFeature {
     enum Action: Equatable {
         case task
         case selectionObserved(capability: Capability, provider: ProviderSnapshot?)
+        case transportEvent(capability: Capability, provider: ProviderSnapshot, event: CapabilityTransportEvent)
+        case transportStreamFinished(capability: Capability, provider: ProviderSnapshot)
     }
 
     @Dependency(\.selectionObservation) private var selectionObservation
     @Dependency(\.capabilityPipelineMirror) private var pipelineMirror
     @Dependency(\.capabilityPipelineState) private var pipelineState
+    @Dependency(\.capabilityTransport) private var capabilityTransport
 
     var body: some Reducer<State, Action> {
         Reduce { state, action in
@@ -42,9 +45,50 @@ struct CapabilityPipelineFeature {
             case let .selectionObserved(capability, provider):
                 updatePipeline(&state.pipelines, capability: capability, provider: provider)
                 guard let pipelineState = state.pipelines[capability] else { return .none }
+
+                let updateEffect = Effect<Action>.merge(
+                    mirrorEffect(for: pipelineState),
+                    broadcastEffect(for: pipelineState)
+                )
+                let stopEffect = stopTransportEffect(capability: capability)
+                if let provider {
+                    let startEffect = startTransportEffect(capability: capability, provider: provider)
+                    return .concatenate(updateEffect, stopEffect, startEffect)
+                } else {
+                    return .concatenate(updateEffect, stopEffect)
+                }
+
+            case let .transportEvent(capability, provider, event):
+                guard providerMatches(capability: capability, provider: provider, pipelines: state.pipelines) else {
+                    return .none
+                }
+                handleTransportEvent(&state.pipelines, capability: capability, event: event)
+                guard let pipelineState = state.pipelines[capability] else { return .none }
                 return .merge(
                     mirrorEffect(for: pipelineState),
                     broadcastEffect(for: pipelineState)
+                )
+
+            case let .transportStreamFinished(capability, provider):
+                guard providerMatches(capability: capability, provider: provider, pipelines: state.pipelines) else {
+                    return .none
+                }
+                guard var pipeline = state.pipelines[capability] else { return .none }
+                if pipeline.selection.provider == nil {
+                    pipeline.transport.phase = .blocked
+                    pipeline.transport.connectionId = nil
+                } else if pipeline.selection.provider?.requiresConnection == true {
+                    pipeline.transport.phase = .idle
+                    pipeline.transport.connectionId = nil
+                } else {
+                    pipeline.transport.phase = .localReady
+                    pipeline.transport.connectionId = nil
+                }
+                pipeline.session = updatedSessionState(from: pipeline.session, transport: pipeline.transport)
+                state.pipelines[capability] = pipeline
+                return .merge(
+                    mirrorEffect(for: pipeline),
+                    broadcastEffect(for: pipeline)
                 )
 
             }
@@ -77,7 +121,7 @@ struct CapabilityPipelineFeature {
         let pipeline = pipelines[capability] ?? PipelineState(capability: capability)
         let selection = updatedSelectionState(from: pipeline.selection, provider: provider)
         let transport = updatedTransportState(from: pipeline.transport, provider: provider)
-        let session = updatedSessionState(from: pipeline.session, provider: provider)
+        let session = updatedSessionState(from: pipeline.session, transport: transport)
         pipelines[capability] = PipelineState(
             capability: pipeline.capability,
             selection: selection,
@@ -97,11 +141,16 @@ struct CapabilityPipelineFeature {
     }
 
     private func updatedTransportState(
-        from _: CapabilityTransportState,
+        from state: CapabilityTransportState,
         provider: ProviderSnapshot?
     ) -> CapabilityTransportState {
         guard let provider else {
-            return CapabilityTransportState(phase: .blocked, providerId: nil, connectionId: nil, failure: nil)
+            var next = state
+            next.phase = .blocked
+            next.providerId = nil
+            next.connectionId = nil
+            next.failure = nil
+            return next
         }
 
         if provider.requiresConnection {
@@ -122,10 +171,19 @@ struct CapabilityPipelineFeature {
     }
 
     private func updatedSessionState(
-        from _: CapabilitySessionState,
-        provider _: ProviderSnapshot?
+        from state: CapabilitySessionState,
+        transport: CapabilityTransportState
     ) -> CapabilitySessionState {
-        CapabilitySessionState(phase: .idle)
+        var next = state
+        switch transport.phase {
+        case .ready, .localReady:
+            next.phase = .active
+        case .connecting:
+            next.phase = .establishing
+        default:
+            next.phase = .idle
+        }
+        return next
     }
 
     private func mirrorEffect(for pipeline: PipelineState) -> Effect<Action> {
@@ -139,6 +197,84 @@ struct CapabilityPipelineFeature {
             await pipelineState.publish(pipeline)
         }
     }
+
+    private func startTransportEffect(
+        capability: Capability,
+        provider: ProviderSnapshot
+    ) -> Effect<Action> {
+        let providerSnapshot = provider
+        return .run { [capabilityTransport] send in
+            do {
+                let stream = try await capabilityTransport.start(capability, provider)
+                for await event in stream {
+                    guard Task.isCancelled == false else { return }
+                    await send(.transportEvent(capability: capability, provider: providerSnapshot, event: event))
+                }
+                guard Task.isCancelled == false else { return }
+                await send(.transportStreamFinished(capability: capability, provider: providerSnapshot))
+            } catch {
+                guard Task.isCancelled == false else { return }
+                let failure = CapabilityTransportFailure(
+                    reason: .unknown,
+                    underlyingError: String(describing: error)
+                )
+                await send(
+                    .transportEvent(
+                        capability: capability,
+                        provider: providerSnapshot,
+                        event: .failed(connectionId: nil, failure: failure)
+                    )
+                )
+            }
+        }
+        .cancellable(id: CancelID.transportObservation(capability), cancelInFlight: true)
+    }
+
+    private func stopTransportEffect(capability: Capability) -> Effect<Action> {
+        .concatenate(
+            .run { [capabilityTransport] _ in
+                await capabilityTransport.stop(capability)
+            },
+            .cancel(id: CancelID.transportObservation(capability))
+        )
+    }
+
+    private func handleTransportEvent(
+        _ pipelines: inout [Capability: PipelineState],
+        capability: Capability,
+        event: CapabilityTransportEvent
+    ) {
+        guard var pipeline = pipelines[capability] else { return }
+        switch event {
+        case let .connecting(connectionId):
+            pipeline.transport.phase = .connecting
+            pipeline.transport.connectionId = connectionId
+            pipeline.transport.failure = nil
+        case let .ready(connectionId):
+            pipeline.transport.phase = .ready
+            pipeline.transport.connectionId = connectionId
+            pipeline.transport.failure = nil
+        case let .failed(connectionId, failure):
+            pipeline.transport.phase = .failed
+            pipeline.transport.connectionId = connectionId
+            pipeline.transport.failure = failure
+        case let .stopped(connectionId):
+            pipeline.transport.phase = .stopping
+            pipeline.transport.connectionId = connectionId
+        }
+        pipeline.session = updatedSessionState(from: pipeline.session, transport: pipeline.transport)
+        pipelines[capability] = pipeline
+    }
+
+    private func providerMatches(
+        capability: Capability,
+        provider: ProviderSnapshot,
+        pipelines: [Capability: PipelineState]
+    ) -> Bool {
+        guard let pipeline = pipelines[capability] else { return false }
+        return pipeline.selection.provider == provider
+    }
+
 }
 
 extension CapabilityPipelineFeature {
@@ -239,17 +375,18 @@ struct CapabilityTransportFailure: Equatable {
         case .configuration:
             return "Provider configuration is incomplete."
         case .handshake:
-            return "Failed to establish a connection."
+            return "Failed to establish connection."
         case .disconnected:
-            return "Connection to the provider was lost."
+            return "Connection was lost."
         case .unknown:
-            return underlyingError ?? "Unknown transport error."
+            return underlyingError ?? "Unknown error."
         }
     }
 }
 
 private enum CancelID: Hashable {
     case selectionObservation(Capability)
+    case transportObservation(Capability)
 }
 
 private extension CapabilityPipelineFeature {

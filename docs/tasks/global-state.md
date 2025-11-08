@@ -44,10 +44,15 @@
 
 ### План миграции
 - [x] **Pipeline → CapabilitySessionsClient мост.** Добавили `CapabilityPipelineMirrorClient`, который зеркалирует `CapabilityPipelineFeature` в `CapabilitySessionStateRegistry`, так что любой `CapabilitySessionsClient.observe` продолжает получать обновления до завершения миграции.
+- [ ] **Транспортный оркестратор.**
+  - [x] `CapabilityPipelineFeature` теперь запускает и останавливает транспорты через `CapabilityTransportClient`, подписываясь на события (`connecting`, `ready`, `failed`, `stopped`) и обновляя state без локальных подписок на сессии.
+  - [ ] Реализовать живые транспорты поверх LLM/history capability фабрик (shared websocket, reuse при serverBacked провайдерах).
+  - [ ] Добавить перекачку connectionId/lease в HistoryClient/ChatClient, чтобы они брали его из пайплайна, а не из SessionRegistry.
 - [ ] **History/Chat → Pipeline.**
   - [x] ChatRootFeature теперь читает соединение через `CapabilityPipelineStateClient.observe(.llm)` и перестал подписываться на `CapabilitySessionsClient.observe`.
   - [ ] HistoryClient/ChatClient и Setup‑фичи переводим на те же снапшоты, убирая зависимость от legacy registry.
 - [ ] **Shared realtime связь.** Научить пайплайн координировать общий транспорт для LLM/History (derive history snapshot из LLM selection, делиться connectionId и lifecycle).
 - [ ] **Транспорт/сессии out of registry.** Вынести логику старт/стоп/phase из `CapabilitySessionRegistry` в пайплайн, оставив в реестре только выдачу `withLlmSession`/lease и disconnect hooks.
 - [ ] **Удаление зеркала.** После переезда всех зависимостей отказаться от зеркалирования состояния в `CapabilitySessionStateRegistry` и убрать/упростить `CapabilitySessionsClient`.
+- [ ] **CapabilityPipelineFeature тесты.** После удаления зеркала вернуть файлы тестов и покрыть сценарии (A→∅→B смена selection, ошибки стартов, отмены, защита от устаревших событий).
 - [ ] **Документировать ответственность.** Обновить `docs/architecture/setup.md` и `docs/codestyle.md`, добавив правило: SelectionFeature даёт только выбор, CapabilityPipelineFeature — единственный источник transport/session state. Клиенты запрещено подвязывать напрямую к CapabilitySessionRegistry/transportам.

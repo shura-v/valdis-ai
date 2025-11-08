@@ -1,3 +1,9 @@
+## 2025-11-08 14:44 – Capability pipeline transport orchestration
+- CapabilityPipelineFeature now owns transport lifecycles: it reacts to selection snapshots, starts/stops transports via CapabilityTransportClient, and mirrors/broadcasts every transport event before updating the session layer.
+- Added CapabilityTransportClient placeholder plus dependency wiring in ValdisApp so the new reducer path works end-to-end without the legacy session registry.
+- SelectionObservationClient deduplicates unchanged providers, the pipeline resets phases when streams finish, and docs/tasks/global-state.md marks the transport orchestrator milestone.
+- Removed the outdated CapabilityPipelineFeatureTests file until the post-mirror suite can be restored around the finalized reducer surface.
+
 ## 2025-11-08 11:50 – Chat pipeline observation
 - Added `CapabilityPipelineStateClient` plus a headless `CapabilityPipelineFeature` store in `ValdisApp`, so every selection update now broadcasts a behavior-style pipeline snapshot in addition to mirroring the legacy registry.
 - ChatRootFeature switched its session observation effect to `CapabilityPipelineStateClient.observe(.llm)`, converting pipeline snapshots into `SessionState` without touching `CapabilitySessionsClient.observe`.

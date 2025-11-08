@@ -123,10 +123,13 @@ private actor SelectionObservationActor {
     }
 
     private func publish(selection: CapabilitySessionSelection) async {
+        let previousSelection = latestSelection
         latestSelection = selection
         for capability in Capability.allCases {
             guard let capabilityContinuations = continuations[capability] else { continue }
+            let previous = previousSelection?.snapshot(for: capability)
             let provider = selection.snapshot(for: capability)
+            guard previous != provider else { continue }
             for continuation in capabilityContinuations.values {
                 continuation.yield(provider)
             }
