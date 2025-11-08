@@ -71,11 +71,6 @@
 			path = ValdisTests;
 			sourceTree = "<group>";
 		};
-		BFE46A772EB42CD30082D664 /* .codex */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = .codex;
-			sourceTree = "<group>";
-		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -104,7 +99,6 @@
 		BF2078E32E2BC46200801105 = {
 			isa = PBXGroup;
 			children = (
-				BFE46A772EB42CD30082D664 /* .codex */,
 				BFCDDB912EAE9C030027105A /* Package.swift */,
 				BF276D032E92112A004DEA37 /* docs */,
 				BF2078EE2E2BC46200801105 /* Valdis */,
