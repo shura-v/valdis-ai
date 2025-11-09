@@ -163,9 +163,6 @@ actor ProviderInstanceRepo {
         let capability = inst.capability
         let instanceId = inst.id
         notifyObservers(instanceId: instanceId)
-        Task {
-            await CapabilityUpdaterCenter.providerDidChange(capability, instanceId: instanceId)
-        }
         return instanceId
     }
 }

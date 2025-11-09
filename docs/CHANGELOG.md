@@ -1,3 +1,10 @@
+## 2025-11-09 21:11 – CapabilityUpdater removal
+- Deleted the obsolete `CapabilityUpdaterClient`/center, dropped its wiring from `ValdisApp`, and stopped storage repos from pinging it; the session registry now reacts solely to the direct SwiftData observers added earlier.
+
+## 2025-11-09 21:08 – SessionRegistry storage observers
+- `CapabilitySessionRegistry` now subscribes directly to `RoleSelectionRepo`/`ProviderInstanceRepo` with `replay = true`, reusing a shared `applySelectionRecord` helper so launch replay and provider edits both drive `ensureSession(for:)` without touching extra clients.
+- Added `CapabilitySessionRegistry+SelectionObservers` to encapsulate the observer logic, updated `ValdisApp` to supply the real storage repos/selection client, and reran `swift test --filter CapabilitySessionRegistryTests` to cover the regression.
+
 ## 2025-11-09 17:13 – SessionStateFeature reducer
 - Added `SessionStateFeature` under `Features/Shared`, wiring it to `CapabilitySessionsClient.observe` so chat/setup/health flows can access live `SessionState` snapshots per capability from a single store.
 - Covered the reducer with `SessionStateFeatureTests` to verify it forwards registry updates for every capability and ignores duplicate `.task` invocations.
