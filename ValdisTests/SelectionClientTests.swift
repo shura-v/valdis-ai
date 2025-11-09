@@ -24,7 +24,6 @@ final class SelectionClientTests: XCTestCase {
             [
                 "reset:llm",
                 "chat.reset",
-                "keepAlive.reset",
                 "update:provider:\(providerId)"
             ]
         )
@@ -65,6 +64,41 @@ final class SelectionClientTests: XCTestCase {
         let updateCalls = order.filter { $0.hasPrefix("update:provider") }
         XCTAssertEqual(updateCalls.count, 2)
     }
+
+    func testProviderConfigurationChangeWithSameIdTriggersReset() async throws {
+        let harness = SelectionClientTestHarness()
+        let stream = await harness.client.stream()
+        var iterator: AsyncThrowingStream<SelectionClientEvent, Error>.Iterator? = stream.makeAsyncIterator()
+
+        _ = try await iterator?.next()
+
+        guard var currentProvider = await harness.currentProvider() else {
+            XCTFail("Missing initial provider")
+            return
+        }
+        currentProvider.baseURL = "https://new-endpoint.example.com"
+        currentProvider.updatedAt = Date(timeIntervalSince1970: 999)
+        await harness.updateProvider(currentProvider)
+
+        guard let nextEvent = try await iterator?.next() else {
+            XCTFail("Expected event after provider update")
+            return
+        }
+        XCTAssertEqual(
+            nextEvent,
+            SelectionClientEvent.selectionApplied(CapabilitySessionSelection(llm: currentProvider))
+        )
+        iterator = nil
+
+        let providerId = currentProvider.id.uuidString
+        let expectedPattern = [
+            "reset:llm",
+            "chat.reset",
+            "update:provider:\(providerId)"
+        ]
+        let entries = await harness.recorder.entries
+        XCTAssertEqual(entries, expectedPattern + expectedPattern)
+    }
 }
 
 @MainActor
@@ -100,6 +134,7 @@ private final class SelectionClientTestHarness {
         let capabilitySessions = CapabilitySessionsClient(
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
+            observeHistory: { _ in AsyncStream { $0.finish() } },
             withLlmSession: { _, _ in },
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
@@ -122,12 +157,6 @@ private final class SelectionClientTestHarness {
             cancelAllForConnection: { _ in },
             requiresConnection: { _ in false },
             reset: { [recorder] in await recorder.record("chat.reset") }
-        )
-
-        let sessionKeepAlive = SessionKeepAliveClient(
-            retain: { _ in },
-            release: { _ in },
-            reset: { [recorder] in await recorder.record("keepAlive.reset") }
         )
 
         let storageClient = StorageSelectionClient(
@@ -158,7 +187,6 @@ private final class SelectionClientTestHarness {
             providerInstances: providerInstances,
             capabilitySessions: capabilitySessions,
             chatClient: chatClient,
-            sessionKeepAlive: sessionKeepAlive,
             logger: Logger(label: "Test.SelectionClient")
         )
     }

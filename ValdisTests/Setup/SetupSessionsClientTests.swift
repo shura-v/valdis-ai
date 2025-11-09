@@ -170,6 +170,7 @@ private extension CapabilitySessionsClient {
         CapabilitySessionsClient(
             current: current,
             observeStream: { _, _ in AsyncStream { $0.finish() } },
+            observeHistory: { _ in AsyncStream { $0.finish() } },
             withLlmSession: withLlmSession,
             withLlmLease: withLlmLease,
             withSttSession: withSttSession,

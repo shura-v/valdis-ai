@@ -101,8 +101,6 @@ extension SetupTabsFeature {
             return .sttSessionUpdated(state)
         case .tts:
             return .ttsSessionUpdated(state)
-        case .history:
-            return .llmSessionUpdated(state)
         }
     }
 

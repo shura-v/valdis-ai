@@ -6,18 +6,15 @@ struct CapabilitySessionSelection: Equatable, Sendable {
     var llm: ProviderSnapshot?
     var stt: ProviderSnapshot?
     var tts: ProviderSnapshot?
-    var history: ProviderSnapshot?
 
     init(
         llm: ProviderSnapshot? = nil,
         stt: ProviderSnapshot? = nil,
-        tts: ProviderSnapshot? = nil,
-        history: ProviderSnapshot? = nil
+        tts: ProviderSnapshot? = nil
     ) {
         self.llm = llm
         self.stt = stt
         self.tts = tts
-        self.history = history
     }
 
     func snapshot(for capability: Capability) -> ProviderSnapshot? {
@@ -28,8 +25,6 @@ struct CapabilitySessionSelection: Equatable, Sendable {
             return stt
         case .tts:
             return tts
-        case .history:
-            return history
         }
     }
 }
@@ -102,37 +97,14 @@ actor CapabilitySessionRegistry {
         var session: Session?
     }
 
-    struct HistoryConfiguration {
-        var snapshot: ProviderSnapshot
-        var shareWithLlm: Bool
-        var isNoop: Bool
-    }
-
-    struct HistoryConnectionPlan {
-        var snapshot: ProviderSnapshot
-        var connectionId: UUID
-        var stateConnectionId: UUID?
-        var usesSharedConnection: Bool
-        var requiresConnection: Bool
-    }
-
     struct LeaseWaiter {
         var connectionId: UUID?
         var continuation: CheckedContinuation<Void, Never>
     }
 
-    struct HistoryConnectionEntry: Sendable {
-        var snapshot: ProviderSnapshot
-        var connectionId: UUID
-        var requiresConnection: Bool
-        var sessionTask: Task<HistorySession, Error>
-        var session: HistorySession?
-    }
-
     let llmFactory: LlmCapabilityFactory
     let sttFactory: SttCapabilityFactory
     let ttsFactory: TtsCapabilityFactory
-    let historyFactory: HistoryCapabilityFactory
     let policy: SessionPolicy
     let logger: Logger
 
@@ -142,14 +114,11 @@ actor CapabilitySessionRegistry {
     var llmConnection: ConnectionEntry<LlmSession>?
     var sttConnection: ConnectionEntry<SttSession>?
     var ttsConnection: ConnectionEntry<TtsSession>?
-    var historyConnection: HistoryConnectionEntry?
     var disconnectingLlmConnections: [UUID: ConnectionEntry<LlmSession>] = [:]
     var disconnectingSttConnections: [UUID: ConnectionEntry<SttSession>] = [:]
     var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
-    var disconnectingHistoryConnections: [UUID: HistoryConnectionEntry] = [:]
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
     var pendingLlmRehandshakeConnectionIds: Set<UUID> = []
-    var historySelectionSnapshot: ProviderSnapshot?
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
     var leaseWaiters: [Capability: [LeaseWaiter]] = [:]
     var leaseBarrierCounts: [Capability: Int] = [:]
@@ -160,14 +129,12 @@ actor CapabilitySessionRegistry {
         llmFactory: LlmCapabilityFactory,
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
-        historyFactory: HistoryCapabilityFactory,
         policy: SessionPolicy,
         logger: Logger = Logger(label: "CapabilitySessions")
     ) {
         self.llmFactory = llmFactory
         self.sttFactory = sttFactory
         self.ttsFactory = ttsFactory
-        self.historyFactory = historyFactory
         self.policy = policy
         self.sessionStateRegistry = sessionRegistry
         self.logger = logger
@@ -181,20 +148,10 @@ actor CapabilitySessionRegistry {
     }
 
     func updateSelection(_ selection: CapabilitySessionSelection) async throws {
-        var normalizedSelection = selection
-
-        if normalizedSelection.history == nil,
-            let llmSnapshot = selection.llm,
-            llmSnapshot.requiresRealtime
-        {
-            normalizedSelection.history = deriveHistorySnapshot(from: llmSnapshot)
-        }
-
-        self.selection = normalizedSelection
+        self.selection = selection
         try await ensureSession(for: .llm)
         try await ensureSession(for: .stt)
         try await ensureSession(for: .tts)
-        try await ensureSession(for: .history)
     }
 
     func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
@@ -212,8 +169,6 @@ actor CapabilitySessionRegistry {
             await teardownSttConnection(reason: .explicitReset)
         case .tts:
             await teardownTtsConnection(reason: .explicitReset)
-        case .history:
-            await teardownHistoryConnection(reason: .explicitReset)
         }
     }
 
@@ -362,7 +317,6 @@ extension CapabilitySessionRegistry {
     }
 
     func schedulePeriodicProbe(for capability: Capability, immediate: Bool) async {
-        guard capability != .history else { return }
         guard let interval = policy.periodicProbeInterval, interval > .zero else {
             cancelPeriodicProbe(for: capability)
             return
@@ -465,8 +419,6 @@ extension CapabilitySessionRegistry {
                 _ = try? await ensureSession(for: .tts)
             }
 
-        case .history:
-            return
         }
     }
 
@@ -478,19 +430,10 @@ extension CapabilitySessionRegistry {
             try await ensureSttConnection(snapshot: selection.stt)
         case .tts:
             try await ensureTtsConnection(snapshot: selection.tts)
-        case .history:
-            await ensureHistoryConnection(selection.history)
         }
     }
 
     func resolveSession<Session>(from entry: ConnectionEntry<Session>) async -> Session? {
-        if let session = entry.session {
-            return session
-        }
-        return try? await entry.sessionTask.value
-    }
-
-    func resolveHistorySession(from entry: HistoryConnectionEntry) async -> HistorySession? {
         if let session = entry.session {
             return session
         }

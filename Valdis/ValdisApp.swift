@@ -36,6 +36,7 @@ struct ValdisApp: App {
     @StateObject private var capabilitySetupStores: CapabilitySetupStores
     @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
+    @StateObject private var sessionStateStore: SessionStateStore
 
     private let selectionBootstrapper: SelectionBootstrapper
     private let appDependencies: AppDependencies
@@ -48,7 +49,6 @@ struct ValdisApp: App {
     private let historyClient: HistoryClient
     private let setupSessionsClient: SetupSessionsClient
     private let setupSelectionClient: SetupSelectionClient
-    private let sessionKeepAliveClient: SessionKeepAliveClient
     private let selectionClient: SelectionClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
@@ -143,16 +143,14 @@ struct ValdisApp: App {
             let ttsCapabilityFactory = TtsCapabilityFactory.live(
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
-            let historyCapabilityFactory = HistoryCapabilityFactory.live(
-                transportFactory: transportFactory
-            )
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
+            let sessionStateStore = SessionStateStore(registry: capabilitySessionStateRegistry)
+            _sessionStateStore = StateObject(wrappedValue: sessionStateStore)
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,
                 sttFactory: sttCapabilityFactory,
                 ttsFactory: ttsCapabilityFactory,
-                historyFactory: historyCapabilityFactory,
                 policy: sessionPolicy
             )
             self.capabilitySessions = capabilitySessions
@@ -183,11 +181,6 @@ struct ValdisApp: App {
             )
             self.setupSessionsClient = setupSessionsClient
             self.setupSelectionClient = setupSelectionClient
-            let sessionKeepAliveClient = SessionKeepAliveClient.live(
-                capabilitySessions: capabilitySessionsClient,
-                logger: Logger(label: "App.SessionKeepAlive")
-            )
-            self.sessionKeepAliveClient = sessionKeepAliveClient
             let composerStore = ChatComposerDraftStore()
             _composerStore = StateObject(wrappedValue: composerStore)
 
@@ -247,7 +240,6 @@ struct ValdisApp: App {
                 providerInstances: storageClient.providerInstances,
                 capabilitySessions: capabilitySessionsClient,
                 chatClient: chatClient,
-                sessionKeepAlive: sessionKeepAliveClient,
                 logger: Logger(label: "App.SelectionClient")
             )
             self.selectionClient = selectionClient
@@ -308,7 +300,6 @@ struct ValdisApp: App {
                 inferenceSessions: inferenceSessionsClient,
                 historySyncStateClient: historySyncStateClient,
                 history: historyClient,
-                sessionKeepAlive: sessionKeepAliveClient,
                 setupSessions: setupSessionsClient,
                 setupSelection: setupSelectionClient,
                 selectionClient: selectionClient,
@@ -546,6 +537,7 @@ struct ValdisApp: App {
         .environmentObject(realtimeConnection)
         .environmentObject(setupPresentation)
         .environmentObject(featureFlags)
+        .environmentObject(sessionStateStore)
     }
 }
 
@@ -554,7 +546,6 @@ private struct AppDependencies {
     let inferenceSessions: InferenceSessionsClient
     let historySyncStateClient: HistorySyncStateClient
     let history: HistoryClient
-    let sessionKeepAlive: SessionKeepAliveClient
     let setupSessions: SetupSessionsClient
     let setupSelection: SetupSelectionClient
     let selectionClient: SelectionClient
@@ -575,7 +566,6 @@ private struct AppDependencies {
         values.inferenceSessions = inferenceSessions
         values.historySyncStateClient = historySyncStateClient
         values.history = history
-        values.sessionKeepAlive = sessionKeepAlive
         values.setupSessions = setupSessions
         values.setupSelection = setupSelection
         values.selectionClient = selectionClient

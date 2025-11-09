@@ -41,7 +41,6 @@ extension SelectionClient {
         providerInstances: StorageProviderInstancesClient,
         capabilitySessions: CapabilitySessionsClient,
         chatClient: ChatClient,
-        sessionKeepAlive: SessionKeepAliveClient,
         logger: Logger = Logger(label: "Selection.Client")
     ) -> Self {
         let actor = SelectionClientActor(
@@ -49,7 +48,6 @@ extension SelectionClient {
             providerInstances: providerInstances,
             capabilitySessions: capabilitySessions,
             chatClient: chatClient,
-            sessionKeepAlive: sessionKeepAlive,
             logger: logger
         )
 
@@ -66,26 +64,23 @@ private actor SelectionClientActor {
     private let providerInstances: StorageProviderInstancesClient
     private let capabilitySessions: CapabilitySessionsClient
     private let chatClient: ChatClient
-    private let sessionKeepAlive: SessionKeepAliveClient
     private let logger: Logger
 
     private var records: [Capability: RoleSelectionRecord?] = [:]
     private var lastAppliedSelection: CapabilitySessionSelection?
-    private var lastObservedLlmId: UUID?
+    private var lastObservedLlmSnapshot: ProviderSnapshot?
 
     init(
         storageSelections: StorageSelectionClient,
         providerInstances: StorageProviderInstancesClient,
         capabilitySessions: CapabilitySessionsClient,
         chatClient: ChatClient,
-        sessionKeepAlive: SessionKeepAliveClient,
         logger: Logger
     ) {
         self.storageSelections = storageSelections
         self.providerInstances = providerInstances
         self.capabilitySessions = capabilitySessions
         self.chatClient = chatClient
-        self.sessionKeepAlive = sessionKeepAlive
         self.logger = logger
     }
 
@@ -161,14 +156,12 @@ private actor SelectionClientActor {
         let selection = await makeSelectionSnapshot()
         guard selection != lastAppliedSelection else { return }
 
-        let llmId = selection.llm?.id
-        let llmChanged = llmId != lastObservedLlmId
-        lastObservedLlmId = llmId
+        let llmChanged = selection.llm != lastObservedLlmSnapshot
+        lastObservedLlmSnapshot = selection.llm
 
         if llmChanged {
             await capabilitySessions.reset(.llm)
             await chatClient.reset()
-            await sessionKeepAlive.reset()
         }
 
         try await capabilitySessions.updateSelection(selection)
@@ -180,8 +173,7 @@ private actor SelectionClientActor {
         CapabilitySessionSelection(
             llm: await provider(for: .llm),
             stt: await provider(for: .stt),
-            tts: await provider(for: .tts),
-            history: await provider(for: .history)
+            tts: await provider(for: .tts)
         )
     }
 

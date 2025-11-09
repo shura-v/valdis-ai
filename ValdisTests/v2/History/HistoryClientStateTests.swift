@@ -28,6 +28,7 @@ final class HistoryClientStateTests: XCTestCase {
         let stubSessions = CapabilitySessionsClient(
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
+            observeHistory: { _ in AsyncStream { continuation in continuation.finish() } },
             withLlmSession: { _, _ in },
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
@@ -86,7 +87,7 @@ final class HistoryClientStateTests: XCTestCase {
 
         let provider = ProviderSnapshot(
             id: UUID(),
-            capability: .history,
+            capability: .llm,
             kind: .serverBacked,
             label: "History",
             baseURL: "https://example.com"
@@ -103,15 +104,16 @@ final class HistoryClientStateTests: XCTestCase {
 
         let capabilitySessions = CapabilitySessionsClient(
             current: { capability in
-                guard capability == .history else { return nil }
+                guard capability == .llm else { return nil }
                 return await sessionHolder.get()
             },
             observeStream: { capability, _ in
-                guard capability == .history else {
+                guard capability == .llm else {
                     return AsyncStream { continuation in continuation.finish() }
                 }
                 return stream.stream
             },
+            observeHistory: { _ in stream.stream },
             withLlmSession: { _, _ in },
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
@@ -137,7 +139,7 @@ final class HistoryClientStateTests: XCTestCase {
         _ = await historyClient.state(conversationID)
 
         let connectedState = SessionState(
-            capability: .history,
+            capability: .llm,
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
@@ -150,7 +152,7 @@ final class HistoryClientStateTests: XCTestCase {
         try await Task.sleep(nanoseconds: 50_000_000)
 
         let disconnectingState = SessionState(
-            capability: .history,
+            capability: .llm,
             connectionId: connectionID,
             provider: provider,
             phase: .disconnecting,
@@ -163,7 +165,7 @@ final class HistoryClientStateTests: XCTestCase {
         try await Task.sleep(nanoseconds: 50_000_000)
 
         let reconnectedState = SessionState(
-            capability: .history,
+            capability: .llm,
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
@@ -224,7 +226,7 @@ final class HistoryClientStateTests: XCTestCase {
 
         let provider = ProviderSnapshot(
             id: UUID(),
-            capability: .history,
+            capability: .llm,
             kind: .serverBacked,
             label: "History",
             baseURL: "https://example.com"
@@ -241,15 +243,16 @@ final class HistoryClientStateTests: XCTestCase {
 
         let capabilitySessions = CapabilitySessionsClient(
             current: { capability in
-                guard capability == .history else { return nil }
+                guard capability == .llm else { return nil }
                 return await sessionHolder.get()
             },
             observeStream: { capability, _ in
-                guard capability == .history else {
+                guard capability == .llm else {
                     return AsyncStream { continuation in continuation.finish() }
                 }
                 return stream.stream
             },
+            observeHistory: { _ in stream.stream },
             withLlmSession: { _, _ in },
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
@@ -275,7 +278,7 @@ final class HistoryClientStateTests: XCTestCase {
         _ = await historyClient.state(conversationID)
 
         let connectedState = SessionState(
-            capability: .history,
+            capability: .llm,
             connectionId: connectionID,
             provider: provider,
             phase: .connected,
@@ -288,7 +291,7 @@ final class HistoryClientStateTests: XCTestCase {
         try await Task.sleep(nanoseconds: 50_000_000)
 
         let disconnectingState = SessionState(
-            capability: .history,
+            capability: .llm,
             connectionId: connectionID,
             provider: provider,
             phase: .disconnecting,
@@ -301,7 +304,7 @@ final class HistoryClientStateTests: XCTestCase {
         try await Task.sleep(nanoseconds: 50_000_000)
 
         let reconnectedState = SessionState(
-            capability: .history,
+            capability: .llm,
             connectionId: connectionID,
             provider: provider,
             phase: .connected,

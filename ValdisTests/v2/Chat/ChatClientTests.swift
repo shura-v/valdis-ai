@@ -234,6 +234,7 @@ final class ChatClientTests: XCTestCase {
                 return await sessionSource.nextState()
             },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
+            observeHistory: { _ in AsyncStream { $0.finish() } },
             withLlmSession: { _, _ in },
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
@@ -370,6 +371,7 @@ private func makeChatClientEnvironment(
             capability == .llm ? sessionState : nil
         },
         observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
+        observeHistory: { _ in AsyncStream { continuation in continuation.finish() } },
         withLlmSession: { _, _ in },
         withLlmLease: { _, _ in },
         withSttSession: { _, _ in },

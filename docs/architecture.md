@@ -478,8 +478,8 @@ discipline and stream hand-off without a workflow manager from the v1 stack in t
 
 Stage E finished migrating the chat shell to these clients:
 - `RealtimeObserverFeature` observes `CapabilitySessionsClient` state, attaches to the shared transport's event stream, and emits open/close + realtime envelopes without any direct agent surface in SwiftUI.【F:Valdis/Features/ChatRoot/RealtimeObserverFeature.swift†L1-L115】
-- `HistoryPipelineClient` owns the `.history` capability stream plus before-disconnect hooks, translating provider switches into `HistoryPipelineEvent.syncRequested` signals that `ChatRootFeature` handles in-process.【F:Valdis/Core/v2/History/HistoryPipeline.swift†L71-L195】【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L37-L155】
-- `SessionKeepAliveClient` is the only place that retains/releases remote providers and issues `CapabilitySessionsClient.reset(.llm)`, with `ChatRoot.SessionKeepAliveFeature` driving the reference counting per provider snapshot.【F:Valdis/Core/Dependencies/SessionKeepAliveClient.swift†L33-L139】【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L517-L640】
+- `HistoryPipelineClient` now rides on the shared LLM state via `CapabilitySessionsClient.observeHistory`, translating provider switches into `HistoryPipelineEvent.syncRequested` signals that `ChatRootFeature` handles in-process.【F:Valdis/Core/v2/History/HistoryPipeline.swift†L71-L195】【F:Valdis/Features/ChatRoot/ChatRootFeature.swift†L37-L155】
+- Long-lived connections stay resident in `CapabilitySessionRegistry` itself; once SessionState became the single source of truth we removed the dedicated keep-alive client/reducer so providers now connect/disconnect solely through selection changes and registry resets.
 
 `RealtimeObserverFeature` is the glue between that transport and the UI. It observes `.llm` session snapshots, detects connection-id changes, and on each transition leases the current `LlmSession` to call `transportConnection().events()` so the chat list and conversation reducers listen to the exact WebSocket the capability owns.【F:Valdis/Features/ChatRoot/RealtimeObserverFeature.swift†L55-L126】
 
@@ -487,7 +487,7 @@ Stage E finished migrating the chat shell to these clients:
 
 Integration coverage keeps this contract honest. `ValdisTests/v2/Root/ChatRootSessionCoordinatorTests.swift` assert that ChatRoot reacts to session transitions by replaying history/flush lifecycles on the shared connection, while `ValdisTests/RealtimeRoutesTests.swift` exercises the before-disconnect hooks and command routing over capability-session leases.
 
-Selection changes now flow through `SelectionClient`, an actor that observes `StorageSelectionClient`, resolves provider snapshots, and applies them to `CapabilitySessionsClient` while coordinating the required resets (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`, `SessionKeepAliveClient.reset()`). `SelectionFeature` boots this client as part of the app shell, which means chat/history reducers always consume registry-backed state rather than SwiftUI shims. 【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】
+Selection changes now flow through `SelectionClient`, an actor that observes `StorageSelectionClient`, resolves provider snapshots, and applies them to `CapabilitySessionsClient` while coordinating the required resets (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`). `SelectionFeature` boots this client as part of the app shell, which means chat/history reducers always consume registry-backed state rather than SwiftUI shims. 【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】
 
 ### Session-coordinated inference reuse
 
@@ -516,8 +516,8 @@ shape that is trivial to extend without breaking existing decoders.
 `SelectionClient` observes SwiftData selections for every capability, resolves matching
 `ProviderSnapshot`s, and applies the aggregated `CapabilitySessionSelection` to
 `CapabilitySessionsClient`. When the LLM provider changes it performs the same reset
-sequence that used to live in SwiftUI (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`,
-`SessionKeepAliveClient.reset()`) before calling `updateSelection`, guaranteeing that
+sequence that used to live in SwiftUI (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`)
+before calling `updateSelection`, guaranteeing that
 chat/history reducers always see a clean session state. Because the client is an actor,
 selection updates are deduplicated and scoped independently of SwiftUI window lifecycles.
 
