@@ -175,12 +175,43 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             state.mode = .ollama(childState)
         }
 
+        await store.send(.selectProvider(providerID))
+
         await store.finish()
 
         let applyCalls = await storage.selectionWrites()
-        XCTAssertEqual(applyCalls.count, 1)
+        XCTAssertEqual(applyCalls.count, 2)
         XCTAssertEqual(applyCalls.first?.instanceId, providerID)
         XCTAssertEqual(applyCalls.first?.capability, .llm)
+        XCTAssertEqual(applyCalls.last?.instanceId, providerID)
+        XCTAssertEqual(applyCalls.last?.capability, .llm)
+    }
+
+    @MainActor
+    func testSelectProviderIgnoresMissingSnapshot() async throws {
+        let providerID = UUID()
+        let storage = StorageDependencySpy(providerSnapshots: [])
+
+        let store = TestStore(
+            initialState: CapabilitySetupFeature.State(
+                capability: .llm,
+                providerSnapshots: [],
+                selectedProviderId: nil,
+                pendingProviderId: nil
+            )
+        ) {
+            CapabilitySetupFeature()
+        }
+
+        store.dependencies.storageClient = storage.client()
+
+        await store.send(.selectProvider(providerID))
+        await store.finish()
+
+        let writes = await storage.selectionWrites()
+        XCTAssertTrue(writes.isEmpty)
+        XCTAssertNil(store.state.pendingProviderId)
+        XCTAssertNil(store.state.selectedProviderId)
     }
 
     func testIsProviderConfiguredRequiresSelectionAndConnectedSession() {

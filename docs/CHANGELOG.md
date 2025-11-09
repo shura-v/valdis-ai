@@ -1,3 +1,7 @@
+## 2025-11-09 08:18 – Setup Selection poke passthrough
+- Provider picker no longer short-circuits when tapping the already-selected instance, so every poke issues a storage write and bumps `RoleSelectionRecord.updatedAt` for capability-specific flows.
+- Added regression coverage in `CapabilitySetupFeatureTests` that taps the same provider twice (verifying two writes) and confirms missing provider IDs no-op.
+
 ## 2025-11-09 08:05 – Session keep-alive removal
 - Removed `SessionKeepAliveClient` and the `ChatRoot.SessionKeepAliveFeature`; capability lifetimes now rely solely on `CapabilitySessionRegistry` state and the existing selection-driven reset flow.
 - `SelectionClient` only triggers `capabilitySessions.reset(.llm)` + `ChatClient.reset()`, `ChatRootFeature` no longer scopes a keep-alive reducer, and the SessionKeepAlive unit suite was deleted.
