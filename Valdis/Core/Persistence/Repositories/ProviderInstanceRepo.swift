@@ -124,7 +124,11 @@ actor ProviderInstanceRepo {
 
         inst.touch()
         try? modelContext.save()
-        return inst.id
+        let capability = inst.capability
+        let instanceId = inst.id
+        Task {
+            await CapabilityUpdaterCenter.providerDidChange(capability, instanceId: instanceId)
+        }
+        return instanceId
     }
 }
-

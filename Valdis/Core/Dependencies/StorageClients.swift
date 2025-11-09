@@ -157,6 +157,14 @@ private extension StorageSelectionClient {
     }
 }
 
+extension StorageSelectionClient {
+    static let noop = Self(
+        apply: { _ in },
+        snapshot: { _ in nil },
+        observe: { _, _ in AsyncStream { $0.finish() } }
+    )
+}
+
 private extension StorageProviderInstancesClient {
     static func live(storage: Storage) -> Self {
         Self(

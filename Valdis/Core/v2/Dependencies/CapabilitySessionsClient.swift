@@ -26,7 +26,7 @@ struct CapabilitySessionsClient: Sendable {
         ) async -> DisconnectHookToken?
     var removeBeforeDisconnectHook: @Sendable (_ token: DisconnectHookToken) async -> Void
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
-    var updateCapabilitySelection: @Sendable (Capability, RoleSelectionRecord?) async throws -> Void
+    var updateSessionForCapability: @Sendable (Capability) async throws -> Void
     var reset: @Sendable (Capability) async -> Void
 }
 
@@ -49,7 +49,7 @@ extension CapabilitySessionsClient {
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-        updateCapabilitySelection: { _, _ in },
+        updateSessionForCapability: { _ in },
         reset: { _ in }
     )
 
@@ -95,8 +95,8 @@ extension CapabilitySessionsClient {
         updateSelection: { _ in
             XCTFail("CapabilitySessionsClient.updateSelection is unimplemented")
         },
-        updateCapabilitySelection: { capability, _ in
-            XCTFail("CapabilitySessionsClient.updateCapabilitySelection(\(capability)) is unimplemented")
+        updateSessionForCapability: { capability in
+            XCTFail("CapabilitySessionsClient.updateSessionForCapability(\(capability)) is unimplemented")
         },
         reset: { capability in
             XCTFail("CapabilitySessionsClient.reset(\(capability)) is unimplemented")
@@ -161,8 +161,8 @@ extension CapabilitySessionsClient {
             updateSelection: { selection in
                 try await registry.updateSelection(selection)
             },
-            updateCapabilitySelection: { capability, record in
-                try await registry.updateSelection(capability: capability, record: record)
+            updateSessionForCapability: { capability in
+                try await registry.updateSession(capability: capability)
             },
             reset: { capability in
                 await registry.reset(capability: capability)
