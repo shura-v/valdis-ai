@@ -38,6 +38,7 @@ struct ValdisApp: App {
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
     @StateObject private var sessionStateStore: SessionStateStore
     @StateObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
+    @StateObject private var capabilityStore: StoreOf<CapabilityStore>
 
     private let selectionBootstrapper: SelectionBootstrapper
     private let appDependencies: AppDependencies
@@ -322,6 +323,18 @@ struct ValdisApp: App {
                 await sessionStateFeatureStore.send(.task).finish()
             }
 
+            let capabilityStoreReducer = CapabilityStore(
+                roleSelectionRepo: storage.roleSelection,
+                providerInstanceRepo: storage.providerInstances
+            )
+            let capabilityStore = Store(initialState: CapabilityStore.State()) {
+                capabilityStoreReducer
+            }
+            _capabilityStore = StateObject(wrappedValue: capabilityStore)
+            Task {
+                await capabilityStore.send(.task).finish()
+            }
+
             let rootStore = Store(initialState: RootFeature.State(route: initialRoute)) {
                 RootFeature()
             } withDependencies: {
@@ -543,6 +556,7 @@ struct ValdisApp: App {
         .environmentObject(featureFlags)
         .environmentObject(sessionStateStore)
         .environmentObject(sessionStateFeatureStore)
+        .environmentObject(capabilityStore)
     }
 }
 
