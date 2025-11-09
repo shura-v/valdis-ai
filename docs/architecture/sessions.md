@@ -6,7 +6,7 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 
 ## Core Building Blocks
 
-- **CapabilitySessionRegistry** – owns live connections for every capability (`llm`, `stt`, `tts`, `history`). It is responsible for acquiring transports, spinning up capability adapters, and exposing `withXSession` entry points that hand a live session into caller-provided closures.
+- **CapabilitySessionRegistry** – owns live connections for `llm`, `stt`, and `tts`. History no longer has its own capability: every history call reuses the active LLM session/transport, and `withHistorySession` simply proxies the shared websocket.
 - **CapabilitySessionStateRegistry** – lightweight cache of `SessionState` snapshots. It mirrors the registry but focuses on structured state (`phase`, `provider`, `connectionId`, `requiresConnection`, metadata) that can be replayed to UI/features without yielding the actual capability session.
 - **CapabilitySessionsClient** – the public façade injected through `DependencyValues`. It combines the two registries: `current` and `observe` read from the state registry, while the various `with…Session` helpers proxy into the live registry. It also coordinates before-disconnect hooks via the state registry.
 - **CapabilitySessionDisconnectContext** – task-local context used when before-disconnect hooks invoke `CapabilitySessionsClient`. It allows helper code to reuse the connection identifier that triggered the hook without having to thread it through every API call.
@@ -38,11 +38,11 @@ The state registry streams `SessionState` values via `observe(capability:replayC
   local inference keeps running even if the originating connection drops.
 - `ChatClient` registers per-connection cancellation so server-backed responses are cleaned up on disconnect.
 - Setup flows use hooks to release temporary sessions when the capability UI is dismissed.
-- `HistoryPipelineActor` (see `Valdis/Core/v2/History/HistoryPipeline.swift`) observes `CapabilitySessionsClient.observe(.history)`, attaches a hook for every connected history lease, and runs sync resets before `selectionChanged` / `explicitReset` disconnects. The actor also gates sync requests on `AppSettingsFeature.State.isLocalRealtimeServerEnabled`: when the local realtime server is enabled, no mode-change events are emitted; once it is disabled, the next provider transition triggers a reset + follow-up hydrate.
+- `HistoryPipelineActor` (see `Valdis/Core/v2/History/HistoryPipeline.swift`) observes `CapabilitySessionsClient.observeHistory(...)`, attaches hooks on the shared LLM connection, and runs sync resets before `selectionChanged` / `explicitReset` disconnects. The actor also gates sync requests on `AppSettingsFeature.State.isLocalRealtimeServerEnabled`: when the local realtime server is enabled, no mode-change events are emitted; once it is disabled, the next provider transition triggers a reset + follow-up hydrate.
 
 ## Using CapabilitySessionsClient
 
-1. **Read state** – call `await capabilitySessions.current(.llm)` for a snapshot, or `for await state in capabilitySessions.observe(.llm)` to react to transitions.
+1. **Read state** – call `await capabilitySessions.current(.llm)` for a snapshot, or `for await state in capabilitySessions.observe(.llm)` / `observeHistory()` (which mirrors LLM state) to react to transitions.
 2. **Borrow a live session** – wrap work inside `await capabilitySessions.withLlmSession(connectionId) { session in … }`. If `connectionId` is `nil`, the client will infer the correct value from the task-local disconnect context (useful when a hook needs to cancel work on the same connection).
 3. **Handle disconnects** – register hooks early and remember to remove them when no longer needed (`removeBeforeDisconnectHook`). The hook token is `Sendable` and can be stored alongside other per-connection state.
 

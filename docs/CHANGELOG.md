@@ -1,3 +1,58 @@
+## 2025-11-09 08:05 – Session keep-alive removal
+- Removed `SessionKeepAliveClient` and the `ChatRoot.SessionKeepAliveFeature`; capability lifetimes now rely solely on `CapabilitySessionRegistry` state and the existing selection-driven reset flow.
+- `SelectionClient` only triggers `capabilitySessions.reset(.llm)` + `ChatClient.reset()`, `ChatRootFeature` no longer scopes a keep-alive reducer, and the SessionKeepAlive unit suite was deleted.
+
+## 2025-11-09 07:54 – Selection reset respects snapshot changes
+- `SelectionClient` now compares the full LLM provider snapshot (not just the instance ID) before issuing capability/chat/keep-alive resets, so base-URL/auth edits trigger the same cleanup as switching to a new instance.
+- Added `SelectionClientTests.testProviderConfigurationChangeWithSameIdTriggersReset` to cover the regression and reran the focused SelectionClient suite.
+
+## 2025-11-09 07:29 – Session failure display text
+- `SessionFailure` gained a lightweight `displayMessage` that trims the first sentence of the transport error (falling back to “Connection failed”), giving UI a concise, user-facing string without storing extra state.
+- Capability registries now rely on the existing `message` field, and UI surfaces (setup views, setup health cards, chat banners) read `failure.displayMessage` instead of dumping raw payloads.
+- Updated docs/tests (`CapabilitySessionRegistryTests`, `SetupHealthCheckFeatureTests`) to assert the new presentation path.
+
+## 2025-11-09 07:14 – Setup validation simplification (part 4)
+- Dropped the temporary inline validators and button disable logic from the Ollama/server-backed setup views so “Poke” is always available and inputs are shown verbatim; probe failures now surface solely through Selection + SessionState, matching the plan to rely on the transport results.
+- Verified the reducers remain unchanged (only form inputs + pending effects) and reran the focused setup suites to ensure behavior stays stable while we defer syntactic validation to the upcoming probe refactor.
+
+## 2025-11-09 06:51 – Setup validation simplification (part 3)
+- Added `CapabilitySetupFeature.State.isProviderConfigured(sessionState:)` so connected-provider gating now derives from the persisted selection plus the live `SessionState`.
+- `CapabilitySetupView` (and its resource-validity plumbing) now consumes that helper alongside the session store, ensuring the form only unlocks resource configuration once the selected provider is actually connected.
+- Expanded `CapabilitySetupFeatureTests` with focused cases that cover the new helper logic for both LLM and Whisper capability modes, and reran the targeted setup suites.
+
+## 2025-11-09 06:43 – Setup validation simplification (part 2)
+- Removed the `sessionStateChanged` action from both Ollama and server-backed setup reducers so they no longer proxy SessionState transitions; the only mutable bits left are the raw form fields plus the in-flight submit flag.
+- Updated the provider setup SwiftUI views to stop dispatching lifecycle actions (`.task(id:)` hooks and key structs are gone) and to purely render whatever SessionState the parent injects.
+- Trimmed the setup feature tests to only cover initial payload hydration (no more fake session states) so they compile cleanly against the slimmer reducer surface, and reran the focused suites.
+
+## 2025-11-09 06:37 – Setup validation simplification (part 1)
+- Removed the local `Status`/`isValid` bookkeeping from the Ollama and server-backed setup reducers so they now only manage form inputs and side effects, and stripped the no-op session observers that used to toggle those mirrors.
+- Updated the Ollama/ServerBacked SwiftUI setup views to show connection state exclusively from `SessionStateStore`, dropping the fallback banners that read reducer state.
+- Taught `CapabilitySetupFeature` to treat the current selection record as the validity signal for these providers and pruned the tests that asserted on the deleted fields so the suite reflects the slimmer reducers.
+## 2025-11-09 05:15 – Setup views observe SessionStateStore
+- Introduced a shareable `SessionStateStore` environment object in `ValdisApp` so SwiftUI setup views subscribe directly to `CapabilitySessionStateRegistry` without going through extra TCA clients.
+- `CapabilitySetupView`, `OllamaSetupView`, and `ServerBackedSetupView` now pull the active `SessionState` themselves (no more selection guard) and render connection states/errors straight from the store, while reducers only keep form data.
+- Dropped the old proxy layer inside `CapabilitySetupFeature`, simplified provider reducers/tests, and ran `swift test --filter CapabilitySetupFeatureTests`, `swift test --filter OllamaSetupFeatureTests`, and `swift test --filter ServerBackedSetupFeatureTests` to confirm the new flow.
+
+## 2025-11-09 04:09 – Setup picker follows selection
+- Capability setup now reads provider values from the persisted selection while independently observing `SessionState` for phases/errors, so UI forms stay anchored to the chosen instance even as the registry reconnects.
+- Hydration payloads for Ollama/server-backed setup forms are computed from stored provider snapshots, and session updates no longer reset picker state when “Poke” or reconnect runs.
+- Added coverage in `CapabilitySetupFeatureTests` and ran `swift test --filter CapabilitySetupFeatureTests` to confirm the new flow.
+
+## 2025-11-09 03:44 – Document single connection per capability
+- Clarified `docs/architecture/sessions.md` to spell out the “one live connection per capability” rule and described how websocket handshakes now reuse the existing entry instead of spinning up parallel transports.
+- Added a dedicated lifecycle subsection outlining how server-backed retries stay within the same connection while HTTP/on-device providers still recreate their entry on probe failures.
+
+## 2025-11-09 03:36 – Keep server-backed LLM transport alive on handshake failures
+- Server-backed handshake and periodic probe failures now leave the LLM connection entry in place, emit `.failed`, and trust the websocket’s builtin reconnect to trigger `rehandshakeLlmConnection` once `.connected` arrives again.
+- HTTP/on-device providers still tear down on probe failures, and explicit resets keep calling `session.teardown()` so deliberate provider switches close transports as before.
+- Updated CapabilitySessionRegistry tests to cover the preserved connection and ran `swift test --filter CapabilitySessionRegistryTests` to verify the behavior.
+
+## 2025-11-08 18:45 – History rides the LLM session
+- Dropped the `.history` capability entirely: `Capability`, `CapabilitySessionSelection`, and `CapabilitySessionRegistry` now only manage `llm/stt/tts`, while `withHistorySession`/`observeHistory` proxy the live LLM transport instead of mirroring faux state.
+- Removed the unused `HistoryCapabilityFactory`, pruned the registry’s history helpers, and rewired ValdisApp/tests so history sync always flows through the shared websocket (`sessionForHistory` just wraps `LlmSession.transportConnection()`).
+- Updated HistoryPipeline/clients to listen via `observeHistory`, refreshed the session architecture docs, and reworked the history-focused test suites to cover the new aliasing semantics instead of the deleted capability.
+
 ## 2025-11-08 15:55 – Connected/local transport plan
 - Added `docs/tasks/connected-mode.md` detailing the new connected vs local architecture, single websocket controller, and migration checklist.
 - Marked `docs/tasks/global-state.md` as deprecated to retire the Selection→Transport→Session guidance that no longer applies.
@@ -176,3 +231,6 @@
 
 ## 2025-11-02 00:05 – History Sync guard for local server
 - Prevent server-backed history sync when the local realtime server is active and share the guard with message submission, plus unit coverage.
+## 2025-11-08 17:38 – History shares the LLM session
+- Simplified `CapabilitySessionRegistry+History` so it no longer spins a dedicated connection: `sessionForHistory` now just wraps the active `LlmSession` transport, and `ensureHistoryConnection` mirrors LLM state into the legacy history slot.
+- HistoryClient still calls `withHistorySession`, but that helper now proxies into the shared LLM session and, together with the new `CapabilitySessionsClient.observeHistory`, keeps all history sync traffic on the single websocket. Added `docs/tasks/history-simplification.md` to track the remaining cleanup.

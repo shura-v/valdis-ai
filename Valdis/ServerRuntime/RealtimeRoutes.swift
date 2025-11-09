@@ -725,7 +725,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                     ]
                 )
             }
-        case .stt, .tts, .history:
+        case .stt, .tts:
             let out = ProviderProbeResponseEvent(
                 request_id: req.request_id,
                 capability: req.capability,

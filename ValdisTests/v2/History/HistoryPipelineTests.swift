@@ -26,7 +26,7 @@ final class HistoryPipelineTests: XCTestCase {
 
         let provider = ProviderSnapshot(
             id: UUID(),
-            capability: .history,
+            capability: .llm,
             kind: .serverBacked,
             label: "History",
             baseURL: "wss://history.example.com"
@@ -35,7 +35,7 @@ final class HistoryPipelineTests: XCTestCase {
 
         harness.send(
             SessionState(
-                capability: .history,
+                capability: .llm,
                 connectionId: connectionId,
                 provider: provider,
                 phase: .connecting,
@@ -54,7 +54,7 @@ final class HistoryPipelineTests: XCTestCase {
 
         harness.send(
             SessionState(
-                capability: .history,
+                capability: .llm,
                 connectionId: connectionId,
                 provider: provider,
                 phase: .connected,
@@ -110,14 +110,14 @@ final class HistoryPipelineTests: XCTestCase {
 
         let providerA = ProviderSnapshot(
             id: UUID(),
-            capability: .history,
+            capability: .llm,
             kind: .serverBacked,
             label: "History A",
             baseURL: "wss://history-a.example.com"
         )
         let providerB = ProviderSnapshot(
             id: UUID(),
-            capability: .history,
+            capability: .llm,
             kind: .serverBacked,
             label: "History B",
             baseURL: "wss://history-b.example.com"
@@ -127,7 +127,7 @@ final class HistoryPipelineTests: XCTestCase {
 
         harness.send(
             SessionState(
-                capability: .history,
+                capability: .llm,
                 connectionId: connectionA,
                 provider: providerA,
                 phase: .connecting,
@@ -142,7 +142,7 @@ final class HistoryPipelineTests: XCTestCase {
 
         harness.send(
             SessionState(
-                capability: .history,
+                capability: .llm,
                 connectionId: nil,
                 provider: nil,
                 phase: .idle,
@@ -155,7 +155,7 @@ final class HistoryPipelineTests: XCTestCase {
 
         harness.send(
             SessionState(
-                capability: .history,
+                capability: .llm,
                 connectionId: connectionB,
                 provider: providerB,
                 phase: .connecting,
@@ -174,7 +174,7 @@ final class HistoryPipelineTests: XCTestCase {
 
         harness.send(
             SessionState(
-                capability: .history,
+                capability: .llm,
                 connectionId: connectionB,
                 provider: providerB,
                 phase: .connected,
@@ -219,21 +219,22 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
         CapabilitySessionsClient(
             current: { _ in nil },
             observeStream: { capability, _ in
-                guard capability == .history else {
+                guard capability == .llm else {
                     return AsyncStream { $0.finish() }
                 }
                 return self.stateStream
             },
+            observeHistory: { _ in self.stateStream },
             withLlmSession: { _, _ in },
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { capability, action in
-                guard capability == .history,
+                guard capability == .llm,
                       let connectionId = self.latestConnectionId.get()
                 else { return nil }
-                let token = DisconnectHookToken(capability: .history, connectionId: connectionId, hookId: UUID())
+                let token = DisconnectHookToken(capability: .llm, connectionId: connectionId, hookId: UUID())
                 self.hooks.withValue { storage in
                     storage[token.hookId] = Hook(token: token, action: action)
                 }

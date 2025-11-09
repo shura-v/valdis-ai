@@ -109,7 +109,7 @@ private actor HistoryPipelineActor {
     }
 
     private func observeHistorySession() async {
-        let stream = capabilitySessions.observe(.history)
+        let stream = capabilitySessions.observeHistory(true)
         for await state in stream {
             await handleSessionStateChanged(state)
         }
@@ -154,7 +154,7 @@ private actor HistoryPipelineActor {
         }
 
         let capabilitySessions = capabilitySessions
-        currentHook = await capabilitySessions.addBeforeDisconnectHook(.history) {
+        currentHook = await capabilitySessions.addBeforeDisconnectHook(.llm) {
             guard let reason = CapabilitySessionDisconnectContext.current?.reason else { return }
             await self.handleBeforeDisconnect(reason)
         }

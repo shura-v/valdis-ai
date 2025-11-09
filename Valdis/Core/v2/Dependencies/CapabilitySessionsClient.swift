@@ -5,6 +5,7 @@ import XCTestDynamicOverlay
 struct CapabilitySessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
     var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
+    var observeHistory: @Sendable (_ replayCurrent: Bool) -> AsyncStream<SessionState>
     var withLlmSession:
         @Sendable (_ connectionId: UUID?, _ body: @Sendable (LlmSession) async -> Void) async -> Void
     var withLlmLease:
@@ -38,6 +39,7 @@ extension CapabilitySessionsClient {
     static let noop = Self(
         current: { _ in nil },
         observeStream: { _, _ in AsyncStream { $0.finish() } },
+        observeHistory: { _ in AsyncStream { $0.finish() } },
         withLlmSession: { _, _ in },
         withLlmLease: { _, _ in },
         withSttSession: { _, _ in },
@@ -56,6 +58,12 @@ extension CapabilitySessionsClient {
         },
         observeStream: { capability, _ in
             XCTFail("CapabilitySessionsClient.observe(\(capability)) is unimplemented")
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
+        observeHistory: { _ in
+            XCTFail("CapabilitySessionsClient.observeHistory is unimplemented")
             return AsyncStream { continuation in
                 continuation.finish()
             }
@@ -101,6 +109,9 @@ extension CapabilitySessionsClient {
             observeStream: { capability, replay in
                 makeStateStream(for: capability, stateRegistry: stateRegistry, replayCurrent: replay)
             },
+            observeHistory: { replay in
+                makeStateStream(for: .llm, stateRegistry: stateRegistry, replayCurrent: replay)
+            },
             withLlmSession: { connectionId, body in
                 let contextualConnectionId = connectionIdFromContext(for: .llm)
                 await registry.withLlmSession(
@@ -130,7 +141,7 @@ extension CapabilitySessionsClient {
                 )
             },
             withHistorySession: { connectionId, body in
-                let contextualConnectionId = connectionIdFromContext(for: .history)
+                let contextualConnectionId = connectionIdFromContext(for: .llm)
                 await registry.withHistorySession(
                     connectionId: connectionId ?? contextualConnectionId,
                     body

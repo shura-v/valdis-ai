@@ -23,9 +23,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
                 await ttsRecorder.record(snapshot)
                 return TestTtsCapability()
             },
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
             policy: policy
         )
 
@@ -68,9 +65,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
             policy: policy
         )
 
@@ -104,9 +98,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
             policy: policy
         )
 
@@ -136,9 +127,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
             policy: policy
         )
 
@@ -171,9 +159,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
             policy: policy
         )
 
@@ -206,7 +191,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
             policy: policy
         )
 
@@ -246,7 +230,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
             policy: policy
         )
 
@@ -298,7 +281,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
             policy: policy
         )
 
@@ -331,7 +313,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in HistorySession(mode: .noop) },
             policy: policy
         )
 
@@ -358,151 +339,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(reconnected, "Expected periodic probe failure to trigger reconnect and return to connected phase")
     }
 
-    func testEventsEmitDescriptorChangesAndDisconnects() async throws {
-        let policy = SessionPolicy()
-        let sessionRegistry = CapabilitySessionStateRegistry()
-        let registry = CapabilitySessionRegistry(
-            sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
-            sttFactory: .unsupported,
-            ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
-            policy: policy
-        )
-
-        let initialHistoryState = await sessionRegistry.currentState(for: .history)
-        XCTAssertNil(initialHistoryState.provider)
-
-        let providerID = UUID()
-        let snapshot = makeSnapshot(
-            capability: .llm,
-            kind: .serverBacked,
-            baseURL: "wss://example.com",
-            id: providerID
-        )
-        let historySnapshot = makeSnapshot(
-            capability: .history,
-            kind: .serverBacked,
-            baseURL: "wss://example.com",
-            id: providerID
-        )
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
-
-        let historyConnected = await awaitState(sessionRegistry, capability: .history) { state in
-            state.provider == historySnapshot
-        }
-        XCTAssertTrue(historyConnected)
-
-        let hookExpectation = expectation(description: "history disconnect hook")
-        let hookToken = await sessionRegistry.addBeforeDisconnectHook(capability: .history) {
-            hookExpectation.fulfill()
-        }
-        XCTAssertNotNil(hookToken)
-
-        try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
-
-        await fulfillment(of: [hookExpectation], timeout: 1)
-
-        let historyCleared = await awaitState(sessionRegistry, capability: .history) { state in
-            state.provider == nil && state.phase == .idle
-        }
-        XCTAssertTrue(historyCleared)
-
-        let llmCleared = await awaitState(sessionRegistry, capability: .llm) { state in
-            state.provider == nil && state.phase == .idle
-        }
-        XCTAssertTrue(llmCleared)
-    }
-
-    func testResetPublishesBeforeDisconnectEvent() async throws {
-        let policy = SessionPolicy()
-        let sessionRegistry = CapabilitySessionStateRegistry()
-        let registry = CapabilitySessionRegistry(
-            sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
-            sttFactory: .unsupported,
-            ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
-            policy: policy
-        )
-
-        let providerID = UUID()
-        let snapshot = makeSnapshot(
-            capability: .llm,
-            kind: .serverBacked,
-            baseURL: "wss://example.com",
-            id: providerID
-        )
-        let historySnapshot = makeSnapshot(
-            capability: .history,
-            kind: .serverBacked,
-            baseURL: "wss://example.com",
-            id: providerID
-        )
-
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
-
-
-        let historyConnected = await awaitState(sessionRegistry, capability: .history) { state in
-            state.provider == historySnapshot
-        }
-        XCTAssertTrue(historyConnected)
-
-        let hookExpectation = expectation(description: "history reset hook")
-        let hookToken = await sessionRegistry.addBeforeDisconnectHook(capability: .history) {
-            hookExpectation.fulfill()
-        }
-        XCTAssertNotNil(hookToken)
-
-        await registry.reset(capability: .llm)
-
-        await fulfillment(of: [hookExpectation], timeout: 1)
-
-        let historyCleared = await awaitState(sessionRegistry, capability: .history) { state in
-            state.provider == nil && state.phase == .idle
-        }
-        XCTAssertTrue(historyCleared)
-
-        let llmCleared = await awaitState(sessionRegistry, capability: .llm) { state in
-            state.provider == nil && state.phase == .idle
-        }
-        XCTAssertTrue(llmCleared)
-
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
-        try await registry.withLlmLease(connectionId: nil) { _ in }
-    }
-
-    func testHistoryNoopDoesNotStartSession() async throws {
-        let historyRecorder = InvocationRecorder<ProviderSnapshot>()
-        let sessionRegistry = CapabilitySessionStateRegistry()
-        let registry = CapabilitySessionRegistry(
-            sessionRegistry: sessionRegistry,
-            llmFactory: .unsupported,
-            sttFactory: .unsupported,
-            ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { snapshot in
-                await historyRecorder.record(snapshot)
-                return HistorySession(mode: .noop)
-            },
-            policy: SessionPolicy()
-        )
-
-        let snapshot = makeSnapshot(capability: .history, kind: .apple)
-
-        try await registry.updateSelection(CapabilitySessionSelection(history: snapshot))
-
-        let noopReached = await awaitState(sessionRegistry, capability: .history) { state in
-            state.phase == .noop && state.provider?.id == snapshot.id && state.connectionId == nil
-        }
-        XCTAssertTrue(noopReached)
-
-        await assertRecorderCount(historyRecorder, equals: 0)
-    }
-
     func testTransportEventsUpdateSessionState() async {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
@@ -510,9 +346,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: .unsupported,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
             policy: SessionPolicy()
         )
 
@@ -580,9 +413,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: llmFactory,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
             policy: SessionPolicy()
         )
 
@@ -625,9 +455,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             llmFactory: .unsupported,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            historyFactory: HistoryCapabilityFactory { _ in
-                HistorySession(mode: .noop)
-            },
             policy: SessionPolicy()
         )
 

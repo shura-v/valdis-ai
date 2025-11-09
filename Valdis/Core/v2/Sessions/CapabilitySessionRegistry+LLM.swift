@@ -249,9 +249,6 @@ extension CapabilitySessionRegistry {
         guard let entry = llmConnection else { return }
         stopTransportObserver(for: Capability.llm)
         await self.awaitLeaseBarrier(capability: Capability.llm, connectionId: entry.connectionId)
-        if let historyEntry = historyConnection, historyEntry.connectionId == entry.connectionId {
-            await teardownHistoryConnection(reason: reason, transitioningToNewProvider: transitioningToNewProvider)
-        }
         llmConnection = nil
         let connectionId = entry.connectionId
         let shouldAwaitHooks = reason != .networkLost

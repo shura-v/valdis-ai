@@ -561,6 +561,7 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
             )
         },
         observeStream: { _, _ in AsyncStream { $0.finish() } },
+        observeHistory: { _ in AsyncStream { $0.finish() } },
         withLlmSession: { _, _ in },
         withLlmLease: { _, body in
             guard let provider = await selectionHarness.currentProvider() else {
@@ -705,7 +706,6 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         },
         sttFactory: .unsupported,
         ttsFactory: .unsupported,
-        historyFactory: .unsupported,
         policy: SessionPolicy()
     )
 

@@ -245,9 +245,6 @@ struct CapabilitySetupFeature {
 
         case .tts:
             return .apple(sessionState.provider?.id)
-
-        case .history:
-            return .none
         }
     }
 

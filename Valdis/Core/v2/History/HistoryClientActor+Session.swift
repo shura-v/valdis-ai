@@ -2,7 +2,7 @@ import Foundation
 
 extension HistoryClientActor {
     func observeHistorySession() async {
-        let stream = capabilitySessions.observe(.history)
+        let stream = capabilitySessions.observeHistory(true)
         for await state in stream {
             guard Task.isCancelled == false else { break }
             await handleSessionStateChanged(state)
