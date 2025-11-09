@@ -240,11 +240,12 @@ final class ChatClientTests: XCTestCase {
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
-            reset: { _ in }
-        )
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        updateCapabilitySelection: { _, _ in },
+        reset: { _ in }
+    )
 
         let probe = InferenceSessionsProbe()
 
@@ -268,7 +269,7 @@ final class ChatClientTests: XCTestCase {
         )
 
         let conversationID = UUID()
-        await client.setConversationContext(conversationID, provider, nil)
+        await client.setConversationContext(conversationID, provider, nil as SessionState?)
 
         func makeEvents() -> (
             ConversationItemsCreateEvent,
@@ -295,7 +296,7 @@ final class ChatClientTests: XCTestCase {
 
         let (firstItemsEvent, firstResponseEvent) = makeEvents()
         do {
-            _ = try await client.submit(firstItemsEvent, firstResponseEvent, nil)
+            _ = try await client.submit(firstItemsEvent, firstResponseEvent, nil as UUID?)
             XCTFail("Expected session unavailable before reconnect")
         } catch let error as ChatClientError {
             XCTAssertEqual(error, .sessionUnavailable(conversationID: conversationID))
@@ -304,7 +305,7 @@ final class ChatClientTests: XCTestCase {
         }
 
         let (secondItemsEvent, secondResponseEvent) = makeEvents()
-        let task = try await client.submit(secondItemsEvent, secondResponseEvent, nil)
+        let task = try await client.submit(secondItemsEvent, secondResponseEvent, nil as UUID?)
 
         let command = await probe.nextCommand()
         XCTAssertEqual(command.sessionState.connectionId, reconnectedSession.connectionId)
@@ -380,6 +381,7 @@ private func makeChatClientEnvironment(
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
+        updateCapabilitySelection: { _, _ in },
         reset: { _ in }
     )
 

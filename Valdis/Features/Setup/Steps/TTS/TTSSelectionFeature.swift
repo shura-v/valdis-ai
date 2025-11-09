@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct TTSSelectionFeature {
@@ -136,6 +137,7 @@ struct TTSSelectionFeature {
     @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
+    private let logger = Logger(label: "Setup.TTSSelectionFeature")
 
     enum CancelID: Hashable {
         case ttsVoices(UUID)
@@ -433,7 +435,16 @@ extension TTSSelectionFeature {
         providerKind: ProviderKind,
         voiceID: String?
     ) -> Effect<Action> {
-        .run { send in
+        .run { [logger] send in
+            logger.info(
+                "selection_apply_requested",
+                metadata: [
+                    "capability": .string("tts"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(voiceID ?? "nil"),
+                    "scope": .string("voice")
+                ]
+            )
             let write = StorageSelectionWrite(
                 capability: .tts,
                 providerKind: providerKind,
@@ -444,6 +455,15 @@ extension TTSSelectionFeature {
             )
 
             await storageClient.selections.apply(write)
+            logger.info(
+                "selection_apply_persisted",
+                metadata: [
+                    "capability": .string("tts"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(voiceID ?? "nil"),
+                    "scope": .string("voice")
+                ]
+            )
 
             await send(
                 .response(
@@ -461,7 +481,17 @@ extension TTSSelectionFeature {
         languageCode: String?,
         voiceID: String?
     ) -> Effect<Action> {
-        .run { send in
+        .run { [logger] send in
+            logger.info(
+                "selection_apply_requested",
+                metadata: [
+                    "capability": .string("tts"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(languageCode ?? "nil"),
+                    "voiceId": .string(voiceID ?? "nil"),
+                    "scope": .string("language")
+                ]
+            )
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .tts,
@@ -471,6 +501,16 @@ extension TTSSelectionFeature {
                     params: .ttsVoice(TTSParams(voiceID: voiceID)),
                     clearParams: false
                 )
+            )
+            logger.info(
+                "selection_apply_persisted",
+                metadata: [
+                    "capability": .string("tts"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(languageCode ?? "nil"),
+                    "voiceId": .string(voiceID ?? "nil"),
+                    "scope": .string("language")
+                ]
             )
 
             await send(

@@ -11,11 +11,12 @@ import Logging
 import XCTestDynamicOverlay
 
 enum SelectionClientEvent: Equatable, Sendable {
-    case selectionApplied(CapabilitySessionSelection)
+    case selectionApplied(capability: Capability, record: RoleSelectionRecord?)
 }
 
 struct SelectionClient: Sendable {
     var stream: @Sendable () async -> AsyncThrowingStream<SelectionClientEvent, Error>
+    var apply: @Sendable (StorageSelectionWrite) async throws -> Void
 }
 
 extension SelectionClient {
@@ -25,6 +26,9 @@ extension SelectionClient {
                 XCTFail("SelectionClient.stream is unimplemented")
                 continuation.finish()
             }
+        },
+        apply: { _ in
+            XCTFail("SelectionClient.apply is unimplemented")
         }
     )
 
@@ -33,155 +37,181 @@ extension SelectionClient {
             AsyncThrowingStream { continuation in
                 continuation.finish()
             }
-        }
+        },
+        apply: { _ in }
     )
 
     static func live(
         storageSelections: StorageSelectionClient,
-        providerInstances: StorageProviderInstancesClient,
         capabilitySessions: CapabilitySessionsClient,
-        chatClient: ChatClient,
         logger: Logger = Logger(label: "Selection.Client")
     ) -> Self {
         let actor = SelectionClientActor(
             storageSelections: storageSelections,
-            providerInstances: providerInstances,
             capabilitySessions: capabilitySessions,
-            chatClient: chatClient,
             logger: logger
         )
 
         return Self(
             stream: {
                 await actor.stream()
+            },
+            apply: { write in
+                try await actor.apply(write: write)
             }
         )
     }
 }
 
 private actor SelectionClientActor {
-    private let storageSelections: StorageSelectionClient
-    private let providerInstances: StorageProviderInstancesClient
-    private let capabilitySessions: CapabilitySessionsClient
-    private let chatClient: ChatClient
-    private let logger: Logger
+    private struct SelectionCacheEntry: Sendable {
+        var record: RoleSelectionRecord?
+    }
 
-    private var records: [Capability: RoleSelectionRecord?] = [:]
-    private var lastAppliedSelection: CapabilitySessionSelection?
-    private var lastObservedLlmSnapshot: ProviderSnapshot?
+    private let storageSelections: StorageSelectionClient
+    private let capabilitySessions: CapabilitySessionsClient
+    private let logger: Logger
+    private var continuations: [UUID: AsyncThrowingStream<SelectionClientEvent, Error>.Continuation] = [:]
+    private var cache: [Capability: SelectionCacheEntry] = [:]
+    private var loadedCapabilities: Set<Capability> = []
+    private var initialLoadTask: Task<Void, Never>?
 
     init(
         storageSelections: StorageSelectionClient,
-        providerInstances: StorageProviderInstancesClient,
         capabilitySessions: CapabilitySessionsClient,
-        chatClient: ChatClient,
         logger: Logger
     ) {
         self.storageSelections = storageSelections
-        self.providerInstances = providerInstances
         self.capabilitySessions = capabilitySessions
-        self.chatClient = chatClient
         self.logger = logger
+        self.initialLoadTask = Task { await self.loadInitialSnapshots() }
     }
 
-    func stream() -> AsyncThrowingStream<SelectionClientEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                await self.run(continuation: continuation)
+    func stream() async -> AsyncThrowingStream<SelectionClientEvent, Error> {
+        await ensureSnapshotsLoaded()
+        return AsyncThrowingStream { continuation in
+            let id = UUID()
+            continuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeContinuation(id: id) }
             }
-            continuation.onTermination = { _ in
-                task.cancel()
-            }
+            Task { await self?.replay(to: continuation) }
         }
     }
 
-    private func run(
-        continuation: AsyncThrowingStream<SelectionClientEvent, Error>.Continuation
-    ) async {
-        do {
-            await warmCache()
-            try await applySelection(continuation: continuation)
+    func apply(write: StorageSelectionWrite) async throws {
+        await ensureSnapshotsLoaded()
+        logger.info(
+            "selection_apply_requested",
+            metadata: metadata(
+                capability: write.capability,
+                instanceId: write.instanceId,
+                resourceId: write.resourceID
+            )
+        )
 
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                for capability in Capability.allCases {
-                    group.addTask { [self] in
-                        await self.observe(capability: capability, continuation: continuation)
-                    }
-                }
-                try await group.waitForAll()
-            }
-        } catch is CancellationError {
-            continuation.finish()
+        await storageSelections.apply(write)
+        let record = await storageSelections.snapshot(write.capability)
+        cacheRecord(record, capability: write.capability)
+
+        notify(capability: write.capability, record: record)
+
+        do {
+            try await capabilitySessions.updateCapabilitySelection(write.capability, record)
+            logger.info(
+                "selection_forwarded",
+                metadata: metadata(capability: write.capability, record: record)
+            )
         } catch {
             logger.error(
-                "Selection client failed",
-                metadata: ["error": .string(String(describing: error))]
+                "selection_forward_failed",
+                metadata: metadata(capability: write.capability, record: record, error: error)
             )
-            continuation.finish(throwing: error)
+            finish(with: error)
+            throw error
         }
     }
 
-    private func warmCache() async {
+    private func notify(capability: Capability, record: RoleSelectionRecord?) {
+        let event = SelectionClientEvent.selectionApplied(capability: capability, record: record)
+        for continuation in continuations.values {
+            continuation.yield(event)
+        }
+    }
+
+    private func loadInitialSnapshots() async {
+        logger.info("selection_initial_snapshot_start")
         for capability in Capability.allCases {
-            records[capability] = await storageSelections.snapshot(capability)
+            let record = await storageSelections.snapshot(capability)
+            cacheRecord(record, capability: capability)
         }
+        logger.info("selection_initial_snapshot_complete")
     }
 
-    private func observe(
-        capability: Capability,
-        continuation: AsyncThrowingStream<SelectionClientEvent, Error>.Continuation
+    private func cacheRecord(_ record: RoleSelectionRecord?, capability: Capability) {
+        cache[capability] = SelectionCacheEntry(record: record)
+        loadedCapabilities.insert(capability)
+    }
+
+    private func replay(
+        to continuation: AsyncThrowingStream<SelectionClientEvent, Error>.Continuation
     ) async {
-        let stream = await storageSelections.observe(capability, true)
-        for await record in stream {
-            await handle(record: record, capability: capability, continuation: continuation)
+        await ensureSnapshotsLoaded()
+        for capability in Capability.allCases where loadedCapabilities.contains(capability) {
+            let record = cache[capability]?.record
+            continuation.yield(.selectionApplied(capability: capability, record: record))
         }
     }
 
-    private func handle(
+    private func removeContinuation(id: UUID) {
+        continuations[id] = nil
+    }
+
+    private func finish(with error: Error?) {
+        let activeContinuations = continuations.values
+        continuations.removeAll()
+        for continuation in activeContinuations {
+            if let error {
+                continuation.finish(throwing: error)
+            } else {
+                continuation.finish()
+            }
+        }
+    }
+
+    private func ensureSnapshotsLoaded() async {
+        if let task = initialLoadTask {
+            await task.value
+            initialLoadTask = nil
+        }
+    }
+
+    private func metadata(
+        capability: Capability,
+        instanceId: UUID,
+        resourceId: String?
+    ) -> Logger.Metadata {
+        [
+            "capability": .string(capability.rawValue),
+            "instanceId": .string(instanceId.uuidString),
+            "resourceId": .string(resourceId ?? "nil")
+        ]
+    }
+
+    private func metadata(
+        capability: Capability,
         record: RoleSelectionRecord?,
-        capability: Capability,
-        continuation: AsyncThrowingStream<SelectionClientEvent, Error>.Continuation
-    ) async {
-        records[capability] = record
-        do {
-            try await applySelection(continuation: continuation)
-        } catch {
-            continuation.finish(throwing: error)
+        error: Error? = nil
+    ) -> Logger.Metadata {
+        var metadata: Logger.Metadata = [
+            "capability": .string(capability.rawValue),
+            "instanceId": .string(record?.instanceId.uuidString ?? "nil"),
+            "resourceId": .string(record?.resourceID ?? "nil")
+        ]
+        if let error {
+            metadata["error"] = .string(String(describing: error))
         }
-    }
-
-    private func applySelection(
-        continuation: AsyncThrowingStream<SelectionClientEvent, Error>.Continuation
-    ) async throws {
-        let selection = await makeSelectionSnapshot()
-        guard selection != lastAppliedSelection else { return }
-
-        let llmChanged = selection.llm != lastObservedLlmSnapshot
-        lastObservedLlmSnapshot = selection.llm
-
-        if llmChanged {
-            await capabilitySessions.reset(.llm)
-            await chatClient.reset()
-        }
-
-        try await capabilitySessions.updateSelection(selection)
-        lastAppliedSelection = selection
-        continuation.yield(.selectionApplied(selection))
-    }
-
-    private func makeSelectionSnapshot() async -> CapabilitySessionSelection {
-        CapabilitySessionSelection(
-            llm: await provider(for: .llm),
-            stt: await provider(for: .stt),
-            tts: await provider(for: .tts)
-        )
-    }
-
-    private func provider(for capability: Capability) async -> ProviderSnapshot? {
-        guard let record = records[capability],
-              let record,
-              record.instanceId != IdGenerator.null else { return nil }
-        return await providerInstances.snapshot(record.instanceId)
+        return metadata
     }
 }
 

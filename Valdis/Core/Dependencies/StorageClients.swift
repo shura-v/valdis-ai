@@ -7,7 +7,10 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 import XCTestDynamicOverlay
+
+private let storageSelectionLogger = Logger(label: "Storage.Selection")
 
 struct StorageClient: Sendable {
     var selections: StorageSelectionClient
@@ -122,6 +125,15 @@ private extension StorageSelectionClient {
                 case let .ttsVoice(voiceParams):
                     params = voiceParams
                 }
+                storageSelectionLogger.info(
+                    "selection_write_apply",
+                    metadata: [
+                        "capability": .string(write.capability.rawValue),
+                        "instanceId": .string(write.instanceId.uuidString),
+                        "resourceId": .string(write.resourceID ?? "nil"),
+                        "providerKind": .string(write.providerKind.rawValue)
+                    ]
+                )
 
                 await storage.applySelection(
                     capability: write.capability,
@@ -365,6 +377,15 @@ extension StorageProviderInstancesClient {
                 XCTFail("StorageProviderInstancesClient.kind is unimplemented")
                 return nil
             }
+        )
+    }
+
+    static var noop: Self {
+        Self(
+            list: { _ in [] },
+            edit: { _ in nil },
+            snapshot: { _ in nil },
+            kind: { _ in nil }
         )
     }
 }

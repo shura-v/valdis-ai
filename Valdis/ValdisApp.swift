@@ -146,12 +146,14 @@ struct ValdisApp: App {
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
             let sessionStateStore = SessionStateStore(registry: capabilitySessionStateRegistry)
             _sessionStateStore = StateObject(wrappedValue: sessionStateStore)
+            let storageClient = StorageClient.live(storage: storage)
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
                 llmFactory: llmCapabilityFactory,
                 sttFactory: sttCapabilityFactory,
                 ttsFactory: ttsCapabilityFactory,
-                policy: sessionPolicy
+                policy: sessionPolicy,
+                providerInstances: storageClient.providerInstances
             )
             self.capabilitySessions = capabilitySessions
             self.capabilitySessionStateRegistry = capabilitySessionStateRegistry
@@ -168,7 +170,6 @@ struct ValdisApp: App {
             )
             self.inferenceSessionsClient = inferenceSessionsClient
             let appleTTSVoicesClient = AppleTTSVoicesClient.live()
-            let storageClient = StorageClient.live(storage: storage)
             let setupSelectionClient = SetupSelectionClient.live(
                 storageSelections: storageClient.selections,
                 providerInstances: storageClient.providerInstances
@@ -237,9 +238,7 @@ struct ValdisApp: App {
             )
             let selectionClient = SelectionClient.live(
                 storageSelections: storageClient.selections,
-                providerInstances: storageClient.providerInstances,
                 capabilitySessions: capabilitySessionsClient,
-                chatClient: chatClient,
                 logger: Logger(label: "App.SelectionClient")
             )
             self.selectionClient = selectionClient

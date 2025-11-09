@@ -33,12 +33,13 @@ final class HistoryClientStateTests: XCTestCase {
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
-            withHistorySession: { _, _ in },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
-            reset: { _ in }
-        )
+        withHistorySession: { _, _ in },
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        updateCapabilitySelection: { _, _ in },
+        reset: { _ in }
+    )
 
         let makeHistoryClient: () -> HistoryClient = {
             withDependencies {
@@ -118,14 +119,15 @@ final class HistoryClientStateTests: XCTestCase {
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
-            withHistorySession: { _, body in
-                await body(historySession)
-            },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
-            reset: { _ in }
-        )
+        withHistorySession: { _, body in
+            await body(historySession)
+        },
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        updateCapabilitySelection: { _, _ in },
+        reset: { _ in }
+    )
 
         let historyClient = withDependencies {
             $0.historySyncStateClient = historySyncStateClient
@@ -257,14 +259,15 @@ final class HistoryClientStateTests: XCTestCase {
             withLlmLease: { _, _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
-            withHistorySession: { _, body in
-                await body(historySession)
-            },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
-            reset: { _ in }
-        )
+        withHistorySession: { _, body in
+            await body(historySession)
+        },
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        updateCapabilitySelection: { _, _ in },
+        reset: { _ in }
+    )
 
         let historyClient = withDependencies {
             $0.historySyncStateClient = historySyncStateClient

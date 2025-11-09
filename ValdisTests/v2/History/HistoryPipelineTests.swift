@@ -230,26 +230,27 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
-            addBeforeDisconnectHook: { capability, action in
-                guard capability == .llm,
-                      let connectionId = self.latestConnectionId.get()
-                else { return nil }
-                let token = DisconnectHookToken(capability: .llm, connectionId: connectionId, hookId: UUID())
-                self.hooks.withValue { storage in
-                    storage[token.hookId] = Hook(token: token, action: action)
-                }
-                self.hookAdditionsCounter.withValue { $0 += 1 }
-                return token
-            },
-            removeBeforeDisconnectHook: { token in
-                self.hooks.withValue { storage in
-                    _ = storage.removeValue(forKey: token.hookId)
-                }
-            },
-            updateSelection: { _ in },
-            reset: { _ in }
-        )
-    }
+        addBeforeDisconnectHook: { capability, action in
+            guard capability == .llm,
+                  let connectionId = self.latestConnectionId.get()
+            else { return nil }
+            let token = DisconnectHookToken(capability: .llm, connectionId: connectionId, hookId: UUID())
+            self.hooks.withValue { storage in
+                storage[token.hookId] = Hook(token: token, action: action)
+            }
+            self.hookAdditionsCounter.withValue { $0 += 1 }
+            return token
+        },
+        removeBeforeDisconnectHook: { token in
+            self.hooks.withValue { storage in
+                _ = storage.removeValue(forKey: token.hookId)
+            }
+        },
+        updateSelection: { _ in },
+        updateCapabilitySelection: { _, _ in },
+        reset: { _ in }
+    )
+}
 
     func send(_ state: SessionState) {
         latestConnectionId.set(state.connectionId)
