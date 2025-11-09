@@ -13,6 +13,8 @@ struct MainView: View {
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var healthCheckStore: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
+    @EnvironmentObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
+    @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
 
     private let store: StoreOf<MainFeature>
     @ObservedObject private var viewStore: ViewStoreOf<MainFeature>
@@ -42,9 +44,6 @@ struct MainView: View {
         }
         .onChange(of: horizontalSizeClass) { _, newValue in
             store.send(.configureInitialVisibility(newValue))
-        }
-        .task {
-            await store.send(.task).finish()
         }
     }
 
@@ -177,14 +176,21 @@ struct MainView: View {
     }
 
     private var isServerBackedReconnectActive: Bool {
-        return chatRootStore.withState { state in
-            guard let sessionState = state.sessionState,
-                  sessionState.provider?.conversationAuthority.isServerBacked == true
-            else {
-                return false
-            }
-            return sessionState.phase != .connected
+        guard let provider = llmProvider,
+              provider.conversationAuthority.isServerBacked
+        else {
+            return false
         }
+        guard let sessionState = llmSessionState else { return true }
+        return sessionState.phase != .connected
+    }
+
+    private var llmSessionState: SessionState? {
+        sessionStateFeatureStore.withState { $0.sessionState(for: .llm) }
+    }
+
+    private var llmProvider: ProviderSnapshot? {
+        capabilityStore.withState { $0.entry(for: .llm).provider }
     }
 
     // MARK: - Actions

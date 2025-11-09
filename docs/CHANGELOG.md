@@ -1,3 +1,8 @@
+## 2025-11-09 21:20 – Main toolbar uses shared stores
+- `MainFeature` no longer observes `CapabilitySessionsClient` directly; MainView now consumes the app-wide `SessionStateFeature` store for the toolbar reconnect badge, so chat/setup/health share the same `.llm` state snapshot.
+- Added a single `CapabilityStore` instance to `ValdisApp`, started it on launch, and wired it through the SwiftUI environment. MainView now reads the provider snapshot from this store (instead of the volatile session state), keeping the server-backed reconnect badge visible even when the session tears down.
+- Dropped the redundant `llmSessionState` field, removed the `.task` observer, and documented the setup/CapabilityStore roadmap so future migrations can follow the same pattern.
+
 ## 2025-11-09 21:11 – CapabilityUpdater removal
 - Deleted the obsolete `CapabilityUpdaterClient`/center, dropped its wiring from `ValdisApp`, and stopped storage repos from pinging it; the session registry now reacts solely to the direct SwiftData observers added earlier.
 

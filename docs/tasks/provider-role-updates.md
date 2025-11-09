@@ -17,3 +17,19 @@ _Work-in-progress doc capturing requirements for keeping CapabilitySessionRegist
 - Registry itself will subscribe directly to the same SwiftData streams so it can re-run `ensureSession(for:)` without any UI-driven refresh calls.
 
 _More sections (setup layer requirements, observers, etc.) TBD as we refine the design._
+
+## Pending UI migrations (CapabilityStore / SessionStateFeature)
+
+Now that `CapabilityStore` + `SessionStateFeature` exist, we need to migrate the remaining SwiftUI/TCA surfaces that still observe storage and session clients directly. Current targets:
+
+### Main toolbar (MainFeature/MainView) — ✅ done
+- Toolbar logic now reads `.llm` state from the shared `SessionStateFeature` store and grabs provider snapshots from the new `CapabilityStore`, so reconnect badges stay visible even when the registry temporarily clears its live provider.
+- `MainFeature` no longer observes `CapabilitySessionsClient` directly; keep using it as the reference pattern for wiring other reducers to the shared stores.
+
+### Setup stack
+- `CapabilitySetupFeature` manually lists providers (`storage.providerInstances.list`) and subscribes to `SetupSelectionClient`. Replace that with the `.entry(for:)` from `CapabilityStore.State` so provider lists + active selection/provider snapshots come from the single cache. This also lets us drop the `selectionRecord`/`providerSnapshots` duplication in state.
+- `CapabilitySetupView` currently pulls connection phases from the `SessionStateStore` environment object. Scope the SwiftUI view (or its reducer) to `StoreOf<SessionStateFeature>` so form spinners/errors bind to `SessionStateFeature.State.sessionState(for:)` instead of a second observable object. After this migration we can retire `SessionStateStore`.
+- Provider-specific reducers (`LLMSelectionFeature`, `WhisperSelectionFeature`, `TTSSelectionFeature`) use `SelectionObserver` + `setupSelection`/`capabilitySessions` to hydrate provider snapshots and session states. Convert them to rely on injected `CapabilityStore` / `SessionStateFeature` slices, so they stop running their own AsyncStream pipelines. This will also let us delete `SelectionObserver`.
+- `SetupTabsFeature` still depends on `SetupSessionsClient`/`SetupSelectionClient`. It should observe the shared stores for both selection (via `CapabilityStore`) and readiness (via `SessionStateFeature`) before we attempt to remove the setup-specific clients.
+
+Once these consumers are moved, `SetupSelectionClient`/`SetupSessionsClient` can shed their “observe” surfaces (only keep the command-style helpers), and the toolbar/setup flows will finally read provider/session state from the single source of truth we just wired into the registry.
