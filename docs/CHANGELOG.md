@@ -1,3 +1,8 @@
+## 2025-11-09 13:51 – Selection stream bootstrap sync
+- SelectionFeature now launches bootstrap + the selection stream in parallel, keeps the listener alive across the entire app lifetime, and retries only the stream on failure (no more gate counters or repeated bootstraps).
+- SelectionBootstrapper writes via `selectionClient.apply`, so freshly seeded providers immediately flow through the SelectionClient cache/notifications; StorageSelectionWrite gained `llm` params to support those default writes.
+- Logged a TODO to surface bootstrap failures in the gate UI so first-launch issues are visible instead of silently crashing.
+
 ## 2025-11-09 10:18 – Selection client per-capability forwarding
 - Rebuilt `SelectionClient`/`SelectionFeature` around capability-keyed events, dropping the aggregated `CapabilitySessionSelection` cache and letting the registry own resets/error surfacing.
 - Added concurrency-safe SelectionClient tests plus stream timeout guards so registry failures propagate without hanging pipelines.

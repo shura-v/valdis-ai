@@ -288,7 +288,10 @@ struct ValdisApp: App {
                 providerInstances: storageClient.providerInstances
             )
 
-            let selectionBootstrapper = SelectionBootstrapper(storage: storage)
+            let selectionBootstrapper = SelectionBootstrapper(
+                storage: storage,
+                selectionApply: selectionClient.apply
+            )
             let selectionBootstrapperClient = SelectionBootstrapperClient.live(bootstrapper: selectionBootstrapper)
             let secretsClient = SecretsClient.live()
             let localMessageFacetClient = LocalMessageFacetClient.live(facet: localMessageFacetActor)
