@@ -4,7 +4,7 @@ import Logging
 extension CapabilitySessionRegistry {
     func sessionForLlm(connectionId: UUID?) async -> LlmSession? {
         if let connectionId {
-            if let entry = disconnectingLlmConnections[connectionId] {
+            if let entry = disconnectingLlmConnection, entry.connectionId == connectionId {
                 return await resolveSession(from: entry)
             }
             guard let entry = llmConnection, entry.connectionId == connectionId else { return nil }
@@ -144,6 +144,8 @@ extension CapabilitySessionRegistry {
             willRetry: true
         )
 
+        guard snapshot.connectionType != .serverBacked else { return }
+
         stopTransportObserver(for: .llm)
         llmConnection = nil
         await session.teardown()
@@ -172,14 +174,20 @@ extension CapabilitySessionRegistry {
 
     func finishLlmConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
         guard llmConnection?.connectionId == connectionId else { return }
-        stopTransportObserver(for: Capability.llm)
-        llmConnection = nil
         await emitSyntheticFailure(
             capability: .llm,
             connectionId: connectionId,
             message: error.localizedDescription
         )
-        await schedulePeriodicProbe(for: Capability.llm, immediate: false)
+        guard snapshot.connectionType != .serverBacked else {
+            logger.error("Failed to start LLM session", metadata: [
+                "providerID": .string(snapshot.id.uuidString)
+            ])
+            return
+        }
+        stopTransportObserver(for: .llm)
+        llmConnection = nil
+        await schedulePeriodicProbe(for: .llm, immediate: false)
 
         logger.error("Failed to start LLM session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
@@ -192,19 +200,12 @@ extension CapabilitySessionRegistry {
         snapshot: ProviderSnapshot,
         error: Error
     ) async {
-        guard llmConnection?.connectionId == connectionId else {
-            await session.teardown()
-            return
-        }
-        stopTransportObserver(for: Capability.llm)
-        llmConnection = nil
-        await session.teardown()
+        guard llmConnection?.connectionId == connectionId else { return }
         await emitSyntheticFailure(
             capability: .llm,
             connectionId: connectionId,
             message: error.localizedDescription
         )
-        await schedulePeriodicProbe(for: Capability.llm, immediate: false)
         logger.error("Failed to establish LLM session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
@@ -216,7 +217,7 @@ extension CapabilitySessionRegistry {
         }
         let entry: ConnectionEntry<LlmSession>?
         if let connectionId {
-            if let disconnecting = disconnectingLlmConnections[connectionId] {
+            if let disconnecting = disconnectingLlmConnection, disconnecting.connectionId == connectionId {
                 entry = disconnecting
             } else if let current = llmConnection, current.connectionId == connectionId {
                 entry = current
@@ -253,7 +254,7 @@ extension CapabilitySessionRegistry {
         let connectionId = entry.connectionId
         let shouldAwaitHooks = reason != .networkLost
         if shouldAwaitHooks {
-            disconnectingLlmConnections[connectionId] = entry
+            disconnectingLlmConnection = entry
         }
         if reason == .networkLost {
             await self.schedulePeriodicProbe(for: Capability.llm, immediate: false)
@@ -272,7 +273,9 @@ extension CapabilitySessionRegistry {
                 connectionId: connectionId,
                 reason: reason
             )
-            disconnectingLlmConnections.removeValue(forKey: connectionId)
+            if disconnectingLlmConnection?.connectionId == connectionId {
+                disconnectingLlmConnection = nil
+            }
         } else {
             await sessionStateRegistry.clearDisconnectHooks(capability: Capability.llm, connectionId: connectionId)
         }

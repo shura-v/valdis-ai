@@ -34,29 +34,15 @@ struct ChatConversationView: View {
     }
 
     var content: some View {
-        Group {
-            switch assistantMode {
-            case .idle:
+        VStack(spacing: 8) {
+            if let message = errorMessage {
+                errorBanner(message)
+            }
+
+            if assistantMode == .loading {
+                loadingIndicator
+            } else {
                 messageList
-            case .loading:
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .controlSize(.small)
-                    Text("Loading conversation…")
-                        .font(.system(size: 15))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.top, 20)
-            case .error(let message):
-                HStack(spacing: 4) {
-                    Image(systemName: "xmark.octagon.fill")
-                    Text(message)
-                    Spacer()
-                }
-                .foregroundStyle(.red)
-                .font(.system(size: 15))
             }
         }
         .appConversationMaxWidth()
@@ -98,5 +84,33 @@ struct ChatConversationView: View {
         withAnimation(.easeInOut(duration: 0.3)) {
             proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
         }
+    }
+
+    private var loadingIndicator: some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+            Text("Loading conversation…")
+                .font(.system(size: 15))
+                .foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(.top, 20)
+    }
+
+    private var errorMessage: String? {
+        guard case let .error(message) = assistantMode else { return nil }
+        return message
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "xmark.octagon.fill")
+            Text(message)
+            Spacer()
+        }
+        .foregroundStyle(.red)
+        .font(.system(size: 15))
     }
 }

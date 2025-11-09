@@ -70,7 +70,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         let facet = TestConversationsFacet(editFailures: [conversationID: 1])
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
         let snapshot = makeServerSnapshot()
-        let retry = SessionPolicy.RetryPolicy(step: .zero, maximumDelay: .zero, maximumAttempts: 1)
+        let retry = SessionPolicy.RetryPolicy(delay: .zero, maximumAttempts: 1)
         let policy = SessionPolicy(retryPolicy: retry)
         let session = LlmSession(
             snapshot: snapshot,
@@ -169,7 +169,7 @@ final class LlmSessionServerBackedQueueTests: XCTestCase {
         let facet = TestConversationsFacet(alwaysFailEdit: [conversationID])
         let capability = QueueTestLlmCapability(conversationsFacet: facet)
         let snapshot = makeServerSnapshot()
-        let retry = SessionPolicy.RetryPolicy(step: .zero, maximumDelay: .zero, maximumAttempts: 2)
+        let retry = SessionPolicy.RetryPolicy(delay: .zero, maximumAttempts: 2)
         let policy = SessionPolicy(retryPolicy: retry)
         let session = LlmSession(
             snapshot: snapshot,

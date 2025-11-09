@@ -98,7 +98,9 @@ actor LlmSession {
     }
 
     func teardown() async {
-        // No-op: teardown is handled by capability-level cancellation.
+        if let transport = sharedTransport {
+            await transport.shutdown()
+        }
     }
 
     func transportConnection() -> (any TransportConnection)? {

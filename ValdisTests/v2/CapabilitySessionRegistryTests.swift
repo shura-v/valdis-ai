@@ -379,7 +379,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .connecting)
-        XCTAssertEqual(current.failure?.message, "network jitter")
+        XCTAssertEqual(current.failure?.displayMessage, "network jitter")
 
         await registry.handleTransportEvent(
             capability: .llm,
@@ -389,7 +389,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .failed)
-        XCTAssertEqual(current.failure?.message, "fatal drop")
+        XCTAssertEqual(current.failure?.displayMessage, "fatal drop")
 
         await registry.handleTransportEvent(
             capability: .llm,
@@ -399,7 +399,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .failed)
-        XCTAssertEqual(current.failure?.message, "codec failure")
+        XCTAssertEqual(current.failure?.displayMessage, "codec failure")
     }
 
     func testTransportReconnectTriggersHandshake() async throws {
@@ -493,10 +493,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         let current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .connecting)
-        XCTAssertEqual(current.failure?.message, "probe failed")
+        XCTAssertEqual(current.failure?.displayMessage, "probe failed")
 
         let activeConnection = await registry._testCurrentLlmConnectionId()
-        XCTAssertNil(activeConnection)
+        XCTAssertEqual(activeConnection, connectionId)
     }
 
     private func assertRecorderCount<Value: Sendable>(

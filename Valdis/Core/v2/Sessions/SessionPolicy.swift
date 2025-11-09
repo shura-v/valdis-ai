@@ -4,17 +4,14 @@ import Foundation
 /// coordinators follow the same buffering, retry, and reconnect rules.
 struct SessionPolicy: Equatable, Sendable {
     struct RetryPolicy: Equatable, Sendable {
-        var step: Duration
-        var maximumDelay: Duration
-        var maximumAttempts: Int
+        var delay: Duration
+        var maximumAttempts: Int?
 
         init(
-            step: Duration = .milliseconds(200),
-            maximumDelay: Duration = .seconds(2),
-            maximumAttempts: Int = 5
+            delay: Duration = .seconds(1),
+            maximumAttempts: Int? = nil
         ) {
-            self.step = step
-            self.maximumDelay = maximumDelay
+            self.delay = delay
             self.maximumAttempts = maximumAttempts
         }
     }

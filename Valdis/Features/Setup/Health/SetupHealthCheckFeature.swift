@@ -174,7 +174,7 @@ private extension SetupHealthCheckFeature {
             return (.checking, providerName ?? "Disconnecting…")
 
         case .failed:
-            let trimmed = session.failure?.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = session.failure?.displayMessage.trimmingCharacters(in: .whitespacesAndNewlines)
             let failureMessage = (trimmed?.isEmpty == false) ? trimmed! : "Connection failed"
             return (.error(failureMessage), failureMessage)
         }

@@ -6,12 +6,18 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 
 ## Core Building Blocks
 
-- **CapabilitySessionRegistry** – owns live connections for `llm`, `stt`, and `tts`. History no longer has its own capability: every history call reuses the active LLM session/transport, and `withHistorySession` simply proxies the shared websocket.
+- **CapabilitySessionRegistry** – owns the single live connection for each capability (`llm`, `stt`, `tts`). History no longer has its own capability: every history call reuses the active LLM session/transport, and `withHistorySession` simply proxies the shared websocket. Regardless of provider kind, the registry guarantees at most one active connection per capability; handshakes/periodic probes reuse that entry and rely on the underlying transport’s reconnect loop instead of spawning parallel sockets. When the selected LLM provider changes, the registry first runs disconnect hooks, then shuts down the existing websocket before starting a new one.
 - **CapabilitySessionStateRegistry** – lightweight cache of `SessionState` snapshots. It mirrors the registry but focuses on structured state (`phase`, `provider`, `connectionId`, `requiresConnection`, metadata) that can be replayed to UI/features without yielding the actual capability session.
 - **CapabilitySessionsClient** – the public façade injected through `DependencyValues`. It combines the two registries: `current` and `observe` read from the state registry, while the various `with…Session` helpers proxy into the live registry. It also coordinates before-disconnect hooks via the state registry.
 - **CapabilitySessionDisconnectContext** – task-local context used when before-disconnect hooks invoke `CapabilitySessionsClient`. It allows helper code to reuse the connection identifier that triggered the hook without having to thread it through every API call.
 - **Legacy registries** – the old `LegacySessionRegistry`/`SessionsClient` combo has been removed. All acquisition/teardown logic now goes through `CapabilitySessionRegistry` via the capability clients.
 - **InferenceSessionsClient** – the inference-specific façade layered on top of `CapabilitySessionsClient`. It adds helpers for LLM leasing (`withSession`), events, and inference command shims. See `./inference.md` for details on how inference flows depend on it today.
+
+## Connection lifecycle
+
+- **One entry per capability.** `llm`, `stt`, and `tts` each keep a single `ConnectionEntry` that survives retries. Even when a handshake fails or a periodic probe errors, the registry leaves the entry in place (state flips to `.failed`) so the transport’s built-in reconnect flow can emit `.connected` and trigger `rehandshake…` without churn.
+- **Server-backed retries.** Websocket transports own their reconnect loop (policy-driven delay). The registry only tears them down when the user explicitly resets or switches providers.
+- **HTTP/on-device sessions.** These still reconstruct their connection entry on probe failures because there is no transport-level reconnect to rely on; tearing them down simply spins the next attempt on demand.
 
 ## SessionState Semantics
 
@@ -25,6 +31,10 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 - `metadata` – capability-specific extras (currently used for speech-to-text/audio sessions).
 
 The state registry streams `SessionState` values via `observe(capability:replayCurrent:)`. Consumers should treat the first emission as the latest cached snapshot (unless `replayCurrent: false`), then respond to subsequent transitions. The default `replayCurrent: true` is what most features use so UI state stays in sync immediately on subscription.
+
+### Setup validity derives from SessionState
+
+Setup screens no longer keep their own “is this provider configured?” flags. They render the raw form inputs and rely entirely on Selection + the streamed `SessionState` to decide whether a provider is usable. A submit (“Poke”) simply applies the selection; if the transport cannot connect, the resulting failure flows back through `SessionState.failure.displayMessage`, which the UI shows inline. This keeps reducers free of lifecycle logic and ensures every error comes from the same structured source.
 
 ## Before-Disconnect Hooks
 

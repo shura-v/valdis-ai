@@ -135,6 +135,11 @@ private final class TestWebSocketConnection: WebSocketConnection {
         eventContinuation.finish()
         provisioningContinuation.finish()
     }
+
+    func shutdown() async {
+        eventContinuation.finish()
+        provisioningContinuation.finish()
+    }
 }
 
 private final class TestRestConnection: RestConnection {
@@ -187,6 +192,11 @@ private final class TestRestConnection: RestConnection {
         eventContinuation.finish()
         provisioningContinuation.finish()
     }
+
+    func shutdown() async {
+        eventContinuation.finish()
+        provisioningContinuation.finish()
+    }
 }
 
 private final class TestLocalExecutor: LocalExecutor {
@@ -229,6 +239,11 @@ private final class TestLocalExecutor: LocalExecutor {
 
     func cancel(id: TransportCancellation) {
         _ = id
+        eventContinuation.finish()
+        provisioningContinuation.finish()
+    }
+
+    func shutdown() async {
         eventContinuation.finish()
         provisioningContinuation.finish()
     }

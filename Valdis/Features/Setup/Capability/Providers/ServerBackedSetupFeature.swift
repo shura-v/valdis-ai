@@ -23,7 +23,6 @@ struct ServerBackedSetupFeature {
     
     private enum CancelID: Hashable {
         case probe
-        case sessionObservation
     }
 
     @ObservableState
@@ -33,17 +32,6 @@ struct ServerBackedSetupFeature {
         var port: String = String(ServerBackedSetupFeature.defaultPort)
         var savedHost: String = ""
         var savedPort: Int?
-        var status: Status = .idle
-        var isValid: Bool = false
-        var sessionPhase: SessionPhase = .idle
-        var sessionFailureMessage: String?
-
-        enum Status: Equatable {
-            case idle
-            case checking
-            case success
-            case failure(String)
-        }
 
         var trimmedHost: String {
             host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -65,34 +53,14 @@ struct ServerBackedSetupFeature {
             return true
         }
 
-        var failureMessage: String? {
-            if case let .failure(message) = status { return message }
-            return nil
-        }
-
-        var isChecking: Bool {
-            status == .checking
-        }
-
-        var hasPendingChanges: Bool {
-            if sanitizedHost != ServerBackedEndpoint.sanitizeHostInput(savedHost) { return true }
-            if showsPortField, portValue != savedPort { return true }
-            return false
-        }
-
         var canSubmit: Bool {
             let candidate = sanitizedHost
             guard candidate.isEmpty == false else { return false }
             if showsPortField {
                 guard let portValue, (1...65535).contains(portValue) else { return false }
             }
-            return !isChecking
+            return true
         }
-
-        mutating func updateValidity() {
-            isValid = status == .success && !hasPendingChanges
-        }
-
         mutating func hydrate(baseURL: String) {
             let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -151,7 +119,6 @@ struct ServerBackedSetupFeature {
         case setPort(String)
         case setPortToDefault
         case submit
-        case sessionStateChanged(SessionState?)
         case response(Response)
     }
 
@@ -161,7 +128,6 @@ struct ServerBackedSetupFeature {
         var isPersisted: Bool
     }
 
-    @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.historySyncStateClient) var historySyncStateClient
 
@@ -172,56 +138,29 @@ struct ServerBackedSetupFeature {
         case .reset:
             state = State()
             state.hydrate(baseURL: "")
-            state.updateValidity()
             return .merge(
-                .cancel(id: CancelID.probe),
-                .cancel(id: CancelID.sessionObservation)
+                .cancel(id: CancelID.probe)
             )
 
         case let .loadInitial(payload):
             state = State()
             state.instanceId = payload.instanceId
             state.hydrate(baseURL: payload.baseURL)
-            if payload.isPersisted, payload.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
-                state.status = .success
-            } else {
-                state.status = .idle
-            }
-            state.sessionPhase = .idle
-            state.sessionFailureMessage = nil
-            state.updateValidity()
 
             let cancelEffects: Effect<Action> = .merge(
-                .cancel(id: CancelID.probe),
-                .cancel(id: CancelID.sessionObservation)
+                .cancel(id: CancelID.probe)
             )
 
-            guard let instanceId = payload.instanceId else {
+            guard payload.instanceId != nil else {
                 return cancelEffects
             }
 
-            let setupSessions = self.setupSessions
-
-            let observation = Effect<Action>.run { [instanceId, setupSessions] send in
-                let stream = setupSessions.observe(.llm)
-                for await sessionState in stream {
-                    if sessionState.provider?.id == instanceId {
-                        await send(.sessionStateChanged(sessionState))
-                    } else {
-                        await send(.sessionStateChanged(nil))
-                    }
-                }
-            }
-            .cancellable(id: CancelID.sessionObservation, cancelInFlight: true)
-
-            return .merge(cancelEffects, observation)
+            return cancelEffects
 
         case let .setHost(rawValue):
             let sanitized = ServerBackedEndpoint.sanitizeHostInput(rawValue)
             if state.host != sanitized {
                 state.host = sanitized
-                state.status = .idle
-                state.updateValidity()
             }
             return .cancel(id: CancelID.probe)
 
@@ -229,8 +168,6 @@ struct ServerBackedSetupFeature {
             let filtered = rawValue.filter { $0.isNumber }
             if state.port != filtered {
                 state.port = filtered
-                state.status = .idle
-                state.updateValidity()
             }
             return .cancel(id: CancelID.probe)
 
@@ -238,15 +175,12 @@ struct ServerBackedSetupFeature {
             let defaultValue = String(Self.defaultPort)
             if state.port != defaultValue {
                 state.port = defaultValue
-                state.status = .idle
-                state.updateValidity()
             }
             return .cancel(id: CancelID.probe)
 
         case .submit:
             guard let instanceId = state.instanceId else {
-                state.status = .failure("Missing provider instance")
-                state.updateValidity()
+                logger.error("server_setup_missing_instance")
                 return .none
             }
 
@@ -254,9 +188,6 @@ struct ServerBackedSetupFeature {
             state.host = sanitizedHost
 
             guard sanitizedHost.isEmpty == false else {
-                state.status = .idle
-                state.sessionFailureMessage = nil
-                state.updateValidity()
                 return .none
             }
 
@@ -264,8 +195,7 @@ struct ServerBackedSetupFeature {
             let portValue: Int?
             if requiresPort {
                 guard let parsed = state.portValue, (1...65535).contains(parsed) else {
-                    state.status = .failure("Port must be between 1 and 65535")
-                    state.updateValidity()
+                    logger.error("server_setup_invalid_port")
                     return .none
                 }
                 portValue = parsed
@@ -274,15 +204,9 @@ struct ServerBackedSetupFeature {
             }
 
             guard let endpoint = ServerBackedEndpoint(hostInput: sanitizedHost, port: portValue) else {
-                state.status = .failure("Host or port could not be parsed")
-                state.updateValidity()
+                logger.error("server_setup_parse_failed")
                 return .none
             }
-
-            state.status = .checking
-            state.sessionPhase = .connecting
-            state.sessionFailureMessage = nil
-            state.updateValidity()
 
             let configurationBaseURL = endpoint.baseURL.absoluteString
             let storageClient = self.storageClient
@@ -361,71 +285,22 @@ struct ServerBackedSetupFeature {
             }
             .cancellable(id: CancelID.probe, cancelInFlight: true)
 
-        case let .sessionStateChanged(sessionState):
-            guard let instanceId = state.instanceId else { return .none }
-
-            guard let sessionState = sessionState else {
-                state.sessionPhase = .idle
-                state.sessionFailureMessage = nil
-                state.status = .idle
-                state.isValid = false
-                state.updateValidity()
-                return .none
-            }
-
-            guard sessionState.provider?.id == instanceId else {
-                return .none
-            }
-
-            state.sessionPhase = sessionState.phase
-            state.sessionFailureMessage = sessionState.failure?.message
-
-            switch sessionState.phase {
-            case .connecting, .disconnecting:
-                state.status = .checking
-                state.isValid = false
-            case .connected:
-                state.status = .success
-                state.isValid = true
-            case .failed:
-                state.status = .failure(sessionState.failure?.message ?? "Connection failed")
-                state.isValid = false
-            case .idle, .noop:
-                state.status = .idle
-                state.isValid = false
-            }
-
-            state.updateValidity()
-            return .none
-
         case let .response(response):
             guard state.instanceId == response.instanceId else { return .none }
 
             switch response {
-            case let .progress(_, progress):
-                if progress.isActive {
-                    state.status = .checking
-                } else if case .checking = state.status {
-                    state.status = .idle
-                }
-                state.updateValidity()
+            case .progress:
                 return .none
 
             case let .failed(_, error):
-                state.status = .failure(error.message)
-                state.sessionPhase = .failed
-                state.sessionFailureMessage = error.message
-                state.updateValidity()
+                logger.error(
+                    "server_setup_failed",
+                    metadata: ["error": .string(error.message)]
+                )
                 return .none
 
             case let .configured(_, configuration):
                 state.hydrate(baseURL: configuration.baseURL)
-                if case .success = state.status {
-                    // keep success
-                } else {
-                    // remain in current phase; session observation will update status
-                }
-                state.updateValidity()
                 return .none
             }
         }

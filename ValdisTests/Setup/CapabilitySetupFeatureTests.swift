@@ -5,17 +5,6 @@ import XCTest
 final class CapabilitySetupFeatureTests: XCTestCase {
     @MainActor
     func testTaskLoadsProviderSnapshotsAndHydrates() async throws {
-        let snapshots = [
-            ProviderSnapshot(
-                id: UUID(),
-                capability: .llm,
-                kind: .ollama,
-                label: "Ollama",
-                baseURL: "http://localhost"
-            )
-        ]
-
-        let initialProviderID = UUID()
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -24,6 +13,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             baseURL: "http://localhost",
             authKind: .none
         )
+        let snapshots = [provider]
         let hydrationPayload = CapabilitySetupFeature.ProviderHydration.ollama(
             .init(
                 instanceId: provider.id,
@@ -34,44 +24,34 @@ final class CapabilitySetupFeatureTests: XCTestCase {
                 authKind: provider.authKind
             )
         )
-        let sessionState = SessionState(
-            capability: .llm,
-            connectionId: UUID(),
-            provider: provider,
-            phase: .connected,
-            lastTransitionAt: Date(),
-            failure: nil
-        )
 
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
-                capability: .llm,
-                providerKind: .apple,
-                mode: .apple(
-                    AppleProviderSetupFeature.State(
-                        instanceId: initialProviderID,
-                        isValid: true
-                    )
-                ),
-                selectedProviderId: initialProviderID,
-                currentProviderId: initialProviderID,
-                lastHydration: .apple(initialProviderID)
+                capability: .llm
             )
         ) {
             CapabilitySetupFeature()
         }
 
         store.dependencies.uuid = IdGenerator { UUID() }
-        var setupSessions = SetupSessionsClient.unimplemented
-        setupSessions.observeStream = { capability, replay in
+
+        let selectionRecord = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: provider.id,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        var setupSelection = SetupSelectionClient.unimplemented
+        setupSelection.observeStream = { capability, replay in
             XCTAssertEqual(capability, .llm)
             XCTAssertTrue(replay)
             return AsyncStream { continuation in
-                continuation.yield(sessionState)
+                continuation.yield(selectionRecord)
                 continuation.finish()
             }
         }
-        store.dependencies.setupSessions = setupSessions
+        store.dependencies.setupSelection = setupSelection
         store.dependencies.storageClient = StorageClient(
             selections: StorageSelectionClient(
                 apply: { _ in },
@@ -94,8 +74,17 @@ final class CapabilitySetupFeatureTests: XCTestCase {
 
         await store.send(.task)
 
-        await store.receive(.sessionStateUpdated(sessionState)) { state in
-            state.currentProviderId = provider.id
+        await store.receive(.providerSnapshotsResponse(snapshots)) { state in
+            state.providerSnapshots = snapshots
+            state.selectedProviderId = nil
+            state.lastHydration = .some(.none)
+        }
+
+        await store.receive(.hydrate(.none))
+
+        await store.receive(.selectionRecordUpdated(selectionRecord)) { state in
+            state.selectionRecord = selectionRecord
+            state.pendingProviderId = nil
             state.selectedProviderId = provider.id
             state.lastHydration = hydrationPayload
         }
@@ -118,26 +107,6 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             childState.baseURL = initialPayload.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL
             childState.keychainRef = initialPayload.keychainRef
             childState.hasStoredSecret = initialPayload.hasStoredSecret
-            childState.status = .idle
-            childState.isValid = false
-            childState.sessionPhase = .idle
-            childState.sessionFailureMessage = nil
-            state.mode = .ollama(childState)
-        }
-
-        await store.receive(.providerSnapshotsResponse(snapshots)) { state in
-            state.providerSnapshots = snapshots
-        }
-
-        await store.receive(.mode(.ollama(.sessionStateChanged(sessionState)))) { state in
-            guard case var .ollama(childState) = state.mode else {
-                return XCTFail("Expected ollama child state")
-            }
-            childState.sessionPhase = sessionState.phase
-            childState.sessionFailureMessage = sessionState.failure?.message
-            childState.isChecking = false
-            childState.status = .success
-            childState.isValid = true
             state.mode = .ollama(childState)
         }
 
@@ -162,8 +131,7 @@ final class CapabilitySetupFeatureTests: XCTestCase {
                 capability: .llm,
                 providerSnapshots: [snapshot],
                 selectedProviderId: nil,
-                pendingProviderId: nil,
-                currentProviderId: nil
+                pendingProviderId: nil
             )
         ) {
             CapabilitySetupFeature()
@@ -172,16 +140,107 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         store.dependencies.uuid = IdGenerator { UUID() }
         store.dependencies.storageClient = storage.client()
 
+        let hydrationPayload = CapabilitySetupFeature.ProviderHydration.ollama(
+            .init(
+                instanceId: providerID,
+                providerKind: snapshot.kind,
+                baseURL: snapshot.baseURL,
+                keychainRef: snapshot.keychainRef,
+                hasStoredSecret: false,
+                authKind: snapshot.authKind
+            )
+        )
+
         await store.send(.selectProvider(providerID)) { state in
             state.pendingProviderId = providerID
             state.selectedProviderId = providerID
+            state.lastHydration = hydrationPayload
         }
+        await store.receive(.hydrate(hydrationPayload)) { state in
+            state.providerKind = .ollama
+            state.mode = .ollama(OllamaSetupFeature.State())
+        }
+        guard case let .ollama(initialPayload) = hydrationPayload else {
+            return XCTFail("Expected ollama payload")
+        }
+        await store.receive(.mode(.ollama(.loadInitial(initialPayload)))) { state in
+            guard case var .ollama(childState) = state.mode else {
+                return XCTFail("Expected ollama child state")
+            }
+            childState.instanceId = initialPayload.instanceId
+            childState.providerKind = initialPayload.providerKind
+            childState.baseURL = initialPayload.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL
+            childState.keychainRef = initialPayload.keychainRef
+            childState.hasStoredSecret = initialPayload.hasStoredSecret
+            state.mode = .ollama(childState)
+        }
+
         await store.finish()
 
         let applyCalls = await storage.selectionWrites()
         XCTAssertEqual(applyCalls.count, 1)
         XCTAssertEqual(applyCalls.first?.instanceId, providerID)
         XCTAssertEqual(applyCalls.first?.capability, .llm)
+    }
+
+    func testIsProviderConfiguredRequiresSelectionAndConnectedSession() {
+        let instanceId = UUID()
+        var state = CapabilitySetupFeature.State(
+            capability: .llm,
+            providerKind: .ollama,
+            selectionRecord: RoleSelectionRecord(
+                capability: .llm,
+                instanceId: instanceId,
+                resourceID: "",
+                paramsJSON: Data(),
+                updatedAt: .now
+            )
+        )
+
+        var child = OllamaSetupFeature.State()
+        child.instanceId = instanceId
+        child.providerKind = .ollama
+        child.baseURL = "http://localhost:11434"
+        state.mode = .ollama(child)
+
+        let snapshot = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .bearer
+        )
+
+        var sessionState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: snapshot,
+            phase: .connected,
+            lastTransitionAt: .now,
+            failure: nil
+        )
+
+        XCTAssertTrue(state.isProviderConfigured(sessionState: sessionState))
+
+        sessionState.phase = .connecting
+        XCTAssertFalse(state.isProviderConfigured(sessionState: sessionState))
+    }
+
+    func testIsProviderConfiguredFallsBackForSTT() {
+        var state = CapabilitySetupFeature.State(
+            capability: .stt
+        )
+        var child = WhisperProviderSetupFeature.State()
+        child.isValid = true
+        state.mode = .whisper(child)
+
+        XCTAssertTrue(state.isProviderConfigured(sessionState: nil))
+
+        child.isValid = false
+        state.mode = .whisper(child)
+
+        XCTAssertFalse(state.isProviderConfigured(sessionState: nil))
     }
 
 }

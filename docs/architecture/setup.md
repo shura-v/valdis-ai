@@ -31,7 +31,7 @@ This document captures the current state of the setup flow (November 2025) aft
 4. **Session observation** – Each provider reducer subscribes to `SetupSessionsClient.observe(.capability)` and filters events to the selected instance. For example, `ServerBackedSetupFeature` listens for `SessionState` where `provider.id == instanceId` and maps `phase` into UI status:
    - `.connecting` / `.disconnecting` → “checking” spinner.
    - `.connected` → success state, validation passes.
-   - `.failed` → error message sourced from `SessionState.failure?.message`.
+   - `.failed` → error message sourced from `SessionState.failure?.displayMessage`.
    - `.idle` / `.noop` → neutral state (no active connection).
 
    Ollama and Whisper follow the same pattern, using session observation to invalidate stale credentials automatically.

@@ -94,6 +94,16 @@ actor ServerBackedWebSocketConnection: WebSocketConnection {
     nonisolated func cancel(id: TransportCancellation) {
         logger.debug("Transport cancellation requested", metadata: ["id": .string(String(describing: id))])
     }
+
+    func shutdown() async {
+        shouldReconnect = false
+        connectionLoopTask?.cancel()
+        await cleanupConnection()
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
+        eventContinuation?.finish()
+        provisioningContinuation?.finish()
+    }
 }
 
 private extension ServerBackedWebSocketConnection {

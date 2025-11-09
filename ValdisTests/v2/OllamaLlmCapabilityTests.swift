@@ -364,6 +364,8 @@ private struct StubRestConnection: RestConnection {
         _ = command
         return nil
     }
+
+    func shutdown() async {}
 }
 
 private struct StubWebSocketConnection: WebSocketConnection {
@@ -392,4 +394,6 @@ private struct StubWebSocketConnection: WebSocketConnection {
     func cancel(id: TransportCancellation) {
         _ = id
     }
+
+    func shutdown() async {}
 }

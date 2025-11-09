@@ -114,11 +114,11 @@ actor CapabilitySessionRegistry {
     var llmConnection: ConnectionEntry<LlmSession>?
     var sttConnection: ConnectionEntry<SttSession>?
     var ttsConnection: ConnectionEntry<TtsSession>?
-    var disconnectingLlmConnections: [UUID: ConnectionEntry<LlmSession>] = [:]
+    var disconnectingLlmConnection: ConnectionEntry<LlmSession>? = nil
     var disconnectingSttConnections: [UUID: ConnectionEntry<SttSession>] = [:]
     var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
-    var pendingLlmRehandshakeConnectionIds: Set<UUID> = []
+    var pendingLlmRehandshakeConnectionId: UUID? = nil
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
     var leaseWaiters: [Capability: [LeaseWaiter]] = [:]
     var leaseBarrierCounts: [Capability: Int] = [:]
@@ -351,6 +351,7 @@ extension CapabilitySessionRegistry {
         periodicProbeTasks.removeValue(forKey: capability)
     }
 
+
     func performPeriodicProbe(for capability: Capability) async {
         switch capability {
         case .llm:
@@ -468,8 +469,12 @@ extension CapabilitySessionRegistry {
     }
 
     func stopTransportObserver(for capability: Capability) {
-        transportMonitorTasks[capability]?.cancel()
-        transportMonitorTasks.removeValue(forKey: capability)
+        guard let task = transportMonitorTasks.removeValue(forKey: capability) else { return }
+        task.cancel()
+        logger.debug(
+            "transport_monitor_stopped",
+            metadata: ["capability": .string(capability.rawValue)]
+        )
     }
 
     func handleTransportEvent(
@@ -509,14 +514,19 @@ extension CapabilitySessionRegistry {
         switch event {
         case .connected:
             if capability == .llm,
-               pendingLlmRehandshakeConnectionIds.remove(connectionId) != nil {
+               pendingLlmRehandshakeConnectionId == connectionId {
+                pendingLlmRehandshakeConnectionId = nil
                 shouldRehandshake = true
             }
         case .disconnected:
             if capability == .llm {
-                pendingLlmRehandshakeConnectionIds.insert(connectionId)
+                pendingLlmRehandshakeConnectionId = connectionId
             }
-        case .failure, .message:
+        case .failure:
+            if capability == .llm {
+                pendingLlmRehandshakeConnectionId = connectionId
+            }
+        case .message:
             break
         }
 

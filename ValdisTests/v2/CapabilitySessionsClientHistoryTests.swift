@@ -176,6 +176,8 @@ private final class StubTransportConnection: TransportConnection {
     func cancel(id: TransportCancellation) {
         _ = id
     }
+
+    func shutdown() async {}
 }
 
 extension StubTransportConnection: @unchecked Sendable {}

@@ -75,7 +75,7 @@ actor ConversationOperationQueue {
                 } catch {
                     attempt += 1
 
-                    if attempt >= retryPolicy.maximumAttempts {
+                    if let maximumAttempts = retryPolicy.maximumAttempts, attempt >= maximumAttempts {
                         operations.insert(operation, at: 0)
                         logExhaustion(for: operation, attempts: attempt, error: error)
                         return .stalled
@@ -114,15 +114,7 @@ private extension ConversationOperationQueue {
 
     func delay(forRetryAttempt attempt: Int) -> Duration {
         guard attempt > 0 else { return .zero }
-
-        var accumulated = Duration.zero
-        for _ in 0..<attempt {
-            accumulated += retryPolicy.step
-            if accumulated >= retryPolicy.maximumDelay {
-                return retryPolicy.maximumDelay
-            }
-        }
-        return accumulated
+        return retryPolicy.delay
     }
 
     func logExhaustion(for operation: ConversationOp, attempts: Int, error: Error) {
