@@ -1,6 +1,7 @@
-@testable import Valdis
 import Foundation
 import XCTest
+
+@testable import Valdis
 
 final class ChatClientTests: XCTestCase {
     func testSubmitCreatesInferenceCommandAndCompletes() async throws {
@@ -68,7 +69,7 @@ final class ChatClientTests: XCTestCase {
         await probe.complete(responseID: responseID, with: .completed(message: itemEvent, completion: completed))
 
         let result = try await task.value
-        guard case let .completed(messageEvent, completionEvent) = result else {
+        guard case .completed(let messageEvent, let completionEvent) = result else {
             XCTFail("Expected completed result")
             return
         }
@@ -240,12 +241,12 @@ final class ChatClientTests: XCTestCase {
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
-        updateSelection: { _ in },
-        updateSession: { _ in },
-        reset: { _ in }
-    )
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            updateSessionForCapability: { _ in },
+            reset: { _ in }
+        )
 
         let probe = InferenceSessionsProbe()
 
@@ -337,7 +338,7 @@ final class ChatClientTests: XCTestCase {
         )
 
         let result = try await task.value
-        guard case let .completed(messageEvent, completionEvent) = result else {
+        guard case .completed(let messageEvent, let completionEvent) = result else {
             XCTFail("Expected completed result")
             return
         }
@@ -381,8 +382,8 @@ private func makeChatClientEnvironment(
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-        updateSession: { _ in },
-        reset: { _ in }
+        updateSessionForCapability: { _ in },
+        reset: { _ in },
     )
 
     let probe = InferenceSessionsProbe()

@@ -247,7 +247,7 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
             }
         },
         updateSelection: { _ in },
-        updateSession: { _ in },
+            updateSessionForCapability: { _ in },
         reset: { _ in }
     )
 }

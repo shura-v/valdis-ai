@@ -593,7 +593,7 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-        updateSession: { _ in },
+        updateSessionForCapability: { _ in },
         reset: { _ in }
     )
 }

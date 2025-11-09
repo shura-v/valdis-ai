@@ -10,9 +10,43 @@ import SwiftData
 
 @ModelActor
 actor ProviderInstanceRepo {
+    private typealias Observer = AsyncStream<ProviderSnapshot?>.Continuation
+    private var observers: [UUID: [UUID: Observer]] = [:]
+
     private func get(id: UUID) -> ProviderInstance? {
         let fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
         return (try? modelContext.fetch(fd))?.first
+    }
+
+    func observe(instanceId: UUID, replayCurrent: Bool) -> AsyncStream<ProviderSnapshot?> {
+        AsyncStream { continuation in
+            let token = UUID()
+            var entryObservers = observers[instanceId] ?? [:]
+            entryObservers[token] = continuation
+            observers[instanceId] = entryObservers
+
+            if replayCurrent {
+                continuation.yield(snapshot(id: instanceId))
+            }
+
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeObserver(instanceId: instanceId, token: token) }
+            }
+        }
+    }
+
+    private func removeObserver(instanceId: UUID, token: UUID) {
+        guard var entryObservers = observers[instanceId] else { return }
+        entryObservers[token] = nil
+        observers[instanceId] = entryObservers.isEmpty ? nil : entryObservers
+    }
+
+    private func notifyObservers(instanceId: UUID) {
+        guard let entryObservers = observers[instanceId], entryObservers.isEmpty == false else { return }
+        let snapshot = snapshot(id: instanceId)
+        for continuation in entryObservers.values {
+            continuation.yield(snapshot)
+        }
     }
 
     func getKind(id: UUID) -> ProviderKind? {
@@ -66,6 +100,7 @@ actor ProviderInstanceRepo {
         if !secret.isEmpty {
             _ = try? SecretRepo.shared.set(secret, for: inst.keychainRef, synchronizable: secretSynchronizable)
         }
+        notifyObservers(instanceId: inst.id)
         return inst.id
     }
 
@@ -76,6 +111,7 @@ actor ProviderInstanceRepo {
             modelContext.delete(x)
             try? modelContext.save()
         }
+        notifyObservers(instanceId: id)
     }
 
     func snapshot(id: UUID) -> ProviderSnapshot? {
@@ -126,6 +162,7 @@ actor ProviderInstanceRepo {
         try? modelContext.save()
         let capability = inst.capability
         let instanceId = inst.id
+        notifyObservers(instanceId: instanceId)
         Task {
             await CapabilityUpdaterCenter.providerDidChange(capability, instanceId: instanceId)
         }
