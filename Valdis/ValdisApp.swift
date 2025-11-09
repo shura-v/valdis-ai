@@ -153,7 +153,10 @@ struct ValdisApp: App {
                 sttFactory: sttCapabilityFactory,
                 ttsFactory: ttsCapabilityFactory,
                 policy: sessionPolicy,
-                providerInstances: storageClient.providerInstances
+                providerInstances: storageClient.providerInstances,
+                storageSelections: storageClient.selections,
+                roleSelectionRepo: storage.roleSelection,
+                providerInstanceRepo: storage.providerInstances
             )
             self.capabilitySessions = capabilitySessions
             self.capabilitySessionStateRegistry = capabilitySessionStateRegistry
@@ -164,12 +167,6 @@ struct ValdisApp: App {
                 stateRegistry: capabilitySessionStateRegistry
             )
             self.capabilitySessionsClient = capabilitySessionsClient
-            CapabilityUpdaterCenter.configure(
-                .live(
-                    capabilitySessions: capabilitySessionsClient,
-                    logger: Logger(label: "App.CapabilityUpdater")
-                )
-            )
             let inferenceSessionsClient = InferenceSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
                 logger: Logger(label: "App.InferenceSessionsClient")

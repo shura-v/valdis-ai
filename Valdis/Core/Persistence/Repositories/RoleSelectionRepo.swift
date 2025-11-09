@@ -106,9 +106,6 @@ actor RoleSelectionRepo {
 
         notifyObservers(capability: capability)
 
-        Task {
-            await CapabilityUpdaterCenter.selectionDidChange(capability)
-        }
     }
 }
 

@@ -116,6 +116,8 @@ actor CapabilitySessionRegistry {
     let logger: Logger
     let providerInstances: StorageProviderInstancesClient
     let storageSelections: StorageSelectionClient
+    let roleSelectionRepo: RoleSelectionRepo?
+    let providerInstanceRepo: ProviderInstanceRepo?
 
     var selection = CapabilitySessionSelection()
     var selectionRecords: [Capability: RoleSelectionRecord?] = [:]
@@ -133,6 +135,8 @@ actor CapabilitySessionRegistry {
     var leaseWaiters: [Capability: [LeaseWaiter]] = [:]
     var leaseBarrierCounts: [Capability: Int] = [:]
     var activeLeases: [Capability: [UUID: SessionLeaseToken]] = [:]
+    var selectionObservationTasks: [Capability: Task<Void, Never>] = [:]
+    var providerObservationTasks: [Capability: Task<Void, Never>] = [:]
 
     init(
         sessionRegistry: CapabilitySessionStateRegistry = CapabilitySessionStateRegistry(),
@@ -142,6 +146,8 @@ actor CapabilitySessionRegistry {
         policy: SessionPolicy,
         providerInstances: StorageProviderInstancesClient = .noop,
         storageSelections: StorageSelectionClient = .noop,
+        roleSelectionRepo: RoleSelectionRepo? = nil,
+        providerInstanceRepo: ProviderInstanceRepo? = nil,
         logger: Logger = Logger(label: "CapabilitySessions")
     ) {
         self.llmFactory = llmFactory
@@ -152,6 +158,12 @@ actor CapabilitySessionRegistry {
         self.logger = logger
         self.providerInstances = providerInstances
         self.storageSelections = storageSelections
+        self.roleSelectionRepo = roleSelectionRepo
+        self.providerInstanceRepo = providerInstanceRepo
+
+        if roleSelectionRepo != nil {
+            Task { await self.bootstrapSelectionObservers() }
+        }
     }
 
     deinit {
@@ -159,6 +171,10 @@ actor CapabilitySessionRegistry {
         observers.removeAll()
         periodicProbeTasks.values.forEach { $0.cancel() }
         periodicProbeTasks.removeAll()
+        selectionObservationTasks.values.forEach { $0.cancel() }
+        selectionObservationTasks.removeAll()
+        providerObservationTasks.values.forEach { $0.cancel() }
+        providerObservationTasks.removeAll()
     }
 
     func updateSelection(_ selection: CapabilitySessionSelection) async throws {
@@ -177,6 +193,10 @@ actor CapabilitySessionRegistry {
 
     func updateSession(capability: Capability) async throws {
         let record = await storageSelections.snapshot(capability)
+        try await applySelectionRecord(record, capability: capability)
+    }
+
+    func applySelectionRecord(_ record: RoleSelectionRecord?, capability: Capability) async throws {
         selectionRecords[capability] = record
         logger.info(
             "registry_selection_received",
@@ -197,6 +217,7 @@ actor CapabilitySessionRegistry {
         }
 
         try await ensureSession(for: capability)
+        updateProviderObserver(for: capability, selectionRecord: record)
     }
 
     func reset(capability: Capability) async {
@@ -478,6 +499,9 @@ extension CapabilitySessionRegistry {
             record.instanceId != IdGenerator.null
         else {
             return nil
+        }
+        if let providerInstanceRepo {
+            return await providerInstanceRepo.snapshot(id: record.instanceId)
         }
         return await providerInstances.snapshot(record.instanceId)
     }
