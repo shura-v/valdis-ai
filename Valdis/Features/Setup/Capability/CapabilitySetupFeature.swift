@@ -126,15 +126,7 @@ struct CapabilitySetupFeature {
             case let .selectProvider(selection):
                 guard let instanceId = selection else { return .none }
 
-                if state.selectionRecord?.instanceId == instanceId {
-                    state.pendingProviderId = nil
-                    return applySelectionTarget(instanceId, state: &state)
-                }
-
-                guard let snapshot = state.providerSnapshots.first(where: { $0.id == instanceId }) else {
-                    let fallbackTarget = state.pendingProviderId ?? state.selectionRecord?.instanceId
-                    return applySelectionTarget(fallbackTarget, state: &state)
-                }
+                guard let snapshot = state.providerSnapshots.first(where: { $0.id == instanceId }) else { return .none }
 
                 state.pendingProviderId = instanceId
                 let selectionEffect = applySelectionTarget(instanceId, state: &state)
