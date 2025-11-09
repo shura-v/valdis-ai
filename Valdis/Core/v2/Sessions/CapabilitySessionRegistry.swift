@@ -44,6 +44,7 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
 
 struct CapabilitySessionRegistryClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
+    var updateCapabilitySelection: @Sendable (Capability, RoleSelectionRecord?) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
     var sessionEvents: @Sendable () async -> AsyncStream<SessionEvent>
     var reset: @Sendable (Capability) async -> Void
@@ -53,6 +54,9 @@ extension CapabilitySessionRegistryClient {
     static let unimplemented = Self(
         updateSelection: { _ in
             XCTFail("CapabilitySessionRegistryClient.updateSelection is unimplemented")
+        },
+        updateCapabilitySelection: { _, _ in
+            XCTFail("CapabilitySessionRegistryClient.updateCapabilitySelection is unimplemented")
         },
         events: {
             XCTFail("CapabilitySessionRegistryClient.events is unimplemented")
@@ -75,6 +79,9 @@ extension CapabilitySessionRegistryClient {
         Self(
             updateSelection: { selection in
                 try await registry.updateSelection(selection)
+            },
+            updateCapabilitySelection: { capability, record in
+                try await registry.updateSelection(capability: capability, record: record)
             },
             events: {
                 await registry.events()
@@ -107,8 +114,10 @@ actor CapabilitySessionRegistry {
     let ttsFactory: TtsCapabilityFactory
     let policy: SessionPolicy
     let logger: Logger
+    let providerInstances: StorageProviderInstancesClient
 
     var selection = CapabilitySessionSelection()
+    var selectionRecords: [Capability: RoleSelectionRecord?] = [:]
     var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
     let sessionStateRegistry: CapabilitySessionStateRegistry
     var llmConnection: ConnectionEntry<LlmSession>?
@@ -130,6 +139,7 @@ actor CapabilitySessionRegistry {
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
         policy: SessionPolicy,
+        providerInstances: StorageProviderInstancesClient = .noop,
         logger: Logger = Logger(label: "CapabilitySessions")
     ) {
         self.llmFactory = llmFactory
@@ -138,6 +148,7 @@ actor CapabilitySessionRegistry {
         self.policy = policy
         self.sessionStateRegistry = sessionRegistry
         self.logger = logger
+        self.providerInstances = providerInstances
     }
 
     deinit {
@@ -152,6 +163,32 @@ actor CapabilitySessionRegistry {
         try await ensureSession(for: .llm)
         try await ensureSession(for: .stt)
         try await ensureSession(for: .tts)
+    }
+
+    func updateSelection(
+        capability: Capability,
+        record: RoleSelectionRecord?
+    ) async throws {
+        selectionRecords[capability] = record
+        logger.info(
+            "registry_selection_received",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "instanceId": .string(record?.instanceId.uuidString ?? "nil"),
+                "resourceId": .string(record?.resourceID ?? "nil")
+            ]
+        )
+        let provider = await resolveProvider(from: record)
+        switch capability {
+        case .llm:
+            selection.llm = provider
+        case .stt:
+            selection.stt = provider
+        case .tts:
+            selection.tts = provider
+        }
+
+        try await ensureSession(for: capability)
     }
 
     func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
@@ -432,6 +469,16 @@ extension CapabilitySessionRegistry {
         case .tts:
             try await ensureTtsConnection(snapshot: selection.tts)
         }
+    }
+
+    private func resolveProvider(from record: RoleSelectionRecord?) async -> ProviderSnapshot? {
+        guard
+            let record,
+            record.instanceId != IdGenerator.null
+        else {
+            return nil
+        }
+        return await providerInstances.snapshot(record.instanceId)
     }
 
     func resolveSession<Session>(from entry: ConnectionEntry<Session>) async -> Session? {

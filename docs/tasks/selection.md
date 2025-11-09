@@ -2,7 +2,7 @@
 
 ## Current state
 - `SelectionFeature` (`Valdis/Features/Selection/SelectionFeature.swift`) gates the application shell. It runs `SelectionBootstrapper` on launch, starts the background `SelectionClient` stream, and exposes readiness/error flags so SwiftUI only renders once the first selection snapshot arrives.
-- `SelectionClient` (`Valdis/Core/Dependencies/SelectionClient.swift`) is an actor that observes `StorageSelectionClient.observe`, resolves providers via `StorageProviderInstancesClient`, and applies aggregated selections through `CapabilitySessionsClient.updateSelection`. When the LLM provider changes it executes the reset sequence (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`) before updating the registry.
+- `SelectionClient` (`Valdis/Core/Dependencies/SelectionClient.swift`) fans out one observer per capability, relays raw `RoleSelectionRecord?` values into `CapabilitySessionsClient.updateCapabilitySelection`, and emits capability-keyed events for `SelectionFeature`. Registry logic (including chat/session resets) now lives entirely behind `CapabilitySessionRegistry`.
 - Setup, chat, history, and keep-alive reducers talk exclusively to dependency clients (`SetupSelectionClient`, `ChatSelectionClient`, `CapabilitySessionsClient`), so no SwiftUI environment objects or legacy adapters participate in the write path.
 - `RoleSelectionSnapshot` now lives alongside the domain models and is used only by reducers that need to surface selection metadata; the old `SelectionContext`/SwiftUI shims have been removed.
 
@@ -11,9 +11,9 @@ Keep selection orchestration actor/TCA-driven with zero SwiftUI coupling. Any fo
 
 ## Implementation summary
 1. **SelectionClient**
-   - Provides a `stream()` API that yields `SelectionClientEvent.selectionApplied` whenever a new `CapabilitySessionSelection` is applied.
-   - Dedupe updates per capability, resolves providers lazily, and enforces the reset ordering before propagating LLM changes.
-   - Ships with `.testValue` so reducers can exercise the lifecycle without spawning background tasks; dedicated unit tests cover reset ordering and change reapplication (`ValdisTests/SelectionClientTests.swift`).
+   - Provides a `stream()` API that yields `SelectionClientEvent.selectionApplied(capability:record:)` for every storage poke (including replayed `nil` records at launch).
+   - Performs no dedupe beyond what storage emits and lets `CapabilitySessionRegistry` decide whether to reconnect, reuse, or reset chat/LLM.
+   - Ships with `.testValue` so reducers can exercise the lifecycle without spawning background tasks; dedicated unit tests cover per-capability fan-out and registry failure propagation (`ValdisTests/SelectionClientTests.swift`).
 2. **SelectionFeature**
    - Minimal reducer that kicks off bootstrap + the client stream, tracks readiness/errors, and restarts observation when the SwiftUI scene disappears.
    - `SelectionGateView` shows a progress indicator or retry UI based on state, replacing the previous `SelectionContextProvider` overlay.
@@ -24,7 +24,7 @@ Keep selection orchestration actor/TCA-driven with zero SwiftUI coupling. Any fo
    - `docs/architecture.md` and `docs/architecture/setup.md` describe the new pipeline. `docs/CHANGELOG.md` records the migration, and `docs/tasks/done/migration.md` Stage F reflects the adapter removal.
 
 ## Testing
-- `ValdisTests/SelectionClientTests.swift` verifies the reset ordering and reapply behaviour when selections change.
+- `ValdisTests/SelectionClientTests.swift` verifies per-capability forwarding, repeated pokes, and registry failure propagation.
 - `swift test` remains the baseline regression suite; chat/root/history tests indirectly exercise the new pipeline via `CapabilitySessionsClient`.
 
 ## Open Questions

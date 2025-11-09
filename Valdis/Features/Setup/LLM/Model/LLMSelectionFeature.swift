@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct LLMSelectionFeature {
@@ -48,6 +49,7 @@ struct LLMSelectionFeature {
     @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
+    private let logger = Logger(label: "Setup.LLMSelectionFeature")
 
     enum CancelID: Hashable {
         case llmList(UUID)
@@ -301,7 +303,15 @@ struct LLMSelectionFeature {
         providerKind: ProviderKind,
         modelId: String
     ) -> Effect<Action> {
-        .run { [instanceId] send in
+        .run { [instanceId, logger] send in
+            logger.info(
+                "selection_apply_requested",
+                metadata: [
+                    "capability": .string("llm"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(modelId)
+                ]
+            )
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .llm,
@@ -311,6 +321,14 @@ struct LLMSelectionFeature {
                     params: .none,
                     clearParams: true
                 )
+            )
+            logger.info(
+                "selection_apply_persisted",
+                metadata: [
+                    "capability": .string("llm"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(modelId)
+                ]
             )
             await send(
                 .response(

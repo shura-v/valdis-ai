@@ -2,134 +2,126 @@ import Logging
 import XCTest
 @testable import Valdis
 
-@MainActor
 final class SelectionClientTests: XCTestCase {
-    func testInitialSelectionResetsBeforeApply() async throws {
+    func testInitialSelectionForwardedPerCapability() async throws {
         let harness = SelectionClientTestHarness()
         let stream = await harness.client.stream()
-        var iterator: AsyncThrowingStream<SelectionClientEvent, Error>.Iterator? = stream.makeAsyncIterator()
+        let events = SelectionEventStream(stream: stream)
 
-        guard let event = try await iterator?.next() else {
-            XCTFail("Expected initial selection event")
-            return
-        }
-        let currentProvider = await harness.currentProvider()
-        XCTAssertEqual(event, .selectionApplied(CapabilitySessionSelection(llm: currentProvider)))
-        iterator = nil
+        let record = try await expectNextEvent(for: .llm, events: events)
+        let currentRecord = await harness.currentRecord(for: .llm)
+        XCTAssertEqual(record, currentRecord)
 
-        let order = await harness.recorder.entries
-        let providerId = await harness.currentProvider()?.id.uuidString ?? "nil"
-        XCTAssertEqual(
-            order,
-            [
-                "reset:llm",
-                "chat.reset",
-                "update:provider:\(providerId)"
-            ]
-        )
+        let entries = await harness.recorder.entries
+        let llmEntries = entries.filter { $0.hasPrefix("update:llm:") }
+        XCTAssertEqual(llmEntries.count, 1)
+        XCTAssertTrue(llmEntries.first?.contains(currentRecord?.instanceId.uuidString ?? "nil") ?? false)
     }
 
-    func testSelectionChangeTriggersReapply() async throws {
+    func testRepeatedSelectionWritesEmitEvents() async throws {
         let harness = SelectionClientTestHarness()
         let stream = await harness.client.stream()
-        var iterator: AsyncThrowingStream<SelectionClientEvent, Error>.Iterator? = stream.makeAsyncIterator()
+        let events = SelectionEventStream(stream: stream)
 
-        _ = try await iterator?.next()
+        _ = try await expectNextEvent(for: .llm, events: events)
 
-        let nextProvider = ProviderSnapshot(
-            id: UUID(),
+        let nextRecord = RoleSelectionRecord(
             capability: .llm,
-            kind: .serverBacked,
-            label: "Remote",
-            baseURL: "https://example.com",
-            authKind: .bearer,
-            keychainRef: "kc.remote",
-            credentials: "token",
+            instanceId: UUID(),
+            resourceID: "resource-next",
+            paramsJSON: Data(),
             updatedAt: Date(timeIntervalSince1970: 50)
         )
-        await harness.updateProvider(nextProvider)
+        await harness.update(record: nextRecord)
 
-        guard let event = try await iterator?.next() else {
-            XCTFail("Expected selection event for change")
-            return
-        }
-        if case let .selectionApplied(selection) = event {
-            XCTAssertEqual(selection.llm?.id, nextProvider.id)
-        } else {
-            XCTFail("Expected selectionApplied event")
-        }
-        iterator = nil
+        let eventRecord = try await expectNextEvent(for: .llm, events: events)
+        XCTAssertEqual(eventRecord, nextRecord)
 
-        let order = await harness.recorder.entries
-        let updateCalls = order.filter { $0.hasPrefix("update:provider") }
-        XCTAssertEqual(updateCalls.count, 2)
+        let entries = await harness.recorder.entries
+        let llmEntries = entries.filter { $0.hasPrefix("update:llm:") }
+        XCTAssertEqual(llmEntries.count, 2)
+        XCTAssertTrue(llmEntries.last?.contains(nextRecord.instanceId.uuidString) ?? false)
     }
 
-    func testProviderConfigurationChangeWithSameIdTriggersReset() async throws {
+    func testRegistryFailureSurfacesAfterEvent() async throws {
         let harness = SelectionClientTestHarness()
+
         let stream = await harness.client.stream()
-        var iterator: AsyncThrowingStream<SelectionClientEvent, Error>.Iterator? = stream.makeAsyncIterator()
+        let events = SelectionEventStream(stream: stream)
 
-        _ = try await iterator?.next()
+        _ = try await expectNextEvent(for: .llm, events: events)
 
-        guard var currentProvider = await harness.currentProvider() else {
-            XCTFail("Missing initial provider")
-            return
-        }
-        currentProvider.baseURL = "https://new-endpoint.example.com"
-        currentProvider.updatedAt = Date(timeIntervalSince1970: 999)
-        await harness.updateProvider(currentProvider)
-
-        guard let nextEvent = try await iterator?.next() else {
-            XCTFail("Expected event after provider update")
-            return
-        }
-        XCTAssertEqual(
-            nextEvent,
-            SelectionClientEvent.selectionApplied(CapabilitySessionSelection(llm: currentProvider))
+        let failingRecord = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: UUID(),
+            resourceID: "resource-fail",
+            paramsJSON: Data(),
+            updatedAt: Date(timeIntervalSince1970: 60)
         )
-        iterator = nil
+        await harness.recorder.failOnInstanceId(failingRecord.instanceId)
+        await harness.update(record: failingRecord)
 
-        let providerId = currentProvider.id.uuidString
-        let expectedPattern = [
-            "reset:llm",
-            "chat.reset",
-            "update:provider:\(providerId)"
-        ]
-        let entries = await harness.recorder.entries
-        XCTAssertEqual(entries, expectedPattern + expectedPattern)
+        let eventRecord = try await expectNextEvent(for: .llm, events: events)
+        XCTAssertEqual(eventRecord, failingRecord)
+
+        do {
+            _ = try await events.next(timeout: .seconds(15))
+            XCTFail("Expected stream to throw after registry failure")
+        } catch CapabilitySessionsRecorder.RecorderError.forced {
+            // Expected
+        } catch {
+            XCTFail("Unexpected error \(error)")
+        }
     }
 }
 
-@MainActor
+private func expectNextEvent(
+    for capability: Capability,
+    events: SelectionEventStream,
+    file: StaticString = #filePath,
+    line: UInt = #line
+) async throws -> RoleSelectionRecord? {
+    while let event = try await events.next(timeout: .seconds(5)) {
+        if case let .selectionApplied(eventCapability, record) = event,
+           eventCapability == capability {
+            return record
+        }
+    }
+    XCTFail("Expected event for capability \(capability)", file: file, line: line)
+    throw XCTestExpectationError.missingEvent
+}
+
+private enum XCTestExpectationError: Error {
+    case missingEvent
+}
+
+private enum SelectionTestError: Error {
+    case timeout
+}
+
 private final class SelectionClientTestHarness {
-    let recorder = CallRecorder()
+    let recorder = CapabilitySessionsRecorder()
     let client: SelectionClient
 
     private let storage: SelectionStorage
-    private let providers: ProviderStore
 
     init() {
-        let initialProvider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .ollama,
-            label: "Ollama",
-            baseURL: "http://localhost",
-            authKind: .bearer,
-            keychainRef: "kc.initial",
-            credentials: nil,
-            updatedAt: Date(timeIntervalSince1970: 0)
-        )
         let initialRecord = RoleSelectionRecord(
             capability: .llm,
-            instanceId: initialProvider.id,
+            instanceId: UUID(),
             resourceID: "resource",
             paramsJSON: Data(),
             updatedAt: Date(timeIntervalSince1970: 0)
         )
-        storage = SelectionStorage(initialRecord: initialRecord)
-        providers = ProviderStore(initial: initialProvider)
+
+        storage = SelectionStorage(
+            initialRecords: Dictionary(uniqueKeysWithValues: Capability.allCases.map { capability in
+                if capability == .llm {
+                    return (capability, initialRecord)
+                }
+                return (capability, nil)
+            })
+        )
 
         let capabilitySessions = CapabilitySessionsClient(
             current: { _ in nil },
@@ -142,131 +134,197 @@ private final class SelectionClientTestHarness {
             withHistorySession: { _, _ in },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in },
-            updateSelection: { [recorder] selection in
-                await recorder.record("update:provider:\(selection.llm?.id.uuidString ?? "nil")")
+            updateSelection: { _ in },
+            updateCapabilitySelection: { [recorder] capability, record in
+                try await recorder.recordUpdate(capability: capability, record: record)
             },
-            reset: { [recorder] capability in
-                await recorder.record("reset:\(capability.rawValue)")
-            }
-        )
-
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in Task { throw CancellationError() } },
-            cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
-            requiresConnection: { _ in false },
-            reset: { [recorder] in await recorder.record("chat.reset") }
+            reset: { _ in }
         )
 
         let storageClient = StorageSelectionClient(
             apply: { _ in },
             snapshot: { [storage] capability in
-                guard capability == .llm else { return nil }
-                return await storage.snapshot()
+                await storage.snapshot(capability: capability)
             },
             observe: { [storage] capability, replay in
-                guard capability == .llm else {
-                    return AsyncStream { $0.finish() }
-                }
-                return await storage.observe(replay: replay)
+                await storage.observe(capability: capability, replay: replay)
             }
-        )
-
-        let providerInstances = StorageProviderInstancesClient(
-            list: { _ in [] },
-            edit: { _ in nil },
-            snapshot: { [providers] id in
-                await providers.snapshot(id: id)
-            },
-            kind: { _ in nil }
         )
 
         client = SelectionClient.live(
             storageSelections: storageClient,
-            providerInstances: providerInstances,
             capabilitySessions: capabilitySessions,
-            chatClient: chatClient,
             logger: Logger(label: "Test.SelectionClient")
         )
     }
 
-    func currentProvider() async -> ProviderSnapshot? {
-        guard let record = await storage.snapshot() else { return nil }
-        return await providers.snapshot(id: record.instanceId)
+    func currentRecord(for capability: Capability) async -> RoleSelectionRecord? {
+        await storage.snapshot(capability: capability)
     }
 
-    func updateProvider(_ provider: ProviderSnapshot) async {
-        await providers.upsert(provider)
-        await storage.update(
-            RoleSelectionRecord(
-                capability: .llm,
-                instanceId: provider.id,
-                resourceID: "resource",
-                paramsJSON: Data(),
-                updatedAt: Date()
-            )
-        )
+    func update(record: RoleSelectionRecord, capability: Capability = .llm) async {
+        await storage.update(record: record, capability: capability)
+    }
+}
+
+final class SelectionEventStream: @unchecked Sendable {
+    private let recorder: StreamRecorder<SelectionClientEvent>
+    private let task: Task<Void, Never>
+
+    init(stream: AsyncThrowingStream<SelectionClientEvent, Error>) {
+        let recorder = StreamRecorder<SelectionClientEvent>()
+        self.recorder = recorder
+        self.task = Task {
+            do {
+                var iterator = stream.makeAsyncIterator()
+                while let event = try await iterator.next() {
+                    await recorder.yield(event)
+                }
+                await recorder.finish()
+            } catch {
+                await recorder.finish(error: error)
+            }
+        }
+    }
+
+    deinit {
+        task.cancel()
+    }
+
+    func next(timeout: Duration = .seconds(5)) async throws -> SelectionClientEvent? {
+        try await recorder.next(timeout: timeout)
+    }
+}
+
+actor StreamRecorder<Event: Sendable> {
+    private struct Waiter {
+        let continuation: CheckedContinuation<Event?, Error>
+        let timeoutTask: Task<Void, Never>
+    }
+
+    private var buffer: [Event] = []
+    private var waiters: [UUID: Waiter] = [:]
+    private var isFinished = false
+    private var terminalError: Error?
+
+    func yield(_ event: Event) {
+        if let (id, waiter) = waiters.first {
+            waiters[id] = nil
+            waiter.timeoutTask.cancel()
+            waiter.continuation.resume(returning: event)
+            return
+        }
+        buffer.append(event)
+    }
+
+    func finish(error: Error? = nil) {
+        guard isFinished == false else { return }
+        isFinished = true
+        terminalError = error
+        let pending = waiters.values
+        waiters = [:]
+        for waiter in pending {
+            waiter.timeoutTask.cancel()
+            if let error {
+                waiter.continuation.resume(throwing: error)
+            } else {
+                waiter.continuation.resume(returning: nil)
+            }
+        }
+    }
+
+    func next(timeout: Duration) async throws -> Event? {
+        if buffer.isEmpty == false {
+            return buffer.removeFirst()
+        }
+        if let error = terminalError {
+            throw error
+        }
+        if isFinished {
+            return nil
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            let token = UUID()
+            let timeoutTask = Task { [weak self] in
+                try? await Task.sleep(for: timeout)
+                await self?.expireWaiter(token: token)
+            }
+            waiters[token] = Waiter(continuation: continuation, timeoutTask: timeoutTask)
+        }
+    }
+
+    private func expireWaiter(token: UUID) {
+        guard let waiter = waiters[token] else { return }
+        waiters[token] = nil
+        waiter.timeoutTask.cancel()
+        waiter.continuation.resume(throwing: SelectionTestError.timeout)
     }
 }
 
 private actor SelectionStorage {
-    private var record: RoleSelectionRecord?
-    private var observers: [UUID: AsyncStream<RoleSelectionRecord?>.Continuation] = [:]
+    private var records: [Capability: RoleSelectionRecord?]
+    private var observers: [Capability: [UUID: AsyncStream<RoleSelectionRecord?>.Continuation]] = [:]
 
-    init(initialRecord: RoleSelectionRecord?) {
-        self.record = initialRecord
+    init(initialRecords: [Capability: RoleSelectionRecord?]) {
+        records = initialRecords
     }
 
-    func snapshot() -> RoleSelectionRecord? {
-        record
+    func snapshot(capability: Capability) -> RoleSelectionRecord? {
+        records[capability] ?? nil
     }
 
-    func observe(replay: Bool) -> AsyncStream<RoleSelectionRecord?> {
+    func observe(capability: Capability, replay: Bool) -> AsyncStream<RoleSelectionRecord?> {
         AsyncStream { continuation in
-            let id = UUID()
-            observers[id] = continuation
-            if replay, let record {
-                continuation.yield(record)
+            let token = UUID()
+            var capabilityObservers = observers[capability] ?? [:]
+            capabilityObservers[token] = continuation
+            observers[capability] = capabilityObservers
+
+            if replay {
+                continuation.yield(records[capability] ?? nil)
             }
-            continuation.onTermination = { [weak self] _ in
-                Task { await self?.removeObserver(id: id) }
+
+            continuation.onTermination = { _ in
+                Task {
+                    await self.removeObserver(capability: capability, token: token)
+                }
             }
         }
     }
 
-    func update(_ record: RoleSelectionRecord) {
-        self.record = record
-        for continuation in observers.values {
+    func update(record: RoleSelectionRecord?, capability: Capability) {
+        records[capability] = record
+        guard let capabilityObservers = observers[capability] else { return }
+        for continuation in capabilityObservers.values {
             continuation.yield(record)
         }
     }
 
-    private func removeObserver(id: UUID) {
-        observers[id] = nil
+    private func removeObserver(capability: Capability, token: UUID) {
+        guard var capabilityObservers = observers[capability] else { return }
+        capabilityObservers[token] = nil
+        observers[capability] = capabilityObservers.isEmpty ? nil : capabilityObservers
     }
 }
 
-private actor ProviderStore {
-    private var providers: [UUID: ProviderSnapshot]
-
-    init(initial: ProviderSnapshot) {
-        providers = [initial.id: initial]
+actor CapabilitySessionsRecorder {
+    enum RecorderError: Error {
+        case forced
     }
 
-    func snapshot(id: UUID) -> ProviderSnapshot? {
-        providers[id]
-    }
-
-    func upsert(_ provider: ProviderSnapshot) {
-        providers[provider.id] = provider
-    }
-}
-
-private actor CallRecorder {
     private(set) var entries: [String] = []
+    private var failingInstanceId: UUID?
 
-    func record(_ entry: String) {
+    func recordUpdate(capability: Capability, record: RoleSelectionRecord?) async throws {
+        let entry = "update:\(capability.rawValue):\(record?.instanceId.uuidString ?? "nil")"
         entries.append(entry)
+        if let failingInstanceId,
+           record?.instanceId == failingInstanceId {
+            throw RecorderError.forced
+        }
+    }
+    
+    func failOnInstanceId(_ id: UUID) {
+        failingInstanceId = id
     }
 }

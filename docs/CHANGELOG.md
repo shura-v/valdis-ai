@@ -1,3 +1,11 @@
+## 2025-11-09 10:18 – Selection client per-capability forwarding
+- Rebuilt `SelectionClient`/`SelectionFeature` around capability-keyed events, dropping the aggregated `CapabilitySessionSelection` cache and letting the registry own resets/error surfacing.
+- Added concurrency-safe SelectionClient tests plus stream timeout guards so registry failures propagate without hanging pipelines.
+
+## 2025-11-09 08:55 – Selection refactor plan step 2
+- Expanded `docs/tasks/selection-refactor.md` with concrete guidance for the SelectionClient rewrite, including capability-scoped events and per-capability observers that forward straight into the registry.
+- Documented that chat resets/error surfacing now flow through the registry call so SelectionFeature consumers only react once per poke.
+
 ## 2025-11-09 08:18 – Setup Selection poke passthrough
 - Provider picker no longer short-circuits when tapping the already-selected instance, so every poke issues a storage write and bumps `RoleSelectionRecord.updatedAt` for capability-specific flows.
 - Added regression coverage in `CapabilitySetupFeatureTests` that taps the same provider twice (verifying two writes) and confirms missing provider IDs no-op.

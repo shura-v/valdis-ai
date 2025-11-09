@@ -6,10 +6,12 @@
 //
 
 import Foundation
+import Logging
 import SwiftData
 
 @ModelActor
 actor RoleSelectionRepo {
+    private let logger = Logger(label: "Storage.RoleSelectionRepo")
     private typealias Observer = AsyncStream<RoleSelectionRecord?>.Continuation
 
     private var observers: [Capability: [UUID: Observer]] = [:]
@@ -46,6 +48,13 @@ actor RoleSelectionRepo {
 
     private func notifyObservers(capability: Capability) {
         guard let capabilityObservers = observers[capability], capabilityObservers.isEmpty == false else { return }
+        logger.info(
+            "selection_notify_observers",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "observerCount": .string("\(capabilityObservers.count)")
+            ]
+        )
         let record = snapshot(capability: capability)
         for continuation in capabilityObservers.values {
             continuation.yield(record)

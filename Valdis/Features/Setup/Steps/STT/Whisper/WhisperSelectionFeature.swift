@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct WhisperSelectionFeature {
@@ -64,6 +65,7 @@ struct WhisperSelectionFeature {
     @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
+    private let logger = Logger(label: "Setup.WhisperSelectionFeature")
 
     enum CancelID: Hashable {
         case sttProbe(UUID)
@@ -325,7 +327,15 @@ struct WhisperSelectionFeature {
     }
 
     private func runApplySelection(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
-        .run { _ in
+        .run { [logger] _ in
+            logger.info(
+                "selection_apply_requested",
+                metadata: [
+                    "capability": .string("stt"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(modelId)
+                ]
+            )
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .stt,
@@ -335,6 +345,14 @@ struct WhisperSelectionFeature {
                     params: .none,
                     clearParams: true
                 )
+            )
+            logger.info(
+                "selection_apply_persisted",
+                metadata: [
+                    "capability": .string("stt"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(modelId)
+                ]
             )
         }
     }
