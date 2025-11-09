@@ -44,7 +44,7 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
 
 struct CapabilitySessionRegistryClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
-    var updateCapabilitySelection: @Sendable (Capability, RoleSelectionRecord?) async throws -> Void
+    var updateSession: @Sendable (Capability) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
     var sessionEvents: @Sendable () async -> AsyncStream<SessionEvent>
     var reset: @Sendable (Capability) async -> Void
@@ -55,8 +55,8 @@ extension CapabilitySessionRegistryClient {
         updateSelection: { _ in
             XCTFail("CapabilitySessionRegistryClient.updateSelection is unimplemented")
         },
-        updateCapabilitySelection: { _, _ in
-            XCTFail("CapabilitySessionRegistryClient.updateCapabilitySelection is unimplemented")
+        updateSession: { capability in
+            XCTFail("CapabilitySessionRegistryClient.updateSession(\(capability)) is unimplemented")
         },
         events: {
             XCTFail("CapabilitySessionRegistryClient.events is unimplemented")
@@ -80,8 +80,8 @@ extension CapabilitySessionRegistryClient {
             updateSelection: { selection in
                 try await registry.updateSelection(selection)
             },
-            updateCapabilitySelection: { capability, record in
-                try await registry.updateSelection(capability: capability, record: record)
+            updateSession: { capability in
+                try await registry.updateSession(capability: capability)
             },
             events: {
                 await registry.events()
@@ -115,6 +115,7 @@ actor CapabilitySessionRegistry {
     let policy: SessionPolicy
     let logger: Logger
     let providerInstances: StorageProviderInstancesClient
+    let storageSelections: StorageSelectionClient
 
     var selection = CapabilitySessionSelection()
     var selectionRecords: [Capability: RoleSelectionRecord?] = [:]
@@ -140,6 +141,7 @@ actor CapabilitySessionRegistry {
         ttsFactory: TtsCapabilityFactory,
         policy: SessionPolicy,
         providerInstances: StorageProviderInstancesClient = .noop,
+        storageSelections: StorageSelectionClient = .noop,
         logger: Logger = Logger(label: "CapabilitySessions")
     ) {
         self.llmFactory = llmFactory
@@ -149,6 +151,7 @@ actor CapabilitySessionRegistry {
         self.sessionStateRegistry = sessionRegistry
         self.logger = logger
         self.providerInstances = providerInstances
+        self.storageSelections = storageSelections
     }
 
     deinit {
@@ -165,10 +168,15 @@ actor CapabilitySessionRegistry {
         try await ensureSession(for: .tts)
     }
 
-    func updateSelection(
-        capability: Capability,
-        record: RoleSelectionRecord?
-    ) async throws {
+    func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
+        AsyncStream { continuation in
+            let id = UUID()
+            Task { self.addObserver(id: id, continuation: continuation) }
+        }
+    }
+
+    func updateSession(capability: Capability) async throws {
+        let record = await storageSelections.snapshot(capability)
         selectionRecords[capability] = record
         logger.info(
             "registry_selection_received",
@@ -189,13 +197,6 @@ actor CapabilitySessionRegistry {
         }
 
         try await ensureSession(for: capability)
-    }
-
-    func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
-        AsyncStream { continuation in
-            let id = UUID()
-            Task { self.addObserver(id: id, continuation: continuation) }
-        }
     }
 
     func reset(capability: Capability) async {

@@ -49,7 +49,6 @@ struct ValdisApp: App {
     private let historyClient: HistoryClient
     private let setupSessionsClient: SetupSessionsClient
     private let setupSelectionClient: SetupSelectionClient
-    private let selectionClient: SelectionClient
     @MainActor init() {
         if CommandLine.arguments.contains("--trace-log") {
             Self.initializeLogging(level: .trace)
@@ -164,6 +163,12 @@ struct ValdisApp: App {
                 stateRegistry: capabilitySessionStateRegistry
             )
             self.capabilitySessionsClient = capabilitySessionsClient
+            CapabilityUpdaterCenter.configure(
+                .live(
+                    capabilitySessions: capabilitySessionsClient,
+                    logger: Logger(label: "App.CapabilityUpdater")
+                )
+            )
             let inferenceSessionsClient = InferenceSessionsClient.live(
                 capabilitySessions: capabilitySessionsClient,
                 logger: Logger(label: "App.InferenceSessionsClient")
@@ -236,13 +241,6 @@ struct ValdisApp: App {
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient
             )
-            let selectionClient = SelectionClient.live(
-                storageSelections: storageClient.selections,
-                capabilitySessions: capabilitySessionsClient,
-                logger: Logger(label: "App.SelectionClient")
-            )
-            self.selectionClient = selectionClient
-
             let conversationCommands = ConversationCommandsClient.live(
                 capabilitySessions: capabilitySessionsClient
             )
@@ -288,10 +286,7 @@ struct ValdisApp: App {
                 providerInstances: storageClient.providerInstances
             )
 
-            let selectionBootstrapper = SelectionBootstrapper(
-                storage: storage,
-                selectionApply: selectionClient.apply
-            )
+            let selectionBootstrapper = SelectionBootstrapper(storage: storage)
             let selectionBootstrapperClient = SelectionBootstrapperClient.live(bootstrapper: selectionBootstrapper)
             let secretsClient = SecretsClient.live()
             let localMessageFacetClient = LocalMessageFacetClient.live(facet: localMessageFacetActor)
@@ -304,7 +299,6 @@ struct ValdisApp: App {
                 history: historyClient,
                 setupSessions: setupSessionsClient,
                 setupSelection: setupSelectionClient,
-                selectionClient: selectionClient,
                 selectionBootstrapper: selectionBootstrapperClient,
                 storageClient: storageClient,
                 appleTTSVoices: appleTTSVoicesClient,
@@ -550,7 +544,6 @@ private struct AppDependencies {
     let history: HistoryClient
     let setupSessions: SetupSessionsClient
     let setupSelection: SetupSelectionClient
-    let selectionClient: SelectionClient
     let selectionBootstrapper: SelectionBootstrapperClient
     let storageClient: StorageClient
     let appleTTSVoices: AppleTTSVoicesClient
@@ -570,7 +563,6 @@ private struct AppDependencies {
         values.history = history
         values.setupSessions = setupSessions
         values.setupSelection = setupSelection
-        values.selectionClient = selectionClient
         values.selectionBootstrapper = selectionBootstrapper
         values.storageClient = storageClient
         values.appleTTSVoices = appleTTSVoices

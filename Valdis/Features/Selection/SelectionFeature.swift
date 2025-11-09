@@ -13,18 +13,17 @@ import SwiftUI
 struct SelectionFeature {
     @ObservableState
     struct State: Equatable {
-        var hasStarted = false
-        var didBootstrap = false
         var isReady = false
+        var isRunning = false
+        var errorMessage: String?
     }
 
     enum Action: Equatable {
         case task
-        case selectionApplied(Capability, RoleSelectionRecord?, Bool)
+        case ready
         case failed(String)
     }
 
-    @Dependency(\.selectionClient) private var selectionClient
     @Dependency(\.selectionBootstrapper) private var selectionBootstrapper
     private let logger = Logger(label: "Selection.Feature")
 
@@ -32,66 +31,23 @@ struct SelectionFeature {
         Reduce { state, action in
             switch action {
             case .task:
-                guard state.hasStarted == false else { return .none }
-                state.hasStarted = true
-                let shouldBootstrap = state.didBootstrap == false
-                if shouldBootstrap {
-                    state.didBootstrap = true
+                guard state.isRunning == false, state.isReady == false else { return .none }
+                state.isRunning = true
+                state.errorMessage = nil
+                return .run { send in
+                    await selectionBootstrapper.bootstrapSelectionsIfNeeded()
+                    await send(.ready)
                 }
 
-                let listenEffect: Effect<Action> = .run { send in
-                    logger.info("selection_stream_start")
-                    var observedCapabilities: Set<Capability> = []
-                    do {
-                        let stream = await selectionClient.stream()
-                        var iterator = stream.makeAsyncIterator()
-                        while let event = try await iterator.next() {
-                            switch event {
-                            case let .selectionApplied(capability, record):
-                                observedCapabilities.insert(capability)
-                                let isComplete = observedCapabilities.count == Capability.allCases.count
-                                await send(.selectionApplied(capability, record, isComplete))
-                            }
-                        }
-                    } catch is CancellationError {
-                        logger.info("selection_stream_cancelled")
-                    } catch {
-                        logger.error("selection_stream_failed", metadata: ["error": "\(error)"])
-                        await send(.failed(String(describing: error)))
-                    }
-                }
-
-                if shouldBootstrap {
-                    return .merge(
-                        .run { _ in
-                            await selectionBootstrapper.bootstrapSelectionsIfNeeded()
-                        },
-                        listenEffect
-                    )
-                } else {
-                    return listenEffect
-                }
-
-            case let .selectionApplied(capability, record, isComplete):
-                logger.info(
-                    "selection_event_received",
-                    metadata: [
-                        "capability": .string(capability.rawValue),
-                        "instanceId": .string(record?.instanceId.uuidString ?? "nil"),
-                        "resourceId": .string(record?.resourceID ?? "nil")
-                    ]
-                )
-                if isComplete {
-                    state.isReady = true
-                }
+            case .ready:
+                state.isRunning = false
+                state.isReady = true
                 return .none
 
             case let .failed(message):
-                logger.error("selection_stream_failed_state", metadata: ["reason": "\(message)"])
-                state.isReady = true
-                state.hasStarted = false
-                return .send(.task)
-
+                state.isRunning = false
+                state.errorMessage = message
+                return .none
             }
         }
     }
@@ -113,6 +69,19 @@ struct SelectionGateView<Content: View>: View {
         Group {
             if store.isReady {
                 content
+            } else if let error = store.errorMessage {
+                VStack(spacing: 12) {
+                    Text("Failed to prepare environment")
+                        .font(.headline)
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Retry") {
+                        store.send(.task)
+                    }
+                }
+                .padding()
             } else {
                 ProgressView("Preparing \(AppEnvironment.shared.appName)…")
                     .controlSize(.large)

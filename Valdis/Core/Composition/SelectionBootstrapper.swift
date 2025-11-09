@@ -10,15 +10,10 @@ import Logging
 
 actor SelectionBootstrapper {
     private let storage: Storage
-    private let applySelection: @Sendable (StorageSelectionWrite) async throws -> Void
     private let log = Logger(label: "SelectionBootstrapper")
 
-    init(
-        storage: Storage,
-        selectionApply: @escaping @Sendable (StorageSelectionWrite) async throws -> Void
-    ) {
+    init(storage: Storage) {
         self.storage = storage
-        self.applySelection = selectionApply
     }
 
     func bootstrapSelectionsIfNeeded() async {
@@ -62,15 +57,11 @@ actor SelectionBootstrapper {
             baseURL: baseURL,
             authKind: authKind
         )
-        await persistSelection(
-            StorageSelectionWrite(
-                capability: .llm,
-                providerKind: providerKind,
-                instanceId: llmId,
-                resourceID: nil,
-                params: .llm(LLMParams(maxContextMessages: 20)),
-                clearParams: false
-            )
+        await storage.applySelection(
+            capability: .llm,
+            providerKind: providerKind,
+            instanceId: llmId,
+            params: LLMParams(maxContextMessages: 20)
         )
     }
 
@@ -89,15 +80,10 @@ actor SelectionBootstrapper {
             capability: .stt,
             providerKind: .whisper
         )
-        await persistSelection(
-            StorageSelectionWrite(
-                capability: .stt,
-                providerKind: .whisper,
-                instanceId: sttId,
-                resourceID: nil,
-                params: .none,
-                clearParams: false
-            )
+        await storage.applySelection(
+            capability: .stt,
+            providerKind: .whisper,
+            instanceId: sttId
         )
     }
 
@@ -116,29 +102,10 @@ actor SelectionBootstrapper {
             capability: .tts,
             providerKind: .apple
         )
-        await persistSelection(
-            StorageSelectionWrite(
-                capability: .tts,
-                providerKind: .apple,
-                instanceId: ttsId,
-                resourceID: nil,
-                params: .none,
-                clearParams: false
-            )
+        await storage.applySelection(
+            capability: .tts,
+            providerKind: .apple,
+            instanceId: ttsId
         )
-    }
-
-    private func persistSelection(_ write: StorageSelectionWrite) async {
-        do {
-            try await applySelection(write)
-        } catch {
-            log.error(
-                "bootstrap_selection_apply_failed",
-                metadata: [
-                    "capability": .string(write.capability.rawValue),
-                    "error": .string(String(describing: error))
-                ]
-            )
-        }
     }
 }

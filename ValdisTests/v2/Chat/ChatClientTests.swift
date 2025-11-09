@@ -243,7 +243,7 @@ final class ChatClientTests: XCTestCase {
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-        updateCapabilitySelection: { _, _ in },
+        updateSession: { _ in },
         reset: { _ in }
     )
 
@@ -381,7 +381,7 @@ private func makeChatClientEnvironment(
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-        updateCapabilitySelection: { _, _ in },
+        updateSession: { _ in },
         reset: { _ in }
     )
 
