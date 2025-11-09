@@ -75,6 +75,7 @@ private actor SelectionClientActor {
     private var cache: [Capability: SelectionCacheEntry] = [:]
     private var loadedCapabilities: Set<Capability> = []
     private var initialLoadTask: Task<Void, Never>?
+    private var didLoadInitialSnapshots = false
 
     init(
         storageSelections: StorageSelectionClient,
@@ -84,7 +85,6 @@ private actor SelectionClientActor {
         self.storageSelections = storageSelections
         self.capabilitySessions = capabilitySessions
         self.logger = logger
-        self.initialLoadTask = Task { await self.loadInitialSnapshots() }
     }
 
     func stream() async -> AsyncThrowingStream<SelectionClientEvent, Error> {
@@ -95,7 +95,7 @@ private actor SelectionClientActor {
             continuation.onTermination = { [weak self] _ in
                 Task { await self?.removeContinuation(id: id) }
             }
-            Task { await self?.replay(to: continuation) }
+            Task { await self.replay(to: continuation) }
         }
     }
 
@@ -180,10 +180,14 @@ private actor SelectionClientActor {
     }
 
     private func ensureSnapshotsLoaded() async {
-        if let task = initialLoadTask {
-            await task.value
-            initialLoadTask = nil
+        guard didLoadInitialSnapshots == false else { return }
+        if initialLoadTask == nil {
+            initialLoadTask = Task { await self.loadInitialSnapshots() }
         }
+        guard let task = initialLoadTask else { return }
+        await task.value
+        didLoadInitialSnapshots = true
+        initialLoadTask = nil
     }
 
     private func metadata(

@@ -13,62 +13,44 @@ import SwiftUI
 struct SelectionFeature {
     @ObservableState
     struct State: Equatable {
-        var isObserving = false
+        var hasStarted = false
+        var didBootstrap = false
         var isReady = false
-        var lastSelections: [Capability: RoleSelectionRecord?] = [:]
-        var observedCapabilities: Set<Capability> = []
-        var errorMessage: String?
-        var activeGateCount = 0
     }
 
     enum Action: Equatable {
         case task
-        case selectionApplied(Capability, RoleSelectionRecord?)
+        case selectionApplied(Capability, RoleSelectionRecord?, Bool)
         case failed(String)
-        case observationEnded
-        case gateAppeared
-        case gateDisappeared
     }
 
-    @Dependency(\.selectionEvents) private var selectionEvents
+    @Dependency(\.selectionClient) private var selectionClient
     @Dependency(\.selectionBootstrapper) private var selectionBootstrapper
     private let logger = Logger(label: "Selection.Feature")
 
     var body: some Reducer<State, Action> {
         Reduce { state, action in
             switch action {
-            case .gateAppeared:
-                state.activeGateCount += 1
-                if state.activeGateCount == 1 {
-                    return .send(.task)
-                } else if state.isObserving == false {
-                    // Stream died earlier, force restart when another gate appears.
-                    return .send(.task)
-                }
-                return .none
-
-            case .gateDisappeared:
-                state.activeGateCount = max(0, state.activeGateCount - 1)
-                guard state.activeGateCount == 0 else { return .none }
-                return .cancel(id: CancelID.observation)
-
             case .task:
-                state.errorMessage = nil
-                guard state.isObserving == false else { return .none }
-                state.isObserving = true
-                return .run { send in
+                guard state.hasStarted == false else { return .none }
+                state.hasStarted = true
+                let shouldBootstrap = state.didBootstrap == false
+                if shouldBootstrap {
+                    state.didBootstrap = true
+                }
+
+                let listenEffect: Effect<Action> = .run { send in
                     logger.info("selection_stream_start")
-                    defer {
-                        Task { await send(.observationEnded) }
-                    }
+                    var observedCapabilities: Set<Capability> = []
                     do {
-                        await selectionBootstrapper.bootstrapSelectionsIfNeeded()
                         let stream = await selectionClient.stream()
                         var iterator = stream.makeAsyncIterator()
                         while let event = try await iterator.next() {
                             switch event {
                             case let .selectionApplied(capability, record):
-                                await send(.selectionApplied(capability, record))
+                                observedCapabilities.insert(capability)
+                                let isComplete = observedCapabilities.count == Capability.allCases.count
+                                await send(.selectionApplied(capability, record, isComplete))
                             }
                         }
                     } catch is CancellationError {
@@ -78,9 +60,19 @@ struct SelectionFeature {
                         await send(.failed(String(describing: error)))
                     }
                 }
-                .cancellable(id: CancelID.observation, cancelInFlight: true)
 
-            case let .selectionApplied(capability, record):
+                if shouldBootstrap {
+                    return .merge(
+                        .run { _ in
+                            await selectionBootstrapper.bootstrapSelectionsIfNeeded()
+                        },
+                        listenEffect
+                    )
+                } else {
+                    return listenEffect
+                }
+
+            case let .selectionApplied(capability, record, isComplete):
                 logger.info(
                     "selection_event_received",
                     metadata: [
@@ -89,27 +81,19 @@ struct SelectionFeature {
                         "resourceId": .string(record?.resourceID ?? "nil")
                     ]
                 )
-                state.lastSelections[capability] = record
-                state.observedCapabilities.insert(capability)
-                state.isReady = state.observedCapabilities.count == Capability.allCases.count
-                state.errorMessage = nil
+                if isComplete {
+                    state.isReady = true
+                }
                 return .none
 
             case let .failed(message):
-                state.errorMessage = message
+                logger.error("selection_stream_failed_state", metadata: ["reason": "\(message)"])
                 state.isReady = true
-                state.isObserving = false
-                return state.activeGateCount > 0 ? .send(.task) : .none
+                state.hasStarted = false
+                return .send(.task)
 
-            case .observationEnded:
-                state.isObserving = false
-                return state.activeGateCount > 0 ? .send(.task) : .none
             }
         }
-    }
-
-    private enum CancelID {
-        case observation
     }
 }
 
@@ -136,10 +120,7 @@ struct SelectionGateView<Content: View>: View {
             }
         }
         .onAppear {
-            store.send(.gateAppeared)
-        }
-        .onDisappear {
-            store.send(.gateDisappeared)
+            store.send(.task)
         }
     }
 }

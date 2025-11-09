@@ -37,6 +37,7 @@ struct StorageSelectionWrite: Equatable, Sendable {
 
 enum StorageSelectionParams: Equatable, Sendable {
     case none
+    case llm(LLMParams?)
     case ttsVoice(TTSParams?)
 }
 
@@ -122,6 +123,8 @@ private extension StorageSelectionClient {
                 switch write.params {
                 case .none:
                     params = nil
+                case let .llm(value):
+                    params = value
                 case let .ttsVoice(voiceParams):
                     params = voiceParams
                 }
