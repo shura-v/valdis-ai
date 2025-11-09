@@ -19,16 +19,21 @@
 1. **Registry surface**
    - Add `updateSelection(capability: Capability, record: RoleSelectionRecord?)` (or equivalent snapshot type) on `CapabilitySessionRegistryClient` and forwarders.
    - Internally map the record to the correct `ProviderSnapshot?` plus params, then run `ensureSession(for:)`.
-   - No upstream “did it change” guards — every call runs through the registry, which alone decides whether to reconnect, reuse, or error.
+   - No upstream “did it change” guards — every call (provider change, resource switch, parameter tweak) runs through the registry, which alone decides whether to reconnect, reuse, or error.
    - Deprecate/remove the old `CapabilitySessionSelection` struct once all call sites migrate.
 2. **SelectionClient rewrite**
    - Replace the cached `[Capability: RoleSelectionRecord?]` + aggregation logic with per-capability observers that call the new API immediately.
    - Drop `llmChanged` bookkeeping; CapabilitySessionRegistry will handle resets/display-message propagation.
-   - Do not add any new dedupe logic (even comparing `updatedAt`): SelectionClient simply forwards what storage emitted.
+   - Do not add any new dedupe logic (even comparing `updatedAt`): SelectionClient simply forwards what storage emitted, whether the change is provider, params, or just a repeated poke.
    - Keep stream emissions for `SelectionFeature` (`SelectionClientEvent.selectionApplied`) but emit events keyed by capability + record so downstream observers can still know something changed.
 3. **Consumers/tests**
    - Update `SelectionFeature`, selection bootstrapper tests, and any client fakes to match the new API.
-   - Refresh `CapabilitySessionRegistryTests`/`SelectionClientTests` to cover repeated pokes (same provider, new `updatedAt`) and ensure the registry receives per-capability calls in order without interception.
+   - Refresh `CapabilitySessionRegistryTests`/`SelectionClientTests` to cover repeated pokes (same provider, new `updatedAt`), resource/param-only edits, and ensure the registry receives per-capability calls in order without interception.
 4. **Cleanup**
    - Remove `CapabilitySessionSelection` type and any helper code now obsolete.
-   - Document the new flow here + in `docs/architecture/setup.md`, emphasizing “poke writes → SelectionClient forwards capability-only update → registry connects or reports failure” and that no extra validation lives outside `CapabilitySessionRegistry`.
+   - Document the new flow here + in `docs/architecture/setup.md`, emphasizing “poke writes → SelectionClient forwards capability-only update → registry connects or reports failure” (including launch-time replays) and that no extra validation lives outside `CapabilitySessionRegistry`.
+
+## Startup flow
+- `SelectionBootstrapper` still seeds storage, so at app launch each capability has either the last user choice or `nil`.
+- `SelectionClient` subscribes to every capability with `replayCurrent: true`, so the very first events after launch are those stored snapshots; each is forwarded straight to `CapabilitySessionRegistry.updateSelection(capability:record:)`.
+- CapabilitySessionRegistry handles “no record” by keeping the capability idle; once the user pokes, the new record goes down the exact same per-capability path.
