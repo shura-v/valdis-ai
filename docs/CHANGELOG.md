@@ -1,3 +1,8 @@
+## 2025-11-09 17:13 – SessionStateFeature reducer
+- Added `SessionStateFeature` under `Features/Shared`, wiring it to `CapabilitySessionsClient.observe` so chat/setup/health flows can access live `SessionState` snapshots per capability from a single store.
+- Covered the reducer with `SessionStateFeatureTests` to verify it forwards registry updates for every capability and ignores duplicate `.task` invocations.
+- `ValdisApp` now instantiates the store once and exposes it via the SwiftUI environment so any feature can read the live capability state without creating its own observers.
+
 ## 2025-11-09 13:51 – Selection stream bootstrap sync
 - SelectionFeature now launches bootstrap + the selection stream in parallel, keeps the listener alive across the entire app lifetime, and retries only the stream on failure (no more gate counters or repeated bootstraps).
 - SelectionBootstrapper writes via `selectionClient.apply`, so freshly seeded providers immediately flow through the SelectionClient cache/notifications; StorageSelectionWrite gained `llm` params to support those default writes.
