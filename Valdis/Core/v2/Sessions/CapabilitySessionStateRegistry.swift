@@ -70,7 +70,7 @@ actor CapabilitySessionStateRegistry {
                     "phase.new": .string(state.phase.rawValue),
                     "provider": .string((state.provider?.id ?? IdGenerator.null).uuidString),
                     "connection": .string((state.connectionId ?? IdGenerator.null).uuidString),
-                    "failure": .string(state.failure?.message ?? "nil")
+                    "failure": .string(state.failure?.displayMessage ?? "nil")
                 ]
             )
         }

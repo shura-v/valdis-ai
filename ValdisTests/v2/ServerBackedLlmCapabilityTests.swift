@@ -361,6 +361,11 @@ private final class TestWebSocketTransport: WebSocketConnection {
         Task { await state.appendCancellation(id) }
     }
 
+    func shutdown() async {
+        eventContinuation.finish()
+        provisioningContinuation.finish()
+    }
+
     func yield(_ event: RealtimeSessionEvent) async {
         eventContinuation.yield(event)
     }

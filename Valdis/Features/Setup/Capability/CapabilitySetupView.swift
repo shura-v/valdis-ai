@@ -14,7 +14,7 @@ struct CapabilitySetupView: View {
 
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
-    @State private var resourceIsValid: Bool = false
+    @EnvironmentObject private var sessionStateStore: SessionStateStore
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
@@ -22,17 +22,20 @@ struct CapabilitySetupView: View {
     }
 
     var body: some View {
-        SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
+        let sessionState = activeSessionState()
+        let providerConfigured = store.withState { $0.isProviderConfigured(sessionState: sessionState) }
+
+        return SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
             Form {
                 Section {
                     providerSelectionSection
                 }
 
                 Section(header: Text("Configuration")) {
-                    providerSetupSection
+                    providerSetupSection(sessionState: sessionState)
                 }
 
-                if store.isProviderValid {
+                if providerConfigured {
                     Section(header: Text(resourceHeader(for: store.capability, providerKind: store.providerKind))) {
                         resourceSection()
                     }
@@ -43,12 +46,13 @@ struct CapabilitySetupView: View {
             footer(for: store.capability, providerKind: store.providerKind)
         }
         .onAppear {
-            syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
+            syncValidity(providerConfigured: providerConfigured)
         }
-        .onChange(of: store.isProviderValid) { _, newValue in
-            syncValidity(providerValid: newValue, resourceValid: resourceIsValid)
+        .onChange(of: providerConfigured) { _, newValue in
+            syncValidity(providerConfigured: newValue)
         }
         .task {
+            sessionStateStore.start(capability: store.capability)
             await store.send(.task).finish()
         }
         .onDisappear {
@@ -107,7 +111,7 @@ extension CapabilitySetupView {
 // MARK: - Provider setup
 extension CapabilitySetupView {
     @ViewBuilder
-    var providerSetupSection: some View {
+    func providerSetupSection(sessionState: SessionState?) -> some View {
         let modeStore = store.scope(state: \.mode, action: \.mode)
 
         switch modeStore.state {
@@ -119,12 +123,12 @@ extension CapabilitySetupView {
 
         case .ollama:
             if let providerStore = modeStore.scope(state: \.ollama, action: \.ollama) {
-                OllamaSetupView(store: providerStore)
+                OllamaSetupView(store: providerStore, sessionState: sessionState)
             }
 
         case .serverBacked:
             if let providerStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
-                ServerBackedSetupView(store: providerStore)
+                ServerBackedSetupView(store: providerStore, sessionState: sessionState)
             }
 
         case .apple:
@@ -150,12 +154,6 @@ extension CapabilitySetupView {
                 action: \.llm
             )
             OllamaModelSetupView(store: resourceStore)
-                .resourceValiditySync(
-                    providerStore: store,
-                    resourceStore: resourceStore,
-                    resourceValidity: \.isSelectionValid,
-                    sync: syncValidity
-                )
 
         case .stt:
             let resourceStore = capabilitySelectionStore.scope(
@@ -163,12 +161,6 @@ extension CapabilitySetupView {
                 action: \.stt
             )
             WhisperSetupView(store: resourceStore)
-                .resourceValiditySync(
-                    providerStore: store,
-                    resourceStore: resourceStore,
-                    resourceValidity: \.isSelectionValid,
-                    sync: syncValidity
-                )
 
         case .tts:
             let resourceStore = capabilitySelectionStore.scope(
@@ -176,12 +168,6 @@ extension CapabilitySetupView {
                 action: \.tts
             )
             AppleTTSSetupView(store: resourceStore)
-                .resourceValiditySync(
-                    providerStore: store,
-                    resourceStore: resourceStore,
-                    resourceValidity: \.isSelectionValid,
-                    sync: syncValidity
-                )
         }
     }
 }
@@ -201,6 +187,10 @@ extension CapabilitySetupView {
         return CapabilitySetupFeature.State.serverBackedConflictMessage
     }
 
+    private func activeSessionState() -> SessionState? {
+        sessionStateStore.state(for: store.capability)
+    }
+
     fileprivate func title(for capability: Capability, providerKind: ProviderKind?) -> String {
         switch (capability, providerKind) {
         case (.llm, .ollama):
@@ -216,11 +206,9 @@ extension CapabilitySetupView {
         }
     }
 
-    fileprivate func syncValidity(providerValid: Bool, resourceValid: Bool) {
-        resourceIsValid = resourceValid
-        let overall = providerValid && resourceValid
-        if isValid != overall {
-            isValid = overall
+    fileprivate func syncValidity(providerConfigured: Bool) {
+        if isValid != providerConfigured {
+            isValid = providerConfigured
         }
     }
 
@@ -324,70 +312,6 @@ extension CapabilitySetupView {
         }
     }
 
-    fileprivate func resourceValidity(for capability: Capability) -> Bool {
-        capabilitySelectionStore.withState { state in
-            switch capability {
-            case .llm:
-                return state.llm.isSelectionValid
-            case .stt:
-                return state.stt.isSelectionValid
-            case .tts:
-                return state.tts.isSelectionValid
-            }
-        }
-    }
-}
-
-extension View {
-    fileprivate func resourceValiditySync<ResourceState, ResourceAction>(
-        providerStore: StoreOf<CapabilitySetupFeature>,
-        resourceStore: Store<ResourceState, ResourceAction>,
-        resourceValidity: KeyPath<ResourceState, Bool>,
-        sync: @escaping (Bool, Bool) -> Void
-    ) -> some View where ResourceState: Equatable {
-        modifier(
-            ResourceValiditySyncModifier(
-                providerStore: providerStore,
-                resourceStore: resourceStore,
-                resourceValidity: resourceValidity,
-                sync: sync
-            )
-        )
-    }
-}
-
-private struct ResourceValiditySyncModifier<ResourceState, ResourceAction>: ViewModifier
-where ResourceState: Equatable {
-    let providerStore: StoreOf<CapabilitySetupFeature>
-    let resourceStore: Store<ResourceState, ResourceAction>
-    let resourceValidity: KeyPath<ResourceState, Bool>
-    let sync: (Bool, Bool) -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                sync(
-                    providerStore.withState(\.isProviderValid),
-                    resourceStore.withState { $0[keyPath: resourceValidity] }
-                )
-            }
-            .onReceive(
-                providerStore.publisher
-                    .map(\.isProviderValid)
-                    .removeDuplicates()
-            ) { providerValid in
-                let resourceValid = resourceStore.withState { $0[keyPath: resourceValidity] }
-                sync(providerValid, resourceValid)
-            }
-            .onReceive(
-                resourceStore.publisher
-                    .map { $0[keyPath: resourceValidity] }
-                    .removeDuplicates()
-            ) { resourceValid in
-                let providerValid = providerStore.withState(\.isProviderValid)
-                sync(providerValid, resourceValid)
-            }
-    }
 }
 
 // MARK: - Supporting types

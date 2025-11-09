@@ -393,4 +393,6 @@ actor TestTransportConnection: TransportConnection {
     }
 
     nonisolated func cancel(id: TransportCancellation) {}
+
+    nonisolated func shutdown() async {}
 }

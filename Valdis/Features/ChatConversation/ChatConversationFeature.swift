@@ -150,14 +150,14 @@ struct ChatConversationFeature {
 
                 case .failed:
                     guard state.connectionState != .failed else { return .none }
-                    let message = sessionState.failure?.message ?? "Session failed"
+                    let message = sessionState.failure?.displayMessage ?? "Session failed"
                     let payload = RealtimeErrorPayload(message: message)
                     return .send(.sessionEvent(.error(payload)))
 
                 case .connecting, .idle, .disconnecting:
                     guard state.connectionState == .connected else { return .none }
                     let disconnection = RealtimeSessionDisconnection(
-                        reason: sessionState.failure?.message,
+                        reason: sessionState.failure?.displayMessage,
                         willRetry: sessionState.phase == .connecting
                     )
                     return .send(.sessionEvent(.disconnected(disconnection)))

@@ -29,6 +29,12 @@ final class BroadcastingTransportConnection: TransportConnection, @unchecked Sen
     func cancel(id: TransportCancellation) {
         base.cancel(id: id)
     }
+
+    func shutdown() async {
+        await base.shutdown()
+        await eventBroadcaster.finish()
+        await provisioningBroadcaster.finish()
+    }
 }
 
 actor AsyncStreamBroadcaster<Event: Sendable> {
@@ -75,6 +81,11 @@ actor AsyncStreamBroadcaster<Event: Sendable> {
         let sinks = continuations.values
         continuations.removeAll()
         sinks.forEach { $0.finish() }
+    }
+
+    func finish() async {
+        pumpTask?.cancel()
+        await finishAll()
     }
 
     private func startPump(source: AsyncStream<Event>) async {

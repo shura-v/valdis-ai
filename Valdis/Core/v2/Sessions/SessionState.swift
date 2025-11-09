@@ -27,6 +27,25 @@ struct SessionFailure: Equatable, Sendable {
     var reason: SessionDisconnectReason?
     var message: String?
     var occurredAt: Date
+
+    var displayMessage: String {
+        Self.makeHeadline(from: message)
+    }
+
+    private static func makeHeadline(from raw: String?) -> String {
+        let fallback = "Connection failed"
+        guard let raw, raw.isEmpty == false else { return fallback }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false else { return fallback }
+        let delimiters = CharacterSet(charactersIn: ".\n")
+        if let range = trimmed.rangeOfCharacter(from: delimiters) {
+            let snippet = trimmed[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            if snippet.isEmpty == false {
+                return snippet
+            }
+        }
+        return trimmed
+    }
 }
 
 enum SessionEvent: Equatable, Sendable {
