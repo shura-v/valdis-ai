@@ -20,6 +20,7 @@
    - Add `updateSelection(capability: Capability, record: RoleSelectionRecord?)` (or equivalent snapshot type) on `CapabilitySessionRegistryClient` and forwarders.
    - Internally map the record to the correct `ProviderSnapshot?` plus params, then run `ensureSession(for:)`.
    - No upstream “did it change” guards — every call (provider change, resource switch, parameter tweak) runs through the registry, which alone decides whether to reconnect, reuse, or error.
+   - Route per capability inside the actor (e.g., `handleLlmSelection(record:)`, `handleSttSelection(record:)`, `handleTtsSelection(record:)`) so existing `CapabilitySessionRegistry+LLM/STT/TTS.swift` extensions stay the single owners of their lifecycle logic.
    - Deprecate/remove the old `CapabilitySessionSelection` struct once all call sites migrate.
 2. **SelectionClient rewrite**
    - Replace the cached `[Capability: RoleSelectionRecord?]` + aggregation logic with per-capability observers that call the new API immediately.
