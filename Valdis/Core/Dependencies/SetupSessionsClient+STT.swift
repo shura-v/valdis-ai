@@ -1,9 +1,9 @@
 import Foundation
 
 extension SetupSessionsClientImplementation {
-    func loadModelSupport(provider: ProviderSnapshot) async throws -> STTModelSupport {
-        try await ensureCapability(provider: provider, expected: .stt)
-        return try await withSttSession(provider: provider) { session in
+    func loadModelSupport() async throws -> STTModelSupport {
+        let provider = try await requireProvider(for: .stt)
+        return try await withSttSession { session in
             let requestID = UUID()
             let stream = await session.events()
             let waiter = Task<STTModelSupport, Error> {
@@ -30,13 +30,12 @@ extension SetupSessionsClientImplementation {
     }
 
     func downloadModel(
-        provider: ProviderSnapshot,
         modelID: String,
         useBackgroundSession: Bool,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
-        try await ensureCapability(provider: provider, expected: .stt)
-        return try await withSttSession(provider: provider) { session in
+        let provider = try await requireProvider(for: .stt)
+        return try await withSttSession { session in
             guard let provisioning = await session.modelProvisioning() else {
                 throw ProviderError.capabilityUnavailable("STT capability does not support provisioning")
             }
@@ -85,7 +84,6 @@ extension SetupSessionsClientImplementation {
     }
 
     func withSttSession<R: Sendable>(
-        provider: ProviderSnapshot,
         _ body: @escaping @Sendable (SttSession) async throws -> R
     ) async throws -> R {
         let box = SessionResultBox<R>()

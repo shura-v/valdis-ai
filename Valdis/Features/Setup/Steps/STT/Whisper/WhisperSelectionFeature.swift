@@ -44,7 +44,7 @@ struct WhisperSelectionFeature {
     enum Action: Equatable {
         case task
         case sessionStateUpdated(SessionState)
-        case loadInitial(InitialPayload)
+        case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModelSupport
         case selectModel(String?)
         case applySelection
@@ -55,14 +55,6 @@ struct WhisperSelectionFeature {
         case response(Response)
     }
 
-    struct InitialPayload: Equatable {
-        var instanceId: UUID?
-        var provider: ProviderSnapshot?
-        var snapshot: RoleSelectionSnapshot<STTParams>?
-    }
-
-    @Dependency(\.capabilitySessions) var capabilitySessions
-    @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
     private let logger = Logger(label: "Setup.WhisperSelectionFeature")
@@ -70,52 +62,25 @@ struct WhisperSelectionFeature {
     enum CancelID: Hashable {
         case sttProbe(UUID)
         case sttDownload(UUID, String)
-        case sessionObservation
-        case selectionObservation
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case .task:
-            return .merge(
-                SelectionObserver.observeSession(
-                    capability: .stt,
-                    capabilitySessions: capabilitySessions,
-                    cancelID: CancelID.sessionObservation
-                ) { .sessionStateUpdated($0) },
-                SelectionObserver.observeSelection(
-                    capability: .stt,
-                    setupSelection: setupSelection,
-                    cancelID: CancelID.selectionObservation,
-                    makeSnapshot: { record in
-                        RoleSelectionSnapshot(
-                            instanceId: record.instanceId,
-                            resourceID: record.resourceID,
-                            params: STTParams.from(data: record.paramsJSON),
-                            updatedAt: record.updatedAt
-                        )
-                    }
-                ) { provider, snapshot in
-                    .loadInitial(
-                        .init(
-                            instanceId: provider?.id ?? snapshot?.instanceId,
-                            provider: provider,
-                            snapshot: snapshot
-                        )
-                    )
-                }
-            )
+            return .none
 
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
-            return .none
+            return synchronizeSupportIfReady(state: &state)
 
-        case .loadInitial(let payload):
+        case let .capabilityEntryUpdated(entry):
             let previousInstance = state.instanceId
+            let selection = entry.selection
+            let nextInstance = selection?.instanceId
 
-            state.instanceId = payload.instanceId
-            state.provider = payload.provider
-            state.selectedModel = payload.snapshot?.resourceID.nonEmpty
+            state.instanceId = nextInstance
+            state.provider = entry.provider
+            state.selectedModel = selection?.resourceID.nonEmpty
             state.installedSize = 0
             state.isSelectionValid = false
             state.errorMessage = nil
@@ -123,39 +88,31 @@ struct WhisperSelectionFeature {
             state.downloadFraction = nil
             state.isDownloading = false
             state.showDeleteConfirmation = false
-            state.pendingAutoApplyDefault = (payload.snapshot?.resourceID.nonEmpty == nil)
+            state.pendingAutoApplyDefault = (selection?.resourceID.nonEmpty == nil)
 
-            if previousInstance != payload.instanceId {
+            if previousInstance != nextInstance {
                 state.modelSupport = .empty
             }
 
-            guard let instanceId = payload.instanceId, let provider = payload.provider else {
+            guard nextInstance != nil else {
                 state.isLoadingSupport = false
                 return .none
             }
 
-            let shouldReload = previousInstance != payload.instanceId || state.supportedModels.isEmpty
-            if shouldReload {
-                state.isLoadingSupport = true
-            }
-
             var effect: Effect<Action> = .send(.validateSelection)
 
-            if shouldReload {
-                effect = .merge(runLoadModelSupport(instanceId: instanceId, provider: provider), effect)
-            }
-
-            if let previousInstance, previousInstance != payload.instanceId {
+            if let previousInstance, previousInstance != nextInstance {
                 effect = .merge(.cancel(id: CancelID.sttProbe(previousInstance)), effect)
             }
 
-            return effect
+            return .merge(
+                effect,
+                synchronizeSupportIfReady(state: &state)
+            )
 
         case .refreshModelSupport:
-            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
-            state.isLoadingSupport = true
             state.errorMessage = nil
-            return runLoadModelSupport(instanceId: instanceId, provider: provider)
+            return synchronizeSupportIfReady(state: &state)
 
         case .selectModel(let modelId):
             state.selectedModel = modelId?.nonEmpty
@@ -308,11 +265,26 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func runLoadModelSupport(instanceId: UUID, provider: ProviderSnapshot) -> Effect<Action> {
+    private func synchronizeSupportIfReady(state: inout State) -> Effect<Action> {
+        guard
+            let instanceId = state.instanceId,
+            let entryProviderId = state.provider?.id,
+            let sessionState = state.sessionState,
+            sessionState.phase == .connected,
+            sessionState.provider?.id == entryProviderId
+        else {
+            return .none
+        }
+
+        state.isLoadingSupport = true
+        return runLoadModelSupport(instanceId: instanceId)
+    }
+
+    private func runLoadModelSupport(instanceId: UUID) -> Effect<Action> {
         .run { [instanceId] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
             do {
-                let support = try await setupSessions.runLoadModelSupport(provider)
+                let support = try await setupSessions.runLoadModelSupport()
 
                 await send(.response(.supportLoaded(instanceId, .init(value: support))))
                 await send(.response(.progress(instanceId, .init(isActive: false))))
@@ -408,7 +380,6 @@ struct WhisperSelectionFeature {
             await send(.response(.downloadStarted(instanceId, .init())))
             do {
                 let localURL = try await setupSessions.runDownloadModel(
-                    provider,
                     modelId,
                     false,
                     { fraction in

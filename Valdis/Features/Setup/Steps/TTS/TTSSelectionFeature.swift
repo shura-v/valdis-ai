@@ -117,7 +117,7 @@ struct TTSSelectionFeature {
     enum Action: Equatable {
         case task
         case sessionStateUpdated(SessionState)
-        case loadInitial(InitialPayload)
+        case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshLanguages
         case refreshVoices(forceRefresh: Bool)
         case selectLanguage(String?)
@@ -127,114 +127,81 @@ struct TTSSelectionFeature {
         case response(Response)
     }
 
-    struct InitialPayload: Equatable {
-        var instanceId: UUID?
-        var provider: ProviderSnapshot?
-        var snapshot: RoleSelectionSnapshot<TTSParams>?
-    }
-
-    @Dependency(\.capabilitySessions) var capabilitySessions
-    @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
     private let logger = Logger(label: "Setup.TTSSelectionFeature")
 
     enum CancelID: Hashable {
         case ttsVoices(UUID)
-        case sessionObservation
-        case selectionObservation
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case .task:
-            return .merge(
-                SelectionObserver.observeSession(
-                    capability: .tts,
-                    capabilitySessions: capabilitySessions,
-                    cancelID: CancelID.sessionObservation
-                ) { .sessionStateUpdated($0) },
-                SelectionObserver.observeSelection(
-                    capability: .tts,
-                    setupSelection: setupSelection,
-                    cancelID: CancelID.selectionObservation,
-                    makeSnapshot: { record in
-                        RoleSelectionSnapshot(
-                            instanceId: record.instanceId,
-                            resourceID: record.resourceID,
-                            params: TTSParams.from(data: record.paramsJSON),
-                            updatedAt: record.updatedAt
-                        )
-                    }
-                ) { provider, snapshot in
-                    .loadInitial(
-                        .init(
-                            instanceId: provider?.id ?? snapshot?.instanceId,
-                            provider: provider,
-                            snapshot: snapshot
-                        )
-                    )
-                }
-            )
+            return .none
 
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
-            return .none
+            return synchronizeVoicesIfReady(state: &state, forceRefresh: nil)
 
-        case .loadInitial(let payload):
+        case let .capabilityEntryUpdated(entry):
             let previousInstanceId = state.instanceId
-            let hadVoices = state.voices.isEmpty == false
+            let selection = entry.selection
+            let nextInstanceId = selection?.instanceId
 
-            state.provider = payload.provider
-            state.instanceId = payload.instanceId
-            state.updateSelection(from: payload.snapshot)
+            state.provider = entry.provider
+            state.instanceId = nextInstanceId
+            if let selection {
+                let snapshot = RoleSelectionSnapshot(
+                    instanceId: selection.instanceId,
+                    resourceID: selection.resourceID,
+                    params: TTSParams.from(data: selection.paramsJSON),
+                    updatedAt: selection.updatedAt
+                )
+                state.updateSelection(from: snapshot)
+            } else {
+                state.selectedLanguage = nil
+                state.selectedVoiceID = nil
+            }
             state.error = nil
+            if previousInstanceId != nextInstanceId {
+                state.voices = []
+                state.languages = []
+            }
 
-            guard let instanceId = payload.instanceId, let provider = payload.provider else {
+            guard nextInstanceId != nil else {
                 state.voices = []
                 state.languages = []
                 state.isBusy = false
                 state.isSelectionValid = false
 
-                guard let previousInstanceId else { return .none }
-                return .cancel(id: CancelID.ttsVoices(previousInstanceId))
+                var effects: [Effect<Action>] = [.send(.validateSelection)]
+                if let previousInstanceId {
+                    effects.append(.cancel(id: CancelID.ttsVoices(previousInstanceId)))
+                }
+                return .merge(effects)
             }
 
-            let shouldReload = previousInstanceId != payload.instanceId || !hadVoices
             state.isSelectionValid = state.hasValidSelection
 
-            var effect: Effect<Action> = .send(.validateSelection)
+            var effects: [Effect<Action>] = [
+                .send(.validateSelection),
+                synchronizeVoicesIfReady(state: &state, forceRefresh: nil)
+            ]
 
-            if shouldReload {
-                state.voices = []
-                state.languages = []
-                state.isBusy = true
-                effect = .merge(
-                    runListVoices(
-                        instanceId: instanceId,
-                        provider: provider,
-                        forceRefresh: false
-                    ),
-                    effect
-                )
+            if let previousInstanceId, previousInstanceId != nextInstanceId {
+                effects.append(.cancel(id: CancelID.ttsVoices(previousInstanceId)))
             }
 
-            if let previousInstanceId, previousInstanceId != payload.instanceId {
-                effect = .merge(.cancel(id: CancelID.ttsVoices(previousInstanceId)), effect)
-            }
-
-            return effect
+            return .merge(effects)
 
         case .refreshLanguages:
             return .send(.refreshVoices(forceRefresh: false))
 
         case .refreshVoices(let forceRefresh):
-            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
             state.error = nil
-            state.isBusy = true
-            return runListVoices(
-                instanceId: instanceId,
-                provider: provider,
+            return synchronizeVoicesIfReady(
+                state: &state,
                 forceRefresh: forceRefresh
             )
 
@@ -355,16 +322,35 @@ struct TTSSelectionFeature {
 }
 
 extension TTSSelectionFeature {
+    private func synchronizeVoicesIfReady(
+        state: inout State,
+        forceRefresh: Bool?
+    ) -> Effect<Action> {
+        guard
+            let instanceId = state.instanceId,
+            let entryProviderId = state.provider?.id,
+            let sessionState = state.sessionState,
+            sessionState.phase == .connected,
+            sessionState.provider?.id == entryProviderId
+        else {
+            return .none
+        }
+
+        state.isBusy = true
+        return runListVoices(
+            instanceId: instanceId,
+            forceRefresh: forceRefresh ?? false
+        )
+    }
+
     private func runListVoices(
         instanceId: UUID,
-        provider: ProviderSnapshot,
         forceRefresh: Bool
     ) -> Effect<Action> {
         .run { [instanceId] send in
             await send(.response(.progress(.init(instanceId: instanceId, isActive: true))))
             do {
                 let voices = try await setupSessions.runListVoices(
-                    provider,
                     forceRefresh
                 )
                 let languages = Self.extractLanguages(from: voices)

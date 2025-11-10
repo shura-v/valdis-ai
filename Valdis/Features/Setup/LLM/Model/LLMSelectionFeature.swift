@@ -24,135 +24,77 @@ struct LLMSelectionFeature {
         var isSelectionValid: Bool = false
         var lastPersistedModel: String?
         var pendingSelection: String?
-        var autoReloadSuspended: Bool = false
-
         var currentSelection: String { selectedModel ?? "" }
     }
 
     enum Action: Equatable {
         case task
         case sessionStateUpdated(SessionState)
-        case loadInitial(InitialPayload)
+        case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
         case validateSelection
         case response(Response)
     }
 
-    struct InitialPayload: Equatable {
-        var instanceId: UUID?
-        var provider: ProviderSnapshot?
-        var snapshot: RoleSelectionSnapshot<LLMParams>?
-    }
-
-    @Dependency(\.capabilitySessions) var capabilitySessions
-    @Dependency(\.setupSelection) var setupSelection
     @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
     private let logger = Logger(label: "Setup.LLMSelectionFeature")
 
     enum CancelID: Hashable {
         case llmList(UUID)
-        case sessionObservation
-        case selectionObservation
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
         case .task:
-            return .merge(
-                SelectionObserver.observeSession(
-                    capability: .llm,
-                    capabilitySessions: capabilitySessions,
-                    cancelID: CancelID.sessionObservation
-                ) { .sessionStateUpdated($0) },
-                SelectionObserver.observeSelection(
-                    capability: .llm,
-                    setupSelection: setupSelection,
-                    cancelID: CancelID.selectionObservation,
-                    makeSnapshot: { record in
-                        RoleSelectionSnapshot(
-                            instanceId: record.instanceId,
-                            resourceID: record.resourceID,
-                            params: LLMParams.from(data: record.paramsJSON),
-                            updatedAt: record.updatedAt
-                        )
-                    }
-                ) { provider, snapshot in
-                    .loadInitial(
-                        .init(
-                            instanceId: provider?.id ?? snapshot?.instanceId,
-                            provider: provider,
-                            snapshot: snapshot
-                        )
-                    )
-                }
-            )
+            return .none
 
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
-            return .none
+            return synchronizeModelsIfReady(state: &state, forceRefresh: nil)
 
-        case let .loadInitial(payload):
+        case let .capabilityEntryUpdated(entry):
             let previousInstance = state.instanceId
-
-            state.instanceId = payload.instanceId
-            state.provider = payload.provider
+            let selection = entry.selection
+            let nextInstance = selection?.instanceId
+            state.instanceId = nextInstance
+            state.provider = entry.provider
             state.errorMessage = nil
             state.isLoading = false
             state.missingPreviouslySelectedModel = nil
             state.pendingSelection = nil
-            state.models = previousInstance == payload.instanceId ? state.models : []
-            if previousInstance != payload.instanceId {
-                state.autoReloadSuspended = false
+            if previousInstance != nextInstance {
+                state.models = []
             }
 
-            let snapshotSelection = payload.snapshot?.resourceID.nonEmpty
-            state.selectedModel = snapshotSelection
-            state.lastPersistedModel = snapshotSelection
-            state.isSelectionValid = snapshotSelection != nil
+            let selectedResource = selection?.resourceID.nonEmpty
+            state.selectedModel = selectedResource
+            state.lastPersistedModel = selectedResource
+            state.isSelectionValid = selectedResource != nil
 
             let cancelPrevious: Effect<Action>
-            if let previousInstance, previousInstance != payload.instanceId {
+            if let previousInstance, previousInstance != nextInstance {
                 cancelPrevious = .cancel(id: CancelID.llmList(previousInstance))
             } else {
                 cancelPrevious = .none
             }
 
-            guard let instanceId = payload.instanceId, let provider = payload.provider else {
+            guard nextInstance != nil else {
                 state.isSelectionValid = false
-                return cancelPrevious
+                return .merge(cancelPrevious, .send(.validateSelection))
             }
 
-            let wasSameInstance = previousInstance == payload.instanceId
-            let shouldReload = previousInstance != payload.instanceId || state.models.isEmpty
-            let isSuspended = wasSameInstance && state.autoReloadSuspended
-            var effect: Effect<Action> = .send(.validateSelection)
-
-            if shouldReload && isSuspended == false {
-                state.isLoading = true
-                effect = .merge(
-                    runListModels(
-                        instanceId: instanceId,
-                        provider: provider,
-                        forceRefresh: false
-                    ),
-                    effect
-                )
-            }
-
-            return .merge(cancelPrevious, effect)
+            return .merge(
+                cancelPrevious,
+                .send(.validateSelection),
+                synchronizeModelsIfReady(state: &state, forceRefresh: nil)
+            )
 
         case let .refreshModels(forceRefresh):
-            guard let instanceId = state.instanceId, let provider = state.provider else {
-                return .none
-            }
-            state.autoReloadSuspended = false
-            state.isLoading = true
             state.errorMessage = nil
-            return runListModels(
-                instanceId: instanceId,
-                provider: provider,
+            return synchronizeModelsIfReady(
+                state: &state,
                 forceRefresh: forceRefresh
             )
 
@@ -205,7 +147,6 @@ struct LLMSelectionFeature {
             case let .failed(_, error):
                 state.errorMessage = error.message
                 state.isLoading = false
-                state.autoReloadSuspended = true
                 if state.pendingSelection != nil {
                     state.selectedModel = state.lastPersistedModel
                     state.pendingSelection = nil
@@ -217,7 +158,6 @@ struct LLMSelectionFeature {
                 state.models = modelsLoaded.models
                 state.isLoading = false
                 state.errorMessage = nil
-                state.autoReloadSuspended = false
 
                 if let pending = state.pendingSelection {
                     state.missingPreviouslySelectedModel =
@@ -260,16 +200,32 @@ struct LLMSelectionFeature {
         }
     }
 
+    private func synchronizeModelsIfReady(
+        state: inout State,
+        forceRefresh: Bool?
+    ) -> Effect<Action> {
+        guard
+            let instanceId = state.instanceId,
+            let entryProviderId = state.provider?.id,
+            let sessionState = state.sessionState,
+            sessionState.phase == .connected,
+            sessionState.provider?.id == entryProviderId
+        else {
+            return .none
+        }
+
+        state.isLoading = true
+        return runListModels(instanceId: instanceId, forceRefresh: forceRefresh ?? false)
+    }
+
     private func runListModels(
         instanceId: UUID,
-        provider: ProviderSnapshot,
         forceRefresh: Bool
     ) -> Effect<Action> {
         .run { [instanceId] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
             do {
                 let models = try await setupSessions.runListModels(
-                    provider,
                     forceRefresh
                 )
                 await send(

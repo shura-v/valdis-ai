@@ -22,15 +22,28 @@ private extension String {
 
 struct WhisperSetupView: View {
     private var store: StoreOf<WhisperSelectionFeature>
+    @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
+    @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
 
     init(store: StoreOf<WhisperSelectionFeature>) {
         self.store = store
     }
 
     var body: some View {
-        content
+        let capabilityEntry = capabilityStore.withState { $0.entry(for: .stt) }
+        let sessionState = sessionStateStore.withState { $0.sessionState(for: .stt) }
+        let sessionTaskID = sessionState?.lastTransitionAt ?? .distantPast
+
+        return content
             .task {
                 await store.send(.task).finish()
+            }
+            .task(id: capabilityEntry) {
+                await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
+            }
+            .task(id: sessionTaskID) {
+                guard let sessionState else { return }
+                await store.send(.sessionStateUpdated(sessionState)).finish()
             }
             .alert(
                 "Delete model files?",
