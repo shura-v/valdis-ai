@@ -14,7 +14,7 @@ _Work-in-progress doc capturing requirements for keeping CapabilitySessionRegist
 ## Planned stores / observers
 - ✅ `SessionStateFeature`: TCA store that subscribes to `CapabilitySessionRegistry` / `SessionStateRegistry`, exposing live `SessionState` per capability for every feature (setup, chat, health).
 - ✅ `CapabilityStore`: list of current `RoleSelectionRecord` + active `ProviderSnapshot` per capability, backed by `RoleSelectionRepo.observe` and `ProviderInstanceRepo.observe` with `replayCurrent`.
-- Registry itself will subscribe directly to the same SwiftData streams so it can re-run `ensureSession(for:)` without any UI-driven refresh calls.
+- ✅ Registry itself subscribes directly to the same SwiftData streams so it can re-run `ensureSession(for:)` without any UI-driven refresh calls.
 
 _More sections (setup layer requirements, observers, etc.) TBD as we refine the design._
 
@@ -27,7 +27,7 @@ Now that `CapabilityStore` + `SessionStateFeature` exist, we need to migrate the
 - `MainFeature` no longer observes `CapabilitySessionsClient` directly; keep using it as the reference pattern for wiring other reducers to the shared stores.
 
 ### Setup stack
-- `CapabilitySetupFeature` manually lists providers (`storage.providerInstances.list`) and subscribes to `SetupSelectionClient`. Replace that with the `.entry(for:)` from `CapabilityStore.State` so provider lists + active selection/provider snapshots come from the single cache. This also lets us drop the `selectionRecord`/`providerSnapshots` duplication in state.
+- ✅ `CapabilitySetupFeature` now reads provider entries from `CapabilityStore.State.entry(for:)`, so provider lists + active selection/provider snapshots come from the single cache and the reducer no longer maintains duplicate `selectionRecord`/`providerSnapshots` state.
 - `CapabilitySetupView` currently pulls connection phases from the `SessionStateStore` environment object. Scope the SwiftUI view (or its reducer) to `StoreOf<SessionStateFeature>` so form spinners/errors bind to `SessionStateFeature.State.sessionState(for:)` instead of a second observable object. After this migration we can retire `SessionStateStore`.
 - Provider-specific reducers (`LLMSelectionFeature`, `WhisperSelectionFeature`, `TTSSelectionFeature`) use `SelectionObserver` + `setupSelection`/`capabilitySessions` to hydrate provider snapshots and session states. Convert them to rely on injected `CapabilityStore` / `SessionStateFeature` slices, so they stop running their own AsyncStream pipelines. This will also let us delete `SelectionObserver`.
 - `SetupTabsFeature` still depends on `SetupSessionsClient`/`SetupSelectionClient`. It should observe the shared stores for both selection (via `CapabilityStore`) and readiness (via `SessionStateFeature`) before we attempt to remove the setup-specific clients.
