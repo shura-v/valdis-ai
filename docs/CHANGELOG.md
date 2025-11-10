@@ -1,3 +1,7 @@
+## 2025-11-10 05:28 – Setup view uses SessionStateFeature
+- `CapabilitySetupView` now reads live phases/errors from the shared `StoreOf<SessionStateFeature>` instead of the bespoke `SessionStateStore`, so form spinners and resource gates are driven by the same reducer the rest of the UI uses.
+- Removed `SessionStateStore` from `ValdisApp` entirely and updated the setup environment plumbing/tests to reflect the single source of truth.
+
 ## 2025-11-10 05:11 – Registry observes provider inventories
 - `CapabilitySessionRegistry` now keeps a per-capability provider inventory streamed from `ProviderInstanceRepo.observe(capability:)`, so session lifetimes stay in sync with the same cache that powers CapabilityStore.
 - Selection updates simply reuse that inventory (instead of spawning per-instance observers), ensuring metadata changes or provider deletions trigger the correct `ensureSession` cycle without juggling task restarts.
