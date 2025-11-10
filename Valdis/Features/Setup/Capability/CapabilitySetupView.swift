@@ -15,7 +15,7 @@ struct CapabilitySetupView: View {
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
-    @EnvironmentObject private var sessionStateStore: SessionStateStore
+    @EnvironmentObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
 
     init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
         self.store = store
@@ -54,7 +54,6 @@ struct CapabilitySetupView: View {
             syncValidity(providerConfigured: newValue)
         }
         .task {
-            sessionStateStore.start(capability: store.capability)
             await store.send(.task).finish()
         }
         .task(id: capabilityEntry) {
@@ -197,7 +196,7 @@ extension CapabilitySetupView {
     }
 
     private func activeSessionState() -> SessionState? {
-        sessionStateStore.state(for: store.capability)
+        sessionStateFeatureStore.withState { $0.sessionState(for: store.capability) }
     }
 
     fileprivate func title(for capability: Capability, providerKind: ProviderKind?) -> String {

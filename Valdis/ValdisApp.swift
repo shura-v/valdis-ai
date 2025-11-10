@@ -36,7 +36,6 @@ struct ValdisApp: App {
     @StateObject private var capabilitySetupStores: CapabilitySetupStores
     @StateObject private var initialSetupStore: StoreOf<InitialSetupFeature>
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
-    @StateObject private var sessionStateStore: SessionStateStore
     @StateObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
     @StateObject private var capabilityStore: StoreOf<CapabilityStore>
 
@@ -145,8 +144,6 @@ struct ValdisApp: App {
                 eventBufferLimit: sessionPolicy.eventBufferLimit
             )
             let capabilitySessionStateRegistry = CapabilitySessionStateRegistry()
-            let sessionStateStore = SessionStateStore(registry: capabilitySessionStateRegistry)
-            _sessionStateStore = StateObject(wrappedValue: sessionStateStore)
             let storageClient = StorageClient.live(storage: storage)
             let capabilitySessions = CapabilitySessionRegistry(
                 sessionRegistry: capabilitySessionStateRegistry,
@@ -554,7 +551,6 @@ struct ValdisApp: App {
         .environmentObject(realtimeConnection)
         .environmentObject(setupPresentation)
         .environmentObject(featureFlags)
-        .environmentObject(sessionStateStore)
         .environmentObject(sessionStateFeatureStore)
         .environmentObject(capabilityStore)
     }
