@@ -5,6 +5,7 @@ _Work-in-progress doc capturing requirements for keeping CapabilitySessionRegist
 ## Triggers
 - **Role selection change**: whenever `RoleSelection` switches to a new provider instance id, Registry must rebuild the corresponding session (by capability).
 - **Current provider edit**: when the active `ProviderInstance` changes its connection-critical fields (baseURL, auth, secret, etc.), Registry must refresh the capability session even if the selection instance ID stayed the same.
+- **Setup/session parity invariant**: any setup screen that is visible on screen is guaranteed to reflect the active `RoleSelectionRecord`, so its `SessionStateFeature.State.sessionState(for:)` already corresponds to the provider shown in UI. Do **not** add extra “is this the right provider?” guards in reducers/views; if the session were mismatched, that would be a bug in the shared stores, not something setup should paper over.
 
 ## Goals (initial cut)
 1. Make these triggers the only path to Registry updates (no manual refresh calls in views/reducers).
