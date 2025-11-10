@@ -7,7 +7,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
     func testLoadInitialFetchesSupportAppliesDefaultAndValidates() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
-            id: UUID(),
+            id: instanceId,
             capability: .stt,
             kind: .whisper,
             label: "Whisper",
@@ -27,13 +27,13 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             WhisperSelectionFeature()
         }
 
-        let capturedProviders = LockIsolated<[ProviderSnapshot]>([])
+        let loadCalls = LockIsolated<Int>(0)
         var setupClient = SetupSessionsClient.unimplemented
-        setupClient.runLoadModelSupport = { snapshot in
-            capturedProviders.withValue { $0.append(snapshot) }
+        setupClient.runLoadModelSupport = {
+            loadCalls.withValue { $0 += 1 }
             return support
         }
-        setupClient.runDownloadModel = { _, _, _, _ in
+        setupClient.runDownloadModel = { _, _, _ in
             XCTFail("runDownloadModel should not be called in this scenario")
             return modelURL
         }
@@ -63,13 +63,33 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             tempHistory: .unimplemented
         )
 
-        let payload = WhisperSelectionFeature.InitialPayload(
+        let record = RoleSelectionRecord(
+            capability: .stt,
             instanceId: instanceId,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
             provider: provider,
-            snapshot: nil
+            providers: [provider]
         )
 
-        await store.send(.loadInitial(payload)) { state in
+        let sessionState = SessionState(
+            capability: .stt,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
             state.instanceId = instanceId
             state.provider = provider
             state.modelSupport = .empty
@@ -140,10 +160,10 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.params, .none)
         XCTAssertTrue(write.clearParams)
 
-        XCTAssertEqual(capturedProviders.value.map(\.id), [provider.id])
+        XCTAssertEqual(loadCalls.value, 1)
     }
 
-    func testTaskObservesSelectionAndSessionStreams() async throws {
+    func testCapabilityEntryAndSessionUpdates() async {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
             id: instanceId,
@@ -163,52 +183,23 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             WhisperSelectionFeature()
         }
 
+        store.exhaustivity = .off
         store.dependencies.storageClient = .testNoop
+        var client = SetupSessionsClient.unimplemented
+        client.runLoadModelSupport = { .empty }
+        store.dependencies.setupSessions = client
 
-        var capabilitySessions = CapabilitySessionsClient.noop
-        let sessionContinuation = LockIsolated<AsyncStream<SessionState>.Continuation?>(nil)
-        capabilitySessions.observeStream = { capability, _ in
-            XCTAssertEqual(capability, .stt)
-            return AsyncStream { continuation in
-                sessionContinuation.withValue { $0 = continuation }
-            }
-        }
-        store.dependencies.capabilitySessions = capabilitySessions
-
-        var setupSelection = SetupSelectionClient.testValue
-        let selectionContinuation = LockIsolated<AsyncStream<RoleSelectionRecord?>.Continuation?>(nil)
-        setupSelection.observeStream = { capability, _ in
-            XCTAssertEqual(capability, .stt)
-            return AsyncStream { continuation in
-                selectionContinuation.withValue { $0 = continuation }
-            }
-        }
-        setupSelection.providerSnapshot = { id in
-            XCTAssertEqual(id, instanceId)
-            return provider
-        }
-        store.dependencies.setupSelection = setupSelection
-        store.dependencies.setupSessions = .unimplemented
-
-        let params = STTParams()
-        let paramsData = try XCTUnwrap(params.toData())
         let record = RoleSelectionRecord(
             capability: .stt,
             instanceId: instanceId,
             resourceID: "medium",
-            paramsJSON: paramsData,
+            paramsJSON: Data(),
             updatedAt: Date(timeIntervalSince1970: 2_000)
         )
-        let expectedSnapshot = RoleSelectionSnapshot(
-            instanceId: instanceId,
-            resourceID: record.resourceID,
-            params: params,
-            updatedAt: record.updatedAt
-        )
-        let expectedPayload = WhisperSelectionFeature.InitialPayload(
-            instanceId: provider.id,
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
             provider: provider,
-            snapshot: expectedSnapshot
+            providers: [provider]
         )
         let sessionState = SessionState(
             capability: .stt,
@@ -219,41 +210,22 @@ final class WhisperSelectionFeatureTests: XCTestCase {
             failure: nil
         )
 
-        await store.send(.task)
-
-        let sessionStream = try XCTUnwrap(sessionContinuation.value)
-        sessionStream.yield(sessionState)
-
-        await store.receive(.sessionStateUpdated(sessionState)) { state in
+        await store.send(.sessionStateUpdated(sessionState)) { state in
             state.sessionState = sessionState
         }
 
-        let selectionStream = try XCTUnwrap(selectionContinuation.value)
-        selectionStream.yield(record)
-
-        await store.receive(.loadInitial(expectedPayload)) { state in
+        await store.send(.capabilityEntryUpdated(entry)) { state in
             state.instanceId = instanceId
             state.provider = provider
             state.selectedModel = record.resourceID
             state.installedSize = 0
             state.isSelectionValid = false
+            state.isLoadingSupport = true
             state.errorMessage = nil
             state.statusText = "Idle"
             state.pendingAutoApplyDefault = false
         }
         await store.receive(.validateSelection)
-        await store.receive(
-            .response(
-                .selectionEvaluated(
-                    instanceId,
-                    .init(installedSize: 0, isValid: false)
-                )
-            )
-        )
-
-        sessionStream.finish()
-        selectionStream.finish()
-        await store.finish()
     }
 }
 

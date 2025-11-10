@@ -6,19 +6,18 @@ import XCTestDynamicOverlay
 struct SetupSessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
     var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
-    var runListModels: @Sendable (_ provider: ProviderSnapshot, _ forceRefresh: Bool) async throws -> [String]
-    var runProbeLLM: @Sendable (_ provider: ProviderSnapshot) async throws -> Void
-    var runListVoices: @Sendable (_ provider: ProviderSnapshot, _ forceRefresh: Bool) async throws -> [TTSVoice]
-    var runProbeTTS: @Sendable (_ provider: ProviderSnapshot) async throws -> Void
-    var runLoadModelSupport: @Sendable (_ provider: ProviderSnapshot) async throws -> STTModelSupport
+    var runListModels: @Sendable (_ forceRefresh: Bool) async throws -> [String]
+    var runProbeLLM: @Sendable () async throws -> Void
+    var runListVoices: @Sendable (_ forceRefresh: Bool) async throws -> [TTSVoice]
+    var runProbeTTS: @Sendable () async throws -> Void
+    var runLoadModelSupport: @Sendable () async throws -> STTModelSupport
     var runDownloadModel:
         @Sendable (
-            _ provider: ProviderSnapshot,
             _ modelID: String,
             _ useBackgroundSession: Bool,
             _ onProgress: @escaping @Sendable (Double) -> Void
         ) async throws -> URL
-    var runProbeSTT: @Sendable (_ provider: ProviderSnapshot) async throws -> Void
+    var runProbeSTT: @Sendable () async throws -> Void
     var addBeforeDisconnectHook:
         @Sendable (
             _ capability: Capability,
@@ -56,31 +55,30 @@ extension SetupSessionsClient {
             observeStream: { capability, replay in
                 capabilitySessions.observe(capability, replayCurrent: replay)
             },
-            runListModels: { provider, forceRefresh in
-                try await implementation.listModels(provider: provider, forceRefresh: forceRefresh)
+            runListModels: { forceRefresh in
+                try await implementation.listModels(forceRefresh: forceRefresh)
             },
-            runProbeLLM: { provider in
-                _ = try await implementation.listModels(provider: provider, forceRefresh: true)
+            runProbeLLM: {
+                _ = try await implementation.listModels(forceRefresh: true)
             },
-            runListVoices: { provider, forceRefresh in
-                try await implementation.listVoices(provider: provider, forceRefresh: forceRefresh)
+            runListVoices: { forceRefresh in
+                try await implementation.listVoices(forceRefresh: forceRefresh)
             },
-            runProbeTTS: { provider in
-                _ = try await implementation.listVoices(provider: provider, forceRefresh: true)
+            runProbeTTS: {
+                _ = try await implementation.listVoices(forceRefresh: true)
             },
-            runLoadModelSupport: { provider in
-                try await implementation.loadModelSupport(provider: provider)
+            runLoadModelSupport: {
+                try await implementation.loadModelSupport()
             },
-            runDownloadModel: { provider, modelID, useBackgroundSession, onProgress in
+            runDownloadModel: { modelID, useBackgroundSession, onProgress in
                 try await implementation.downloadModel(
-                    provider: provider,
                     modelID: modelID,
                     useBackgroundSession: useBackgroundSession,
                     onProgress: onProgress
                 )
             },
-            runProbeSTT: { provider in
-                _ = try await implementation.loadModelSupport(provider: provider)
+            runProbeSTT: {
+                _ = try await implementation.loadModelSupport()
             },
             addBeforeDisconnectHook: { capability, action in
                 await capabilitySessions.addBeforeDisconnectHook(capability, action)
@@ -104,30 +102,30 @@ extension SetupSessionsClient {
             XCTFail("SetupSessionsClient.observe(\(capability)) is unimplemented")
             return AsyncStream { continuation in continuation.finish() }
         },
-        runListModels: { provider, _ in
-            XCTFail("SetupSessionsClient.runListModels(provider: \(provider.id)) is unimplemented")
+        runListModels: { _ in
+            XCTFail("SetupSessionsClient.runListModels is unimplemented")
             return []
         },
-        runProbeLLM: { provider in
-            XCTFail("SetupSessionsClient.runProbeLLM(provider: \(provider.id)) is unimplemented")
+        runProbeLLM: {
+            XCTFail("SetupSessionsClient.runProbeLLM is unimplemented")
         },
-        runListVoices: { provider, _ in
-            XCTFail("SetupSessionsClient.runListVoices(provider: \(provider.id)) is unimplemented")
+        runListVoices: { _ in
+            XCTFail("SetupSessionsClient.runListVoices is unimplemented")
             return []
         },
-        runProbeTTS: { provider in
-            XCTFail("SetupSessionsClient.runProbeTTS(provider: \(provider.id)) is unimplemented")
+        runProbeTTS: {
+            XCTFail("SetupSessionsClient.runProbeTTS is unimplemented")
         },
-        runLoadModelSupport: { provider in
-            XCTFail("SetupSessionsClient.runLoadModelSupport(provider: \(provider.id)) is unimplemented")
+        runLoadModelSupport: {
+            XCTFail("SetupSessionsClient.runLoadModelSupport is unimplemented")
             return .empty
         },
-        runDownloadModel: { provider, modelID, _, _ in
-            XCTFail("SetupSessionsClient.runDownloadModel(provider: \(provider.id), modelID: \(modelID)) is unimplemented")
+        runDownloadModel: { modelID, _, _ in
+            XCTFail("SetupSessionsClient.runDownloadModel(modelID: \(modelID)) is unimplemented")
             return URL(fileURLWithPath: "/dev/null")
         },
-        runProbeSTT: { provider in
-            XCTFail("SetupSessionsClient.runProbeSTT(provider: \(provider.id)) is unimplemented")
+        runProbeSTT: {
+            XCTFail("SetupSessionsClient.runProbeSTT is unimplemented")
         },
         addBeforeDisconnectHook: { capability, _ in
             XCTFail("SetupSessionsClient.addBeforeDisconnectHook(\(capability)) is unimplemented")
@@ -157,17 +155,10 @@ extension DependencyValues {
 // MARK: - Errors
 
 enum SetupSessionsError: Error, LocalizedError, Equatable, Sendable {
-    case capabilityMismatch(expected: Capability, actual: Capability)
-    case providerMismatch(expected: UUID, actual: UUID?)
     case sessionUnavailable(Capability)
 
     var errorDescription: String? {
         switch self {
-        case let .capabilityMismatch(expected, actual):
-            return "Capability mismatch. Expected \(expected.rawValue), got \(actual.rawValue)."
-        case let .providerMismatch(expected, actual):
-            let actualDescription = actual.map { "\($0)" } ?? "none"
-            return "Provider mismatch. Expected \(expected), active \(actualDescription)."
         case let .sessionUnavailable(capability):
             return "Session for capability \(capability.rawValue) is not connected."
         }

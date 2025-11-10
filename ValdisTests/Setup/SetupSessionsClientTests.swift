@@ -37,7 +37,7 @@ final class SetupSessionsClientTests: XCTestCase {
             sessionPolicy: SessionPolicy()
         )
 
-        let models = try await client.runListModels(provider, false)
+        let models = try await client.runListModels(false)
         XCTAssertEqual(models.sorted(), ["llama", "phi"])
     }
 
@@ -80,7 +80,7 @@ final class SetupSessionsClientTests: XCTestCase {
             appleVoices: .init(invalidateVoiceCache: { await voicesStub.invalidate() })
         )
 
-        let voices = try await client.runListVoices(provider, true)
+        let voices = try await client.runListVoices(true)
         XCTAssertEqual(voices, [TTSVoice(id: "ava", name: "Ava", language: "en-US")])
         let callCount = await voicesStub.callCount()
         XCTAssertEqual(callCount, 1)

@@ -1,13 +1,13 @@
 import Foundation
 
 extension SetupSessionsClientImplementation {
-    func listVoices(provider: ProviderSnapshot, forceRefresh: Bool) async throws -> [TTSVoice] {
-        try await ensureCapability(provider: provider, expected: .tts)
+    func listVoices(forceRefresh: Bool) async throws -> [TTSVoice] {
+        let provider = try await requireProvider(for: .tts)
         if forceRefresh, provider.providerKind == .apple, let appleVoices {
             await appleVoices.invalidateVoiceCache()
         }
 
-        return try await withTtsSession(provider: provider) { session in
+        return try await withTtsSession { session in
             let requestID = UUID()
             let stream = await session.events()
             let waiter = Task<[TTSVoice], Error> {
@@ -34,7 +34,6 @@ extension SetupSessionsClientImplementation {
     }
 
     func withTtsSession<R: Sendable>(
-        provider: ProviderSnapshot,
         _ body: @escaping @Sendable (TtsSession) async throws -> R
     ) async throws -> R {
         let box = SessionResultBox<R>()

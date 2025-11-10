@@ -1,3 +1,21 @@
+## 2025-11-10 11:40 – Setup reloads wait for session/provider parity
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now fire resource/model/voice reloads only when the registry reports `.connected` for the same provider as the visible `CapabilityStore` entry; pending reload flags, `autoReloadSuspended`, and provider-ID guards were removed so every reconnect re-syncs via the shared cache without local throttles.
+- Provider-specific reducer tests were updated to the new flow, and setup-only `SetupSessionsClient` helpers continue to run through the registry-resolved sessions. Notes/tests: `swift test --filter LLMSelectionFeatureTests`, `swift test --filter WhisperSelectionFeatureTests`, `swift test --filter TTSSelectionFeatureTests`, `swift test --skip-build --filter SetupSessionsClientTests`.
+
+## 2025-11-10 07:05 – Document session/provider parity rule
+- Added the explicit “session provider must match CapabilityStore provider” invariant to `docs/tasks/provider-role-updates.md`, so setup reducers only reload resources when the registry is actually connected to the provider the user sees (no pending flags, reconnects auto-refresh, no races on provider switches).
+
+## 2025-11-10 06:50 – Setup sessions resolve providers via registry
+- `SetupSessionsClient` command helpers now resolve the active provider from `CapabilitySessionsClient.current` and call the live capability sessions directly, so `runListModels`/`runListVoices`/`runLoadModelSupport`/`runDownloadModel` no longer accept `ProviderSnapshot` arguments or re-check provider IDs.
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` trust the setup/session parity invariant: pending reloads and manual refreshes gate solely on `SessionStateFeature` reporting `.connected`, while selection reducers still use provider metadata only for persistence flows.
+- Updated the setup docs/checklist to reflect the invariant and reran `swift test --skip-build --filter SetupSessionsClientTests`, `swift test --skip-build --filter LLMSelectionFeatureTests`, `swift test --skip-build --filter WhisperSelectionFeatureTests`, and `swift test --skip-build --filter TTSSelectionFeatureTests`.
+
+## 2025-11-10 05:57 – Provider selection reducers share stores
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now hydrate provider snapshots + persisted selections from `CapabilityStore.State.entry(for:)` and mirror session progress via `SessionStateFeature`, so the bespoke `SelectionObserver`/AsyncStream plumbing (and the duplicated `selectionRecord`/`providerSnapshots` state) is gone.
+- Resource/model/voice reloads now fire only after `SessionStateFeature` reports `.connected`, relying on the setup/session parity invariant instead of rechecking provider IDs or local mirrors.
+- `OllamaModelSetupView`, `WhisperSetupView`, and `AppleTTSSetupView` scope the shared stores through `.task(id:)`, keeping the setup/session parity invariant intact without extra guards while still kicking off model/voice reloads when provider entries change.
+- Ran `swift test --filter LLMSelectionFeatureTests`, `swift test --filter WhisperSelectionFeatureTests`, and `swift test --filter TTSSelectionFeatureTests` to cover the migration.
+
 ## 2025-11-10 05:28 – Setup view uses SessionStateFeature
 - `CapabilitySetupView` now reads live phases/errors from the shared `StoreOf<SessionStateFeature>` instead of the bespoke `SessionStateStore`, so form spinners and resource gates are driven by the same reducer the rest of the UI uses.
 - Removed `SessionStateStore` from `ValdisApp` entirely and updated the setup environment plumbing/tests to reflect the single source of truth.
