@@ -11,7 +11,9 @@ import SwiftData
 @ModelActor
 actor ProviderInstanceRepo {
     private typealias Observer = AsyncStream<ProviderSnapshot?>.Continuation
+    private typealias CapabilityObserver = AsyncStream<[ProviderSnapshot]>.Continuation
     private var observers: [UUID: [UUID: Observer]] = [:]
+    private var capabilityObservers: [Capability: [UUID: CapabilityObserver]] = [:]
 
     private func get(id: UUID) -> ProviderInstance? {
         let fd = FetchDescriptor<ProviderInstance>(predicate: #Predicate { $0.id == id })
@@ -41,11 +43,44 @@ actor ProviderInstanceRepo {
         observers[instanceId] = entryObservers.isEmpty ? nil : entryObservers
     }
 
+    private func removeCapabilityObserver(capability: Capability, token: UUID) {
+        guard var capabilityObservers = capabilityObservers[capability] else { return }
+        capabilityObservers[token] = nil
+        self.capabilityObservers[capability] = capabilityObservers.isEmpty ? nil : capabilityObservers
+    }
+
     private func notifyObservers(instanceId: UUID) {
         guard let entryObservers = observers[instanceId], entryObservers.isEmpty == false else { return }
         let snapshot = snapshot(id: instanceId)
         for continuation in entryObservers.values {
             continuation.yield(snapshot)
+        }
+    }
+
+    private func notifyCapabilityObservers(capability: Capability) {
+        guard let capabilityObservers = capabilityObservers[capability], capabilityObservers.isEmpty == false else {
+            return
+        }
+        let snapshots = list(capability: capability)
+        for continuation in capabilityObservers.values {
+            continuation.yield(snapshots)
+        }
+    }
+
+    func observe(capability: Capability, replayCurrent: Bool) -> AsyncStream<[ProviderSnapshot]> {
+        AsyncStream { continuation in
+            let token = UUID()
+            var observers = capabilityObservers[capability] ?? [:]
+            observers[token] = continuation
+            capabilityObservers[capability] = observers
+
+            if replayCurrent {
+                continuation.yield(list(capability: capability))
+            }
+
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeCapabilityObserver(capability: capability, token: token) }
+            }
         }
     }
 
@@ -101,15 +136,18 @@ actor ProviderInstanceRepo {
             _ = try? SecretRepo.shared.set(secret, for: inst.keychainRef, synchronizable: secretSynchronizable)
         }
         notifyObservers(instanceId: inst.id)
+        notifyCapabilityObservers(capability: capability)
         return inst.id
     }
 
     func delete(id: UUID) {
         if let x = get(id: id) {
+            let capability = x.capability
             let ref = x.keychainRef
             if !ref.isEmpty { _ = try? SecretRepo.shared.delete(for: ref) }
             modelContext.delete(x)
             try? modelContext.save()
+            notifyCapabilityObservers(capability: capability)
         }
         notifyObservers(instanceId: id)
     }
@@ -163,6 +201,7 @@ actor ProviderInstanceRepo {
         let capability = inst.capability
         let instanceId = inst.id
         notifyObservers(instanceId: instanceId)
+        notifyCapabilityObservers(capability: capability)
         return instanceId
     }
 }

@@ -13,6 +13,7 @@ struct CapabilitySetupView: View {
     @Binding private var isValid: Bool
 
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @EnvironmentObject private var sessionStateStore: SessionStateStore
 
@@ -22,13 +23,14 @@ struct CapabilitySetupView: View {
     }
 
     var body: some View {
+        let capabilityEntry = capabilityStore.withState { $0.entry(for: store.capability) }
         let sessionState = activeSessionState()
         let providerConfigured = store.withState { $0.isProviderConfigured(sessionState: sessionState) }
 
         return SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
             Form {
                 Section {
-                    providerSelectionSection
+                    providerSelectionSection(providerSnapshots: capabilityEntry.providers)
                 }
 
                 Section(header: Text("Configuration")) {
@@ -55,6 +57,9 @@ struct CapabilitySetupView: View {
             sessionStateStore.start(capability: store.capability)
             await store.send(.task).finish()
         }
+        .task(id: capabilityEntry) {
+            await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
+        }
         .onDisappear {
         }
     }
@@ -64,24 +69,24 @@ struct CapabilitySetupView: View {
 
 extension CapabilitySetupView {
     @ViewBuilder
-    fileprivate var providerSelectionSection: some View {
-        if store.providerSnapshots.isEmpty {
+    fileprivate func providerSelectionSection(providerSnapshots: [ProviderSnapshot]) -> some View {
+        if providerSnapshots.isEmpty {
             Text("No providers configured")
                 .foregroundStyle(.secondary)
         } else {
             Picker("Provider", selection: providerBinding()) {
-                ForEach(store.providerSnapshots) { snapshot in
+                ForEach(providerSnapshots) { snapshot in
                     Text(snapshot.displayName)
                         .tag(Optional(snapshot.id))
                 }
             }
             .pickerStyle(.menu)
 
-//            if let current = store.providerSnapshots.first(where: { $0.id == store.selectedProviderId }) {
-//                providerSummary(snapshot: current)
-//            }
-
-            if let conflictMessage = providerConflictMessage {
+            if let conflictMessage = providerConflictMessage(
+                capability: store.capability,
+                selectedProviderId: store.selectedProviderId,
+                providerSnapshots: providerSnapshots
+            ) {
                 Label(conflictMessage, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
             }
@@ -175,11 +180,15 @@ extension CapabilitySetupView {
 // MARK: - Helpers
 
 extension CapabilitySetupView {
-    private var providerConflictMessage: String? {
-        guard store.capability == .llm else { return nil }
+    private func providerConflictMessage(
+        capability: Capability,
+        selectedProviderId: UUID?,
+        providerSnapshots: [ProviderSnapshot]
+    ) -> String? {
+        guard capability == .llm else { return nil }
         guard appSettingsStore.isLocalRealtimeServerEnabled else { return nil }
-        guard let selectedId = store.selectedProviderId,
-              let snapshot = store.providerSnapshots.first(where: { $0.id == selectedId }),
+        guard let selectedId = selectedProviderId,
+              let snapshot = providerSnapshots.first(where: { $0.id == selectedId }),
               snapshot.kind == .serverBacked
         else {
             return nil
