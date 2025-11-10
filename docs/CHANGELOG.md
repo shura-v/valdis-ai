@@ -1,3 +1,7 @@
+## 2025-11-10 15:41 – SetupValidityFeature store
+- Added `SetupValidityFeature` to derive per-capability readiness by subscribing to `SessionStateFeature` and fetching the latest `CapabilityStore` entries on demand, including the shared dependencies needed to reach those stores.
+- Covered the reducer with `SetupValidityFeatureTests` so provider/session/resource combinations stay guarded; run `swift test --filter SetupValidityFeatureTests`.
+
 ## 2025-11-10 11:40 – Setup reloads wait for session/provider parity
 - `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now fire resource/model/voice reloads only when the registry reports `.connected` for the same provider as the visible `CapabilityStore` entry; pending reload flags, `autoReloadSuspended`, and provider-ID guards were removed so every reconnect re-syncs via the shared cache without local throttles.
 - Provider-specific reducer tests were updated to the new flow, and setup-only `SetupSessionsClient` helpers continue to run through the registry-resolved sessions. Notes/tests: `swift test --filter LLMSelectionFeatureTests`, `swift test --filter WhisperSelectionFeatureTests`, `swift test --filter TTSSelectionFeatureTests`, `swift test --skip-build --filter SetupSessionsClientTests`.

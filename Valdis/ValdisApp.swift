@@ -288,7 +288,7 @@ struct ValdisApp: App {
             let localMessageFacetClient = LocalMessageFacetClient.live(facet: localMessageFacetActor)
             let serverBackedMessageFacetClient = ServerBackedMessageFacetClient.live(facet: serverBackedMessageFacetActor)
 
-            let appDependencies = AppDependencies(
+            var baseAppDependencies = AppDependencies(
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient,
                 historySyncStateClient: historySyncStateClient,
@@ -308,12 +308,11 @@ struct ValdisApp: App {
                 sessionPolicy: sessionPolicy
             )
             self.selectionBootstrapper = selectionBootstrapper
-            self.appDependencies = appDependencies
 
             let sessionStateFeatureStore = Store(initialState: SessionStateFeature.State()) {
                 SessionStateFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                baseAppDependencies.apply(to: &$0)
             }
             _sessionStateFeatureStore = StateObject(wrappedValue: sessionStateFeatureStore)
             Task {
@@ -332,10 +331,17 @@ struct ValdisApp: App {
                 await capabilityStore.send(.task).finish()
             }
 
+            baseAppDependencies = baseAppDependencies.withStoreDependencies(
+                sessionStateStore: sessionStateFeatureStore,
+                capabilityStore: capabilityStore
+            )
+            self.appDependencies = baseAppDependencies
+            let resolvedDependencies = baseAppDependencies
+
             let rootStore = Store(initialState: RootFeature.State(route: initialRoute)) {
                 RootFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
                 $0.appSettings = .live(store: appSettingsStore)
                 $0.appSettingsClient = .live(store: appSettingsStore)
             }
@@ -344,7 +350,7 @@ struct ValdisApp: App {
             let healthStore = Store(initialState: SetupHealthCheckFeature.State()) {
                 SetupHealthCheckFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _setupHealthCheckStore = StateObject(wrappedValue: healthStore)
             Task {
@@ -354,7 +360,7 @@ struct ValdisApp: App {
             let setupTabsStore = Store(initialState: SetupTabsFeature.State()) {
                 SetupTabsFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _setupTabsStore = StateObject(wrappedValue: setupTabsStore)
 
@@ -367,7 +373,7 @@ struct ValdisApp: App {
             ) {
                 ChatRootFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
                 $0.chatSettings = .live(store: appSettingsStore)
                 $0.appSettings = .live(store: appSettingsStore)
                 $0.chatSelection = .live(
@@ -381,21 +387,21 @@ struct ValdisApp: App {
             let selectionFeatureStore = Store(initialState: SelectionFeature.State()) {
                 SelectionFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _selectionFeatureStore = StateObject(wrappedValue: selectionFeatureStore)
 
             let capabilitySelectionStore = Store(initialState: CapabilitySelectionFeature.State()) {
                 CapabilitySelectionFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _capabilitySelectionStore = StateObject(wrappedValue: capabilitySelectionStore)
 
             let mainStore = Store(initialState: MainFeature.State()) {
                 MainFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _mainStore = StateObject(wrappedValue: mainStore)
 
@@ -406,7 +412,7 @@ struct ValdisApp: App {
             ) {
                 InitialSetupFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _initialSetupStore = StateObject(wrappedValue: initialSetupStore)
 
@@ -415,7 +421,7 @@ struct ValdisApp: App {
             ) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _llmSetupStore = StateObject(wrappedValue: llmSetupStore)
 
@@ -424,7 +430,7 @@ struct ValdisApp: App {
             ) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _sttSetupStore = StateObject(wrappedValue: sttSetupStore)
 
@@ -433,7 +439,7 @@ struct ValdisApp: App {
             ) {
                 CapabilitySetupFeature()
             } withDependencies: {
-                appDependencies.apply(to: &$0)
+                resolvedDependencies.apply(to: &$0)
             }
             _ttsSetupStore = StateObject(wrappedValue: ttsSetupStore)
             _capabilitySetupStores = StateObject(
@@ -574,6 +580,8 @@ private struct AppDependencies {
     let localMessageFacet: LocalMessageFacetClient
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
+    var sessionStateStoreDependency: SessionStateStoreDependency?
+    var capabilityStoreDependency: CapabilityStoreDependency?
 
     func apply(to values: inout DependencyValues) {
         values.capabilitySessions = capabilitySessions
@@ -593,6 +601,22 @@ private struct AppDependencies {
         values.localMessageFacet = localMessageFacet
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
+        if let sessionStateStoreDependency {
+            values.sessionStateStore = sessionStateStoreDependency
+        }
+        if let capabilityStoreDependency {
+            values.capabilityStoreDependency = capabilityStoreDependency
+        }
+    }
+
+    func withStoreDependencies(
+        sessionStateStore: StoreOf<SessionStateFeature>,
+        capabilityStore: StoreOf<CapabilityStore>
+    ) -> AppDependencies {
+        var copy = self
+        copy.sessionStateStoreDependency = .live(store: sessionStateStore)
+        copy.capabilityStoreDependency = .live(store: capabilityStore)
+        return copy
     }
 }
 
