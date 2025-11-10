@@ -8,6 +8,15 @@ struct CapabilityStore {
         struct Entry: Equatable {
             var selection: RoleSelectionRecord?
             var provider: ProviderSnapshot?
+            var providers: [ProviderSnapshot] = []
+
+            mutating func updateActiveProvider() {
+                guard let selectionId = selection?.instanceId else {
+                    provider = nil
+                    return
+                }
+                provider = providers.first(where: { $0.id == selectionId })
+            }
         }
 
         var entries: [Capability: Entry]
@@ -32,12 +41,14 @@ struct CapabilityStore {
             if selection == nil || selection?.instanceId != previousInstanceId {
                 entry.provider = nil
             }
+            entry.updateActiveProvider()
             entries[capability] = entry
         }
 
-        mutating func setProvider(_ provider: ProviderSnapshot?, for capability: Capability) {
+        mutating func setProviders(_ providers: [ProviderSnapshot], for capability: Capability) {
             var entry = entry(for: capability)
-            entry.provider = provider
+            entry.providers = providers
+            entry.updateActiveProvider()
             entries[capability] = entry
         }
     }
@@ -46,7 +57,7 @@ struct CapabilityStore {
     enum Action: Equatable {
         case task
         case _selectionChanged(Capability, RoleSelectionRecord?)
-        case _providerChanged(Capability, RoleSelectionRecord?, ProviderSnapshot?)
+        case _providersChanged(Capability, [ProviderSnapshot])
     }
 
     private let roleSelectionRepo: RoleSelectionRepo
@@ -62,7 +73,7 @@ struct CapabilityStore {
 
     private enum CancelID: Hashable {
         case selection(Capability)
-        case provider(Capability)
+        case providers(Capability)
     }
 
     var body: some ReducerOf<Self> {
@@ -73,20 +84,17 @@ struct CapabilityStore {
                     return .none
                 }
                 state.isObserving = true
-                return observeAllCapabilities()
+                return .merge(
+                    observeAllCapabilities(),
+                    observeAllProviders()
+                )
 
             case let ._selectionChanged(capability, record):
                 state.setSelection(record, for: capability)
-                guard let record else {
-                    return .cancel(id: CancelID.provider(capability))
-                }
-                return observeProvider(for: capability, selection: record)
+                return .none
 
-            case let ._providerChanged(capability, selection, provider):
-                guard state.entry(for: capability).selection == selection else {
-                    return .none
-                }
-                state.setProvider(provider, for: capability)
+            case let ._providersChanged(capability, providers):
+                state.setProviders(providers, for: capability)
                 return .none
             }
         }
@@ -97,6 +105,12 @@ private extension CapabilityStore {
     func observeAllCapabilities() -> Effect<Action> {
         .merge(
             Capability.allCases.map(observeSelection)
+        )
+    }
+
+    func observeAllProviders() -> Effect<Action> {
+        .merge(
+            Capability.allCases.map(observeProviders)
         )
     }
 
@@ -111,17 +125,19 @@ private extension CapabilityStore {
         .cancellable(id: CancelID.selection(capability), cancelInFlight: true)
     }
 
-    func observeProvider(
-        for capability: Capability,
-        selection: RoleSelectionRecord
+    func observeProviders(
+        _ capability: Capability
     ) -> Effect<Action> {
         .run { [providerInstanceRepo] send in
-            let stream = await providerInstanceRepo.observe(instanceId: selection.instanceId, replayCurrent: true)
-            for await snapshot in stream {
+            let stream = await providerInstanceRepo.observe(capability: capability, replayCurrent: true)
+            for await snapshots in stream {
                 guard Task.isCancelled == false else { break }
-                await send(._providerChanged(capability, selection, snapshot))
+                let sorted = snapshots.sorted {
+                    $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+                }
+                await send(._providersChanged(capability, sorted))
             }
         }
-        .cancellable(id: CancelID.provider(capability), cancelInFlight: true)
+        .cancellable(id: CancelID.providers(capability), cancelInFlight: true)
     }
 }

@@ -19,34 +19,30 @@ final class CapabilityStoreTests: XCTestCase {
             state.isObserving = true
         }
 
-        let providerId = await storage.providerInstances.create(
+        let provider = ProviderSnapshot(
+            id: UUID(),
             capability: .llm,
-            providerKind: .ollama,
+            kind: .ollama,
             label: "Ollama",
-            baseURL: "http://localhost:11434"
+            baseURL: "http://localhost:11434",
+            authKind: .none
         )
 
-        await storage.roleSelection.apply(
+        await store.send(._providersChanged(.llm, [provider])) { state in
+            state.entries[.llm]?.providers = [provider]
+        }
+
+        let record = RoleSelectionRecord(
             capability: .llm,
-            instanceId: providerId,
+            instanceId: provider.id,
             resourceID: "default-model",
-            params: nil,
-            clearParams: false
+            paramsJSON: Data(),
+            updatedAt: .now
         )
 
-        guard let record = await storage.roleSelection.snapshot(capability: .llm) else {
-            return XCTFail("Missing selection record")
-        }
-        guard let provider = await storage.providerInstances.snapshot(id: providerId) else {
-            return XCTFail("Missing provider snapshot")
-        }
-
-        await store.receive(._selectionChanged(.llm, record)) { state in
-            state.entries[.llm] = .init(selection: record, provider: nil)
-        }
-
-        await store.receive(._providerChanged(.llm, record, provider)) { state in
-            state.entries[.llm] = .init(selection: record, provider: provider)
+        await store.send(._selectionChanged(.llm, record)) { state in
+            state.entries[.llm]?.selection = record
+            state.entries[.llm]?.provider = provider
         }
     }
 
@@ -65,49 +61,44 @@ final class CapabilityStoreTests: XCTestCase {
             state.isObserving = true
         }
 
-        let providerId = await storage.providerInstances.create(
+        let initialProvider = ProviderSnapshot(
+            id: UUID(),
             capability: .llm,
-            providerKind: .ollama,
+            kind: .ollama,
             label: "Initial",
-            baseURL: "http://localhost"
+            baseURL: "http://localhost",
+            authKind: .none
         )
-        await storage.roleSelection.apply(
+
+        await store.send(._providersChanged(.llm, [initialProvider])) { state in
+            state.entries[.llm]?.providers = [initialProvider]
+        }
+
+        let record = RoleSelectionRecord(
             capability: .llm,
-            instanceId: providerId,
+            instanceId: initialProvider.id,
             resourceID: "model",
-            params: nil,
-            clearParams: false
+            paramsJSON: Data(),
+            updatedAt: .now
         )
 
-        guard let record = await storage.roleSelection.snapshot(capability: .llm) else {
-            return XCTFail("Missing selection record")
-        }
-        guard let initialProvider = await storage.providerInstances.snapshot(id: providerId) else {
-            return XCTFail("Missing provider snapshot")
+        await store.send(._selectionChanged(.llm, record)) { state in
+            state.entries[.llm]?.selection = record
+            state.entries[.llm]?.provider = initialProvider
         }
 
-        await store.receive(._selectionChanged(.llm, record)) { state in
-            state.entries[.llm] = .init(selection: record, provider: nil)
-        }
-        await store.receive(._providerChanged(.llm, record, initialProvider)) { state in
-            state.entries[.llm] = .init(selection: record, provider: initialProvider)
-        }
-
-        _ = await storage.providerInstances.edit(
-            id: providerId,
-            newLabel: "Updated",
-            baseURL: nil,
-            authKind: nil,
-            secret: nil,
-            secretSynchronizable: nil
+        let updatedProvider = ProviderSnapshot(
+            id: initialProvider.id,
+            capability: .llm,
+            kind: .ollama,
+            label: "Updated",
+            baseURL: "http://localhost",
+            authKind: .none
         )
 
-        guard let updatedProvider = await storage.providerInstances.snapshot(id: providerId) else {
-            return XCTFail("Missing updated provider snapshot")
-        }
-
-        await store.receive(._providerChanged(.llm, record, updatedProvider)) { state in
-            state.entries[.llm] = .init(selection: record, provider: updatedProvider)
+        await store.send(._providersChanged(.llm, [updatedProvider])) { state in
+            state.entries[.llm]?.providers = [updatedProvider]
+            state.entries[.llm]?.provider = updatedProvider
         }
     }
 }

@@ -15,11 +15,10 @@ struct CapabilitySetupFeature {
         var capability: Capability
         var providerKind: ProviderKind?
         var mode: ModeReducer.State = .idle
-        var providerSnapshots: [ProviderSnapshot] = []
+        var capabilityEntry: CapabilityStore.State.Entry = .init()
         var selectedProviderId: UUID?
         var pendingProviderId: UUID?
         var lastHydration: ProviderHydration?
-        var selectionRecord: RoleSelectionRecord?
 
         static let serverBackedConflictMessage = "Disable the local realtime server to use this provider."
 
@@ -27,7 +26,7 @@ struct CapabilitySetupFeature {
             switch capability {
             case .llm:
                 guard
-                    let selectionRecord,
+                    let selectionRecord = capabilityEntry.selection,
                     selectionRecord.capability == capability
                 else {
                     return false
@@ -78,55 +77,34 @@ struct CapabilitySetupFeature {
     @CasePathable
     enum Action: Equatable {
         case task
-        case selectionRecordUpdated(RoleSelectionRecord?)
-        case providerSnapshotsResponse([ProviderSnapshot])
+        case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case selectProvider(UUID?)
         case hydrate(ProviderHydration)
         case mode(ModeReducer.Action)
     }
 
     @Dependency(\.storageClient) private var storageClient
-    @Dependency(\.setupSelection) private var setupSelection
-
-    enum CancelID { case selectionObservation }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                let capability = state.capability
-                let selectionClient = setupSelection
-                let storage = storageClient
-                let selectionEffect: Effect<Action> = .run { send in
-                    let stream = await selectionClient.observe(capability)
-                    for await record in stream {
-                        await send(.selectionRecordUpdated(record))
-                    }
-                }
-                .cancellable(id: CancelID.selectionObservation, cancelInFlight: true)
+                return .none
 
-                return .concatenate(
-                    makeProviderSnapshotsEffect(capability: capability, storage: storage),
-                    selectionEffect
-                )
-
-            case let .selectionRecordUpdated(record):
-                state.selectionRecord = record
-                if state.pendingProviderId == record?.instanceId {
+            case let .capabilityEntryUpdated(entry):
+                state.capabilityEntry = entry
+                if state.pendingProviderId == entry.selection?.instanceId {
                     state.pendingProviderId = nil
                 }
-                let target = state.pendingProviderId ?? record?.instanceId
-                return applySelectionTarget(target, state: &state)
-
-            case let .providerSnapshotsResponse(snapshots):
-                state.providerSnapshots = snapshots
-                let target = state.pendingProviderId ?? state.selectionRecord?.instanceId
+                let target = state.pendingProviderId ?? entry.selection?.instanceId
                 return applySelectionTarget(target, state: &state)
 
             case let .selectProvider(selection):
                 guard let instanceId = selection else { return .none }
 
-                guard let snapshot = state.providerSnapshots.first(where: { $0.id == instanceId }) else { return .none }
+                guard let snapshot = state.capabilityEntry.providers.first(where: { $0.id == instanceId }) else {
+                    return .none
+                }
 
                 state.pendingProviderId = instanceId
                 let selectionEffect = applySelectionTarget(instanceId, state: &state)
@@ -186,17 +164,11 @@ struct CapabilitySetupFeature {
 }
 
 private extension CapabilitySetupFeature {
-    func makeProviderSnapshotsEffect(capability: Capability, storage: StorageClient) -> Effect<Action> {
-        .run { send in
-            let snapshots = await storage.providerInstances.list(capability)
-                .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-            await send(.providerSnapshotsResponse(snapshots))
-        }
-    }
-
     func applySelectionTarget(_ target: UUID?, state: inout State) -> Effect<Action> {
         state.selectedProviderId = target
-        let snapshot = target.flatMap { id in state.providerSnapshots.first { $0.id == id } }
+        let snapshot = target.flatMap { id in
+            state.capabilityEntry.providers.first { $0.id == id }
+        }
 
         if target != nil, snapshot == nil {
             return .none

@@ -1,3 +1,12 @@
+## 2025-11-10 05:11 – Registry observes provider inventories
+- `CapabilitySessionRegistry` now keeps a per-capability provider inventory streamed from `ProviderInstanceRepo.observe(capability:)`, so session lifetimes stay in sync with the same cache that powers CapabilityStore.
+- Selection updates simply reuse that inventory (instead of spawning per-instance observers), ensuring metadata changes or provider deletions trigger the correct `ensureSession` cycle without juggling task restarts.
+
+## 2025-11-10 04:51 – Capability setup uses CapabilityStore entry
+- `CapabilitySetupFeature` now reacts to `CapabilityStore.State.entry(for:)` updates (delivered from `CapabilitySetupView`) instead of listing providers or observing `SetupSelectionClient`, so provider snapshots/selection state only live in the shared cache.
+- `CapabilityStore` gained per-capability provider lists backed by a new `ProviderInstanceRepo.observe(capability:)` stream, keeping the active snapshot in sync with sorted provider inventories for every consumer.
+- `CapabilitySetupView` renders picker options from the shared store, forwards entry changes through a `.task(id:)` hook, and the accompanying tests were rewritten alongside the new CapabilityStore coverage.
+
 ## 2025-11-09 21:20 – Main toolbar uses shared stores
 - `MainFeature` no longer observes `CapabilitySessionsClient` directly; MainView now consumes the app-wide `SessionStateFeature` store for the toolbar reconnect badge, so chat/setup/health share the same `.llm` state snapshot.
 - Added a single `CapabilityStore` instance to `ValdisApp`, started it on launch, and wired it through the SwiftUI environment. MainView now reads the provider snapshot from this store (instead of the volatile session state), keeping the server-backed reconnect badge visible even when the session tears down.

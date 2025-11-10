@@ -2,9 +2,16 @@ import Foundation
 
 extension CapabilitySessionRegistry {
     func bootstrapSelectionObservers() async {
-        guard let roleSelectionRepo else { return }
-        for capability in Capability.allCases {
-            startSelectionObserver(for: capability, repo: roleSelectionRepo)
+        if let roleSelectionRepo {
+            for capability in Capability.allCases {
+                startSelectionObserver(for: capability, repo: roleSelectionRepo)
+            }
+        }
+
+        if providerInstanceRepo != nil {
+            for capability in Capability.allCases {
+                startProviderObserver(for: capability)
+            }
         }
     }
 
@@ -16,6 +23,19 @@ extension CapabilitySessionRegistry {
             for await record in stream {
                 guard Task.isCancelled == false else { break }
                 await self.handleSelectionRecord(record, capability: capability)
+            }
+        }
+    }
+
+    private func startProviderObserver(for capability: Capability) {
+        guard let providerInstanceRepo else { return }
+        providerObservationTasks[capability]?.cancel()
+        providerObservationTasks[capability] = Task { [weak self] in
+            guard let self else { return }
+            let stream = await providerInstanceRepo.observe(capability: capability, replayCurrent: true)
+            for await snapshots in stream {
+                guard Task.isCancelled == false else { break }
+                await self.handleProviderSnapshots(snapshots, capability: capability)
             }
         }
     }
@@ -34,39 +54,45 @@ extension CapabilitySessionRegistry {
         }
     }
 
-    func updateProviderObserver(for capability: Capability, selectionRecord: RoleSelectionRecord?) {
-        providerObservationTasks[capability]?.cancel()
-        providerObservationTasks.removeValue(forKey: capability)
+    private func handleProviderSnapshots(
+        _ snapshots: [ProviderSnapshot],
+        capability: Capability
+    ) async {
+        providerInventories[capability] = snapshots
+        await refreshSelectionFromInventory(
+            capability: capability,
+            snapshots: snapshots,
+            forceNilOnMissing: true
+        )
+    }
 
-        guard
-            let providerInstanceRepo,
-            let selectionRecord,
-            selectionRecord.instanceId != IdGenerator.null
-        else { return }
+    func refreshSelectionFromInventory(
+        capability: Capability,
+        snapshots: [ProviderSnapshot],
+        forceNilOnMissing: Bool
+    ) async {
+        let record = selectionRecords[capability] ?? nil
 
-        providerObservationTasks[capability] = Task { [weak self] in
-            guard let self else { return }
-            let stream = await providerInstanceRepo.observe(
-                instanceId: selectionRecord.instanceId,
-                replayCurrent: true
-            )
-            for await snapshot in stream {
-                guard Task.isCancelled == false else { break }
-                await self.handleProviderSnapshot(
-                    snapshot,
-                    expectedSelection: selectionRecord,
-                    capability: capability
-                )
-            }
+        guard let record else {
+            await applySelectionSnapshot(nil, capability: capability)
+            return
+        }
+
+        if let snapshot = snapshots.first(where: { $0.id == record.instanceId }) {
+            await applySelectionSnapshot(snapshot, capability: capability)
+            return
+        }
+
+        if forceNilOnMissing {
+            await applySelectionSnapshot(nil, capability: capability)
         }
     }
 
-    private func handleProviderSnapshot(
-        _ snapshot: ProviderSnapshot?,
-        expectedSelection: RoleSelectionRecord,
-        capability: Capability
-    ) async {
-        guard selectionRecords[capability] == expectedSelection else { return }
+    private func applySelectionSnapshot(_ snapshot: ProviderSnapshot?, capability: Capability) async {
+        let current = selection.snapshot(for: capability)
+        let isSame = current == snapshot
+        if isSame { return }
+
         switch capability {
         case .llm:
             selection.llm = snapshot

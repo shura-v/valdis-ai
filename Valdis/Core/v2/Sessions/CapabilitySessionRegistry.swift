@@ -121,6 +121,7 @@ actor CapabilitySessionRegistry {
 
     var selection = CapabilitySessionSelection()
     var selectionRecords: [Capability: RoleSelectionRecord?] = [:]
+    var providerInventories: [Capability: [ProviderSnapshot]] = [:]
     var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
     let sessionStateRegistry: CapabilitySessionStateRegistry
     var llmConnection: ConnectionEntry<LlmSession>?
@@ -161,7 +162,7 @@ actor CapabilitySessionRegistry {
         self.roleSelectionRepo = roleSelectionRepo
         self.providerInstanceRepo = providerInstanceRepo
 
-        if roleSelectionRepo != nil {
+        if roleSelectionRepo != nil || providerInstanceRepo != nil {
             Task { await self.bootstrapSelectionObservers() }
         }
     }
@@ -217,7 +218,13 @@ actor CapabilitySessionRegistry {
         }
 
         try await ensureSession(for: capability)
-        updateProviderObserver(for: capability, selectionRecord: record)
+
+        let snapshots = providerInventories[capability] ?? []
+        await refreshSelectionFromInventory(
+            capability: capability,
+            snapshots: snapshots,
+            forceNilOnMissing: false
+        )
     }
 
     func reset(capability: Capability) async {

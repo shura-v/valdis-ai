@@ -4,7 +4,7 @@ import XCTest
 
 final class CapabilitySetupFeatureTests: XCTestCase {
     @MainActor
-    func testTaskLoadsProviderSnapshotsAndHydrates() async throws {
+    func testCapabilityEntryUpdateHydratesProvider() async throws {
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -13,7 +13,18 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             baseURL: "http://localhost",
             authKind: .none
         )
-        let snapshots = [provider]
+        let selectionRecord = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: provider.id,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: selectionRecord,
+            provider: provider,
+            providers: [provider]
+        )
         let hydrationPayload = CapabilitySetupFeature.ProviderHydration.ollama(
             .init(
                 instanceId: provider.id,
@@ -33,57 +44,8 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             CapabilitySetupFeature()
         }
 
-        store.dependencies.uuid = IdGenerator { UUID() }
-
-        let selectionRecord = RoleSelectionRecord(
-            capability: .llm,
-            instanceId: provider.id,
-            resourceID: "",
-            paramsJSON: Data(),
-            updatedAt: Date()
-        )
-        var setupSelection = SetupSelectionClient.unimplemented
-        setupSelection.observeStream = { capability, replay in
-            XCTAssertEqual(capability, .llm)
-            XCTAssertTrue(replay)
-            return AsyncStream { continuation in
-                continuation.yield(selectionRecord)
-                continuation.finish()
-            }
-        }
-        store.dependencies.setupSelection = setupSelection
-        store.dependencies.storageClient = StorageClient(
-            selections: StorageSelectionClient(
-                apply: { _ in },
-                snapshot: { _ in nil },
-                observe: { _, _ in AsyncStream { $0.finish() } }
-            ),
-            providerInstances: StorageProviderInstancesClient(
-                list: { capability in
-                    XCTAssertEqual(capability, .llm)
-                    return snapshots
-                },
-                edit: { _ in nil },
-                snapshot: { _ in nil },
-                kind: { _ in nil }
-            ),
-            installables: .unimplemented,
-            conversations: .unimplemented,
-            tempHistory: .unimplemented
-        )
-
-        await store.send(.task)
-
-        await store.receive(.providerSnapshotsResponse(snapshots)) { state in
-            state.providerSnapshots = snapshots
-            state.selectedProviderId = nil
-            state.lastHydration = .some(.none)
-        }
-
-        await store.receive(.hydrate(.none))
-
-        await store.receive(.selectionRecordUpdated(selectionRecord)) { state in
-            state.selectionRecord = selectionRecord
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.capabilityEntry = entry
             state.pendingProviderId = nil
             state.selectedProviderId = provider.id
             state.lastHydration = hydrationPayload
@@ -124,20 +86,20 @@ final class CapabilitySetupFeatureTests: XCTestCase {
             baseURL: "http://localhost"
         )
 
-        let storage = StorageDependencySpy(providerSnapshots: [snapshot])
+        var entry = CapabilityStore.State.Entry()
+        entry.providers = [snapshot]
+
+        let storage = StorageDependencySpy()
 
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
                 capability: .llm,
-                providerSnapshots: [snapshot],
-                selectedProviderId: nil,
-                pendingProviderId: nil
+                capabilityEntry: entry
             )
         ) {
             CapabilitySetupFeature()
         }
 
-        store.dependencies.uuid = IdGenerator { UUID() }
         store.dependencies.storageClient = storage.client()
 
         let hydrationPayload = CapabilitySetupFeature.ProviderHydration.ollama(
@@ -190,14 +152,11 @@ final class CapabilitySetupFeatureTests: XCTestCase {
     @MainActor
     func testSelectProviderIgnoresMissingSnapshot() async throws {
         let providerID = UUID()
-        let storage = StorageDependencySpy(providerSnapshots: [])
+        let storage = StorageDependencySpy()
 
         let store = TestStore(
             initialState: CapabilitySetupFeature.State(
-                capability: .llm,
-                providerSnapshots: [],
-                selectedProviderId: nil,
-                pendingProviderId: nil
+                capability: .llm
             )
         ) {
             CapabilitySetupFeature()
@@ -218,14 +177,14 @@ final class CapabilitySetupFeatureTests: XCTestCase {
         let instanceId = UUID()
         var state = CapabilitySetupFeature.State(
             capability: .llm,
-            providerKind: .ollama,
-            selectionRecord: RoleSelectionRecord(
-                capability: .llm,
-                instanceId: instanceId,
-                resourceID: "",
-                paramsJSON: Data(),
-                updatedAt: .now
-            )
+            providerKind: .ollama
+        )
+        state.capabilityEntry.selection = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: instanceId,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: .now
         )
 
         var child = OllamaSetupFeature.State()
@@ -290,11 +249,6 @@ private final class StorageDependencySpy: @unchecked Sendable {
     }
 
     private let state = State()
-    private let snapshots: [ProviderSnapshot]
-
-    init(providerSnapshots: [ProviderSnapshot]) {
-        self.snapshots = providerSnapshots
-    }
 
     func client() -> StorageClient {
         StorageClient(
@@ -305,12 +259,7 @@ private final class StorageDependencySpy: @unchecked Sendable {
                 snapshot: { _ in nil },
                 observe: { _, _ in AsyncStream { $0.finish() } }
             ),
-            providerInstances: StorageProviderInstancesClient(
-                list: { _ in self.snapshots },
-                edit: { _ in nil },
-                snapshot: { _ in nil },
-                kind: { _ in nil }
-            ),
+            providerInstances: .noop,
             installables: .unimplemented,
             conversations: .unimplemented,
             tempHistory: .unimplemented
