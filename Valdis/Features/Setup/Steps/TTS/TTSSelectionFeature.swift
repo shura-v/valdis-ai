@@ -119,7 +119,7 @@ struct TTSSelectionFeature {
         case sessionStateUpdated(SessionState)
         case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshLanguages
-        case refreshVoices(forceRefresh: Bool)
+        case refreshVoices
         case selectLanguage(String?)
         case selectVoice(String?)
         case validateSelection
@@ -175,7 +175,7 @@ struct TTSSelectionFeature {
 
             let fetchEffect: Effect<Action> =
                 voices.isEmpty
-                ? synchronizeVoicesIfReady(state: &state, forceRefresh: nil)
+                ? synchronizeVoicesIfReady(state: &state)
                 : .none
 
             return .merge(inventoryEffect, fetchEffect)
@@ -184,6 +184,7 @@ struct TTSSelectionFeature {
             let previousInstanceId = state.instanceId
             let selection = entry.selection
             let nextInstanceId = selection?.instanceId
+            var postSelectionEffects: [Effect<Action>] = []
 
             state.provider = entry.provider
             state.instanceId = nextInstanceId
@@ -199,10 +200,35 @@ struct TTSSelectionFeature {
                 state.selectedLanguage = nil
                 state.selectedVoiceID = nil
             }
+
+            if state.voices.isEmpty == false {
+                let didMutate = state.coerceSelections()
+                if didMutate {
+                    postSelectionEffects.append(.send(.applySelection))
+                }
+            }
+
             state.error = nil
             if previousInstanceId != nextInstanceId {
                 state.voices = []
                 state.languages = []
+            }
+
+            if let nextInstanceId {
+                logger.debug(
+                    "tts_instance_updated",
+                    metadata: [
+                        "previous": .string(previousInstanceId?.uuidString ?? "nil"),
+                        "next": .string(nextInstanceId.uuidString)
+                    ]
+                )
+            } else {
+                logger.debug(
+                    "tts_instance_cleared",
+                    metadata: [
+                        "previous": .string(previousInstanceId?.uuidString ?? "nil")
+                    ]
+                )
             }
 
             guard nextInstanceId != nil else {
@@ -222,8 +248,10 @@ struct TTSSelectionFeature {
 
             var effects: [Effect<Action>] = [
                 .send(.validateSelection),
-                synchronizeVoicesIfReady(state: &state, forceRefresh: nil)
+                synchronizeVoicesIfReady(state: &state)
             ]
+
+            effects.append(contentsOf: postSelectionEffects)
 
             if let previousInstanceId, previousInstanceId != nextInstanceId {
                 effects.append(.cancel(id: CancelID.ttsVoices(previousInstanceId)))
@@ -232,14 +260,11 @@ struct TTSSelectionFeature {
             return .merge(effects)
 
         case .refreshLanguages:
-            return .send(.refreshVoices(forceRefresh: false))
+            return .send(.refreshVoices)
 
-        case .refreshVoices(let forceRefresh):
+        case .refreshVoices:
             state.error = nil
-            return synchronizeVoicesIfReady(
-                state: &state,
-                forceRefresh: forceRefresh
-            )
+            return synchronizeVoicesIfReady(state: &state)
 
         case .selectLanguage(let language):
             state.selectedLanguage = language?.nonEmpty
@@ -249,17 +274,19 @@ struct TTSSelectionFeature {
             guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
             let selectedLanguage = state.selectedLanguage
 
-            let selectionEffects: Effect<Action> = .merge(
+            var effects: [Effect<Action>] = [
                 runSelectLanguage(
                     instanceId: instanceId,
                     providerKind: provider.kind,
                     languageCode: selectedLanguage
                 ),
-                .send(.validateSelection)
-            )
+                .send(.validateSelection),
+                synchronizeVoicesIfReady(state: &state)
+            ]
 
-            guard didMutate else { return selectionEffects }
-            return .concatenate(selectionEffects, .send(.applySelection))
+            guard didMutate else { return .merge(effects) }
+            effects.append(.send(.applySelection))
+            return .merge(effects)
 
         case .selectVoice(let voiceID):
             state.selectedVoiceID = voiceID?.nonEmpty
@@ -311,8 +338,32 @@ struct TTSSelectionFeature {
         case let .response(response):
             switch response {
             case let .progress(progress):
-                guard state.instanceId == progress.instanceId else { return .none }
+                guard state.instanceId == progress.instanceId else {
+                    logger.debug(
+                        "tts_progress_dropped",
+                        metadata: [
+                            "progressInstance": .string(progress.instanceId.uuidString),
+                            "currentInstance": .string(state.instanceId?.uuidString ?? "nil"),
+                            "isActive": .string(progress.isActive.description)
+                        ]
+                    )
+                    return .none
+                }
+                logger.debug(
+                    "tts_progress_update",
+                    metadata: [
+                        "instanceId": .string(progress.instanceId.uuidString),
+                        "isActive": .string(progress.isActive.description)
+                    ]
+                )
                 state.isBusy = progress.isActive
+                logger.debug(
+                    "tts_state_busy_set",
+                    metadata: [
+                        "isBusy": .string(state.isBusy.description),
+                        "voiceCount": .string("\(state.voices.count)")
+                    ]
+                )
                 if progress.isActive { state.error = nil }
                 return .none
 
@@ -330,8 +381,16 @@ struct TTSSelectionFeature {
             case let .voicesUpdated(voices):
                 guard state.instanceId == voices.instanceId else { return .none }
                 state.voices = voices.items
+                state.isBusy = false
                 let didMutate = state.coerceSelections()
                 state.isSelectionValid = state.hasValidSelection
+                logger.debug(
+                    "tts_voices_updated",
+                    metadata: [
+                        "voiceCount": .string("\(state.voices.count)"),
+                        "isBusy": .string(state.isBusy.description)
+                    ]
+                )
                 var effects: [Effect<Action>] = [.send(.validateSelection)]
                 if didMutate { effects.append(.send(.applySelection)) }
                 return .merge(effects)
@@ -359,36 +418,70 @@ struct TTSSelectionFeature {
 
 extension TTSSelectionFeature {
     private func synchronizeVoicesIfReady(
-        state: inout State,
-        forceRefresh: Bool?
+        state: inout State
     ) -> Effect<Action> {
-        guard
-            let instanceId = state.instanceId,
-            let entryProviderId = state.provider?.id,
-            let sessionState = state.sessionState,
-            sessionState.phase == .connected,
-            sessionState.provider?.id == entryProviderId
-        else {
+        func metadata(reason: String) -> Logger.Metadata {
+            [
+                "reason": .string(reason),
+                "instanceId": .string(state.instanceId?.uuidString ?? "nil"),
+                "providerId": .string(state.provider?.id.uuidString ?? "nil"),
+                "sessionPhase": .string(state.sessionState?.phase.rawValue ?? "nil"),
+                "sessionProviderId": .string(state.sessionState?.provider?.id.uuidString ?? "nil"),
+                "language": .string(state.selectedLanguage ?? "nil"),
+                "voiceCount": .string("\(state.voices.count)")
+            ]
+        }
+
+        guard let instanceId = state.instanceId else {
+            logger.debug("tts_sync_skipped", metadata: metadata(reason: "missing_instance"))
             return .none
         }
 
-        state.isBusy = true
-        return runListVoices(
-            instanceId: instanceId,
-            forceRefresh: forceRefresh ?? false
+        guard let entryProviderId = state.provider?.id else {
+            logger.debug("tts_sync_skipped", metadata: metadata(reason: "missing_provider"))
+            return .none
+        }
+
+        guard let sessionState = state.sessionState else {
+            logger.debug("tts_sync_skipped", metadata: metadata(reason: "missing_session_state"))
+            return .none
+        }
+
+        guard sessionState.phase == .connected else {
+            logger.debug("tts_sync_skipped", metadata: metadata(reason: "session_not_connected"))
+            return .none
+        }
+
+        guard sessionState.provider?.id == entryProviderId else {
+            logger.debug("tts_sync_skipped", metadata: metadata(reason: "provider_mismatch"))
+            return .none
+        }
+
+        logger.info(
+            "tts_sync_start",
+            metadata: [
+                "instanceId": .string(instanceId.uuidString),
+                "providerId": .string(entryProviderId.uuidString),
+                "language": .string(state.selectedLanguage ?? "nil")
+            ]
         )
+
+        state.isBusy = true
+        return runListVoices(instanceId: instanceId)
     }
 
     private func runListVoices(
-        instanceId: UUID,
-        forceRefresh: Bool
+        instanceId: UUID
     ) -> Effect<Action> {
-        .run { [instanceId] send in
+        let logger = self.logger
+        return .run { [instanceId, logger] send in
+            logger.info(
+                "tts_list_request_started",
+                metadata: ["instanceId": .string(instanceId.uuidString)]
+            )
             await send(.response(.progress(.init(instanceId: instanceId, isActive: true))))
             do {
-                let inventory = try await setupSessions.runListVoices(
-                    forceRefresh
-                )
+                let inventory = try await setupSessions.runListVoices()
                 let voices = inventory.compactMap(\.voice)
                 let languages = Self.extractLanguages(from: voices)
 
@@ -406,10 +499,32 @@ extension TTSSelectionFeature {
                         )
                     )
                 )
+                logger.debug(
+                    "tts_list_emit_progress_inactive",
+                    metadata: ["instanceId": .string(instanceId.uuidString)]
+                )
                 await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
+                logger.info(
+                    "tts_list_request_finished",
+                    metadata: [
+                        "instanceId": .string(instanceId.uuidString),
+                        "voiceCount": .string("\(voices.count)")
+                    ]
+                )
             } catch is CancellationError {
+                logger.debug(
+                    "tts_list_request_cancelled",
+                    metadata: ["instanceId": .string(instanceId.uuidString)]
+                )
                 await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
             } catch {
+                logger.error(
+                    "tts_list_request_failed",
+                    metadata: [
+                        "instanceId": .string(instanceId.uuidString),
+                        "error": .string(String(describing: error))
+                    ]
+                )
                 await send(
                     .response(
                         .failed(

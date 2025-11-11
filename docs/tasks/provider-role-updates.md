@@ -51,8 +51,8 @@ Now that `CapabilityStore` + `SessionStateFeature` exist, we need to migrate the
       - [x] Expand `SetupSessionsClient.runListModels` (and voice equivalents) to return structured `CapabilityInventoryItem` metadata instead of bare strings.
       - [x] Persist the latest inventory inside `SessionState` when probes succeed so consumers (SetupValidityFeature, setup reducers) can read it without issuing their own list calls.
       - [x] Update `LLMSelectionFeature`/`WhisperSelectionFeature`/`TTSSelectionFeature` to read availability from the shared inventory before validating selections; HealthCheck will later rely on the same data via SetupValidityFeature.
-    - [ ] Once central validity is accurate, finish removing the per-view `isValid` bindings and drive InitialSetup/SetupTabs solely from the shared store.
-  - [ ] Update `SetupTabsFeature` to scope to `SetupValidityFeature` for readiness decisions (instead of ad-hoc `SelectionStatus` heuristics).
-  - [ ] Add targeted tests for `SetupValidityFeature` (e.g. STT installable missing, TTS voice unset, server-backed LLM readiness) and update existing setup tests to rely on the new source of truth.
+    - [x] Once central validity is accurate, finish removing the per-view `isValid` bindings and drive InitialSetup/SetupTabs solely from the shared store.
+  - [x] Update `SetupTabsFeature` to scope to `SetupValidityFeature` for readiness decisions (instead of ad-hoc `SelectionStatus` heuristics).
+  - [x] Add targeted tests for `SetupValidityFeature` (e.g. STT installable missing, TTS voice unset, server-backed LLM readiness) and update existing setup tests to rely on the new source of truth.
 
 Once these consumers are moved, `SetupSelectionClient`/`SetupSessionsClient` can shed their “observe” surfaces (only keep the command-style helpers), and the toolbar/setup flows will finally read provider/session state from the single source of truth we just wired into the registry.

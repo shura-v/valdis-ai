@@ -339,6 +339,37 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(reconnected, "Expected periodic probe failure to trigger reconnect and return to connected phase")
     }
 
+    func testHandshakeFailureForLocalProviderRecovers() async throws {
+        let capability = CountingLlmCapability(failureIndices: [1])
+        let policy = SessionPolicy(periodicProbeInterval: .milliseconds(50))
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy
+        )
+
+        let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(3)
+        var recovered = false
+
+        while clock.now < deadline {
+            let state = await sessionRegistry.currentState(for: .llm)
+            if state.phase == .connected {
+                recovered = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        XCTAssertTrue(recovered, "Expected handshake failures for local providers to recover automatically")
+    }
+
     func testTransportEventsUpdateSessionState() async {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(

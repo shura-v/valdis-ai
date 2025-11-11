@@ -102,7 +102,7 @@ struct AppleTTSSetupView: View {
             }
 
             Button("Refresh Voices") {
-                store.send(.refreshVoices(forceRefresh: true))
+                store.send(.refreshVoices)
             }
             .disabled(store.provider == nil)
         }

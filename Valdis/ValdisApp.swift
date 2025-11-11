@@ -119,8 +119,8 @@ struct ValdisApp: App {
             let initialRoute = RootFeature.Route.resolve(from: initialSettingsSnapshot)
 
             var customizedPolicy = SessionPolicy()
-            customizedPolicy.periodicProbeInterval = .seconds(60)
-            customizedPolicy.pingInterval = .seconds(60)
+            customizedPolicy.periodicProbeInterval = .seconds(10)
+            customizedPolicy.pingInterval = .seconds(10)
             let sessionPolicy = customizedPolicy
             let transportFactory = TransportFactory(
                 serverBackedRemote: { snapshot in
