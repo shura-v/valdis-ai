@@ -10,6 +10,9 @@ import SwiftData
 
 @ModelActor
 actor InstallableResourceRepo {
+    private typealias CapabilityObserver = AsyncStream<[InstallableResourceSnapshot]>.Continuation
+    private var capabilityObservers: [Capability: [UUID: CapabilityObserver]] = [:]
+
     func get(cap: Capability = .stt, kind: ProviderKind = .whisper, resourceID: String) -> InstallableResource? {
         let fd = FetchDescriptor<InstallableResource>(
             predicate: #Predicate {
@@ -39,6 +42,7 @@ actor InstallableResourceRepo {
             x.setLocalPath(url: localPath)
             x.refreshSizeFromDisk()
             try? modelContext.save()
+            notifyCapabilityObservers(capability: capability)
             return x.id
         } else {
             return create(
@@ -62,6 +66,7 @@ actor InstallableResourceRepo {
         x.refreshSizeFromDisk()
         modelContext.insert(x)
         try? modelContext.save()
+        notifyCapabilityObservers(capability: capability)
         return x.id
     }
 
@@ -80,6 +85,7 @@ actor InstallableResourceRepo {
             // Recompute size (will become 0) and persist
             x.refreshSizeFromDisk()
             try? modelContext.save()
+            notifyCapabilityObservers(capability: capability)
             return true
         } catch {
             // If removal fails, leave the record as-is
@@ -102,6 +108,7 @@ actor InstallableResourceRepo {
         }
         modelContext.delete(x)
         try? modelContext.save()
+        notifyCapabilityObservers(capability: capability)
         return true
     }
 
@@ -122,13 +129,79 @@ actor InstallableResourceRepo {
         }
         let fd = FetchDescriptor<InstallableResource>(predicate: pred)
         if let all = try? modelContext.fetch(fd) {
+            var touchedCapabilities = Set<Capability>()
             for x in all {
+                touchedCapabilities.insert(x.capability)
                 if removeFiles, let url = x.getLocalUrl() {
                     _ = try? FileManager.default.removeItem(at: url)
                 }
                 modelContext.delete(x)
             }
             try? modelContext.save()
+            if let capability {
+                notifyCapabilityObservers(capability: capability)
+            } else {
+                if touchedCapabilities.isEmpty {
+                    Capability.allCases.forEach(notifyCapabilityObservers)
+                } else {
+                    touchedCapabilities.forEach(notifyCapabilityObservers)
+                }
+            }
         }
     }
+
+    func list(
+        capability: Capability? = nil,
+        providerKind: ProviderKind? = nil
+    ) -> [InstallableResourceSnapshot] {
+        var predicate: Predicate<InstallableResource>?
+        if let capability, let providerKind {
+            predicate = #Predicate {
+                $0.capabilityRaw == capability.rawValue && $0.providerKindRaw == providerKind.rawValue
+            }
+        } else if let capability {
+            predicate = #Predicate { $0.capabilityRaw == capability.rawValue }
+        } else if let providerKind {
+            predicate = #Predicate { $0.providerKindRaw == providerKind.rawValue }
+        }
+        let fd = predicate.map { FetchDescriptor<InstallableResource>(predicate: $0) }
+            ?? FetchDescriptor<InstallableResource>()
+        guard let resources = try? modelContext.fetch(fd) else { return [] }
+        return resources.map { $0.toSnapshot() }
+    }
+
+    func observe(
+        capability: Capability,
+        replayCurrent: Bool
+    ) -> AsyncStream<[InstallableResourceSnapshot]> {
+        AsyncStream { continuation in
+            let token = UUID()
+            var observers = capabilityObservers[capability] ?? [:]
+            observers[token] = continuation
+            capabilityObservers[capability] = observers
+
+            if replayCurrent {
+                continuation.yield(list(capability: capability))
+            }
+
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeCapabilityObserver(capability: capability, token: token) }
+            }
+        }
+    }
+
+    private func removeCapabilityObserver(capability: Capability, token: UUID) {
+        guard var observers = capabilityObservers[capability] else { return }
+        observers[token] = nil
+        capabilityObservers[capability] = observers.isEmpty ? nil : observers
+    }
+
+    private func notifyCapabilityObservers(capability: Capability) {
+        guard let observers = capabilityObservers[capability], observers.isEmpty == false else { return }
+        let snapshots = list(capability: capability)
+        for continuation in observers.values {
+            continuation.yield(snapshots)
+        }
+    }
+
 }

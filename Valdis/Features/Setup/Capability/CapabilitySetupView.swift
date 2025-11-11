@@ -10,16 +10,14 @@ import SwiftUI
 
 struct CapabilitySetupView: View {
     private let store: StoreOf<CapabilitySetupFeature>
-    @Binding private var isValid: Bool
 
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
     @EnvironmentObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
 
-    init(store: StoreOf<CapabilitySetupFeature>, isValid: Binding<Bool> = .constant(true)) {
+    init(store: StoreOf<CapabilitySetupFeature>) {
         self.store = store
-        self._isValid = isValid
     }
 
     var body: some View {
@@ -46,12 +44,6 @@ struct CapabilitySetupView: View {
             .padding(.top, 4)
             .styledForm()
             footer(for: store.capability, providerKind: store.providerKind)
-        }
-        .onAppear {
-            syncValidity(providerConfigured: providerConfigured)
-        }
-        .onChange(of: providerConfigured) { _, newValue in
-            syncValidity(providerConfigured: newValue)
         }
         .task {
             await store.send(.task).finish()
@@ -211,12 +203,6 @@ extension CapabilitySetupView {
             return "Teach it to listen"
         case (.tts, _):
             return "Give it a voice"
-        }
-    }
-
-    fileprivate func syncValidity(providerConfigured: Bool) {
-        if isValid != providerConfigured {
-            isValid = providerConfigured
         }
     }
 

@@ -57,7 +57,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                         return modelURL
                     }
                     return nil
-                }
+                },
+                observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             conversations: .unimplemented,
             tempHistory: .unimplemented
@@ -161,6 +162,84 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertTrue(write.clearParams)
 
         XCTAssertEqual(loadCalls.value, 1)
+    }
+
+    func testSessionInventoryHydratesModelSupport() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+        let support = STTModelSupport(defaultModel: "base", supportedModels: ["base", "medium"])
+        let inventory = support.supportedModels.map {
+            CapabilityInventoryItem.sttModel(id: $0, isDefault: $0 == support.defaultModel)
+        }
+        var initialState = WhisperSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            selectedModel: "base",
+            isSelectionValid: true
+        )
+        initialState.modelSupport = .empty
+
+        let store = TestStore(initialState: initialState) {
+            WhisperSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.storageClient = .testNoop
+
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .stt,
+                instanceId: instanceId,
+                resourceID: "base",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedModel = "base"
+            state.isSelectionValid = false
+            state.isLoadingSupport = false
+        }
+
+        let sessionState = SessionState(
+            capability: .stt,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil,
+            inventory: inventory
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.receive(
+            .response(
+                .supportLoaded(
+                    instanceId,
+                    .init(value: support)
+                )
+            )
+        ) { state in
+            state.modelSupport = support
+            state.isLoadingSupport = false
+            state.errorMessage = nil
+        }
+
+        await store.receive(.validateSelection)
     }
 
     func testCapabilityEntryAndSessionUpdates() async {

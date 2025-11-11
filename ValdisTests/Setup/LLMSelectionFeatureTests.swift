@@ -15,6 +15,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
             authKind: .none
         )
         let models = ["llama-3", "mixtral-8x7b"]
+        let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
         let record = RoleSelectionRecord(
             capability: .llm,
             instanceId: instanceId,
@@ -33,7 +34,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         client.runListModels = { forceRefresh in
             capturedRequests.withValue { $0.append(forceRefresh) }
             XCTAssertFalse(forceRefresh)
-            return models
+            return inventory
         }
         store.dependencies.setupSessions = client
         store.dependencies.storageClient = .testNoop
@@ -76,8 +77,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
 
         await store.receive(.response(.progress(instanceId, .init(isActive: true))))
 
-        await store.receive(.response(.modelsLoaded(instanceId, .init(models: models)))) { state in
-            state.models = models
+        await store.receive(.response(.modelsLoaded(instanceId, .init(models: inventory)))) { state in
+            state.models = inventory
             state.isLoading = false
             state.errorMessage = nil
             state.missingPreviouslySelectedModel = nil
@@ -104,13 +105,14 @@ final class LLMSelectionFeatureTests: XCTestCase {
             authKind: .none
         )
         let models = ["llama-3", "mixtral-8x7b"]
+        let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
         let selectionRecorder = SelectionWriteRecorder()
 
         let store = TestStore(
             initialState: LLMSelectionFeature.State(
                 instanceId: instanceId,
                 provider: provider,
-                models: models,
+                models: inventory,
                 selectedModel: models[0],
                 isLoading: false,
                 isSelectionValid: true,
@@ -188,7 +190,7 @@ final class LLMSelectionFeatureTests: XCTestCase {
         var initialState = LLMSelectionFeature.State(
             instanceId: instanceId,
             provider: nil,
-            models: ["cached"],
+            models: [.llmModel(id: "cached")],
             selectedModel: "cached",
             isLoading: false,
             isSelectionValid: true,
@@ -246,6 +248,87 @@ final class LLMSelectionFeatureTests: XCTestCase {
         }
 
         await store.receive(.validateSelection)
+    }
+
+    func testSessionInventoryHydratesModels() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .none
+        )
+        let models = ["llama-3", "mixtral-8x7b"]
+        let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
+        var initialState = LLMSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            selectedModel: models[0],
+            isSelectionValid: true,
+            lastPersistedModel: models[0]
+        )
+        initialState.models = []
+
+        let store = TestStore(initialState: initialState) {
+            LLMSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.storageClient = .testNoop
+
+        let selection = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: instanceId,
+            resourceID: models[0],
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: selection,
+            provider: provider,
+            providers: [provider]
+        )
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedModel = models[0]
+            state.lastPersistedModel = models[0]
+            state.isSelectionValid = true
+            state.isLoading = false
+        }
+
+        let sessionState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil,
+            inventory: inventory
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.receive(
+            .response(
+                .modelsLoaded(
+                    instanceId,
+                    .init(models: inventory)
+                )
+            )
+        ) { state in
+            state.models = inventory
+            state.isLoading = false
+            state.errorMessage = nil
+            state.missingPreviouslySelectedModel = nil
+        }
+
+        await store.receive(.validateSelection)
+        XCTAssertTrue(store.state.isSelectionValid)
     }
 }
 

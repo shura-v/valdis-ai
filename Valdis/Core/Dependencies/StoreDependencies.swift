@@ -1,3 +1,4 @@
+import Combine
 import ComposableArchitecture
 import XCTestDynamicOverlay
 
@@ -55,13 +56,15 @@ extension CapabilityStoreDependency {
         Self(resolve: { @MainActor in store })
     }
 
-    static let unimplemented = CapabilityStoreDependency(resolve: {
-        @MainActor in
-        XCTFail("CapabilityStoreDependency is not configured")
-        return Store(initialState: CapabilityStore.State()) {
-            Reduce { _, _ in .none }
+    static let unimplemented = CapabilityStoreDependency(
+        resolve: {
+            @MainActor in
+            XCTFail("CapabilityStoreDependency is not configured")
+            return Store(initialState: CapabilityStore.State()) {
+                Reduce { _, _ in .none }
+            }
         }
-    })
+    )
 }
 
 private enum CapabilityStoreDependencyKey: DependencyKey {

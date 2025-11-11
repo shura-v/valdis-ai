@@ -71,7 +71,34 @@ struct WhisperSelectionFeature {
 
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
-            return synchronizeSupportIfReady(state: &state)
+            let supportFromInventory = Self.support(from: sessionState.inventory)
+            let inventoryEffect: Effect<Action>
+            if
+                sessionState.phase == .connected,
+                let supportFromInventory,
+                let instanceId = state.instanceId,
+                let providerId = state.provider?.id,
+                sessionState.provider?.id == providerId,
+                supportFromInventory != state.modelSupport
+            {
+                inventoryEffect = .send(
+                    .response(
+                        .supportLoaded(
+                            instanceId,
+                            .init(value: supportFromInventory)
+                        )
+                    )
+                )
+            } else {
+                inventoryEffect = .none
+            }
+
+            let fetchEffect: Effect<Action> =
+                supportFromInventory == nil
+                ? synchronizeSupportIfReady(state: &state)
+                : .none
+
+            return .merge(inventoryEffect, fetchEffect)
 
         case let .capabilityEntryUpdated(entry):
             let previousInstance = state.instanceId
@@ -299,7 +326,7 @@ struct WhisperSelectionFeature {
     }
 
     private func runApplySelection(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
-        .run { [logger] _ in
+        .run { [logger, storageClient] _ in
             logger.info(
                 "selection_apply_requested",
                 metadata: [
@@ -376,7 +403,7 @@ struct WhisperSelectionFeature {
     }
 
     private func runDownload(instanceId: UUID, provider: ProviderSnapshot, modelId: String) -> Effect<Action> {
-        .run { [instanceId] send in
+        .run { [instanceId, provider, setupSessions, storageClient] send in
             await send(.response(.downloadStarted(instanceId, .init())))
             do {
                 let localURL = try await setupSessions.runDownloadModel(
@@ -429,7 +456,7 @@ struct WhisperSelectionFeature {
     }
 
     private func runDelete(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
-        .run { [instanceId] send in
+        .run { [instanceId, providerKind, modelId, storageClient] send in
             let removed = await storageClient.installables.delete(
                 StorageInstallableDelete(
                     capability: .stt,
@@ -454,6 +481,19 @@ struct WhisperSelectionFeature {
                 )
             )
         }
+    }
+}
+
+private extension WhisperSelectionFeature {
+    static func support(from inventory: [CapabilityInventoryItem]) -> STTModelSupport? {
+        let sttItems: [(id: String, isDefault: Bool)] = inventory.compactMap { item in
+            guard item.capability == .stt, let metadata = item.sttModelMetadata else { return nil }
+            return (item.id, metadata.isDefault)
+        }
+        guard sttItems.isEmpty == false else { return nil }
+        let supported = sttItems.map(\.id)
+        let defaultModel = sttItems.first(where: { $0.isDefault })?.id ?? supported.first ?? ""
+        return STTModelSupport(defaultModel: defaultModel, supportedModels: supported)
     }
 }
 

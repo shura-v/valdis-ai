@@ -38,6 +38,7 @@ struct ValdisApp: App {
     @StateObject private var setupTabsStore: StoreOf<SetupTabsFeature>
     @StateObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
     @StateObject private var capabilityStore: StoreOf<CapabilityStore>
+    @StateObject private var setupValidityStore: StoreOf<SetupValidityFeature>
 
     private let selectionBootstrapper: SelectionBootstrapper
     private let appDependencies: AppDependencies
@@ -288,6 +289,7 @@ struct ValdisApp: App {
             let localMessageFacetClient = LocalMessageFacetClient.live(facet: localMessageFacetActor)
             let serverBackedMessageFacetClient = ServerBackedMessageFacetClient.live(facet: serverBackedMessageFacetActor)
 
+            let capabilityEvents = CapabilityEvents.live()
             var baseAppDependencies = AppDependencies(
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient,
@@ -305,7 +307,8 @@ struct ValdisApp: App {
                 conversationCommands: conversationCommands,
                 localMessageFacet: localMessageFacetClient,
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
-                sessionPolicy: sessionPolicy
+                sessionPolicy: sessionPolicy,
+                capabilityEvents: capabilityEvents
             )
             self.selectionBootstrapper = selectionBootstrapper
 
@@ -321,10 +324,14 @@ struct ValdisApp: App {
 
             let capabilityStoreReducer = CapabilityStore(
                 roleSelectionRepo: storage.roleSelection,
-                providerInstanceRepo: storage.providerInstances
+                providerInstanceRepo: storage.providerInstances,
+                installableResourceRepo: storage.installables
             )
             let capabilityStore = Store(initialState: CapabilityStore.State()) {
                 capabilityStoreReducer
+            } withDependencies: {
+                baseAppDependencies.apply(to: &$0)
+                $0.capabilityEvents = capabilityEvents
             }
             _capabilityStore = StateObject(wrappedValue: capabilityStore)
             Task {
@@ -335,6 +342,18 @@ struct ValdisApp: App {
                 sessionStateStore: sessionStateFeatureStore,
                 capabilityStore: capabilityStore
             )
+
+            let dependenciesForSetupValidity = baseAppDependencies
+            let setupValidityStore = Store(initialState: SetupValidityFeature.State()) {
+                SetupValidityFeature()
+            } withDependencies: {
+                dependenciesForSetupValidity.apply(to: &$0)
+            }
+            _setupValidityStore = StateObject(wrappedValue: setupValidityStore)
+            Task {
+                await setupValidityStore.send(.task).finish()
+            }
+
             self.appDependencies = baseAppDependencies
             let resolvedDependencies = baseAppDependencies
 
@@ -559,6 +578,7 @@ struct ValdisApp: App {
         .environmentObject(featureFlags)
         .environmentObject(sessionStateFeatureStore)
         .environmentObject(capabilityStore)
+        .environmentObject(setupValidityStore)
     }
 }
 
@@ -580,6 +600,7 @@ private struct AppDependencies {
     let localMessageFacet: LocalMessageFacetClient
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
+    let capabilityEvents: CapabilityEvents
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
 
@@ -601,6 +622,7 @@ private struct AppDependencies {
         values.localMessageFacet = localMessageFacet
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
+        values.capabilityEvents = capabilityEvents
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency
         }

@@ -8,7 +8,7 @@ struct SetupValidityFeature {
     struct State: Equatable {
         var statuses: [Capability: CapabilityValidity]
         var sessionStates: [Capability: SessionState?]
-        var isObservingSessions = false
+        var isObserving = false
 
         init(
             statuses: [Capability: CapabilityValidity] = [:],
@@ -37,26 +37,31 @@ struct SetupValidityFeature {
         case refresh(Capability)
         case sessionStateChanged(Capability, SessionState?)
         case _entryLoaded(Capability, CapabilityStore.State.Entry)
+        case _validate(Capability, CapabilityStore.State.Entry)
+        case _validationCompleted(Capability, CapabilityValidity.Status)
     }
 
     @Dependency(\.sessionStateStore) private var sessionStateStore
     @Dependency(\.capabilityStoreDependency) private var capabilityStore
+    @Dependency(\.capabilityEvents) private var capabilityEvents
+    @Dependency(\.storageClient) private var storageClient
 
     private enum CancelID: Hashable {
         case sessionStates
+        case capabilityEntries
     }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                guard state.isObservingSessions == false else {
-                    return refreshAllEffect()
+                guard state.isObserving == false else {
+                    return .none
                 }
-                state.isObservingSessions = true
+                state.isObserving = true
                 return .merge(
                     observeSessionStates(),
-                    refreshAllEffect()
+                    observeCapabilityEntries()
                 )
 
             case let .sessionStateChanged(capability, sessionState):
@@ -67,14 +72,30 @@ struct SetupValidityFeature {
                 return requestEntry(for: capability)
 
             case let ._entryLoaded(capability, entry):
+                return .send(._validate(capability, entry))
+
+            case let ._validate(capability, entry):
                 let sessionState = state.sessionState(for: capability)
-                state.statuses[capability] = CapabilityValidity(
-                    capability: capability,
-                    status: Self.deriveStatus(
+                let installablesClient = storageClient.installables
+                return .run { send in
+                    let status = await Self.deriveStatusAsync(
                         capability: capability,
                         entry: entry,
-                        sessionState: sessionState
+                        sessionState: sessionState,
+                        installablesClient: installablesClient
                     )
+                    await send(
+                        ._validationCompleted(
+                            capability,
+                            status
+                        )
+                    )
+                }
+
+            case let ._validationCompleted(capability, status):
+                state.statuses[capability] = CapabilityValidity(
+                    capability: capability,
+                    status: status
                 )
                 return .none
             }
@@ -91,12 +112,22 @@ extension SetupValidityFeature {
         .cancellable(id: CancelID.sessionStates, cancelInFlight: true)
     }
 
-    private func refreshAllEffect() -> Effect<Action> {
-        .merge(
-            Capability.allCases.map { capability in
-                requestEntry(for: capability)
+    private func observeCapabilityEntries() -> Effect<Action> {
+        .run { @MainActor send in
+            for capability in Capability.allCases {
+                send(.refresh(capability))
             }
-        )
+            let stream = capabilityEvents.subscribe()
+            for await event in stream {
+                guard Task.isCancelled == false else { break }
+                switch event {
+                case let .roleSelectionUpdated(capability),
+                     let .installableUpdated(capability):
+                    send(.refresh(capability))
+                }
+            }
+        }
+        .cancellable(id: CancelID.capabilityEntries, cancelInFlight: true)
     }
 
     private func requestEntry(for capability: Capability) -> Effect<Action> {
@@ -128,11 +159,12 @@ extension SetupValidityFeature {
         }
     }
 
-    private static func deriveStatus(
+    private static func deriveStatusAsync(
         capability: Capability,
         entry: CapabilityStore.State.Entry,
-        sessionState: SessionState?
-    ) -> CapabilityValidity.Status {
+        sessionState: SessionState?,
+        installablesClient: StorageInstallablesClient
+    ) async -> CapabilityValidity.Status {
         guard let selection = entry.selection else {
             return .invalid(.selectionMissing)
         }
@@ -167,7 +199,12 @@ extension SetupValidityFeature {
             guard selection.resourceID.isEmpty == false else {
                 return .invalid(.resourceMissing(.sttModel))
             }
-            return .valid
+            let installed = await hasInstalledSTTModel(
+                installablesClient: installablesClient,
+                providerKind: provider.kind,
+                resourceID: selection.resourceID
+            )
+            return installed ? .valid : .invalid(.resourceMissing(.sttModel))
 
         case .tts:
             guard selection.resourceID.isEmpty == false else {
@@ -179,6 +216,20 @@ extension SetupValidityFeature {
             }
             return .invalid(.resourceMissing(.voice))
         }
+    }
+
+    private static func hasInstalledSTTModel(
+        installablesClient: StorageInstallablesClient,
+        providerKind: ProviderKind,
+        resourceID: String
+    ) async -> Bool {
+        guard
+            let url = await installablesClient.localURL(.stt, providerKind, resourceID),
+            url.size() > 0
+        else {
+            return false
+        }
+        return true
     }
 }
 

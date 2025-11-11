@@ -9,6 +9,7 @@ struct CapabilityStore {
             var selection: RoleSelectionRecord?
             var provider: ProviderSnapshot?
             var providers: [ProviderSnapshot] = []
+            var installables: [InstallableResourceSnapshot] = []
 
             mutating func updateActiveProvider() {
                 guard let selectionId = selection?.instanceId else {
@@ -16,6 +17,15 @@ struct CapabilityStore {
                     return
                 }
                 provider = providers.first(where: { $0.id == selectionId })
+            }
+
+            mutating func setInstallables(_ installables: [InstallableResourceSnapshot]) {
+                self.installables = installables.sorted {
+                    if $0.providerKind == $1.providerKind {
+                        return $0.resourceID.localizedCaseInsensitiveCompare($1.resourceID) == .orderedAscending
+                    }
+                    return $0.providerKind.rawValue.localizedCaseInsensitiveCompare($1.providerKind.rawValue) == .orderedAscending
+                }
             }
         }
 
@@ -51,6 +61,15 @@ struct CapabilityStore {
             entry.updateActiveProvider()
             entries[capability] = entry
         }
+
+        mutating func setInstallables(
+            _ installables: [InstallableResourceSnapshot],
+            for capability: Capability
+        ) {
+            var entry = entry(for: capability)
+            entry.setInstallables(installables)
+            entries[capability] = entry
+        }
     }
 
     @CasePathable
@@ -58,22 +77,29 @@ struct CapabilityStore {
         case task
         case _selectionChanged(Capability, RoleSelectionRecord?)
         case _providersChanged(Capability, [ProviderSnapshot])
+        case _installablesChanged(Capability, [InstallableResourceSnapshot])
     }
+
+    @Dependency(\.capabilityEvents) private var capabilityEvents
 
     private let roleSelectionRepo: RoleSelectionRepo
     private let providerInstanceRepo: ProviderInstanceRepo
+    private let installableResourceRepo: InstallableResourceRepo
 
     init(
         roleSelectionRepo: RoleSelectionRepo,
-        providerInstanceRepo: ProviderInstanceRepo
+        providerInstanceRepo: ProviderInstanceRepo,
+        installableResourceRepo: InstallableResourceRepo
     ) {
         self.roleSelectionRepo = roleSelectionRepo
         self.providerInstanceRepo = providerInstanceRepo
+        self.installableResourceRepo = installableResourceRepo
     }
 
     private enum CancelID: Hashable {
         case selection(Capability)
         case providers(Capability)
+        case installables(Capability)
     }
 
     var body: some ReducerOf<Self> {
@@ -86,18 +112,37 @@ struct CapabilityStore {
                 state.isObserving = true
                 return .merge(
                     observeAllCapabilities(),
-                    observeAllProviders()
+                    observeAllProviders(),
+                    observeAllInstallables()
                 )
 
             case let ._selectionChanged(capability, record):
                 state.setSelection(record, for: capability)
-                return .none
+                return .run { [capabilityEvents] _ in
+                    capabilityEvents.emit(.roleSelectionUpdated(capability))
+                }
 
             case let ._providersChanged(capability, providers):
                 state.setProviders(providers, for: capability)
                 return .none
+
+            case let ._installablesChanged(capability, installables):
+                state.setInstallables(installables, for: capability)
+                return .run { [capabilityEvents] _ in
+                    capabilityEvents.emit(.installableUpdated(capability))
+                }
             }
         }
+    }
+}
+
+extension CapabilityStore.State {
+    func selection(for capability: Capability) -> RoleSelectionRecord? {
+        entry(for: capability).selection
+    }
+
+    func installables(for capability: Capability) -> [InstallableResourceSnapshot] {
+        entry(for: capability).installables
     }
 }
 
@@ -111,6 +156,12 @@ private extension CapabilityStore {
     func observeAllProviders() -> Effect<Action> {
         .merge(
             Capability.allCases.map(observeProviders)
+        )
+    }
+
+    func observeAllInstallables() -> Effect<Action> {
+        .merge(
+            Capability.allCases.map(observeInstallables)
         )
     }
 
@@ -139,5 +190,21 @@ private extension CapabilityStore {
             }
         }
         .cancellable(id: CancelID.providers(capability), cancelInFlight: true)
+    }
+
+    func observeInstallables(
+        _ capability: Capability
+    ) -> Effect<Action> {
+        .run { [installableResourceRepo] send in
+            let stream = await installableResourceRepo.observe(
+                capability: capability,
+                replayCurrent: true
+            )
+            for await snapshots in stream {
+                guard Task.isCancelled == false else { break }
+                await send(._installablesChanged(capability, snapshots))
+            }
+        }
+        .cancellable(id: CancelID.installables(capability), cancelInFlight: true)
     }
 }

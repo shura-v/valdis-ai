@@ -1,7 +1,7 @@
 import Foundation
 
 extension SetupSessionsClientImplementation {
-    func listVoices(forceRefresh: Bool) async throws -> [TTSVoice] {
+    func listVoices(forceRefresh: Bool) async throws -> [CapabilityInventoryItem] {
         let provider = try await requireProvider(for: .tts)
         if forceRefresh, provider.providerKind == .apple, let appleVoices {
             await appleVoices.invalidateVoiceCache()
@@ -21,7 +21,9 @@ extension SetupSessionsClientImplementation {
                     "TTS voice list completed",
                     metadata: metadata(provider: provider, requestID: requestID)
                 )
-                return voices
+                let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+                await capabilitySessions.updateInventory(.tts, inventory)
+                return inventory
             } catch {
                 waiter.cancel()
                 logger.warning(

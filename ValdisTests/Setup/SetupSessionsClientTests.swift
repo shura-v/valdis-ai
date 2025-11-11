@@ -1,8 +1,10 @@
+import ComposableArchitecture
 import XCTest
 @testable import Valdis
 
 final class SetupSessionsClientTests: XCTestCase {
     func testRunListModelsSuccess() async throws {
+        let inventoryUpdates = LockIsolated<[(Capability, [CapabilityInventoryItem]) ]>([])
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -32,16 +34,27 @@ final class SetupSessionsClientTests: XCTestCase {
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { _ in state },
-                withLlmSession: { _, body in await body(session) }
+                withLlmSession: { _, body in await body(session) },
+                updateInventory: { capability, inventory in
+                    inventoryUpdates.withValue { $0.append((capability, inventory)) }
+                }
             ),
             sessionPolicy: SessionPolicy()
         )
 
         let models = try await client.runListModels(false)
-        XCTAssertEqual(models.sorted(), ["llama", "phi"])
+        XCTAssertEqual(
+            models.sorted(by: { $0.id < $1.id }),
+            ["llama", "phi"].map { CapabilityInventoryItem.llmModel(id: $0) }
+        )
+        XCTAssertEqual(inventoryUpdates.value.count, 1)
+        let update = inventoryUpdates.value.first
+        XCTAssertEqual(update?.0, .llm)
+        XCTAssertEqual(update?.1, models)
     }
 
     func testRunListVoicesForceRefreshInvalidatesCache() async throws {
+        let inventoryUpdates = LockIsolated<[(Capability, [CapabilityInventoryItem]) ]>([])
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .tts,
@@ -74,16 +87,83 @@ final class SetupSessionsClientTests: XCTestCase {
                 current: { capability in capability == .tts ? state : nil },
                 withLlmSession: { _, _ in },
                 withSttSession: { _, _ in },
-                withTtsSession: { _, body in await body(session) }
+                withTtsSession: { _, body in await body(session) },
+                updateInventory: { capability, inventory in
+                    inventoryUpdates.withValue { $0.append((capability, inventory)) }
+                }
             ),
             sessionPolicy: SessionPolicy(),
             appleVoices: .init(invalidateVoiceCache: { await voicesStub.invalidate() })
         )
 
         let voices = try await client.runListVoices(true)
-        XCTAssertEqual(voices, [TTSVoice(id: "ava", name: "Ava", language: "en-US")])
+        XCTAssertEqual(
+            voices,
+            [CapabilityInventoryItem.ttsVoice(TTSVoice(id: "ava", name: "Ava", language: "en-US"))]
+        )
         let callCount = await voicesStub.callCount()
         XCTAssertEqual(callCount, 1)
+        XCTAssertEqual(inventoryUpdates.value.count, 1)
+        let update = inventoryUpdates.value.first
+        XCTAssertEqual(update?.0, .tts)
+        XCTAssertEqual(update?.1, voices)
+    }
+
+    func testRunLoadModelSupportUpdatesInventory() async throws {
+        let inventoryUpdates = LockIsolated<[(Capability, [CapabilityInventoryItem]) ]>([])
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "http://localhost:9000",
+            authKind: .none,
+            keychainRef: "",
+            updatedAt: .init()
+        )
+        let support = STTModelSupport(defaultModel: "base", supportedModels: ["base", "large"])
+        let capability = TestSttCapability(support: support)
+        let session = SttSession(
+            snapshot: provider,
+            capability: capability,
+            policy: SessionPolicy()
+        )
+        let state = SessionState(
+            capability: .stt,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: .init(),
+            failure: nil
+        )
+
+        let client = SetupSessionsClient.live(
+            capabilitySessions: .capturing(
+                current: { capability in capability == .stt ? state : nil },
+                withLlmSession: { _, _ in },
+                withSttSession: { _, body in await body(session) },
+                withTtsSession: { _, _ in },
+                updateInventory: { capability, inventory in
+                    inventoryUpdates.withValue { $0.append((capability, inventory)) }
+                }
+            ),
+            sessionPolicy: SessionPolicy()
+        )
+
+        let loadedSupport = try await client.runLoadModelSupport()
+        XCTAssertEqual(loadedSupport, support)
+        XCTAssertEqual(inventoryUpdates.value.count, 1)
+        let update = inventoryUpdates.value.first
+        XCTAssertEqual(update?.0, .stt)
+        XCTAssertEqual(
+            update?.1,
+            support.supportedModels.map {
+                CapabilityInventoryItem.sttModel(
+                    id: $0,
+                    isDefault: $0 == support.defaultModel
+                )
+            }
+        )
     }
 }
 
@@ -165,7 +245,8 @@ private extension CapabilitySessionsClient {
         withLlmSession: @escaping @Sendable (UUID?, @Sendable (LlmSession) async -> Void) async -> Void,
         withLlmLease: @escaping @Sendable (UUID?, @Sendable (SessionLease<LlmSession>) async throws -> Void) async throws -> Void = { _, _ in },
         withSttSession: @escaping @Sendable (UUID?, @Sendable (SttSession) async -> Void) async -> Void = { _, _ in },
-        withTtsSession: @escaping @Sendable (UUID?, @Sendable (TtsSession) async -> Void) async -> Void = { _, _ in }
+        withTtsSession: @escaping @Sendable (UUID?, @Sendable (TtsSession) async -> Void) async -> Void = { _, _ in },
+        updateInventory: @escaping @Sendable (Capability, [CapabilityInventoryItem]) async -> Void = { _, _ in }
     ) -> CapabilitySessionsClient {
         CapabilitySessionsClient(
             current: current,
@@ -180,7 +261,41 @@ private extension CapabilitySessionsClient {
             removeBeforeDisconnectHook: { _ in },
             updateSelection: { _ in },
             updateSessionForCapability: { _ in },
-            reset: { _ in }
+            reset: { _ in },
+            updateInventory: updateInventory
         )
+    }
+}
+
+private final class TestSttCapability: SttCapability, @unchecked Sendable {
+    var modelProvisioning: ModelProvisioning? { nil }
+
+    private let support: STTModelSupport
+    private let stream: AsyncStream<SttSessionEvent>
+    private let continuation: AsyncStream<SttSessionEvent>.Continuation
+
+    init(support: STTModelSupport) {
+        self.support = support
+        (stream, continuation) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
+    }
+
+    func listModels(_ request: SttModelListRequest) async throws {
+        continuation.yield(
+            .modelSupportResponse(
+                SttModelSupportResponseEvent(
+                    requestID: request.requestID,
+                    support: support
+                )
+            )
+        )
+        continuation.finish()
+    }
+
+    func startTranscribe(_ request: SttTranscriptionRequest) async throws {}
+
+    func endTranscribe(transcriptionID: UUID) async throws {}
+
+    func events() -> AsyncStream<SttSessionEvent> {
+        stream
     }
 }

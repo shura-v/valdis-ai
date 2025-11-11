@@ -40,7 +40,8 @@ extension StorageClient {
             installables: .init(
                 edit: { _ in },
                 delete: { _ in false },
-                localURL: { _, _, _ in nil }
+                localURL: { _, _, _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             conversations: .init(
                 importConversation: { _ in },

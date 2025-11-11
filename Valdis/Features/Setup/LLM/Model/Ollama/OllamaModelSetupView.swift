@@ -102,8 +102,8 @@ struct OllamaModelSetupView: View {
                 if let missing = store.missingPreviouslySelectedModel {
                     Text(missing).tag(missing)
                 }
-                ForEach(store.models, id: \.self) { model in
-                    Text(model).tag(model)
+                ForEach(store.models, id: \.id) { model in
+                    Text(model.displayName).tag(model.id)
                 }
             }
             .disabled(store.isLoading || store.provider == nil)
