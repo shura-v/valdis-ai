@@ -1,3 +1,4 @@
+import Combine
 import ComposableArchitecture
 import Foundation
 
@@ -6,45 +7,27 @@ struct SetupTabsFeature {
     @ObservableState
     struct State: Equatable {
         var selectedStep: SetupStep = .server
-        var selectionStatus = SelectionStatus()
-        var llmSessionState: SessionState?
-        var sttSessionState: SessionState?
-        var ttsSessionState: SessionState?
-        var llmSelectionRecord: RoleSelectionRecord?
+        var capabilityStatuses: [Capability: CapabilityValidity.Status] = [:]
     }
 
     enum Action: Equatable {
         case task
         case setSelected(SetupStep)
         case refreshPreferredStep
-        case llmSessionUpdated(SessionState?)
-        case sttSessionUpdated(SessionState?)
-        case ttsSessionUpdated(SessionState?)
-        case llmSelectionUpdated(RoleSelectionRecord?)
+        case validityStatusesChanged([Capability: CapabilityValidity])
     }
 
-    @Dependency(\.setupSessions) var setupSessions
-    @Dependency(\.setupSelection) var setupSelection
+    @Dependency(\.setupValidityStore) var setupValidityStore
 
     enum CancelID: Hashable {
-        case llm
-        case stt
-        case tts
-        case selection
+        case setupValidity
     }
 
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
             case .task:
-                let sessions = setupSessions
-                let selectionClient = setupSelection
-                return .merge(
-                    observeCapability(.llm, id: .llm, sessions: sessions),
-                    observeCapability(.stt, id: .stt, sessions: sessions),
-                    observeCapability(.tts, id: .tts, sessions: sessions),
-                    observeSelection(selectionClient)
-                )
+                return observeSetupValidity()
 
             case let .setSelected(step):
                 state.selectedStep = step
@@ -54,24 +37,11 @@ struct SetupTabsFeature {
                 enforcePreferredStep(for: &state)
                 return .none
 
-            case let .llmSessionUpdated(newValue):
-                state.llmSessionState = newValue
-                recalculateSelectionStatus(for: &state)
-                return .none
-
-            case let .sttSessionUpdated(newValue):
-                state.sttSessionState = newValue
-                recalculateSelectionStatus(for: &state)
-                return .none
-
-            case let .ttsSessionUpdated(newValue):
-                state.ttsSessionState = newValue
-                recalculateSelectionStatus(for: &state)
-                return .none
-
-            case let .llmSelectionUpdated(record):
-                state.llmSelectionRecord = record
-                recalculateSelectionStatus(for: &state)
+            case let .validityStatusesChanged(entries):
+                let statuses = entries.mapValues(\.status)
+                guard state.capabilityStatuses != statuses else { return .none }
+                state.capabilityStatuses = statuses
+                enforcePreferredStep(for: &state)
                 return .none
             }
         }
@@ -79,60 +49,33 @@ struct SetupTabsFeature {
 }
 
 extension SetupTabsFeature {
-    func observeCapability(
-        _ capability: Capability,
-        id: CancelID,
-        sessions: SetupSessionsClient
-    ) -> Effect<Action> {
-        .run { send in
-            let stream = sessions.observe(capability)
-            for await state in stream {
-                await send(action(for: capability, state: state))
+    func observeSetupValidity() -> Effect<Action> {
+        .run { @MainActor [setupValidityStore] send in
+            let store = setupValidityStore()
+            var previous = store.withState(\.statuses)
+            send(.validityStatusesChanged(previous))
+            for await state in AsyncPublisher(store.publisher) {
+                guard Task.isCancelled == false else { break }
+                if state.statuses != previous {
+                    previous = state.statuses
+                    send(.validityStatusesChanged(state.statuses))
+                }
             }
         }
-        .cancellable(id: id, cancelInFlight: true)
-    }
-
-    func action(for capability: Capability, state: SessionState?) -> Action {
-        switch capability {
-        case .llm:
-            return .llmSessionUpdated(state)
-        case .stt:
-            return .sttSessionUpdated(state)
-        case .tts:
-            return .ttsSessionUpdated(state)
-        }
-    }
-
-    func observeSelection(
-        _ selectionClient: SetupSelectionClient
-    ) -> Effect<Action> {
-        .run { send in
-            let stream = await selectionClient.observe(.llm)
-            for await record in stream {
-                await send(.llmSelectionUpdated(record))
-            }
-        }
-        .cancellable(id: CancelID.selection, cancelInFlight: true)
+        .cancellable(id: CancelID.setupValidity, cancelInFlight: true)
     }
 
     static func preferredStep(
         steps: [SetupStep],
-        status: SelectionStatus,
+        statuses: [Capability: CapabilityValidity.Status],
         fallback: SetupStep
     ) -> SetupStep {
-        if steps.contains(.llm) {
-            if status.hasLLMProvider == false || status.hasLLMResource == false {
-                return .llm
+        for step in steps {
+            guard let capability = step.capability else { continue }
+            let status = statuses[capability]
+            if status?.isValidStatus != true {
+                return step
             }
-        }
-
-        if steps.contains(.stt) && status.hasSTTProvider == false {
-            return .stt
-        }
-
-        if steps.contains(.tts) && status.hasTTSProvider == false {
-            return .tts
         }
 
         if steps.contains(fallback) {
@@ -142,71 +85,33 @@ extension SetupTabsFeature {
         return steps.first ?? fallback
     }
 
-    func recalculateSelectionStatus(for state: inout State) {
-        let status = SelectionStatus(
-            llmState: state.llmSessionState,
-            sttState: state.sttSessionState,
-            ttsState: state.ttsSessionState,
-            llmSelection: state.llmSelectionRecord
-        )
-        guard state.selectionStatus != status else { return }
-        state.selectionStatus = status
-        enforcePreferredStep(for: &state)
-    }
-
     func enforcePreferredStep(for state: inout State) {
         let steps = SetupStep.ordered()
         guard let first = steps.first else { return }
         let fallback = steps.contains(state.selectedStep) ? state.selectedStep : first
-        let preferred = Self.preferredStep(steps: steps, status: state.selectionStatus, fallback: fallback)
+        let preferred = Self.preferredStep(steps: steps, statuses: state.capabilityStatuses, fallback: fallback)
         state.selectedStep = preferred
     }
 }
 
-extension SetupTabsFeature {
-    struct SelectionStatus: Equatable {
-        var hasLLMProvider: Bool
-        var hasLLMResource: Bool
-        var hasSTTProvider: Bool
-        var hasTTSProvider: Bool
-
-        init(
-            hasLLMProvider: Bool = false,
-            hasLLMResource: Bool = false,
-            hasSTTProvider: Bool = false,
-            hasTTSProvider: Bool = false
-        ) {
-            self.hasLLMProvider = hasLLMProvider
-            self.hasLLMResource = hasLLMResource
-            self.hasSTTProvider = hasSTTProvider
-            self.hasTTSProvider = hasTTSProvider
+private extension SetupStep {
+    var capability: Capability? {
+        switch self {
+        case .server:
+            return nil
+        case .llm:
+            return .llm
+        case .stt:
+            return .stt
+        case .tts:
+            return .tts
         }
+    }
+}
 
-        init(
-            llmState: SessionState?,
-            sttState: SessionState?,
-            ttsState: SessionState?,
-            llmSelection: RoleSelectionRecord?
-        ) {
-            let llmProvider = llmState?.provider
-            self.hasLLMProvider = llmProvider != nil
-
-            if let provider = llmProvider, provider.kind == .serverBacked {
-                self.hasLLMResource = true
-            } else {
-                let activeProviderId = llmProvider?.id
-                if
-                    let record = llmSelection,
-                    record.resourceID.isEmpty == false,
-                    activeProviderId == nil || record.instanceId == activeProviderId
-                {
-                    self.hasLLMResource = true
-                } else {
-                    self.hasLLMResource = false
-                }
-            }
-            self.hasSTTProvider = sttState?.provider != nil
-            self.hasTTSProvider = ttsState?.provider != nil
-        }
+private extension CapabilityValidity.Status {
+    var isValidStatus: Bool {
+        if case .valid = self { return true }
+        return false
     }
 }

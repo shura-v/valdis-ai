@@ -1,3 +1,7 @@
+## 2025-11-11 05:08 – SetupTabs reads shared validity
+- `SetupTabsFeature` now observes the global `SetupValidityFeature` store (via a new dependency) and picks the preferred tab purely from the derived `CapabilityValidity` statuses, replacing the bespoke `SelectionStatus` heuristics.
+- Added `SetupValidityStoreDependency`, wired it through `ValdisApp`, refreshed the SetupTabs tests to assert against validity statuses, and confirmed the flow with `swift test --filter SetupTabsViewTests`.
+
 ## 2025-11-11 04:40 – Setup validity derives from shared store
 - `InitialSetupView` no longer threads `isValid` bindings into `ServerSetupView`; the server step is treated as always ready and step validity now comes entirely from `InitialSetupFeature` plus the shared `SetupValidityFeature` statuses.
 - `ServerSetupView` dropped the binding API and its ad-hoc validity bookkeeping, so the form simply mutates `AppSettingsFeature` / realtime state while navigation gating stays centralized.

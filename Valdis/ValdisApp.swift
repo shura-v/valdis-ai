@@ -354,6 +354,10 @@ struct ValdisApp: App {
                 await setupValidityStore.send(.task).finish()
             }
 
+            baseAppDependencies = baseAppDependencies.withSetupValidityStoreDependencies(
+                setupValidityStore: setupValidityStore
+            )
+
             self.appDependencies = baseAppDependencies
             let resolvedDependencies = baseAppDependencies
 
@@ -603,6 +607,7 @@ private struct AppDependencies {
     let capabilityEvents: CapabilityEvents
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
+    var setupValidityStoreDependency: SetupValidityStoreDependency?
 
     func apply(to values: inout DependencyValues) {
         values.capabilitySessions = capabilitySessions
@@ -629,6 +634,9 @@ private struct AppDependencies {
         if let capabilityStoreDependency {
             values.capabilityStoreDependency = capabilityStoreDependency
         }
+        if let setupValidityStoreDependency {
+            values.setupValidityStore = setupValidityStoreDependency
+        }
     }
 
     func withStoreDependencies(
@@ -638,6 +646,14 @@ private struct AppDependencies {
         var copy = self
         copy.sessionStateStoreDependency = .live(store: sessionStateStore)
         copy.capabilityStoreDependency = .live(store: capabilityStore)
+        return copy
+    }
+
+    func withSetupValidityStoreDependencies(
+        setupValidityStore: StoreOf<SetupValidityFeature>
+    ) -> AppDependencies {
+        var copy = self
+        copy.setupValidityStoreDependency = .live(store: setupValidityStore)
         return copy
     }
 }
