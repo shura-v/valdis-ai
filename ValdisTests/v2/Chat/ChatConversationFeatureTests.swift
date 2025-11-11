@@ -624,6 +624,126 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testFlushUsesSessionStateWhenLocalFlagStale() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let bufferedMessage = ChatConversationFeature.State.BufferedMessage(
+            id: messageID,
+            conversationId: conversationID,
+            payload: ConversationItemsCreateEvent.Item(text: "Hi", id: messageID),
+            order: 0,
+            createdAt: Date()
+        )
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: {
+                RoleSelectionSnapshot(
+                    instanceId: UUID(),
+                    resourceID: "gpt",
+                    params: nil,
+                    updatedAt: Date()
+                )
+            },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(
+                    selection: RoleSelectionSnapshot(
+                        instanceId: UUID(),
+                        resourceID: "gpt",
+                        params: nil,
+                        updatedAt: Date()
+                    ),
+                    provider: provider
+                )
+            }
+        )
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
+            cancelActive: { _, _ in },
+            cancelAllForConnection: { _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
+        let facetClient = ServerBackedMessageFacetClient(
+            stage: { _ in },
+            submit: { request in
+                submissions.withValue { $0.append(request) }
+                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
+            },
+            cancelActiveForConnection: { _ in },
+            handleMessageCreated: { _ in },
+            handleConversationCreated: { _ in },
+            handleConversationUpdated: { _ in },
+            handleConversationDeleted: { _ in }
+        )
+
+        let sessionState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+
+        let initialState = ChatConversationFeature.State(
+            mode: .idle,
+            activeConversationId: conversationID,
+            activeProvider: provider,
+            bufferedMessages: [bufferedMessage.id: bufferedMessage],
+            nextBufferedOrder: 1,
+            isSessionConnected: false,
+            hasRequestedPrimarySync: true,
+            connectionState: .failed,
+            sessionState: sessionState
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chat = chatClient
+            $0.serverBackedMessageFacet = facetClient
+            $0.localMessageFacet = .testValue
+            $0.messages = .testValue
+            $0.conversations = .testValue
+            $0.chatSettings = .testValue
+        }
+
+        await store.send(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+            state.mode = .loading
+        }
+
+        await store.receive(._serverSubmissionFinished(conversationID, [messageID])) { state in
+            state.isFlushInFlight = false
+            state.mode = .idle
+            state.bufferedMessages.removeValue(forKey: messageID)
+        }
+
+        XCTAssertEqual(submissions.value.count, 1)
+        XCTAssertEqual(submissions.value.first?.items.map(\.id), [messageID])
+        await store.finish()
+    }
+
     func testFlushSubmitsEvenWhenConversationMarkedStreaming() async {
         let conversationID = UUID()
         let messageID = UUID()

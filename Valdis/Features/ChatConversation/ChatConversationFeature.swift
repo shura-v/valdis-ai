@@ -142,6 +142,7 @@ struct ChatConversationFeature {
             switch action {
             case let .sessionConnectivityChanged(sessionState):
                 state.sessionState = sessionState
+                state.isSessionConnected = sessionState.isConnected
                 guard state.activeConversationId != nil else { return .none }
                 switch sessionState.phase {
                 case .connected, .noop:
@@ -167,7 +168,7 @@ struct ChatConversationFeature {
                 let previousConversationId = state.activeConversationId
                 let isSameConversation = previousConversationId == id
                 let providerWasNil = state.activeProvider == nil
-                let wasConnected = state.isSessionConnected
+                let wasConnected = state.hasConnectedSession
                 let shouldBootstrap = id != nil && (
                     isSameConversation == false ||
                         providerWasNil ||
@@ -337,12 +338,9 @@ struct ChatConversationFeature {
 
                 var effects: [Effect<Action>] = []
 
+                let hasConnectedSession = state.hasConnectedSession
                 if case .error = state.mode {
-                    if state.isSessionConnected {
-                        state.mode = .idle
-                    } else {
-                        state.mode = .loading
-                    }
+                    state.mode = hasConnectedSession ? .idle : .loading
                 }
 
                 let buffered = state.bufferedMessages
@@ -359,7 +357,7 @@ struct ChatConversationFeature {
                     flushEffect(
                         conversationId: conversationId,
                         items: buffered,
-                        isConnected: state.isSessionConnected
+                        isConnected: hasConnectedSession
                     )
                 )
 
@@ -996,6 +994,7 @@ struct ChatConversationFeature {
             .map(\.payload)
         guard buffered.isEmpty == false else { return .none }
         state.isFlushInFlight = true
+        let hasConnectedSession = state.hasConnectedSession
         if case .error = state.mode {
             // Preserve existing error message while flushing in background
         } else {
@@ -1007,14 +1006,14 @@ struct ChatConversationFeature {
                 conversationId: conversationId,
                 extra: [
                     "buffered_count": .string("\(buffered.count)"),
-                    "is_connected": .bool(state.isSessionConnected)
+                    "is_connected": .bool(hasConnectedSession)
                 ]
             )
         )
         return flushEffect(
             conversationId: conversationId,
             items: buffered,
-            isConnected: state.isSessionConnected
+            isConnected: hasConnectedSession
         )
     }
 }
@@ -1032,7 +1031,7 @@ private extension ChatConversationFeature {
             return .none
         }
 
-        let isSessionConnected = state.isSessionConnected
+        let isSessionConnected = state.hasConnectedSession
         return .run { [
             messages,
             conversations,
@@ -1156,6 +1155,15 @@ private extension ChatConversationFeature {
             .map { snapshot in
                 ConversationItemsCreateEvent.Item(text: snapshot.text, id: snapshot.id)
             }
+    }
+}
+
+private extension ChatConversationFeature.State {
+    var hasConnectedSession: Bool {
+        if let sessionState {
+            return sessionState.isConnected
+        }
+        return isSessionConnected
     }
 }
 

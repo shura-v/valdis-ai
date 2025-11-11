@@ -127,7 +127,7 @@ struct TTSSelectionFeature {
         case response(Response)
     }
 
-    @Dependency(\.setupSessions) var setupSessions
+    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.storageClient) var storageClient
     private let logger = Logger(label: "Setup.TTSSelectionFeature")
 
@@ -143,42 +143,57 @@ struct TTSSelectionFeature {
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
             let voices = sessionState.inventory.compactMap(\.voice)
-            let inventoryEffect: Effect<Action>
+            var effects: [Effect<Action>] = []
+            let providerMatches = state.provider?.id == sessionState.provider?.id
+
             if
-                sessionState.phase == .connected,
-                let instanceId = state.instanceId,
-                let providerId = state.provider?.id,
-                sessionState.provider?.id == providerId,
-                voices.isEmpty == false,
-                voices != state.voices
+                providerMatches,
+                sessionState.phase == .failed,
+                let instanceId = state.instanceId
             {
-                let languages = Self.extractLanguages(from: voices)
-                inventoryEffect = .concatenate(
+                let message = sessionState.failure?.displayMessage ?? "Failed to load voices"
+                effects.append(
                     .send(
                         .response(
-                            .languagesUpdated(
-                                .init(instanceId: instanceId, codes: languages)
-                            )
-                        )
-                    ),
-                    .send(
-                        .response(
-                            .voicesUpdated(
-                                .init(instanceId: instanceId, items: voices)
+                            .failed(
+                                .init(instanceId: instanceId, message: message)
                             )
                         )
                     )
                 )
-            } else {
-                inventoryEffect = .none
+            } else if providerMatches, sessionState.phase == .connected {
+                state.error = nil
             }
 
-            let fetchEffect: Effect<Action> =
-                voices.isEmpty
-                ? synchronizeVoicesIfReady(state: &state)
-                : .none
+            if
+                sessionState.phase == .connected,
+                providerMatches,
+                let instanceId = state.instanceId,
+                voices.isEmpty == false,
+                voices != state.voices
+            {
+                let languages = Self.extractLanguages(from: voices)
+                effects.append(
+                    .concatenate(
+                        .send(
+                            .response(
+                                .languagesUpdated(
+                                    .init(instanceId: instanceId, codes: languages)
+                                )
+                            )
+                        ),
+                        .send(
+                            .response(
+                                .voicesUpdated(
+                                    .init(instanceId: instanceId, items: voices)
+                                )
+                            )
+                        )
+                    )
+                )
+            }
 
-            return .merge(inventoryEffect, fetchEffect)
+            return effects.isEmpty ? .none : .merge(effects)
 
         case let .capabilityEntryUpdated(entry):
             let previousInstanceId = state.instanceId
@@ -245,13 +260,15 @@ struct TTSSelectionFeature {
             }
 
             state.isSelectionValid = state.hasValidSelection
+            state.isBusy = state.voices.isEmpty
 
             var effects: [Effect<Action>] = [
-                .send(.validateSelection),
-                synchronizeVoicesIfReady(state: &state)
+                .send(.validateSelection)
             ]
-
             effects.append(contentsOf: postSelectionEffects)
+            if let replayEffect = replayVoicesIfAvailable(state: &state) {
+                effects.append(replayEffect)
+            }
 
             if let previousInstanceId, previousInstanceId != nextInstanceId {
                 effects.append(.cancel(id: CancelID.ttsVoices(previousInstanceId)))
@@ -263,8 +280,10 @@ struct TTSSelectionFeature {
             return .send(.refreshVoices)
 
         case .refreshVoices:
+            guard let instanceId = state.instanceId else { return .none }
             state.error = nil
-            return synchronizeVoicesIfReady(state: &state)
+            state.isBusy = true
+            return requestVoiceRefresh(instanceId: instanceId)
 
         case .selectLanguage(let language):
             state.selectedLanguage = language?.nonEmpty
@@ -280,8 +299,7 @@ struct TTSSelectionFeature {
                     providerKind: provider.kind,
                     languageCode: selectedLanguage
                 ),
-                .send(.validateSelection),
-                synchronizeVoicesIfReady(state: &state)
+                .send(.validateSelection)
             ]
 
             guard didMutate else { return .merge(effects) }
@@ -417,128 +435,55 @@ struct TTSSelectionFeature {
 }
 
 extension TTSSelectionFeature {
-    private func synchronizeVoicesIfReady(
-        state: inout State
-    ) -> Effect<Action> {
-        func metadata(reason: String) -> Logger.Metadata {
-            [
-                "reason": .string(reason),
-                "instanceId": .string(state.instanceId?.uuidString ?? "nil"),
-                "providerId": .string(state.provider?.id.uuidString ?? "nil"),
-                "sessionPhase": .string(state.sessionState?.phase.rawValue ?? "nil"),
-                "sessionProviderId": .string(state.sessionState?.provider?.id.uuidString ?? "nil"),
-                "language": .string(state.selectedLanguage ?? "nil"),
-                "voiceCount": .string("\(state.voices.count)")
-            ]
-        }
-
-        guard let instanceId = state.instanceId else {
-            logger.debug("tts_sync_skipped", metadata: metadata(reason: "missing_instance"))
-            return .none
-        }
-
-        guard let entryProviderId = state.provider?.id else {
-            logger.debug("tts_sync_skipped", metadata: metadata(reason: "missing_provider"))
-            return .none
-        }
-
-        guard let sessionState = state.sessionState else {
-            logger.debug("tts_sync_skipped", metadata: metadata(reason: "missing_session_state"))
-            return .none
-        }
-
-        guard sessionState.phase == .connected else {
-            logger.debug("tts_sync_skipped", metadata: metadata(reason: "session_not_connected"))
-            return .none
-        }
-
-        guard sessionState.provider?.id == entryProviderId else {
-            logger.debug("tts_sync_skipped", metadata: metadata(reason: "provider_mismatch"))
-            return .none
-        }
-
-        logger.info(
-            "tts_sync_start",
-            metadata: [
-                "instanceId": .string(instanceId.uuidString),
-                "providerId": .string(entryProviderId.uuidString),
-                "language": .string(state.selectedLanguage ?? "nil")
-            ]
-        )
-
-        state.isBusy = true
-        return runListVoices(instanceId: instanceId)
-    }
-
-    private func runListVoices(
-        instanceId: UUID
-    ) -> Effect<Action> {
+    private func requestVoiceRefresh(instanceId: UUID) -> Effect<Action> {
         let logger = self.logger
-        return .run { [instanceId, logger] send in
+        return .run { [instanceId, capabilitySessions, logger] send in
             logger.info(
-                "tts_list_request_started",
+                "tts_voice_refresh_requested",
                 metadata: ["instanceId": .string(instanceId.uuidString)]
             )
             await send(.response(.progress(.init(instanceId: instanceId, isActive: true))))
-            do {
-                let inventory = try await setupSessions.runListVoices()
-                let voices = inventory.compactMap(\.voice)
-                let languages = Self.extractLanguages(from: voices)
-
-                await send(
-                    .response(
-                        .languagesUpdated(
-                            .init(instanceId: instanceId, codes: languages)
-                        )
-                    )
-                )
-                await send(
-                    .response(
-                        .voicesUpdated(
-                            .init(instanceId: instanceId, items: voices)
-                        )
-                    )
-                )
-                logger.debug(
-                    "tts_list_emit_progress_inactive",
-                    metadata: ["instanceId": .string(instanceId.uuidString)]
-                )
-                await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
-                logger.info(
-                    "tts_list_request_finished",
-                    metadata: [
-                        "instanceId": .string(instanceId.uuidString),
-                        "voiceCount": .string("\(voices.count)")
-                    ]
-                )
-            } catch is CancellationError {
-                logger.debug(
-                    "tts_list_request_cancelled",
-                    metadata: ["instanceId": .string(instanceId.uuidString)]
-                )
-                await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
-            } catch {
-                logger.error(
-                    "tts_list_request_failed",
-                    metadata: [
-                        "instanceId": .string(instanceId.uuidString),
-                        "error": .string(String(describing: error))
-                    ]
-                )
-                await send(
-                    .response(
-                        .failed(
-                            .init(
-                                instanceId: instanceId,
-                                message: error.localizedDescription
-                            )
-                        )
-                    )
-                )
-                await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
-            }
+            await capabilitySessions.refreshInventory(.tts)
+            await send(.response(.progress(.init(instanceId: instanceId, isActive: false))))
         }
         .cancellable(id: CancelID.ttsVoices(instanceId), cancelInFlight: true)
+    }
+
+    private func replayVoicesIfAvailable(state: inout State) -> Effect<Action>? {
+        guard
+            let sessionState = state.sessionState,
+            let sessionProviderId = sessionState.provider?.id,
+            let entryProviderId = state.provider?.id,
+            sessionProviderId == entryProviderId,
+            let instanceId = state.instanceId
+        else {
+            return nil
+        }
+
+        let voices = sessionState.inventory.compactMap(\.voice)
+        guard voices.isEmpty == false else { return nil }
+
+        let languages = Self.extractLanguages(from: voices)
+        if voices == state.voices {
+            return nil
+        }
+
+        return .concatenate(
+            .send(
+                .response(
+                    .languagesUpdated(
+                        .init(instanceId: instanceId, codes: languages)
+                    )
+                )
+            ),
+            .send(
+                .response(
+                    .voicesUpdated(
+                        .init(instanceId: instanceId, items: voices)
+                    )
+                )
+            )
+        )
     }
 
     private func runSelectLanguage(

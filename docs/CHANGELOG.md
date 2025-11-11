@@ -1,3 +1,27 @@
+## 2025-11-11 14:13 – Setup refresh error surfacing
+- LLM, Whisper, and TTS selection reducers now react to `SessionState.phase == .failed`, piping the registry’s failure message through their existing `.response(.failed)` branches so manual refresh errors are visible again; added regression tests for each reducer.
+- `OllamaSetupFeature` “Poke” now replays the capability session via `updateSessionForCapability(.llm)` and immediately drives a `refreshInventory(.llm)` handshake so users actually hit the new list-models flow even when the snapshot stays the same; covered by a new unit test.
+
+## 2025-11-11 12:52 – Chat flush honors session state
+- `ChatConversationFeature` now derives connectivity from `SessionState` via a new `hasConnectedSession` helper so server-backed flushes no longer defer when the registry already reports `.connected`.
+- Added `ChatConversationFeatureTests.testFlushUsesSessionStateWhenLocalFlagStale` to lock the regression down.
+
+## 2025-11-11 09:35 – Setup inventory refresh
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now read their model/voice lists directly from `SessionState.inventory`, so initial loads wait on the registry handshake instead of issuing their own probes.
+- Added `CapabilitySessionRegistry.refreshInventory` (exposed via `CapabilitySessionsClient`) so the setup “Refresh” buttons can re-run the active session’s handshake without rebuilding the connection; the updated reducer tests cover both the cached inventory path and the manual refresh flow.
+
+## 2025-11-11 09:18 – STT/TTS handshake inventory
+- `CapabilitySessionRegistry` now waits for STT model-support responses and TTS voice-list responses during handshakes, converting those payloads into `CapabilityInventoryItem.sttModel` / `.ttsVoice` snapshots that flow straight into `SessionState.inventory`.
+- Added `CapabilitySessionRegistryTests.testSttHandshakePopulatesInventory` and `.testTtsHandshakePopulatesInventory` with lightweight inventory-reporting capabilities so regressions around these caches are caught immediately.
+
+## 2025-11-11 09:10 – LLM handshake inventory
+- `CapabilitySessionRegistry.performLlmHandshake` now captures `listModels` responses and stores them as `CapabilityInventoryItem.llmModel` entries inside `SessionState.inventory`, keeping the shared cache in sync with live sessions.
+- Added `CapabilitySessionRegistryTests.testLlmHandshakePopulatesInventory` (plus a helper LLM capability) to ensure the handshake emits the expected inventory payload before the state transitions to `.connected`.
+
+## 2025-11-11 09:05 – Transport events
+- `CapabilitySessionRegistry.handleTransportEvent` now exits early for `.message` events so they no longer mutate `SessionState` while `.connected`, `.disconnected`, and `.failure` continue to update phase/failure as before.
+- Added `CapabilitySessionRegistryTests.testTransportMessageDoesNotEmitSessionStateWhileConnectedClearsFailure` to guard against regressions where `.message` events emit state changes or `.connected` forgets to clear failures.
+
 ## 2025-11-11 07:05 – Setup tabs trust shared validity
 - `SetupTabsFeature` now consumes the shared `SetupValidityFeature` store instead of the legacy `SelectionStatus` heuristic, wiring the store through `ValdisApp` and updating the tests plus provider-role checklist to reflect the new dependency.
 - Documented the new launch-to-validity flow in `docs/architecture/new-setup.md`, covering how selections hit the registry, how `SessionStateFeature` feeds validity, and which updates re-trigger session refreshes.
