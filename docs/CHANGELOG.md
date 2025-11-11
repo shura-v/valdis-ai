@@ -1,3 +1,38 @@
+## 2025-11-11 04:40 – Setup validity derives from shared store
+- `InitialSetupView` no longer threads `isValid` bindings into `ServerSetupView`; the server step is treated as always ready and step validity now comes entirely from `InitialSetupFeature` plus the shared `SetupValidityFeature` statuses.
+- `ServerSetupView` dropped the binding API and its ad-hoc validity bookkeeping, so the form simply mutates `AppSettingsFeature` / realtime state while navigation gating stays centralized.
+
+## 2025-11-10 22:05 – SessionState inventory snapshots
+- `SessionState` now carries a per-capability `[CapabilityInventoryItem]` cache, and `CapabilitySessionsClient` exposes an `updateInventory` hook that writes into the shared `CapabilitySessionStateRegistry`.
+- `SetupSessionsClient.runListModels` / `.runListVoices` push their latest results through that hook, so anyone observing `SessionStateFeature` gains access to the freshest model/voice inventories without firing a new probe.
+- Added coverage ensuring the setup session client notifies the registry for both LLM and TTS listings.
+- `SetupSessionsClient.runLoadModelSupport` now feeds Whisper/STT inventories into the same cache, and the `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` reducers hydrate their availability lists directly from `SessionState.inventory` before issuing new probes.
+
+## 2025-11-10 21:48 – SetupSessionsClient inventory metadata
+- `SetupSessionsClient.runListModels` / `.runListVoices` now return unified `CapabilityInventoryItem` metadata instead of bare IDs, and the live implementations wrap the existing LLM/TTS session responses into those richer structs.
+- `LLMSelectionFeature`/`OllamaModelSetupView` and `TTSSelectionFeature` were updated to consume the new inventory data, while the corresponding unit tests plus `SetupSessionsClientTests` cover the upgraded surface.
+
+## 2025-11-10 18:30 – Capability events bus
+- Added a shared `CapabilityEvents` bus; `CapabilityStore` emits `roleSelectionUpdated` / `installableUpdated` events there every time those entries change, so consumers react immediately without poking the store manually.
+- Dropped the temporary `SetupValidityStore` dependency and the refresh calls sprinkled across setup reducers—the shared event stream drives `SetupValidityFeature` directly, and STT validity now performs an async installable-size check before declaring the capability ready.
+
+## 2025-11-10 17:42 – CapabilityStore change stream
+- `CapabilityStoreDependency` now exposes a scoped change stream (selection/providers/installables per capability), so features can react to precise entry updates without resubscribing to the entire store.
+- `SetupValidityFeature` listens to that stream and only refreshes the affected capability; tests cover the new subscription path, and the provider-role doc notes the “no dedup, no caching” decision.
+
+## 2025-11-10 17:26 – SetupValidityFeature observes CapabilityStore
+- `SetupValidityFeature` now listens to the shared `CapabilityStore` publisher and re-runs validity derivation whenever provider/selection/installable entries change, so readiness flips instantly without ad-hoc bindings.
+- Startup plumbing wires the capability store into the new observer and session guard flag was unified.
+
+## 2025-11-10 16:52 – Installable repo exposes observers
+- `InstallableResourceRepo` now streams installable snapshots per capability and `StorageInstallablesClient` gained an `observe` API, so CapabilityStore/SetupValidityFeature can react to resource installs without extra Combine shims.
+- Added `InstallableResourceSnapshot` to capture local path/size metadata and plumbed the new watcher through the live storage client plus test helpers.
+
+## 2025-11-10 15:55 – Setup onboarding derives validity from shared store
+- `InitialSetupView` now reads capability readiness from `SetupValidityFeature` (via the shared environment store) and propagates those flags into `InitialSetupFeature`, so step navigation no longer depends on per-view bindings.
+- `CapabilitySetupView` dropped its `isValid` binding entirely; readiness is tracked centrally, while the view itself still gates UI sections on the provider/session state it already observes.
+- Added the global `StoreOf<SetupValidityFeature>` to `ValdisApp`, wired through `AppDependencies`, and injected into the SwiftUI environment so any setup surface can source validity from the same reducer.
+
 ## 2025-11-10 15:41 – SetupValidityFeature store
 - Added `SetupValidityFeature` to derive per-capability readiness by subscribing to `SessionStateFeature` and fetching the latest `CapabilityStore` entries on demand, including the shared dependencies needed to reach those stores.
 - Covered the reducer with `SetupValidityFeatureTests` so provider/session/resource combinations stay guarded; run `swift test --filter SetupValidityFeatureTests`.

@@ -1,0 +1,76 @@
+//
+//  CapabilityInventoryItem.swift
+//  Valdis
+//
+//  Created by OpenAI on 2025-11-10.
+//
+
+import Foundation
+
+struct CapabilityInventoryItem: Equatable, Sendable, Identifiable {
+    enum Payload: Equatable, Sendable {
+        case llmModel
+        case ttsVoice(TTSVoice)
+        case sttModel(STTModelMetadata)
+    }
+
+    var id: String
+    var capability: Capability
+    var displayName: String
+    var payload: Payload
+
+    init(
+        capability: Capability,
+        id: String,
+        displayName: String? = nil,
+        payload: Payload
+    ) {
+        self.capability = capability
+        self.id = id
+        self.displayName = displayName ?? id
+        self.payload = payload
+    }
+}
+
+extension CapabilityInventoryItem {
+    static func llmModel(id: String, displayName: String? = nil) -> CapabilityInventoryItem {
+        CapabilityInventoryItem(
+            capability: .llm,
+            id: id,
+            displayName: displayName,
+            payload: .llmModel
+        )
+    }
+
+    static func ttsVoice(_ voice: TTSVoice) -> CapabilityInventoryItem {
+        CapabilityInventoryItem(
+            capability: .tts,
+            id: voice.id,
+            displayName: voice.name,
+            payload: .ttsVoice(voice)
+        )
+    }
+
+    static func sttModel(id: String, displayName: String? = nil, isDefault: Bool) -> CapabilityInventoryItem {
+        CapabilityInventoryItem(
+            capability: .stt,
+            id: id,
+            displayName: displayName ?? id,
+            payload: .sttModel(.init(isDefault: isDefault))
+        )
+    }
+
+    var voice: TTSVoice? {
+        guard case let .ttsVoice(voice) = payload else { return nil }
+        return voice
+    }
+
+    var sttModelMetadata: STTModelMetadata? {
+        guard case let .sttModel(metadata) = payload else { return nil }
+        return metadata
+    }
+}
+
+struct STTModelMetadata: Equatable, Sendable {
+    var isDefault: Bool
+}

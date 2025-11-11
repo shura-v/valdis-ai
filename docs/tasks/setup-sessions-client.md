@@ -15,8 +15,8 @@ injected `CapabilitySessionsClient` plus lightweight helpers.
 
 - `func current(_ capability: Capability) async -> SessionState?`
 - `func observe(_ capability: Capability) -> AsyncStream<SessionState>`
-- `func runListModels(forceRefresh: Bool) async throws -> [String]`
-- `func runListVoices(forceRefresh: Bool) async throws -> [TTSVoice]`
+- `func runListModels(forceRefresh: Bool) async throws -> [CapabilityInventoryItem]`
+- `func runListVoices(forceRefresh: Bool) async throws -> [CapabilityInventoryItem]`
 - `func runLoadModelSupport() async throws -> STTModelSupport`
 - `func runDownload(modelId: String, useBackgroundSession: Bool, onProgress: @escaping @Sendable (Double) -> Void) async throws`
 - `func runProbeLLM() async throws`

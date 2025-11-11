@@ -152,3 +152,29 @@ import Foundation
         return s
     }
 }
+
+struct InstallableResourceSnapshot: Equatable, Sendable {
+    var id: UUID
+    var capability: Capability
+    var providerKind: ProviderKind
+    var resourceID: String
+    var localPath: String
+    var sizeBytes: Int64
+    var updatedAt: Date
+
+    var isInstalled: Bool { sizeBytes > 0 && localPath.isEmpty == false }
+}
+
+extension InstallableResource {
+    func toSnapshot() -> InstallableResourceSnapshot {
+        InstallableResourceSnapshot(
+            id: id,
+            capability: capability,
+            providerKind: providerKind,
+            resourceID: resourceID,
+            localPath: localPath,
+            sizeBytes: sizeBytes,
+            updatedAt: updatedAt
+        )
+    }
+}

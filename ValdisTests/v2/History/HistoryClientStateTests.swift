@@ -37,8 +37,9 @@ final class HistoryClientStateTests: XCTestCase {
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-            updateSessionForCapability: { _ in },
-        reset: { _ in }
+        updateSessionForCapability: { _ in },
+        reset: { _ in },
+        updateInventory: { _, _ in }
     )
 
         let makeHistoryClient: () -> HistoryClient = {
@@ -125,8 +126,9 @@ final class HistoryClientStateTests: XCTestCase {
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-            updateSessionForCapability: { _ in },
-        reset: { _ in }
+        updateSessionForCapability: { _ in },
+        reset: { _ in },
+        updateInventory: { _, _ in }
     )
 
         let historyClient = withDependencies {
@@ -265,8 +267,9 @@ final class HistoryClientStateTests: XCTestCase {
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-            updateSessionForCapability: { _ in },
-        reset: { _ in }
+        updateSessionForCapability: { _ in },
+        reset: { _ in },
+        updateInventory: { _, _ in }
     )
 
         let historyClient = withDependencies {

@@ -142,7 +142,43 @@ struct TTSSelectionFeature {
 
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
-            return synchronizeVoicesIfReady(state: &state, forceRefresh: nil)
+            let voices = sessionState.inventory.compactMap(\.voice)
+            let inventoryEffect: Effect<Action>
+            if
+                sessionState.phase == .connected,
+                let instanceId = state.instanceId,
+                let providerId = state.provider?.id,
+                sessionState.provider?.id == providerId,
+                voices.isEmpty == false,
+                voices != state.voices
+            {
+                let languages = Self.extractLanguages(from: voices)
+                inventoryEffect = .concatenate(
+                    .send(
+                        .response(
+                            .languagesUpdated(
+                                .init(instanceId: instanceId, codes: languages)
+                            )
+                        )
+                    ),
+                    .send(
+                        .response(
+                            .voicesUpdated(
+                                .init(instanceId: instanceId, items: voices)
+                            )
+                        )
+                    )
+                )
+            } else {
+                inventoryEffect = .none
+            }
+
+            let fetchEffect: Effect<Action> =
+                voices.isEmpty
+                ? synchronizeVoicesIfReady(state: &state, forceRefresh: nil)
+                : .none
+
+            return .merge(inventoryEffect, fetchEffect)
 
         case let .capabilityEntryUpdated(entry):
             let previousInstanceId = state.instanceId
@@ -350,9 +386,10 @@ extension TTSSelectionFeature {
         .run { [instanceId] send in
             await send(.response(.progress(.init(instanceId: instanceId, isActive: true))))
             do {
-                let voices = try await setupSessions.runListVoices(
+                let inventory = try await setupSessions.runListVoices(
                     forceRefresh
                 )
+                let voices = inventory.compactMap(\.voice)
                 let languages = Self.extractLanguages(from: voices)
 
                 await send(
@@ -394,7 +431,7 @@ extension TTSSelectionFeature {
         providerKind: ProviderKind,
         languageCode: String?
     ) -> Effect<Action> {
-        .run { send in
+        .run { [storageClient] send in
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .tts,
@@ -421,7 +458,7 @@ extension TTSSelectionFeature {
         providerKind: ProviderKind,
         voiceID: String?
     ) -> Effect<Action> {
-        .run { [logger] send in
+        .run { [logger, storageClient] send in
             logger.info(
                 "selection_apply_requested",
                 metadata: [
@@ -467,7 +504,7 @@ extension TTSSelectionFeature {
         languageCode: String?,
         voiceID: String?
     ) -> Effect<Action> {
-        .run { [logger] send in
+        .run { [logger, storageClient] send in
             logger.info(
                 "selection_apply_requested",
                 metadata: [

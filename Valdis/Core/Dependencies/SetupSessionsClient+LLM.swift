@@ -1,11 +1,14 @@
 import Foundation
 
 extension SetupSessionsClientImplementation {
-    func listModels(forceRefresh _: Bool) async throws -> [String] {
+    func listModels(forceRefresh _: Bool) async throws -> [CapabilityInventoryItem] {
         _ = try await requireProvider(for: .llm)
-        return try await withLlmSession { session in
+        let models = try await withLlmSession { session in
             try await session.listModels(LlmModelListRequest(requestID: UUID()))
         }
+        let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
+        await capabilitySessions.updateInventory(.llm, inventory)
+        return inventory
     }
 
     func withLlmSession<R: Sendable>(

@@ -60,6 +60,10 @@ actor CapabilitySessionStateRegistry {
         var state = currentState(for: capability)
         let previous = state
         mutation(&state)
+        let providerChanged = previous.provider?.id != state.provider?.id
+        if providerChanged {
+            state.inventory = []
+        }
         state.lastTransitionAt = .now
         states[capability] = state
         if capability == .tts {
@@ -85,6 +89,7 @@ actor CapabilitySessionStateRegistry {
             state.provider = nil
             state.phase = .idle
             state.failure = nil
+            state.inventory = []
         }
         disconnectHooks[capability] = nil
     }
@@ -195,7 +200,8 @@ private extension CapabilitySessionStateRegistry {
             provider: nil,
             phase: .idle,
             lastTransitionAt: .now,
-            failure: nil
+            failure: nil,
+            inventory: []
         )
     }
 

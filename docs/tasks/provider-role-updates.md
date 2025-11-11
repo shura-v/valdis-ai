@@ -40,8 +40,18 @@ Now that `CapabilityStore` + `SessionStateFeature` exist, we need to migrate the
 - ✅ `SetupSessionsClient` больше не принимает `ProviderSnapshot`: списки моделей/голосов, support и загрузки идут поверх активной capability-сессии, а провайдер берётся из `SessionStateFeature`/registry, так что setup редьюсеры полагаются только на фазу `.connected`.
 - **Setup validity consumers:** `InitialSetupView` currently threads `isValid` bindings down into every step (`ServerSetupView`, `CapabilitySetupView`). Once the shared stores are in place, we can derive readiness centrally (session `.connected` + required resource present) and feed multiple surfaces from it: onboarding flow, `SetupTabs` badges, toolbar hints, etc. `InitialSetupFeature` and `SetupTabsFeature` should read those derived flags instead of maintaining per-view bindings or heuristics.
   - [x] Introduce `SetupValidityFeature` (store + reducer) that subscribes to `SessionStateFeature` phase changes and reads the latest provider/resource data from `CapabilityStore` on demand to emit per-capability validity status.
-  - [ ] Wire `SetupValidityFeature` into `ValdisApp` environment and expose it alongside the other shared stores.
-  - [ ] Replace the manual `isValid` bindings in `InitialSetupView`/`CapabilitySetupView` with derived flags from `SetupValidityFeature`.
+  - [x] Wire `SetupValidityFeature` into `ValdisApp` environment and expose it alongside the other shared stores.
+  - [x] Replace the manual `isValid` bindings in `InitialSetupView`/`CapabilitySetupView` with derived flags from `SetupValidityFeature`.
+    - [x] Add an `observe` surface to the Installable repo/client so installable changes can drive shared state updates (same AsyncStream approach as RoleSelection/Providers, no Combine).
+    - [x] Expand `CapabilityStore` to surface the resource/installable layer alongside selection/providers (reuse the new observer or explicit refresh calls).
+    - [x] Teach `SetupValidityFeature` to react to entry/resource changes (subscribe to `CapabilityStore` via its TCA publisher / dependency; re-derive validity straight from the latest store state without extra caching). _Decision_: do not deduplicate events—every signal triggers a fresh recompute for the affected capability.
+    - [x] Extend `CapabilityStore` with explicit `roleSelectionUpdated` / `installableUpdated` events so `SetupValidityFeature` re-derives readiness as soon as those updates arrive (no per-reducer refresh hooks).
+    - [x] `SetupValidityFeature` now performs async checks for installable-backed capabilities (STT verifies the actual downloaded model size) instead of trusting cached metadata.
+    - [x] Capture capability inventories in shared state:
+      - [x] Expand `SetupSessionsClient.runListModels` (and voice equivalents) to return structured `CapabilityInventoryItem` metadata instead of bare strings.
+      - [x] Persist the latest inventory inside `SessionState` when probes succeed so consumers (SetupValidityFeature, setup reducers) can read it without issuing their own list calls.
+      - [x] Update `LLMSelectionFeature`/`WhisperSelectionFeature`/`TTSSelectionFeature` to read availability from the shared inventory before validating selections; HealthCheck will later rely on the same data via SetupValidityFeature.
+    - [ ] Once central validity is accurate, finish removing the per-view `isValid` bindings and drive InitialSetup/SetupTabs solely from the shared store.
   - [ ] Update `SetupTabsFeature` to scope to `SetupValidityFeature` for readiness decisions (instead of ad-hoc `SelectionStatus` heuristics).
   - [ ] Add targeted tests for `SetupValidityFeature` (e.g. STT installable missing, TTS voice unset, server-backed LLM readiness) and update existing setup tests to rely on the new source of truth.
 

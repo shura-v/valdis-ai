@@ -60,6 +60,7 @@ struct StorageInstallablesClient: Sendable {
     var edit: @Sendable (StorageInstallableEdit) async -> Void
     var delete: @Sendable (StorageInstallableDelete) async -> Bool
     var localURL: @Sendable (_ capability: Capability, _ kind: ProviderKind, _ resourceID: String) async -> URL?
+    var observe: @Sendable (_ capability: Capability, _ replayCurrent: Bool) async -> AsyncStream<[InstallableResourceSnapshot]>
 }
 
 struct StorageTempHistoryClient: Sendable {
@@ -213,6 +214,12 @@ private extension StorageInstallablesClient {
                     cap: capability,
                     kind: kind,
                     resourceID: resourceID
+                )
+            },
+            observe: { capability, replayCurrent in
+                await storage.installables.observe(
+                    capability: capability,
+                    replayCurrent: replayCurrent
                 )
             }
         )
@@ -412,7 +419,20 @@ extension StorageInstallablesClient {
             localURL: { _, _, _ in
                 XCTFail("StorageInstallablesClient.localURL is unimplemented")
                 return nil
+            },
+            observe: { capability, _ in
+                XCTFail("StorageInstallablesClient.observe(\(capability)) is unimplemented")
+                return AsyncStream { $0.finish() }
             }
+        )
+    }
+
+    static var noop: Self {
+        Self(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { _, _, _ in nil },
+            observe: { _, _ in AsyncStream { $0.finish() } }
         )
     }
 }

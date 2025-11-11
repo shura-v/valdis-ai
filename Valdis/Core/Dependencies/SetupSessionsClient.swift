@@ -6,9 +6,9 @@ import XCTestDynamicOverlay
 struct SetupSessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
     var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
-    var runListModels: @Sendable (_ forceRefresh: Bool) async throws -> [String]
+    var runListModels: @Sendable (_ forceRefresh: Bool) async throws -> [CapabilityInventoryItem]
     var runProbeLLM: @Sendable () async throws -> Void
-    var runListVoices: @Sendable (_ forceRefresh: Bool) async throws -> [TTSVoice]
+    var runListVoices: @Sendable (_ forceRefresh: Bool) async throws -> [CapabilityInventoryItem]
     var runProbeTTS: @Sendable () async throws -> Void
     var runLoadModelSupport: @Sendable () async throws -> STTModelSupport
     var runDownloadModel:

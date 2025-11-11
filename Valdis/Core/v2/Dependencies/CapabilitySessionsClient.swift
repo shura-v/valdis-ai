@@ -28,6 +28,7 @@ struct CapabilitySessionsClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
     var updateSessionForCapability: @Sendable (Capability) async throws -> Void
     var reset: @Sendable (Capability) async -> Void
+    var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
 }
 
 extension CapabilitySessionsClient {
@@ -50,7 +51,8 @@ extension CapabilitySessionsClient {
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
         updateSessionForCapability: { _ in },
-        reset: { _ in }
+        reset: { _ in },
+        updateInventory: { _, _ in }
     )
 
     static let unimplemented = Self(
@@ -100,6 +102,9 @@ extension CapabilitySessionsClient {
         },
         reset: { capability in
             XCTFail("CapabilitySessionsClient.reset(\(capability)) is unimplemented")
+        },
+        updateInventory: { capability, _ in
+            XCTFail("CapabilitySessionsClient.updateInventory(\(capability)) is unimplemented")
         }
     )
 
@@ -166,6 +171,11 @@ extension CapabilitySessionsClient {
             },
             reset: { capability in
                 await registry.reset(capability: capability)
+            },
+            updateInventory: { capability, inventory in
+                await stateRegistry.updateState(for: capability) { state in
+                    state.inventory = inventory
+                }
             }
         )
     }

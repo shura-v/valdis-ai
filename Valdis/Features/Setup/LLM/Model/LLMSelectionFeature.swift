@@ -16,7 +16,7 @@ struct LLMSelectionFeature {
         var instanceId: UUID?
         var provider: ProviderSnapshot?
         var sessionState: SessionState?
-        var models: [String] = []
+        var models: [CapabilityInventoryItem] = []
         var selectedModel: String?
         var missingPreviouslySelectedModel: String?
         var isLoading: Bool = false
@@ -52,7 +52,33 @@ struct LLMSelectionFeature {
 
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
-            return synchronizeModelsIfReady(state: &state, forceRefresh: nil)
+            let inventoryEffect: Effect<Action>
+            if
+                sessionState.phase == .connected,
+                let instanceId = state.instanceId,
+                let providerId = state.provider?.id,
+                sessionState.provider?.id == providerId,
+                sessionState.inventory.isEmpty == false,
+                sessionState.inventory != state.models
+            {
+                inventoryEffect = .send(
+                    .response(
+                        .modelsLoaded(
+                            instanceId,
+                            .init(models: sessionState.inventory)
+                        )
+                    )
+                )
+            } else {
+                inventoryEffect = .none
+            }
+
+            let fetchEffect: Effect<Action> =
+                sessionState.inventory.isEmpty
+                ? synchronizeModelsIfReady(state: &state, forceRefresh: nil)
+                : .none
+
+            return .merge(inventoryEffect, fetchEffect)
 
         case let .capabilityEntryUpdated(entry):
             let previousInstance = state.instanceId
@@ -106,7 +132,7 @@ struct LLMSelectionFeature {
 
             if let sanitized, !sanitized.isEmpty {
                 state.missingPreviouslySelectedModel =
-                    state.models.contains(sanitized) ? nil : sanitized
+                    state.models.contains(where: { $0.id == sanitized }) ? nil : sanitized
             } else {
                 state.missingPreviouslySelectedModel = nil
             }
@@ -161,23 +187,25 @@ struct LLMSelectionFeature {
 
                 if let pending = state.pendingSelection {
                     state.missingPreviouslySelectedModel =
-                        modelsLoaded.models.contains(pending) ? nil : pending
+                        modelsLoaded.models.contains(where: { $0.id == pending }) ? nil : pending
                     return .send(.validateSelection)
                 }
 
                 if let selected = state.selectedModel?.nonEmpty {
                     state.missingPreviouslySelectedModel =
-                        modelsLoaded.models.contains(selected) ? nil : selected
+                        modelsLoaded.models.contains(where: { $0.id == selected }) ? nil : selected
                     return .send(.validateSelection)
                 }
 
-                if let persisted = state.lastPersistedModel, modelsLoaded.models.contains(persisted) {
+                if let persisted = state.lastPersistedModel,
+                   modelsLoaded.models.contains(where: { $0.id == persisted })
+                {
                     state.selectedModel = persisted
                     state.missingPreviouslySelectedModel = nil
                     return .send(.validateSelection)
                 }
 
-                guard let first = modelsLoaded.models.first else {
+                guard let first = modelsLoaded.models.first?.id else {
                     if let selected = state.selectedModel?.nonEmpty {
                         state.missingPreviouslySelectedModel = selected
                     } else {
@@ -259,7 +287,7 @@ struct LLMSelectionFeature {
         providerKind: ProviderKind,
         modelId: String
     ) -> Effect<Action> {
-        .run { [instanceId, logger] send in
+        .run { [instanceId, logger, storageClient] send in
             logger.info(
                 "selection_apply_requested",
                 metadata: [
@@ -328,7 +356,7 @@ extension LLMSelectionFeature.Action {
     }
 
     struct ModelsLoaded: Equatable {
-        var models: [String]
+        var models: [CapabilityInventoryItem]
     }
 
     struct SelectionPersisted: Equatable {

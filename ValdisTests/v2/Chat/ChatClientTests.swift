@@ -241,12 +241,13 @@ final class ChatClientTests: XCTestCase {
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
             withHistorySession: { _, _ in },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
-            updateSessionForCapability: { _ in },
-            reset: { _ in }
-        )
+        addBeforeDisconnectHook: { _, _ in nil },
+        removeBeforeDisconnectHook: { _ in },
+        updateSelection: { _ in },
+        updateSessionForCapability: { _ in },
+        reset: { _ in },
+        updateInventory: { _, _ in }
+    )
 
         let probe = InferenceSessionsProbe()
 
@@ -384,6 +385,7 @@ private func makeChatClientEnvironment(
         updateSelection: { _ in },
         updateSessionForCapability: { _ in },
         reset: { _ in },
+        updateInventory: { _, _ in }
     )
 
     let probe = InferenceSessionsProbe()

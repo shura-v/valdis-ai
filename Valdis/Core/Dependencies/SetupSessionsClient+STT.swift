@@ -17,6 +17,13 @@ extension SetupSessionsClientImplementation {
                     "STT model support completed",
                     metadata: metadata(provider: provider, requestID: requestID)
                 )
+                let inventory = support.supportedModels.map {
+                    CapabilityInventoryItem.sttModel(
+                        id: $0,
+                        isDefault: $0 == support.defaultModel
+                    )
+                }
+                await capabilitySessions.updateInventory(.stt, inventory)
                 return support
             } catch {
                 waiter.cancel()
