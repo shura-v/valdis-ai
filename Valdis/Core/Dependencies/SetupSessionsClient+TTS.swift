@@ -1,9 +1,9 @@
 import Foundation
 
 extension SetupSessionsClientImplementation {
-    func listVoices(forceRefresh: Bool) async throws -> [CapabilityInventoryItem] {
+    func listVoices() async throws -> [CapabilityInventoryItem] {
         let provider = try await requireProvider(for: .tts)
-        if forceRefresh, provider.providerKind == .apple, let appleVoices {
+        if provider.providerKind == .apple, let appleVoices {
             await appleVoices.invalidateVoiceCache()
         }
 

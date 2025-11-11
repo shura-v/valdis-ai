@@ -1,3 +1,19 @@
+## 2025-11-11 07:05 – Setup tabs trust shared validity
+- `SetupTabsFeature` now consumes the shared `SetupValidityFeature` store instead of the legacy `SelectionStatus` heuristic, wiring the store through `ValdisApp` and updating the tests plus provider-role checklist to reflect the new dependency.
+- Documented the new launch-to-validity flow in `docs/architecture/new-setup.md`, covering how selections hit the registry, how `SessionStateFeature` feeds validity, and which updates re-trigger session refreshes.
+- Tightened TTS setup: the reducer always reloads voices when a provider is selected, clears busy state as soon as voices arrive, and the Apple view refreshes automatically on shared store updates so “Refresh voices” is only needed as an explicit retry.
+- `SetupSessionsClient` changelog/tests capture the 10 s periodic probe cadence and the new handshake retry logic; `CapabilitySessionRegistry` tests ensure local providers reconnect after handshake failures.
+- Added a global “no implicit caches” rule to `AGENTS.md` so future reducers re-run flows unless explicitly told otherwise.
+
+## 2025-11-11 05:48 – TTS voices auto-refresh on first open
+- `TTSSelectionFeature` now forces a voice refresh every time (we always invalidate the Apple voice cache) and only issues the request once a language is known, so returning to the TTS tab with a previously selected language loads voices immediately while fresh setups wait until the user picks a locale.
+- Updated the `TTSSelectionFeatureTests` coverage to reflect the new flow and keep the shared-inventory validation assertions intact.
+
+## 2025-11-11 05:40 – Local LLM handshake auto-retries
+- `SessionPolicy` now runs periodic probes every 10 s (instead of 60 s), so setup detects recovering providers faster.
+- `CapabilitySessionRegistry` tears down and reschedules local LLM connections when the handshake (initial `listModels`) fails, ensuring the registry re-establishes the session automatically once Ollama comes back online.
+- Added `CapabilitySessionRegistryTests.testHandshakeFailureForLocalProviderRecovers` to cover the regression.
+
 ## 2025-11-11 05:08 – SetupTabs reads shared validity
 - `SetupTabsFeature` now observes the global `SetupValidityFeature` store (via a new dependency) and picks the preferred tab purely from the derived `CapabilityValidity` statuses, replacing the bespoke `SelectionStatus` heuristics.
 - Added `SetupValidityStoreDependency`, wired it through `ValdisApp`, refreshed the SetupTabs tests to assert against validity statuses, and confirmed the flow with `swift test --filter SetupTabsViewTests`.

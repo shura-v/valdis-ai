@@ -53,7 +53,7 @@ final class SetupSessionsClientTests: XCTestCase {
         XCTAssertEqual(update?.1, models)
     }
 
-    func testRunListVoicesForceRefreshInvalidatesCache() async throws {
+    func testRunListVoicesInvalidatesCache() async throws {
         let inventoryUpdates = LockIsolated<[(Capability, [CapabilityInventoryItem]) ]>([])
         let provider = ProviderSnapshot(
             id: UUID(),
@@ -96,7 +96,7 @@ final class SetupSessionsClientTests: XCTestCase {
             appleVoices: .init(invalidateVoiceCache: { await voicesStub.invalidate() })
         )
 
-        let voices = try await client.runListVoices(true)
+        let voices = try await client.runListVoices()
         XCTAssertEqual(
             voices,
             [CapabilityInventoryItem.ttsVoice(TTSVoice(id: "ava", name: "Ava", language: "en-US"))]

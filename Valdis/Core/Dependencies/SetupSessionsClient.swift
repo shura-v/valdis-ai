@@ -8,7 +8,7 @@ struct SetupSessionsClient: Sendable {
     var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
     var runListModels: @Sendable (_ forceRefresh: Bool) async throws -> [CapabilityInventoryItem]
     var runProbeLLM: @Sendable () async throws -> Void
-    var runListVoices: @Sendable (_ forceRefresh: Bool) async throws -> [CapabilityInventoryItem]
+    var runListVoices: @Sendable () async throws -> [CapabilityInventoryItem]
     var runProbeTTS: @Sendable () async throws -> Void
     var runLoadModelSupport: @Sendable () async throws -> STTModelSupport
     var runDownloadModel:
@@ -61,11 +61,11 @@ extension SetupSessionsClient {
             runProbeLLM: {
                 _ = try await implementation.listModels(forceRefresh: true)
             },
-            runListVoices: { forceRefresh in
-                try await implementation.listVoices(forceRefresh: forceRefresh)
+            runListVoices: {
+                try await implementation.listVoices()
             },
             runProbeTTS: {
-                _ = try await implementation.listVoices(forceRefresh: true)
+                _ = try await implementation.listVoices()
             },
             runLoadModelSupport: {
                 try await implementation.loadModelSupport()
@@ -109,7 +109,7 @@ extension SetupSessionsClient {
         runProbeLLM: {
             XCTFail("SetupSessionsClient.runProbeLLM is unimplemented")
         },
-        runListVoices: { _ in
+        runListVoices: {
             XCTFail("SetupSessionsClient.runListVoices is unimplemented")
             return []
         },

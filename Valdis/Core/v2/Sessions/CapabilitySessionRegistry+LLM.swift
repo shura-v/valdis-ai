@@ -209,6 +209,22 @@ extension CapabilitySessionRegistry {
         logger.error("Failed to establish LLM session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
+
+        guard snapshot.connectionType != .serverBacked else { return }
+
+        stopTransportObserver(for: Capability.llm)
+        llmConnection = nil
+        await session.teardown()
+        await sessionStateRegistry.updateState(for: Capability.llm) { state in
+            guard state.connectionId == connectionId else { return }
+            state.phase = SessionPhase.failed
+            state.failure = SessionFailure(
+                reason: .networkLost,
+                message: error.localizedDescription,
+                occurredAt: .now
+            )
+        }
+        await schedulePeriodicProbe(for: Capability.llm, immediate: false)
     }
 
     func makeLlmLease(connectionId: UUID?) async -> SessionLease<LlmSession>? {
