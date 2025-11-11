@@ -56,6 +56,7 @@ struct OllamaSetupFeature {
 
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.secretsClient) var secretsClient
+    @Dependency(\.capabilitySessions) var capabilitySessions
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -133,6 +134,7 @@ struct OllamaSetupFeature {
 
             let storageClient = self.storageClient
             let secretsClient = self.secretsClient
+            let capabilitySessions = self.capabilitySessions
 
             let configureEffect: Effect<Action> = .run { [
                 instanceId,
@@ -141,7 +143,8 @@ struct OllamaSetupFeature {
                 keychainRef,
                 secret,
                 storageClient,
-                secretsClient
+                secretsClient,
+                capabilitySessions
             ] send in
                 do {
                     let secretArgument: String?
@@ -181,6 +184,11 @@ struct OllamaSetupFeature {
                         hasSecret = !secret.isEmpty
                     } else {
                         hasSecret = await secretsClient.hasSecret(resolvedKeychainRef)
+                    }
+
+                    if providerKind == .ollama {
+                        try await capabilitySessions.updateSessionForCapability(.llm)
+                        await capabilitySessions.refreshInventory(.llm)
                     }
 
                     await send(

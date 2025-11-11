@@ -56,6 +56,7 @@ struct WhisperSelectionFeature {
     }
 
     @Dependency(\.setupSessions) var setupSessions
+    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.storageClient) var storageClient
     private let logger = Logger(label: "Setup.WhisperSelectionFeature")
 
@@ -71,34 +72,50 @@ struct WhisperSelectionFeature {
 
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
+            var effects: [Effect<Action>] = []
             let supportFromInventory = Self.support(from: sessionState.inventory)
-            let inventoryEffect: Effect<Action>
+            let providerMatches = state.provider?.id == sessionState.provider?.id
+
             if
-                sessionState.phase == .connected,
-                let supportFromInventory,
-                let instanceId = state.instanceId,
-                let providerId = state.provider?.id,
-                sessionState.provider?.id == providerId,
-                supportFromInventory != state.modelSupport
+                providerMatches,
+                sessionState.phase == .failed,
+                let instanceId = state.instanceId
             {
-                inventoryEffect = .send(
-                    .response(
-                        .supportLoaded(
-                            instanceId,
-                            .init(value: supportFromInventory)
+                let message = sessionState.failure?.displayMessage ?? "Failed to load Whisper models"
+                effects.append(
+                    .send(
+                        .response(
+                            .failed(
+                                instanceId,
+                                .init(message: message)
+                            )
                         )
                     )
                 )
-            } else {
-                inventoryEffect = .none
+            } else if providerMatches, sessionState.phase == .connected {
+                state.errorMessage = nil
             }
 
-            let fetchEffect: Effect<Action> =
-                supportFromInventory == nil
-                ? synchronizeSupportIfReady(state: &state)
-                : .none
+            if
+                sessionState.phase == .connected,
+                let supportFromInventory,
+                providerMatches,
+                let instanceId = state.instanceId,
+                supportFromInventory != state.modelSupport
+            {
+                effects.append(
+                    .send(
+                        .response(
+                            .supportLoaded(
+                                instanceId,
+                                .init(value: supportFromInventory)
+                            )
+                        )
+                    )
+                )
+            }
 
-            return .merge(inventoryEffect, fetchEffect)
+            return effects.isEmpty ? .none : .merge(effects)
 
         case let .capabilityEntryUpdated(entry):
             let previousInstance = state.instanceId
@@ -121,10 +138,12 @@ struct WhisperSelectionFeature {
                 state.modelSupport = .empty
             }
 
-            guard nextInstance != nil else {
+            guard let nextInstance else {
                 state.isLoadingSupport = false
                 return .none
             }
+
+            state.isLoadingSupport = state.modelSupport.supportedModels.isEmpty
 
             var effect: Effect<Action> = .send(.validateSelection)
 
@@ -132,14 +151,17 @@ struct WhisperSelectionFeature {
                 effect = .merge(.cancel(id: CancelID.sttProbe(previousInstance)), effect)
             }
 
-            return .merge(
-                effect,
-                synchronizeSupportIfReady(state: &state)
-            )
+            if let replayEffect = replayModelSupportIfAvailable(state: &state) {
+                effect = .merge(effect, replayEffect)
+            }
+
+            return effect
 
         case .refreshModelSupport:
+            guard let instanceId = state.instanceId else { return .none }
             state.errorMessage = nil
-            return synchronizeSupportIfReady(state: &state)
+            state.isLoadingSupport = true
+            return requestModelSupportRefresh(instanceId: instanceId)
 
         case .selectModel(let modelId):
             state.selectedModel = modelId?.nonEmpty
@@ -292,37 +314,37 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func synchronizeSupportIfReady(state: inout State) -> Effect<Action> {
-        guard
-            let instanceId = state.instanceId,
-            let entryProviderId = state.provider?.id,
-            let sessionState = state.sessionState,
-            sessionState.phase == .connected,
-            sessionState.provider?.id == entryProviderId
-        else {
-            return .none
-        }
-
-        state.isLoadingSupport = true
-        return runLoadModelSupport(instanceId: instanceId)
-    }
-
-    private func runLoadModelSupport(instanceId: UUID) -> Effect<Action> {
-        .run { [instanceId] send in
+    private func requestModelSupportRefresh(instanceId: UUID) -> Effect<Action> {
+        .run { [instanceId, capabilitySessions] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
-            do {
-                let support = try await setupSessions.runLoadModelSupport()
-
-                await send(.response(.supportLoaded(instanceId, .init(value: support))))
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            } catch is CancellationError {
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            } catch {
-                await send(.response(.failed(instanceId, .init(message: error.localizedDescription))))
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            }
+            await capabilitySessions.refreshInventory(.stt)
+            await send(.response(.progress(instanceId, .init(isActive: false))))
         }
         .cancellable(id: CancelID.sttProbe(instanceId), cancelInFlight: true)
+    }
+
+    private func replayModelSupportIfAvailable(state: inout State) -> Effect<Action>? {
+        guard
+            let sessionState = state.sessionState,
+            let sessionProviderId = sessionState.provider?.id,
+            let entryProviderId = state.provider?.id,
+            sessionProviderId == entryProviderId,
+            let instanceId = state.instanceId,
+            let support = Self.support(from: sessionState.inventory),
+            support != state.modelSupport
+        else {
+            return nil
+        }
+
+        state.isLoadingSupport = false
+        return .send(
+            .response(
+                .supportLoaded(
+                    instanceId,
+                    .init(value: support)
+                )
+            )
+        )
     }
 
     private func runApplySelection(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {

@@ -37,12 +37,12 @@ struct LLMSelectionFeature {
         case response(Response)
     }
 
-    @Dependency(\.setupSessions) var setupSessions
+    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.storageClient) var storageClient
     private let logger = Logger(label: "Setup.LLMSelectionFeature")
 
     enum CancelID: Hashable {
-        case llmList(UUID)
+        case inventoryRefresh(UUID)
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
@@ -52,33 +52,49 @@ struct LLMSelectionFeature {
 
         case let .sessionStateUpdated(sessionState):
             state.sessionState = sessionState
-            let inventoryEffect: Effect<Action>
+            var effects: [Effect<Action>] = []
+
+            let providerMatches = state.provider?.id == sessionState.provider?.id
             if
-                sessionState.phase == .connected,
-                let instanceId = state.instanceId,
-                let providerId = state.provider?.id,
-                sessionState.provider?.id == providerId,
-                sessionState.inventory.isEmpty == false,
-                sessionState.inventory != state.models
+                providerMatches,
+                sessionState.phase == .failed,
+                let instanceId = state.instanceId
             {
-                inventoryEffect = .send(
-                    .response(
-                        .modelsLoaded(
-                            instanceId,
-                            .init(models: sessionState.inventory)
+                let message = sessionState.failure?.displayMessage ?? "Failed to refresh models"
+                effects.append(
+                    .send(
+                        .response(
+                            .failed(
+                                instanceId,
+                                .init(message: message)
+                            )
                         )
                     )
                 )
-            } else {
-                inventoryEffect = .none
+            } else if providerMatches, sessionState.phase == .connected {
+                state.errorMessage = nil
             }
 
-            let fetchEffect: Effect<Action> =
-                sessionState.inventory.isEmpty
-                ? synchronizeModelsIfReady(state: &state, forceRefresh: nil)
-                : .none
+            if
+                sessionState.phase == .connected,
+                providerMatches,
+                let instanceId = state.instanceId,
+                sessionState.inventory.isEmpty == false,
+                sessionState.inventory != state.models
+            {
+                effects.append(
+                    .send(
+                        .response(
+                            .modelsLoaded(
+                                instanceId,
+                                .init(models: sessionState.inventory)
+                            )
+                        )
+                    )
+                )
+            }
 
-            return .merge(inventoryEffect, fetchEffect)
+            return effects.isEmpty ? .none : .merge(effects)
 
         case let .capabilityEntryUpdated(entry):
             let previousInstance = state.instanceId
@@ -101,7 +117,7 @@ struct LLMSelectionFeature {
 
             let cancelPrevious: Effect<Action>
             if let previousInstance, previousInstance != nextInstance {
-                cancelPrevious = .cancel(id: CancelID.llmList(previousInstance))
+                cancelPrevious = .cancel(id: CancelID.inventoryRefresh(previousInstance))
             } else {
                 cancelPrevious = .none
             }
@@ -111,18 +127,22 @@ struct LLMSelectionFeature {
                 return .merge(cancelPrevious, .send(.validateSelection))
             }
 
-            return .merge(
-                cancelPrevious,
-                .send(.validateSelection),
-                synchronizeModelsIfReady(state: &state, forceRefresh: nil)
-            )
+            let replayEffect = replayInventoryIfAvailable(state: &state)
+            let validationEffect: Effect<Action>
+            if let replayEffect {
+                validationEffect = .concatenate(.send(.validateSelection), replayEffect)
+            } else {
+                validationEffect = .send(.validateSelection)
+            }
+
+            return .merge(cancelPrevious, validationEffect)
 
         case let .refreshModels(forceRefresh):
+            guard forceRefresh else { return .none }
+            guard let instanceId = state.instanceId else { return .none }
             state.errorMessage = nil
-            return synchronizeModelsIfReady(
-                state: &state,
-                forceRefresh: forceRefresh
-            )
+            state.isLoading = true
+            return requestInventoryRefresh(instanceId: instanceId)
 
         case let .selectModel(modelId):
             let sanitized = modelId?.nonEmpty
@@ -228,58 +248,36 @@ struct LLMSelectionFeature {
         }
     }
 
-    private func synchronizeModelsIfReady(
-        state: inout State,
-        forceRefresh: Bool?
-    ) -> Effect<Action> {
-        guard
-            let instanceId = state.instanceId,
-            let entryProviderId = state.provider?.id,
-            let sessionState = state.sessionState,
-            sessionState.phase == .connected,
-            sessionState.provider?.id == entryProviderId
-        else {
-            return .none
+    private func requestInventoryRefresh(instanceId: UUID) -> Effect<Action> {
+        .run { [instanceId, capabilitySessions] send in
+            await send(.response(.progress(instanceId, .init(isActive: true))))
+            await capabilitySessions.refreshInventory(.llm)
+            await send(.response(.progress(instanceId, .init(isActive: false))))
         }
-
-        state.isLoading = true
-        return runListModels(instanceId: instanceId, forceRefresh: forceRefresh ?? false)
+        .cancellable(id: CancelID.inventoryRefresh(instanceId), cancelInFlight: true)
     }
 
-    private func runListModels(
-        instanceId: UUID,
-        forceRefresh: Bool
-    ) -> Effect<Action> {
-        .run { [instanceId] send in
-            await send(.response(.progress(instanceId, .init(isActive: true))))
-            do {
-                let models = try await setupSessions.runListModels(
-                    forceRefresh
-                )
-                await send(
-                    .response(
-                        .modelsLoaded(
-                            instanceId,
-                            .init(models: models)
-                        )
-                    )
-                )
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            } catch is CancellationError {
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            } catch {
-                await send(
-                    .response(
-                        .failed(
-                            instanceId,
-                            .init(message: error.localizedDescription)
-                        )
-                    )
-                )
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            }
+    private func replayInventoryIfAvailable(state: inout State) -> Effect<Action>? {
+        guard
+            let sessionState = state.sessionState,
+            let sessionProviderId = sessionState.provider?.id,
+            let entryProviderId = state.provider?.id,
+            sessionProviderId == entryProviderId,
+            let instanceId = state.instanceId,
+            sessionState.inventory.isEmpty == false,
+            sessionState.inventory != state.models
+        else {
+            return nil
         }
-        .cancellable(id: CancelID.llmList(instanceId), cancelInFlight: true)
+
+        return .send(
+            .response(
+                .modelsLoaded(
+                    instanceId,
+                    .init(models: sessionState.inventory)
+                )
+            )
+        )
     }
 
     private func runSelectModel(
