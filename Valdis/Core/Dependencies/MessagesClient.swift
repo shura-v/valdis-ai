@@ -15,10 +15,6 @@ struct MessagesClient: Sendable {
     var upsert: @Sendable (_ snapshot: MessageSnapshot) async throws -> Void
     var orderedMessages: @Sendable (_ conversationId: UUID) async throws -> [MessageSnapshot]
     var latestMessages: @Sendable (_ conversationId: UUID, _ limit: Int) async throws -> [MessageSnapshot]
-    var highestAcknowledgedSequence: @Sendable (
-        _ conversationId: UUID,
-        _ excluding: Set<UUID>
-    ) async throws -> Int?
     var deleteConversation: @Sendable (_ conversationId: UUID) async throws -> Void
     var delete: @Sendable (_ id: UUID) async throws -> Void
 }
@@ -42,10 +38,6 @@ extension MessagesClient {
             XCTFail("MessagesClient.latestMessages is unimplemented")
             return []
         },
-        highestAcknowledgedSequence: { _, _ in
-            XCTFail("MessagesClient.highestAcknowledgedSequence is unimplemented")
-            return nil
-        },
         deleteConversation: { _ in
             XCTFail("MessagesClient.deleteConversation is unimplemented")
         },
@@ -62,7 +54,6 @@ extension MessagesClient {
         upsert: { _ in },
         orderedMessages: { _ in [] },
         latestMessages: { _, _ in [] },
-        highestAcknowledgedSequence: { _, _ in nil },
         deleteConversation: { _ in },
         delete: { _ in }
     )
@@ -76,9 +67,6 @@ extension MessagesClient {
             upsert: { snapshot in try await repo.upsert(snapshot) },
             orderedMessages: { conversationId in try await repo.orderedMessages(conversationId: conversationId) },
             latestMessages: { conversationId, limit in try await repo.latestMessages(conversationId: conversationId, limit: limit) },
-            highestAcknowledgedSequence: { conversationId, excluding in
-                try await repo.highestAcknowledgedSequence(conversationId: conversationId, excluding: excluding)
-            },
             deleteConversation: { conversationId in try await repo.deleteConversation(conversationId) },
             delete: { id in try await repo.delete(id) }
         )

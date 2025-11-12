@@ -177,7 +177,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -270,7 +269,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return [initialUser, assistantMessage, userTrailing]
             },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -411,7 +409,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return [userMessage]
             },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -543,7 +540,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return [userMessage]
             },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -1111,7 +1107,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [storedSnapshot] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -1615,7 +1610,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [userMessage, assistantTrailing] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -1747,7 +1741,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [pendingUser] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -1879,7 +1872,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [pendingUser] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )

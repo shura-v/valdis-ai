@@ -1,3 +1,6 @@
+## 2025-11-12 23:58 – Drop seq ack helpers
+- Removed the unused `highestAcknowledgedSequence` plumbing from `MessageRepo`/`MessagesClient` and adjusted chat tests, so no API surface encourages rebuilding seq counters on the client.
+
 ## 2025-11-12 23:40 – Seq flags match the contract
 - Dropped the client-side sequence shifting/normalization in `MessageStore`/`MessageRepo`; durable messages now keep the server-authored flag (`user = 0`, `assistant = 1`) and ordering relies on `(updatedAt, createdAt, seq, id)` rather than synthetic counters.
 - `ConversationHistoryRequest`/`conversation.subscribe` now stream the full ordered transcript (no more `after_seq` math), and storage/tests (`MessageRepoTests`, `ServerBackedMessageFacetTests`, `ChatConversationFeatureTests`) cover the timeline-based ordering so late user promotions keep their assistant replies at the tail.
@@ -7,7 +10,7 @@
 - `ServerBackedMessageFacet` logs the resolved seq/cursor details whenever a temp promotion finishes, making it easier to trace whether temps disappeared or duplicative promotions ran.
 
 ## 2025-11-12 22:36 – Server-backed websocket broadcasts
-- Wrapped server-backed LLM transports in `BroadcastingTransportConnection`, so capability sessions, history sync, and UI observers all see the same realtime/provisioning events and reconnection handshakes can reach `.connected` again after a drop.
+- Wrapped server-backed LLM transports in `BroadcastingTransportConnection` and taught its realtime stream to replay the latest event (`.connected`, `.disconnected`, etc.), so capability sessions, history sync, and UI observers all see the same signal and reconnection handshakes can reach `.connected` again after a drop.
 - Added `BroadcastingTransportConnectionTests` to prove the broadcaster fan-outs both realtime and provisioning streams, guarding against regressions where one consumer could starve the others.
 
 ## 2025-11-12 15:34 – Conversation error sits above the composer

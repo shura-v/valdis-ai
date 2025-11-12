@@ -419,6 +419,7 @@ actor ServerBackedMessageFacet {
                 "conversationId": .string(payload.conversationId.uuidString),
                 "messageId": .string(payload.id.uuidString),
                 "role": .string(payload.role.rawValue),
+                "seq": .stringConvertible(payload.seq),
                 "source": .string(source)
             ]
         )
@@ -457,12 +458,15 @@ actor ServerBackedMessageFacet {
         }
 
         do {
-            _ = try await tempHistory.promoteMessage(tempMessage, durableMessage)
-            logger.debug(
+            let result = try await tempHistory.promoteMessage(tempMessage, durableMessage)
+            logger.info(
                 "Temp message promotion completed",
                 metadata: [
                     "conversationId": .string(payload.conversationId.uuidString),
-                    "messageId": .string(payload.id.uuidString)
+                    "messageId": .string(payload.id.uuidString),
+                    "seq": .stringConvertible(durableMessage.seq),
+                    "cursorTimestamp": .string("\(result.cursor.lastSyncTimestamp.timeIntervalSince1970)"),
+                    "didAdvanceCursor": boolMetadata(result.didAdvanceCursor)
                 ]
             )
         } catch {
