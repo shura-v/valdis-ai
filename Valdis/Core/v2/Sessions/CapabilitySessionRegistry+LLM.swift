@@ -209,7 +209,10 @@ extension CapabilitySessionRegistry {
             "providerID": .string(snapshot.id.uuidString)
         ])
 
-        guard snapshot.connectionType != .serverBacked else { return }
+        if snapshot.connectionType == .serverBacked {
+            scheduleLlmHandshakeRetry(connectionId: connectionId)
+            return
+        }
 
         stopTransportObserver(for: Capability.llm)
         llmConnection = nil
@@ -251,6 +254,7 @@ extension CapabilitySessionRegistry {
         transitioningToNewProvider: Bool = false
     ) async {
         guard let entry = llmConnection else { return }
+        cancelLlmHandshakeRetry(connectionId: entry.connectionId)
         stopTransportObserver(for: Capability.llm)
         await self.awaitLeaseBarrier(capability: Capability.llm, connectionId: entry.connectionId)
         llmConnection = nil

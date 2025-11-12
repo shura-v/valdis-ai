@@ -686,7 +686,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         )
 
         var current = await sessionRegistry.currentState(for: .llm)
-        XCTAssertEqual(current.phase, .connected)
+        XCTAssertEqual(current.phase, .connecting)
         XCTAssertNil(current.failure)
 
         await registry.handleTransportEvent(
@@ -792,7 +792,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         }
 
         XCTAssertNotNil(connectedState, "Expected connected event to emit a new session state")
-        XCTAssertEqual(connectedState?.phase, .connected)
+        XCTAssertEqual(connectedState?.phase, .connecting)
         XCTAssertNil(connectedState?.failure)
     }
 
@@ -828,6 +828,38 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         let current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.inventory, expectedInventory)
+    }
+
+    func testServerBackedHandshakeRetriesAfterFailure() async throws {
+        let capability = FlakyLlmCapability(failuresBeforeSuccess: 1)
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
+
+        let connected = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.phase == .connected
+        }
+        XCTAssertTrue(connected, "Expected handshake retries to eventually connect")
+
+        let attempts = await capability.callCount()
+        XCTAssertEqual(attempts, 2)
     }
 
     func testSttHandshakePopulatesInventory() async throws {
@@ -1255,6 +1287,46 @@ private final class InventoryReportingLlmCapability: LlmCapability, @unchecked S
 
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         _ = cancellation
+    }
+}
+
+private final actor FlakyLlmCapability: LlmCapability, @unchecked Sendable {
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
+
+    private var failuresRemaining: Int
+    private var attempts: Int = 0
+
+    init(failuresBeforeSuccess: Int) {
+        self.failuresRemaining = failuresBeforeSuccess
+    }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        attempts += 1
+        if failuresRemaining > 0 {
+            failuresRemaining -= 1
+            throw ProviderError.operationFailed("handshake failed")
+        }
+        return ["llama3"]
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+
+    func callCount() async -> Int {
+        attempts
     }
 }
 

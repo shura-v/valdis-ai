@@ -33,11 +33,13 @@ struct SessionFailure: Equatable, Sendable {
         Self.makeHeadline(from: message)
     }
 
-    private static func makeHeadline(from raw: String?) -> String {
-        let fallback = "Connection failed"
-        guard let raw, raw.isEmpty == false else { return fallback }
+    static func makeHeadline(
+        from raw: String?,
+        fallback fallbackMessage: String = "Connection failed"
+    ) -> String {
+        guard let raw, raw.isEmpty == false else { return fallbackMessage }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.isEmpty == false else { return fallback }
+        guard trimmed.isEmpty == false else { return fallbackMessage }
         let delimiters = CharacterSet(charactersIn: ".\n")
         if let range = trimmed.rangeOfCharacter(from: delimiters) {
             let snippet = trimmed[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
