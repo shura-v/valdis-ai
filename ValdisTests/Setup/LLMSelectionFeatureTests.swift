@@ -509,6 +509,18 @@ final class LLMSelectionFeatureTests: XCTestCase {
 
         await store.receive(.validateSelection)
 
+        let connectingState = SessionState(
+            capability: .llm,
+            connectionId: nil,
+            provider: provider,
+            phase: .connecting,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+        await store.send(.sessionStateUpdated(connectingState)) { state in
+            state.sessionState = connectingState
+        }
+
         await store.send(.refreshModels(forceRefresh: true)) { state in
             state.errorMessage = nil
             state.isLoading = true
@@ -519,6 +531,104 @@ final class LLMSelectionFeatureTests: XCTestCase {
             state.isLoading = false
         }
 
+        await store.finish()
+        XCTAssertEqual(refreshCalls.value, [.llm])
+    }
+
+    func testRefreshModelsWhileConnectedWaitsForInventory() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .llm,
+            kind: .ollama,
+            label: "Ollama",
+            baseURL: "http://localhost:11434",
+            authKind: .none
+        )
+        let record = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: instanceId,
+            resourceID: "llama-3",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
+            provider: provider,
+            providers: [provider]
+        )
+
+        let store = TestStore(initialState: LLMSelectionFeature.State()) {
+            LLMSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.storageClient = .testNoop
+
+        let refreshCalls = LockIsolated<[Capability]>([])
+        var capabilityClient = CapabilitySessionsClient.noop
+        capabilityClient.refreshInventory = { capability in
+            refreshCalls.withValue { $0.append(capability) }
+        }
+        store.dependencies.capabilitySessions = capabilityClient
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.models = []
+            state.selectedModel = record.resourceID
+            state.lastPersistedModel = record.resourceID
+            state.isLoading = false
+            state.isSelectionValid = true
+            state.errorMessage = nil
+            state.missingPreviouslySelectedModel = nil
+            state.pendingSelection = nil
+        }
+
+        await store.receive(.validateSelection)
+
+        let connectedState = SessionState(
+            capability: .llm,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(connectedState)) { state in
+            state.sessionState = connectedState
+            state.errorMessage = nil
+        }
+
+        await store.send(.refreshModels(forceRefresh: true)) { state in
+            state.errorMessage = nil
+            state.isLoading = true
+        }
+
+        await store.receive(.response(.progress(instanceId, .init(isActive: true))))
+
+        var refreshedState = connectedState
+        let inventory = [CapabilityInventoryItem.llmModel(id: "llama-4")]
+        refreshedState.inventory = inventory
+
+        await store.send(.sessionStateUpdated(refreshedState)) { state in
+            state.sessionState = refreshedState
+        }
+
+        await store.receive(
+            .response(
+                .modelsLoaded(
+                    instanceId,
+                    .init(models: inventory)
+                )
+            )
+        ) { state in
+            state.models = inventory
+            state.isLoading = false
+            state.errorMessage = nil
+        }
+
+        await store.receive(.validateSelection)
         await store.finish()
         XCTAssertEqual(refreshCalls.value, [.llm])
     }

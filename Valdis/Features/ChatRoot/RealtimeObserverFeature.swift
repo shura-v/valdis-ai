@@ -107,9 +107,9 @@ struct RealtimeObserverFeature {
     }
 
     private func startEventStreamEffect(connectionId: UUID?) -> Effect<Action> {
-        guard let connectionId else { return .none }
+        guard connectionId != nil else { return .none }
         return .run { send in
-            await capabilitySessions.withLlmSession(connectionId) { session in
+            await capabilitySessions.withLlmSession { session in
                 guard let transport = await session.transportConnection() else { return }
                 await withTaskCancellationHandler {
                     let events = transport.events()

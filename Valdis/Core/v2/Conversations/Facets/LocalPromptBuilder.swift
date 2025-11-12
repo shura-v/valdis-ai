@@ -17,20 +17,27 @@ struct LocalPromptBuilder: Sendable {
         params: LLMParams?
     ) async throws -> String {
         let ordered = try await messageRepo.orderedMessages(conversationId: conversationId)
-        let history: [MessageSnapshot]
+        return makePrompt(history: ordered, params: params)
+    }
+
+    func makePrompt(
+        history: [MessageSnapshot],
+        params: LLMParams?
+    ) -> String {
         let limit = params?.maxContextMessages ?? historyLimit
         let effectiveLimit = limit > 0 ? min(historyLimit, limit) : historyLimit
-        if effectiveLimit > 0, ordered.count > effectiveLimit {
-            history = Array(ordered.suffix(effectiveLimit))
+        let constrainedHistory: [MessageSnapshot]
+        if effectiveLimit > 0, history.count > effectiveLimit {
+            constrainedHistory = Array(history.suffix(effectiveLimit))
         } else {
-            history = ordered
+            constrainedHistory = history
         }
 
-        guard history.isEmpty == false else { return "" }
+        guard constrainedHistory.isEmpty == false else { return "" }
 
         var segments: [String] = []
-        segments.reserveCapacity(history.count)
-        for snapshot in history {
+        segments.reserveCapacity(constrainedHistory.count)
+        for snapshot in constrainedHistory {
             let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.isEmpty == false else { continue }
             if includeRolePrefix {

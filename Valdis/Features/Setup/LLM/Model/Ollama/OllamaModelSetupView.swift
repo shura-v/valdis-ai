@@ -37,14 +37,16 @@ struct OllamaModelSetupView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.isLoading {
-            loadingState
-        } else if let errorMessage = store.errorMessage {
+        if let errorMessage = store.errorMessage {
             errorState(message: errorMessage)
         } else if store.models.isEmpty {
-            emptyState
+            if store.isLoading {
+                loadingState
+            } else {
+                emptyState
+            }
         } else {
-            VStack(alignment: .leading, spacing: 12) {
+            Group {
                 modelPicker
                 refreshButton
             }
@@ -118,10 +120,17 @@ struct OllamaModelSetupView: View {
     }
 
     private var refreshButton: some View {
-        Button("Refresh list") {
-            store.send(.refreshModels(forceRefresh: true))
+        HStack(spacing: 8) {
+            Button("Refresh list") {
+                store.send(.refreshModels(forceRefresh: true))
+            }
+
+            if store.isLoading {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+            }
         }
-        .disabled(store.isLoading)
     }
 
     var footerContent: some View {

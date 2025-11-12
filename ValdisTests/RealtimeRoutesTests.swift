@@ -562,8 +562,8 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
         },
         observeStream: { _, _ in AsyncStream { $0.finish() } },
         observeHistory: { _ in AsyncStream { $0.finish() } },
-        withLlmSession: { _, _ in },
-        withLlmLease: { _, body in
+        withLlmSession: { _ in },
+        withLlmLease: { body in
             guard let provider = await selectionHarness.currentProvider() else {
                 throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
             }
@@ -589,13 +589,14 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
         },
         withSttSession: { _, _ in },
         withTtsSession: { _, _ in },
-        withHistorySession: { _, _ in },
+        withHistorySession: { _ in },
+        historySessionSnapshot: { nil },
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-        updateSessionForCapability: { _ in },
         reset: { _ in },
-        updateInventory: { _, _ in }
+        updateInventory: { _, _ in },
+        refreshInventory: { _ in }
     )
 }
 

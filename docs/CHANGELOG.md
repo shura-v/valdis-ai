@@ -1,3 +1,78 @@
+## 2025-11-12 13:10 – Prompt history count logging
+- `LocalMessageFacet` now logs how many messages are present in SwiftData right before building a prompt so we can see whether the history is unexpectedly empty when inference refuses to start.
+
+## 2025-11-12 13:40 – Setup refresh stops hanging
+- Both the LLM and TTS setup pickers now always clear their loading spinners after a refresh completes, even when the server returns the same inventory as before, so “Refresh list/voices” no longer hides the already-loaded rows forever.
+- Matching tests (`LLMSelectionFeatureTests`, `TTSSelectionFeatureTests`) cover the new `.progress(isActive: false)` emission to ensure future changes don’t resurrect the infinite spinner.
+
+## 2025-11-12 12:34 – Server cancels inference, not client
+- Removed the unconditional `chatClient.cancelActive` call that fired on every `conversation.item_added` echo in `ChatConversationFeature`; the client no longer cancels a freshly submitted response as soon as the server mirrors the user message.
+- This unblocks proper host-side cancellation logic (only when a new user message arrives during an active inference) and keeps the reducer from killing server-backed runs immediately.
+
+## 2025-11-12 09:25 – Conversation state uses reducer flags
+- Removed the `.sending` case from `ConversationState`/SwiftData, mapped legacy payloads to `.idle`, and updated storage/repos plus realtime DTOs for backwards compatibility.
+- Chat flows now derive “sending” indicators from `historyPhase`, `isFlushInFlight`, and buffered messages; local facets stop mutating conversation state on ingest, and UI pulls a dedicated `isAwaitingResponse` flag.
+- Updated docs/tests (incl. `ChatConversationFeatureTests`, `ServerBackedMessageFacetTests`, `LocalMessageFacetTests`) to reflect the server-authored state contract.
+
+## 2025-11-12 08:57 – Server-backed conversations drive their own state
+- `ServerBackedMessageFacet` no longer calls `conversations.updateState` or emits synthetic `conversation.stateChanged` events during stage/submit/cancel paths; it simply logs progress and waits for realtime `conversation.updated` payloads to hydrate SwiftData.
+- Newly staged conversations start in `.idle`, and tests now cover that a `conversation.updated` event is what moves them into `.sending`/`.streaming` states.
+- Updated `docs/architecture/inference.md` to note that server-backed runs treat the coordinator as the source of truth for conversation state.
+
+## 2025-11-12 08:30 – History sync cancellation stays idle
+- `HistoryClientActor.waitForHistoryTransport` now returns `.skipped` when the sync task is cancelled, so `syncConversation` simply exits instead of flagging the conversation as failed with “Connection unavailable”.
+- Added `HistoryClientStateTests.testSyncCancellationWhileWaitingDoesNotFailConversation` to prove that cancelling a sync while waiting for the LLM transport leaves the conversation in `.waitingForSession` instead of `.failed`.
+- Logged `history_sync_skipped_transport_cancelled` events whenever we bail out due to cancellation, making traces easier to follow.
+
+## 2025-11-12 08:08 – Repeated poke logging & coverage
+- `CapabilitySessionRegistryTests.testRepeatedSelectionRecordDoesNotRestartSession` proves that replaying the same `RoleSelectionRecord` (the “Poke” path) keeps the original websocket connection alive, so telemetry now matches the storage-only contract.
+- `CapabilitySessionRegistry.applySelectionRecord` persists the incoming record (used by provider snapshot observers) and `applySelectionSnapshot` logs `provider_snapshot_unchanged`, giving us structured traces that show when a poke is ignored because nothing changed.
+- The registry’s bootstrap task now uses an optional handle so tests can await storage observers without tripping actor initialization rules.
+
+## 2025-11-12 06:45 – Poke relies on storage reconnects
+- `OllamaSetupFeature` no longer calls `capabilitySessions.refreshInventory(.llm)` when the user taps “Poke”; the button now only writes to storage and lets the registry’s snapshot observers drive reconnects.
+- Updated `OllamaSetupFeatureTests.testSubmitDoesNotTriggerInventoryRefresh` to assert no refresh call is issued, keeping coverage over the storage-only contract.
+- `CapabilitySessionRegistry.refreshInventory` now looks at `SessionState.phase`: it re-runs the handshake only when `.connected`, restarts the session when `.idle` / `.failed` / `.noop`, and ignores requests while `.connecting` / `.disconnecting`, preventing redundant pokes.
+- LLM/Whisper/TTS selection reducers now pass the current session phase into their refresh effects so the UI loaders stay active only when a handshake actually runs; new tests cover both the “connecting” no-op path and the “connected” path that waits for inventory to arrive.
+- `CapabilitySessionRegistry` now streams both role selections and provider snapshots via `StorageSelectionClient.observe` / `StorageProviderInstancesClient.observe`, so the actor no longer depends on the SwiftData repositories directly.
+
+## 2025-11-12 06:38 – Storage-driven reconnect contract
+- `CapabilitySessionsClient` no longer exposes `updateSessionForCapability`; reconnects now flow entirely from selection/provider storage observers, and only the dedicated “Refresh” buttons call `refreshInventory`.
+- Updated setup docs/tasks to describe the storage-only contract and adjusted the remaining tests/features to stop stubbing the removed API.
+
+## 2025-11-12 06:24 – Storage snapshot reconnect coverage
+- Added `CapabilitySessionRegistryTests.testStorageSnapshotEditsReconnectSession` to prove RoleSelection/ProviderInstance storage edits alone rebuild the active LLM session without manual pokes.
+- Ran `swift test --filter CapabilitySessionRegistryTests/testStorageSnapshotEditsReconnectSession` to cover the regression.
+
+## 2025-11-11 21:47 – History sync waits for transport
+- HistoryClient now keeps retrying `capabilitySessions.historySessionSnapshot()` instead of timing out, so server-backed chats stay in the syncing phase until the shared LLM websocket is actually ready instead of surfacing “Connection unavailable”.
+- Added `HistoryClientStateTests.testSyncWaitsForHistoryTransportBeforeDispatch` to lock the waiting behavior down by stubbing a delayed transport and asserting the sync completes successfully once it appears.
+- `OllamaSetupFeature` no longer calls `CapabilitySessionsClient.updateSessionForCapability(.llm)`; storage writes alone trigger reconnects and we only refresh the model inventory, so “Poke” stops forcing redundant websocket restarts.
+
+## 2025-11-11 21:09 – Registry API
+- `CapabilitySessionRegistry`, `CapabilitySessionsClient`, and `InferenceSessionsClient` no longer accept `connectionId` arguments when borrowing LLM sessions/leases or history transports; the registry now resolves the correct connection via the task-local disconnect context.
+- History and chat/inference clients (plus Hooks) now just call the simplified APIs, relying on returned state/tokens instead of threading IDs; tests/stubs were updated accordingly to reflect the single-session contract.
+- Updated session architecture docs to describe the ID-free API and recorded the change in the changelog.
+
+## 2025-11-11 18:41 – Server-backed message lifecycle logs
+- `ServerBackedMessageFacet` now logs every staging/submission milestone (including connection tracking, streaming state transitions, inference completion/failure, and disconnect hooks) so we can trace server-backed traffic from the first keystroke through transport dispatch.
+- Added shared metadata builders for conversation, connection, and boolean fields to keep the new log lines structured without duplicating UUID formatting logic inside the facet.
+- `ChatConversationFeature` logs whenever a message is buffered, when stage completes, and why flush requests are accepted or deferred, so we can tell if the reducer is blocking submission before the facet even runs.
+- History sync now waits for the shared LLM transport instead of immediately failing with “Connection unavailable,” keeping server-backed conversations in the pending state until the websocket is actually ready (and preserving the flush gating that depends on a successful sync).
+
+## 2025-11-11 17:56 – Chat view always shows history
+- Removed the `ChatConversationFeature.State.Mode` enum and its spinner overlays; the SwiftUI view now always renders whatever history is available and relies on `Conversation.state` for streaming/sending indicators.
+- Local/session errors are tracked via `presentedError` and surfaced as banners alongside server-driven `.error` states, so we keep the messaging without hiding content.
+- `ChatRootFeature` now forwards realtime envelopes straight into `ChatConversationFeature`, letting the new logging surface the full server-backed chain client-side.
+
+## 2025-11-11 15:58 – Local inference keeps chat visible
+- `ChatConversationFeature.flushBufferedIfNeeded` now only toggles `.loading` when no session is connected, so local (and connected) chats keep showing their history while inference runs.
+- Added `ChatConversationFeatureTests.testLocalFlushKeepsModeIdleWhenConnected` to ensure the assistant view doesn’t hide messages during local submissions.
+
+## 2025-11-11 15:17 – Server-backed inference emits replies
+- `ServerBackedMessageFacet` now forwards successful inference completions through the realtime emitter so remote clients receive assistant messages instead of getting stuck streaming forever.
+- Added `ServerBackedMessageFacetTests.testInferenceCompletionEmitsRealtimeMessage` using a recording emitter to prevent regressions.
+
 ## 2025-11-11 14:13 – Setup refresh error surfacing
 - LLM, Whisper, and TTS selection reducers now react to `SessionState.phase == .failed`, piping the registry’s failure message through their existing `.response(.failed)` branches so manual refresh errors are visible again; added regression tests for each reducer.
 - `OllamaSetupFeature` “Poke” now replays the capability session via `updateSessionForCapability(.llm)` and immediately drives a `refreshInventory(.llm)` handshake so users actually hit the new list-models flow even when the snapshot stays the same; covered by a new unit test.

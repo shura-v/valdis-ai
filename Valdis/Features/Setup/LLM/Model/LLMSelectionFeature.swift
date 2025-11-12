@@ -75,13 +75,41 @@ struct LLMSelectionFeature {
                 state.errorMessage = nil
             }
 
-            if
-                sessionState.phase == .connected,
-                providerMatches,
-                let instanceId = state.instanceId,
-                sessionState.inventory.isEmpty == false,
-                sessionState.inventory != state.models
-            {
+            if sessionState.phase == .connected {
+                guard providerMatches else {
+                    logger.debug(
+                        "llm_inventory_skipped_provider_mismatch",
+                        metadata: [
+                            "session_provider": .string(sessionState.provider?.id.uuidString ?? "nil"),
+                            "entry_provider": .string(state.provider?.id.uuidString ?? "nil")
+                        ]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard let instanceId = state.instanceId else {
+                    logger.debug(
+                        "llm_inventory_skipped_missing_instance",
+                        metadata: [
+                            "session_provider": .string(sessionState.provider?.id.uuidString ?? "nil")
+                        ]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard sessionState.inventory.isEmpty == false else {
+                    logger.debug(
+                        "llm_inventory_skipped_empty",
+                        metadata: ["instanceId": .string(instanceId.uuidString)]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard sessionState.inventory != state.models else {
+                    logger.debug(
+                        "llm_inventory_skipped_duplicate",
+                        metadata: ["instanceId": .string(instanceId.uuidString)]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+
                 effects.append(
                     .send(
                         .response(

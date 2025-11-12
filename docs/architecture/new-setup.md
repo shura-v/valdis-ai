@@ -20,11 +20,9 @@ At this point the UI renders only after selections are hydrated and all observer
    - A new/updated `ProviderInstance`.
    - A new/updated `RoleSelection` row with `instanceId`, `resourceID`, and serialized params.
 2. `CapabilityStore` subscribes to those repos with `replayCurrent: true`, so it receives the initial snapshot and every subsequent change.
-3. `SelectionClient` (booted by `SelectionFeature`) listens to the same storage streams. Whenever it detects:
-   - **Provider switch** (`RoleSelectionRecord` with a different `instanceId`).
-   - **Provider edit** (base URL, auth, secrets) for the active `instanceId`.
-   it calls `CapabilitySessionsClient.updateSelection` / `updateSessionForCapability`. The live `CapabilitySessionRegistry` responds by rebuilding the appropriate capability session (LLM, STT, TTS).
-4. As soon as the registry publishes the new session, `CapabilitySessionStateRegistry` pushes an updated `SessionState` into the `capabilitySessions.observe` stream, which `SessionStateFeature` forwards to every consumer.
+3. `SelectionClient` (booted by `SelectionFeature`) listens to the same storage streams. Whenever it detects a **provider switch** (`RoleSelectionRecord` with a different `instanceId`), it calls `CapabilitySessionsClient.updateSelection`. Provider edits no longer trigger manual pokes: the registry watches `StorageProviderInstancesClient.observe(capability:)` directly, so snapshot diffs automatically rebuild the corresponding session (LLM, STT, TTS).
+4. Manual refresh buttons (LLM/Whisper/TTS “Refresh” actions) call `CapabilitySessionsClient.refreshInventory` to re-run the handshake without rebuilding the transport. The “Poke” button itself no longer invokes refresh—it relies solely on the storage writes above to trigger a reconnect when needed.
+5. As soon as the registry publishes the new session, `CapabilitySessionStateRegistry` pushes an updated `SessionState` into the `capabilitySessions.observe` stream, which `SessionStateFeature` forwards to every consumer.
 
 Because storage is the single writer, “settings → registry” is monotonic: no view talks to the registry directly, and every session change can be traced back to a SwiftData mutation.
 
@@ -85,7 +83,7 @@ These checks run every time the session reconnects, the selection changes, or ne
 | User / system action | Storage change | Registry reaction | Store updates | UI impact |
 | --- | --- | --- | --- | --- |
 | Pick different provider instance | `RoleSelection` row updated with new `instanceId` | `SelectionClient` calls `CapabilitySessionsClient.updateSelection` → registry reconnects | `CapabilityStore.selection`, `SessionStateFeature` | `SetupValidityFeature` recomputes status; `SetupTabs` jumps to the invalid capability until the new session reports `.connected`. |
-| Edit provider credentials / base URL | `ProviderInstance` row mutated | `SelectionClient` detects snapshot diff and forces `updateSessionForCapability` | `CapabilityStore.providers`, `SessionStateFeature` | Same as above; validity flips back to pending until the session reconnects. |
+| Edit provider credentials / base URL | `ProviderInstance` row mutated | `CapabilitySessionRegistry` observes the diff via `StorageProviderInstancesClient.observe` and reconnects automatically | `CapabilityStore.providers`, `SessionStateFeature` | Same as above; validity flips back to pending until the session reconnects. |
 | Change resource/model/voice | `RoleSelection.resourceID` / params updated | No direct registry call (session already connected); capability client reloads inventory once the session reports `.connected` with matching provider. | `CapabilityStore.selection`, `SetupValidityFeature` | LLM local + STT + TTS validity reflect the new selection immediately; STT additionally checks the downloaded file. |
 | Download / delete installable | `InstallableResource` snapshot stored/removed | Registry unaffected. | `CapabilityStore.installables` emits `.installableUpdated` | `SetupValidityFeature` rereads installables and re-runs the resource checks. |
 | Session reconnect / failure | Registry publishes new `SessionState` phase or failure | — | `SessionStateFeature` → `SetupValidityFeature` | Validity flips to `.pending`/`.invalid(.sessionNotConnected)` until the connection stabilizes. |

@@ -2,15 +2,9 @@ import Foundation
 import Logging
 
 extension CapabilitySessionRegistry {
-    func sessionForLlm(connectionId: UUID?) async -> LlmSession? {
-        if let connectionId {
-            if let entry = disconnectingLlmConnection, entry.connectionId == connectionId {
-                return await resolveSession(from: entry)
-            }
-            guard let entry = llmConnection, entry.connectionId == connectionId else { return nil }
-            return await resolveSession(from: entry)
-        }
-        guard let entry = llmConnection else { return nil }
+    func sessionForLlm() async -> LlmSession? {
+        let connectionId = contextualConnectionId(for: .llm)
+        guard let entry = resolveLlmEntry(for: connectionId) else { return nil }
         return await resolveSession(from: entry)
     }
 
@@ -107,7 +101,12 @@ extension CapabilitySessionRegistry {
                     "connectionId": .string(connectionId.uuidString)
                 ]
             )
-            _ = try await session.listModels(LlmModelListRequest(requestID: UUID()))
+            let models = try await session.listModels(LlmModelListRequest(requestID: UUID()))
+            let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
+            await sessionStateRegistry.updateState(for: .llm) { state in
+                guard state.connectionId == connectionId else { return }
+                state.inventory = inventory
+            }
             guard let current = llmConnection, current.connectionId == connectionId else { return }
             await markConnectionReady(capability: Capability.llm, connectionId: connectionId)
         } catch {
@@ -227,24 +226,12 @@ extension CapabilitySessionRegistry {
         await schedulePeriodicProbe(for: Capability.llm, immediate: false)
     }
 
-    func makeLlmLease(connectionId: UUID?) async -> SessionLease<LlmSession>? {
+    func makeLlmLease() async -> SessionLease<LlmSession>? {
         if leaseBarrierCounts[Capability.llm] != nil {
             return nil
         }
-        let entry: ConnectionEntry<LlmSession>?
-        if let connectionId {
-            if let disconnecting = disconnectingLlmConnection, disconnecting.connectionId == connectionId {
-                entry = disconnecting
-            } else if let current = llmConnection, current.connectionId == connectionId {
-                entry = current
-            } else {
-                entry = nil
-            }
-        } else {
-            entry = llmConnection
-        }
-
-        guard let entry else { return nil }
+        let connectionId = contextualConnectionId(for: .llm)
+        guard let entry = resolveLlmEntry(for: connectionId) else { return nil }
         guard let session = await resolveSession(from: entry) else { return nil }
 
         var state = await sessionStateRegistry.currentState(for: Capability.llm)
@@ -316,5 +303,18 @@ extension CapabilitySessionRegistry {
             }
             emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.llm, provider: nil))
         }
+    }
+
+    private func resolveLlmEntry(for connectionId: UUID?) -> ConnectionEntry<LlmSession>? {
+        if let connectionId {
+            if let entry = disconnectingLlmConnection, entry.connectionId == connectionId {
+                return entry
+            }
+            guard let entry = llmConnection, entry.connectionId == connectionId else {
+                return nil
+            }
+            return entry
+        }
+        return llmConnection
     }
 }

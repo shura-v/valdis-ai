@@ -35,7 +35,8 @@ extension StorageClient {
                 list: { _ in [] },
                 edit: { _ in nil },
                 snapshot: { _ in nil },
-                kind: { _ in nil }
+                kind: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             installables: .init(
                 edit: { _ in },

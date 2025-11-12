@@ -44,7 +44,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         await assertRecorderCount(sttRecorder, equals: 1)
         await assertRecorderCount(ttsRecorder, equals: 1)
 
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
         await registry.withSttSession(connectionId: nil) { _ in }
         await registry.withTtsSession(connectionId: nil) { _ in }
 
@@ -72,12 +72,12 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
         await assertRecorderCount(recorder, equals: 1)
 
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
 
         do {
-            try await registry.withLlmLease(connectionId: nil) { _ in }
+            try await registry.withLlmLease { _ in }
             XCTFail("Expected withLlmLease to throw when selection is cleared")
         } catch let error as CapabilitySessionRegistryError {
             XCTAssertEqual(error, .capabilityNotConfigured(.llm))
@@ -135,12 +135,12 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         await assertRecorderCount(recorder, equals: 1)
 
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
 
         await registry.reset(capability: .llm)
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
 
         await assertRecorderCount(recorder, equals: 2)
         let recordedSnapshots = await recorder.values()
@@ -165,22 +165,253 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
         await assertRecorderCount(recorder, equals: 1)
 
         await registry.reset(capability: .llm)
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
         await assertRecorderCount(recorder, equals: 2)
 
         await registry.reset(capability: .llm)
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
         await assertRecorderCount(recorder, equals: 3)
 
         let snapshots = await recorder.values()
         XCTAssertEqual(snapshots.count, 3)
         XCTAssertTrue(snapshots.allSatisfy { $0 == snapshot })
+    }
+
+    func testStorageSnapshotEditsReconnectSession() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let policy = SessionPolicy()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+
+        let initialURL = "http://primary.local"
+        let updatedURL = "http://updated.local"
+
+        let instanceId = await storage.providerInstances.create(
+            capability: .llm,
+            providerKind: .ollama,
+            label: "Primary",
+            baseURL: initialURL
+        )
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy,
+            providerInstances: storageClient.providerInstances,
+            storageSelections: storageClient.selections
+        )
+        await registry._testAwaitBootstrap()
+
+        let initialSnapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: initialURL,
+            id: instanceId
+        )
+        try await registry.updateSelection(CapabilitySessionSelection(llm: initialSnapshot))
+
+        let initialConnected = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.phase == .connected &&
+                state.provider?.id == instanceId &&
+                state.provider?.baseURL == initialURL
+        }
+        XCTAssertTrue(initialConnected, "Expected manual selection to build initial session")
+
+        let firstConnectionState = await sessionRegistry.currentState(for: .llm)
+        guard let firstConnection = firstConnectionState.connectionId else {
+            XCTFail("Expected initial connection id")
+            return
+        }
+
+        _ = await storage.providerInstances.edit(
+            id: instanceId,
+            baseURL: updatedURL
+        )
+
+        let reconnected = await awaitState(sessionRegistry, capability: .llm) { state in
+            guard let connectionId = state.connectionId else { return false }
+            return state.phase == .connected &&
+                state.provider?.baseURL == updatedURL &&
+                connectionId != firstConnection
+        }
+        XCTAssertTrue(reconnected, "Expected provider snapshot edits to trigger reconnect with updated snapshot")
+        _ = registry
+    }
+
+    func testRepeatedSelectionRecordDoesNotRestartSession() async throws {
+        let recorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://primary.local"
+        )
+        let providerInstances = StorageProviderInstancesClient(
+            list: { _ in [] },
+            edit: { _ in nil },
+            snapshot: { id in
+                guard id == snapshot.id else { return nil }
+                return snapshot
+            },
+            kind: { id in
+                guard id == snapshot.id else { return nil }
+                return snapshot.kind
+            },
+            observe: { _, _ in AsyncStream { $0.finish() } }
+        )
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { providerSnapshot in
+                await recorder.record(providerSnapshot)
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: providerInstances,
+            storageSelections: .noop,
+            observeStorage: false
+        )
+
+        let record = RoleSelectionRecord(
+            capability: .llm,
+            instanceId: snapshot.id,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+
+        try await registry.applySelectionRecord(record, capability: .llm)
+        await assertRecorderCount(recorder, equals: 1)
+        let firstState = await sessionRegistry.currentState(for: .llm)
+        let firstConnection = firstState.connectionId
+
+        try await registry.applySelectionRecord(record, capability: .llm)
+        await assertRecorderCount(recorder, equals: 1)
+        let secondState = await sessionRegistry.currentState(for: .llm)
+
+        XCTAssertEqual(firstConnection, secondState.connectionId)
+    }
+
+    func testRefreshInventoryWhileConnectedRunsHandshake() async throws {
+        let capability = CountingLlmCapability()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                _ = snapshot
+                return (capability, nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy()
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://ollama.local"
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        let connected = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.phase == .connected
+        }
+        XCTAssertTrue(connected)
+
+        let initialCount = await capability.count()
+        await registry.refreshInventory(capability: .llm)
+
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(1)
+        var didRefresh = false
+        while clock.now < deadline {
+            let current = await capability.count()
+            if current >= initialCount + 1 {
+                didRefresh = true
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+
+        XCTAssertTrue(didRefresh, "Expected refreshInventory to re-run LLM handshake when connected")
+    }
+
+    func testRefreshInventoryWhileFailedForcesReconnect() async throws {
+        let recorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await recorder.record(snapshot)
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy()
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://ollama.local"
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        await assertRecorderCount(recorder, equals: 1)
+
+        await registry.reset(capability: .llm)
+        await registry.updateState(for: .llm) { state in
+            state.provider = snapshot
+            state.phase = .failed
+        }
+
+        await registry.refreshInventory(capability: .llm)
+
+        await assertRecorderCount(recorder, equals: 2)
+    }
+
+    func testRefreshInventoryWhileConnectingIsNoop() async throws {
+        let recorder = InvocationRecorder<ProviderSnapshot>()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                await recorder.record(snapshot)
+                return (TestLlmCapability(), nil)
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy()
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://ollama.local"
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        await assertRecorderCount(recorder, equals: 1)
+
+        await registry.updateState(for: .llm) { state in
+            state.provider = snapshot
+            state.phase = .connecting
+        }
+
+        await registry.refreshInventory(capability: .llm)
+
+        await assertRecorderCount(recorder, equals: 1)
     }
 
     func testLlmLeaseProvidesStateAndToken() async throws {
@@ -197,7 +428,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
 
         for _ in 0..<10 {
             let state = await sessionRegistry.currentState(for: .llm)
@@ -205,7 +436,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
 
-        let firstToken = try await registry.withLlmLease(connectionId: nil) { lease in
+        let firstToken = try await registry.withLlmLease { lease in
             XCTAssertEqual(lease.state.capability, .llm)
             XCTAssertEqual(lease.state.provider?.id, snapshot.id)
             XCTAssertEqual(lease.token.capability, .llm)
@@ -214,8 +445,9 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             return lease.token
         }
 
-        let secondToken = try await registry.withLlmLease(connectionId: firstToken.connectionId) { lease in
+        let secondToken = try await registry.withLlmLease { lease in
             XCTAssertEqual(lease.state.provider?.id, snapshot.id)
+            XCTAssertEqual(lease.state.connectionId, firstToken.connectionId)
             return lease.token
         }
 
@@ -236,7 +468,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
 
         let connected = await awaitState(sessionRegistry, capability: .llm) { state in
             state.phase == .connected && state.provider?.id == snapshot.id
@@ -245,7 +477,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         let gate = LeaseGate()
         let leaseTask = Task {
-            try await registry.withLlmLease(connectionId: nil) { _ in
+            try await registry.withLlmLease { _ in
                 await gate.markHeld()
                 await gate.waitForRelease()
             }
@@ -288,7 +520,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
 
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(2)
@@ -320,7 +552,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
 
-        try await registry.withLlmLease(connectionId: nil) { _ in }
+        try await registry.withLlmLease { _ in }
 
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(3)
@@ -431,6 +663,177 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .failed)
         XCTAssertEqual(current.failure?.displayMessage, "codec failure")
+    }
+
+    func testTransportMessageDoesNotEmitSessionStateWhileConnectedClearsFailure() async {
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy()
+        )
+
+        let connectionId = UUID()
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        await registry.updateState(for: .llm) { state in
+            state.connectionId = connectionId
+            state.provider = snapshot
+            state.phase = .failed
+            state.failure = SessionFailure(
+                reason: .networkLost,
+                message: "previous failure",
+                occurredAt: .now
+            )
+        }
+
+        let stream = await sessionRegistry.observe(capability: .llm, replayCurrent: false)
+        let probe = SessionStateStreamProbe()
+        let streamTask = Task {
+            var iterator = stream.makeAsyncIterator()
+            while let state = await iterator.next() {
+                await probe.append(state)
+            }
+        }
+        defer { streamTask.cancel() }
+
+        let envelope = RealtimeEventEnvelope(type: .historySyncResponse, payloadData: Data())
+        await registry.handleTransportEvent(
+            capability: .llm,
+            connectionId: connectionId,
+            event: .message(envelope)
+        )
+
+        await Task.yield()
+        let messageEmissions = await probe.count()
+        XCTAssertEqual(messageEmissions, 0)
+
+        let stateAfterMessage = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(stateAfterMessage.phase, .failed)
+        XCTAssertEqual(stateAfterMessage.failure?.displayMessage, "previous failure")
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            connectionId: connectionId,
+            event: .connected
+        )
+
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(1)
+        var connectedState: SessionState?
+
+        while clock.now < deadline {
+            if let latest = await probe.last() {
+                connectedState = latest
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+
+        XCTAssertNotNil(connectedState, "Expected connected event to emit a new session state")
+        XCTAssertEqual(connectedState?.phase, .connected)
+        XCTAssertNil(connectedState?.failure)
+    }
+
+    func testLlmHandshakePopulatesInventory() async throws {
+        let models = ["llama3", "phi3"]
+        let capability = InventoryReportingLlmCapability(models: models)
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy()
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+
+        let expectedInventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
+        let populated = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.phase == .connected && state.inventory == expectedInventory
+        }
+        XCTAssertTrue(populated, "Expected handshake to populate inventory before connected phase completes")
+
+        let current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.inventory, expectedInventory)
+    }
+
+    func testSttHandshakePopulatesInventory() async throws {
+        let support = STTModelSupport(defaultModel: "base", supportedModels: ["base", "large"])
+        let capability = InventoryReportingSttCapability(support: support)
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: SttCapabilityFactory { _ in capability },
+            ttsFactory: .unsupported,
+            policy: SessionPolicy()
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .stt,
+            kind: .whisper,
+            baseURL: "https://example.com"
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(stt: snapshot))
+
+        let expectedInventory = support.supportedModels.map {
+            CapabilityInventoryItem.sttModel(id: $0, isDefault: $0 == support.defaultModel)
+        }
+        let populated = await awaitState(sessionRegistry, capability: .stt) { state in
+            state.phase == .connected && state.inventory == expectedInventory
+        }
+        XCTAssertTrue(populated, "Expected STT handshake to populate inventory before connected phase completes")
+
+        let current = await sessionRegistry.currentState(for: .stt)
+        XCTAssertEqual(current.inventory, expectedInventory)
+    }
+
+    func testTtsHandshakePopulatesInventory() async throws {
+        let voices = [
+            TTSVoice(id: "ava", name: "Ava", language: "en-US"),
+            TTSVoice(id: "liam", name: "Liam", language: "en-GB")
+        ]
+        let capability = InventoryReportingTtsCapability(voices: voices)
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: TtsCapabilityFactory { _ in capability },
+            policy: SessionPolicy()
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .tts,
+            kind: .apple,
+            baseURL: "https://example.com"
+        )
+
+        try await registry.updateSelection(CapabilitySessionSelection(tts: snapshot))
+
+        let expectedInventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+        let populated = await awaitState(sessionRegistry, capability: .tts) { state in
+            state.phase == .connected && state.inventory == expectedInventory
+        }
+        XCTAssertTrue(populated, "Expected TTS handshake to populate inventory before connected phase completes")
+
+        let current = await sessionRegistry.currentState(for: .tts)
+        XCTAssertEqual(current.inventory, expectedInventory)
     }
 
     func testTransportReconnectTriggersHandshake() async throws {
@@ -591,6 +994,22 @@ private actor InvocationRecorder<Value: Sendable> {
     }
 }
 
+private actor SessionStateStreamProbe {
+    private var states: [SessionState] = []
+
+    func append(_ state: SessionState) {
+        states.append(state)
+    }
+
+    func count() -> Int {
+        states.count
+    }
+
+    func last() -> SessionState? {
+        states.last
+    }
+}
+
 private actor LeaseGate {
     private var holdWaiters: [CheckedContinuation<Void, Never>] = []
     private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
@@ -735,6 +1154,166 @@ private final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
 
     func count() async -> Int {
         await storage.currentCount()
+    }
+}
+
+private final class InventoryReportingLlmCapability: LlmCapability, @unchecked Sendable {
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    private let models: [String]
+
+    init(models: [String]) {
+        self.models = models
+    }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return models
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+}
+
+private final actor InventoryReportingSttCapability: SttCapability, @unchecked Sendable {
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+
+    private let support: STTModelSupport
+    private let bufferLimit: Int
+    private var continuation: AsyncStream<SttSessionEvent>.Continuation?
+    private var pending: [SttSessionEvent] = []
+
+    init(support: STTModelSupport, bufferLimit: Int = 8) {
+        self.support = support
+        self.bufferLimit = bufferLimit
+    }
+
+    nonisolated func listModels(_ request: SttModelListRequest) async throws {
+        try Task.checkCancellation()
+        let response = SttModelSupportResponseEvent(requestID: request.requestID, support: support)
+        await emit(.modelSupportResponse(response))
+    }
+
+    nonisolated func startTranscribe(_ request: SttTranscriptionRequest) async throws {
+        _ = request
+        throw ProviderError.capabilityUnavailable("not supported")
+    }
+
+    nonisolated func endTranscribe(transcriptionID: UUID) async throws {
+        _ = transcriptionID
+        throw ProviderError.capabilityUnavailable("not supported")
+    }
+
+    nonisolated func events() -> AsyncStream<SttSessionEvent> {
+        AsyncStream(bufferingPolicy: .bufferingOldest(bufferLimit)) { continuation in
+            Task { await self.install(continuation: continuation) }
+        }
+    }
+
+    private func install(continuation: AsyncStream<SttSessionEvent>.Continuation) {
+        self.continuation = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.handleTermination() }
+        }
+        if pending.isEmpty == false {
+            let buffered = pending
+            pending.removeAll(keepingCapacity: true)
+            for event in buffered {
+                continuation.yield(event)
+            }
+        }
+    }
+
+    private func emit(_ event: SttSessionEvent) async {
+        if let continuation {
+            continuation.yield(event)
+            return
+        }
+        pending.append(event)
+        if pending.count > bufferLimit {
+            pending.removeFirst(pending.count - bufferLimit)
+        }
+    }
+
+    private func handleTermination() {
+        continuation = nil
+    }
+}
+
+private final actor InventoryReportingTtsCapability: TtsCapability, @unchecked Sendable {
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+
+    private let voices: [TTSVoice]
+    private let bufferLimit: Int
+    private var continuation: AsyncStream<TtsSessionEvent>.Continuation?
+    private var pending: [TtsSessionEvent] = []
+
+    init(voices: [TTSVoice], bufferLimit: Int = 8) {
+        self.voices = voices
+        self.bufferLimit = bufferLimit
+    }
+
+    nonisolated func listModels(_ request: TtsModelListRequest) async throws {
+        try Task.checkCancellation()
+        let response = TtsVoiceListResponseEvent(requestID: request.requestID, voices: voices)
+        await emit(.voiceListResponse(response))
+    }
+
+    nonisolated func startSynthesis(_ request: TtsSynthesisRequest) async throws {
+        _ = request
+        throw ProviderError.capabilityUnavailable("not supported")
+    }
+
+    nonisolated func cancelSynthesis(_ cancellation: TtsSynthesisCancellation) async throws {
+        _ = cancellation
+        throw ProviderError.capabilityUnavailable("not supported")
+    }
+
+    nonisolated func events() -> AsyncStream<TtsSessionEvent> {
+        AsyncStream(bufferingPolicy: .bufferingOldest(bufferLimit)) { continuation in
+            Task { await self.install(continuation: continuation) }
+        }
+    }
+
+    private func install(continuation: AsyncStream<TtsSessionEvent>.Continuation) {
+        self.continuation = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.handleTermination() }
+        }
+        if pending.isEmpty == false {
+            let buffered = pending
+            pending.removeAll(keepingCapacity: true)
+            for event in buffered {
+                continuation.yield(event)
+            }
+        }
+    }
+
+    private func emit(_ event: TtsSessionEvent) async {
+        if let continuation {
+            continuation.yield(event)
+            return
+        }
+        pending.append(event)
+        if pending.count > bufferLimit {
+            pending.removeFirst(pending.count - bufferLimit)
+        }
+    }
+
+    private func handleTermination() {
+        continuation = nil
     }
 }
 

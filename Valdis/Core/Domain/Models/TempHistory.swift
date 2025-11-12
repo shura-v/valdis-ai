@@ -27,21 +27,18 @@ public final class TempConversation {
             switch stored {
             case .idle:
                 return .idle
-            case .sending:
-                return .sending
             case .streaming:
                 return .streaming
             case .error:
                 return .error(stateErrorMessage ?? "Unknown error")
+            case .legacySending:
+                return .idle
             }
         }
         set {
             switch newValue {
             case .idle:
                 stateRaw = ConversationStateCase.idle.rawValue
-                stateErrorMessage = nil
-            case .sending:
-                stateRaw = ConversationStateCase.sending.rawValue
                 stateErrorMessage = nil
             case .streaming:
                 stateRaw = ConversationStateCase.streaming.rawValue

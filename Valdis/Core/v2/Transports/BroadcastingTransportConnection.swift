@@ -85,7 +85,7 @@ actor AsyncStreamBroadcaster<Event: Sendable> {
 
     func finish() async {
         pumpTask?.cancel()
-        await finishAll()
+        finishAll()
     }
 
     private func startPump(source: AsyncStream<Event>) async {

@@ -60,7 +60,7 @@ extension ConversationCommandsClient {
         capabilitySessions: CapabilitySessionsClient,
         _ operation: @escaping @Sendable (SessionLease<LlmSession>) async throws -> Void
     ) async throws {
-        try await capabilitySessions.withLlmLease(nil) { lease in
+        try await capabilitySessions.withLlmLease { lease in
             try await operation(lease)
         }
     }

@@ -16,29 +16,29 @@ public enum ConversationState: Codable, Equatable, Sendable {
 
     private enum CaseName: String, Codable {
         case idle
-        case sending
         case streaming
         case error
+        case legacySending = "sending"
     }
 
     case idle
-    case sending
     case streaming
     case error(String)
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let caseName = try container.decode(CaseName.self, forKey: .caseName)
-        switch caseName {
+        let caseName = try container.decodeIfPresent(String.self, forKey: .caseName)
+        let resolved = caseName.flatMap(CaseName.init(rawValue:)) ?? .idle
+        switch resolved {
         case .idle:
             self = .idle
-        case .sending:
-            self = .sending
         case .streaming:
             self = .streaming
         case .error:
             let message = try container.decode(String.self, forKey: .errorMessage)
             self = .error(message)
+        case .legacySending:
+            self = .idle
         }
     }
 
@@ -47,8 +47,6 @@ public enum ConversationState: Codable, Equatable, Sendable {
         switch self {
         case .idle:
             try container.encode(CaseName.idle, forKey: .caseName)
-        case .sending:
-            try container.encode(CaseName.sending, forKey: .caseName)
         case .streaming:
             try container.encode(CaseName.streaming, forKey: .caseName)
         case .error(let message):
@@ -79,21 +77,18 @@ public final class Conversation {
             switch stored {
             case .idle:
                 return .idle
-            case .sending:
-                return .sending
             case .streaming:
                 return .streaming
             case .error:
                 return .error(stateErrorMessage ?? "Unknown error")
+            case .legacySending:
+                return .idle
             }
         }
         set {
             switch newValue {
             case .idle:
                 stateRaw = ConversationStateCase.idle.rawValue
-                stateErrorMessage = nil
-            case .sending:
-                stateRaw = ConversationStateCase.sending.rawValue
                 stateErrorMessage = nil
             case .streaming:
                 stateRaw = ConversationStateCase.streaming.rawValue
@@ -179,9 +174,9 @@ public extension ConversationSnapshot {
 
 enum ConversationStateCase: String {
     case idle
-    case sending
     case streaming
     case error
+    case legacySending = "sending"
 }
 
 public extension Conversation {

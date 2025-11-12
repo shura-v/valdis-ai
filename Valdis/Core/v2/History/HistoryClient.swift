@@ -172,35 +172,38 @@ actor HistoryClientActor {
         }
 
         let statusBox = SyncStatusBox(.skipped)
-        await capabilitySessions.withHistorySession(nil) { session in
-            guard Task.isCancelled == false else {
-                statusBox.value = .skipped
-                return
-            }
-            guard session.mode != .noop else {
-                self.logger.debug(
-                    "history_sync_skipped_session_noop",
-                    metadata: self.providerMetadata(conversationID: conversationID, provider: state.provider)
-                )
-                statusBox.value = .skipped
-                return
-            }
+        let transportResolution = await waitForHistoryTransport(
+            conversationID: conversationID,
+            provider: state.provider
+        )
 
-            guard let transport = session.transport else {
-                self.logger.error(
-                    "history_sync_missing_transport",
-                    metadata: self.providerMetadata(conversationID: conversationID, provider: state.provider)
-                )
-                statusBox.value = .failed(HistorySyncError(message: "Connection unavailable"))
-                return
-            }
-
+        switch transportResolution {
+        case let .ready(transport):
             statusBox.value = await self.performSync(
                 conversationID: conversationID,
                 provider: state.provider,
                 transport: transport
             )
+        case .noop:
+            logger.debug(
+                "history_sync_skipped_session_noop",
+                metadata: providerMetadata(conversationID: conversationID, provider: state.provider)
+            )
+            statusBox.value = .skipped
+        case .pending:
+            logger.error(
+                "history_sync_missing_transport",
+                metadata: providerMetadata(conversationID: conversationID, provider: state.provider)
+            )
+            statusBox.value = .failed(HistorySyncError(message: "Connection unavailable"))
+        case .skipped:
+            logger.debug(
+                "history_sync_skipped_transport_cancelled",
+                metadata: providerMetadata(conversationID: conversationID, provider: state.provider)
+            )
+            statusBox.value = .skipped
         }
+
         let status = statusBox.value
         await finalizeSync(conversationID: conversationID, status: status)
         return status

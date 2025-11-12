@@ -48,7 +48,11 @@ private struct ChatInterfaceTCARenderer: View {
 
         return VStack(spacing: 0) {
             if let conversationId = activeConversationId {
-                let mode = conversationStore.withState(\.mode)
+                let errorMessage = conversationStore.withState(\.presentedError)
+                let isAwaitingResponse = conversationStore.withState { state in
+                    guard state.activeConversationId == conversationId else { return false }
+                    return state.isSending
+                }
                 let canRetry = conversationStore.withState { state in
                     guard let active = state.activeConversationId else { return false }
                     return state.bufferedMessages.values.contains(where: { $0.conversationId == active })
@@ -56,7 +60,8 @@ private struct ChatInterfaceTCARenderer: View {
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
                         conversationId: conversationId,
-                        mode: mode,
+                        errorMessage: errorMessage,
+                        isAwaitingResponse: isAwaitingResponse,
                         availableWidth: geometry.size.width,
                         availableHeight: geometry.size.height,
                         canRetry: canRetry,
@@ -124,7 +129,8 @@ private struct ChatComposerTCARenderer: View {
 
 private struct ChatConversationTCARenderer: View {
     let conversationId: UUID
-    let mode: ChatConversationFeature.State.Mode
+    let errorMessage: String?
+    let isAwaitingResponse: Bool
     let availableWidth: CGFloat
     let availableHeight: CGFloat
     let canRetry: Bool
@@ -136,14 +142,16 @@ private struct ChatConversationTCARenderer: View {
 
     init(
         conversationId: UUID,
-        mode: ChatConversationFeature.State.Mode,
+        errorMessage: String?,
+        isAwaitingResponse: Bool,
         availableWidth: CGFloat,
         availableHeight: CGFloat,
         canRetry: Bool,
         onRetry: @escaping () -> Void
     ) {
         self.conversationId = conversationId
-        self.mode = mode
+        self.errorMessage = errorMessage
+        self.isAwaitingResponse = isAwaitingResponse
         self.availableWidth = availableWidth
         self.availableHeight = availableHeight
         self.canRetry = canRetry
@@ -175,8 +183,9 @@ private struct ChatConversationTCARenderer: View {
 
         ChatConversationView(
             messages: snapshots,
-            assistantMode: mode,
+            errorMessage: errorMessage,
             conversationState: conversationState,
+            isAwaitingResponse: isAwaitingResponse,
             availableWidth: availableWidth,
             availableHeight: availableHeight,
             canRetry: canRetry,

@@ -165,13 +165,41 @@ struct TTSSelectionFeature {
                 state.error = nil
             }
 
-            if
-                sessionState.phase == .connected,
-                providerMatches,
-                let instanceId = state.instanceId,
-                voices.isEmpty == false,
-                voices != state.voices
-            {
+            if sessionState.phase == .connected {
+                guard providerMatches else {
+                    logger.debug(
+                        "tts_inventory_skipped_provider_mismatch",
+                        metadata: [
+                            "session_provider": .string(sessionState.provider?.id.uuidString ?? "nil"),
+                            "entry_provider": .string(state.provider?.id.uuidString ?? "nil")
+                        ]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard let instanceId = state.instanceId else {
+                    logger.debug(
+                        "tts_inventory_skipped_missing_instance",
+                        metadata: [
+                            "session_provider": .string(sessionState.provider?.id.uuidString ?? "nil")
+                        ]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard voices.isEmpty == false else {
+                    logger.debug(
+                        "tts_inventory_skipped_empty",
+                        metadata: ["instanceId": .string(instanceId.uuidString)]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard voices != state.voices else {
+                    logger.debug(
+                        "tts_inventory_skipped_duplicate",
+                        metadata: ["instanceId": .string(instanceId.uuidString)]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+
                 let languages = Self.extractLanguages(from: voices)
                 effects.append(
                     .concatenate(

@@ -895,7 +895,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         try await withCheckedThrowingContinuation { continuation in
             Task {
                 do {
-                    try await capabilitySessions.withLlmLease(nil) { lease in
+                    try await capabilitySessions.withLlmLease { lease in
                         guard let activeProvider = lease.state.provider else {
                             continuation.resume(throwing: RealtimeRoutesError.sessionUnavailable)
                             return

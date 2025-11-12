@@ -305,6 +305,23 @@ private extension ServerBackedLlmCapability {
             context.message = event
             responseContexts[responseID] = context
 
+        case let .conversationItemUpdated(event):
+            guard event.role == .assistant else { return }
+            guard let responseID = responseByConversation[event.conversationID],
+                  var context = responseContexts[responseID] else { return }
+            let updated = ConversationItemAddedEvent(
+                conversationID: event.conversation_id,
+                messageID: event.message.id,
+                seq: event.message.seq,
+                role: event.message.role,
+                text: event.message.text,
+                createdAt: event.message.created_at,
+                updatedAt: event.message.updated_at,
+                isDeleted: event.message.is_deleted
+            )
+            context.message = updated
+            responseContexts[responseID] = context
+
         case let .responseCompleted(completion):
             completeResponse(responseID: completion.responseID) { context in
                 let message = context?.message

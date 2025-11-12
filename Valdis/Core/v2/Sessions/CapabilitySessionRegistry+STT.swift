@@ -73,8 +73,26 @@ extension CapabilitySessionRegistry {
     }
 
     func performSttHandshake(connectionId: UUID, session: SttSession, snapshot: ProviderSnapshot) async {
+        let requestID = UUID()
+        let stream = await session.events()
+        let supportTask = Task<STTModelSupport, Error> {
+            try await self.waitForSttModelSupport(stream: stream, requestID: requestID)
+        }
+        defer { supportTask.cancel() }
+
         do {
-            try await session.listModels(SttModelListRequest(requestID: UUID()))
+            try await session.listModels(SttModelListRequest(requestID: requestID))
+            let support = try await supportTask.value
+            let inventory = support.supportedModels.map {
+                CapabilityInventoryItem.sttModel(
+                    id: $0,
+                    isDefault: $0 == support.defaultModel
+                )
+            }
+            await sessionStateRegistry.updateState(for: .stt) { state in
+                guard state.connectionId == connectionId else { return }
+                state.inventory = inventory
+            }
             guard let current = sttConnection, current.connectionId == connectionId else { return }
             await markConnectionReady(capability: Capability.stt, connectionId: connectionId)
         } catch {
@@ -214,5 +232,35 @@ extension CapabilitySessionRegistry {
             }
             emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.stt, provider: nil))
         }
+    }
+}
+
+private extension CapabilitySessionRegistry {
+    func waitForSttModelSupport(
+        stream: AsyncStream<SttSessionEvent>,
+        requestID: UUID
+    ) async throws -> STTModelSupport {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case let .modelSupportResponse(response):
+                guard response.requestID == requestID else { continue }
+                return response.support
+
+            case let .error(error):
+                throw ProviderError.operationFailed(error.message)
+
+            case let .disconnected(disconnection):
+                if disconnection.willRetry { continue }
+                throw ProviderError.operationFailed(
+                    disconnection.reason ?? "STT capability disconnected"
+                )
+
+            case .connected:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("STT model support response missing")
     }
 }

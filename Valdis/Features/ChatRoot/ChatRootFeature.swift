@@ -110,8 +110,8 @@ struct ChatRootFeature {
                     return .none
                 case .didClose:
                     return .none
-                case .didReceiveEvent:
-                    return .none
+                case let .didReceiveEvent(envelope):
+                    return handleRealtimeEvent(envelope)
                 }
 
             case .realtimeObserver:
@@ -169,6 +169,30 @@ private extension ChatRootFeature {
             }
         }
         .cancellable(id: CancelID.sessionState, cancelInFlight: true)
+    }
+
+    func handleRealtimeEvent(_ envelope: RealtimeEventEnvelope) -> Effect<Action> {
+        let sessionEvent = RealtimeSessionEvent.message(envelope)
+        let llmEvent = LlmSessionEvent(sessionEvent: sessionEvent)
+        switch llmEvent {
+        case .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted,
+             .conversationItemAdded,
+             .conversationItemUpdated,
+             .responseCreated,
+             .responseCompleted,
+             .responseFailed,
+             .responseCancelled:
+            return .send(.conversation(.sessionEvent(llmEvent)))
+
+        case .connected,
+             .disconnected,
+             .error,
+             .providerTagsResponse,
+             .unknown:
+            return .none
+        }
     }
 }
 
@@ -365,7 +389,7 @@ extension ChatRootFeature {
         ) -> Effect<Action> {
             .run { [capabilitySessions, logger] send in
                 do {
-                    try await capabilitySessions.withLlmLease(nil) { lease in
+                    try await capabilitySessions.withLlmLease { lease in
                         guard let leasedProvider = lease.state.provider else {
                             logger.error(
                                 "Lease returned without provider",
