@@ -112,7 +112,7 @@ extension CapabilitySessionRegistry {
     }
 
     private func applySelectionSnapshot(_ snapshot: ProviderSnapshot?, capability: Capability) async {
-        let current = selection.snapshot(for: capability)
+        let current = selectedProvider(for: capability)
         let isSame = current == snapshot
         if isSame {
             logger.debug(
@@ -125,14 +125,7 @@ extension CapabilitySessionRegistry {
             return
         }
 
-        switch capability {
-        case .llm:
-            selection.llm = snapshot
-        case .stt:
-            selection.stt = snapshot
-        case .tts:
-            selection.tts = snapshot
-        }
+        setSelectedProvider(snapshot, capability: capability)
 
         do {
             try await ensureSession(for: capability)

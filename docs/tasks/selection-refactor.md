@@ -1,9 +1,11 @@
 # Selection Refactor Plan
 
+_Status (Nov 2025): Completed. CapabilitySessionRegistry now observes `StorageSelectionClient` per capability, the aggregated `CapabilitySessionSelection`/`CapabilitySessionsClient.updateSelection` surface is gone, and tests exercise the new per-capability flow. The notes below remain as historical context._
+
 ## Context
 - Selection writes already happen per capability (provider picker, LLM/STT/TTS resource forms).
-- `SelectionClientActor` currently aggregates all capabilities into one `CapabilitySessionSelection` and decides when to reset LLM/chat using cached snapshots.
-- The registry API mirrors that shape (`updateSelection(_ selection: CapabilitySessionSelection)`), so we keep redundant logic outside CapabilitySessionRegistry and pay for `llmChanged` checks.
+- `SelectionClientActor` previously aggregated all capabilities into one `CapabilitySessionSelection` and decided when to reset LLM/chat using cached snapshots.
+- The registry API mirrored that shape (`updateSelection(_ selection: CapabilitySessionSelection)`), so redundant logic lived outside CapabilitySessionRegistry and we paid for `llmChanged` checks.
 - New requirement: treat each capability independently, forward every poke immediately, and let the registry own all connection/validation decisions without extra guards or aggregation.
 
 ## Goals
@@ -21,7 +23,7 @@
    - [x] Internally map the record to the correct `ProviderSnapshot?` plus params, then run `ensureSession(for:)` for that capability only.
    - [x] Remove upstream “did it change” guards so every poke flows through the registry.
    - [x] Route per capability inside the actor (`updateSelection(capability:)` now sets `selectionRecords` + calls `ensureSession(for:)`).
-   - [ ] Deprecate/remove the old `CapabilitySessionSelection` struct once all call sites migrate.
+   - [x] Deprecate/remove the old `CapabilitySessionSelection` struct once all call sites migrate.
 2. **SelectionClient rewrite**
    - [x] Replace the cached `[Capability: RoleSelectionRecord?]` + aggregation logic with per-capability observers that call the new API immediately.
    - [x] Drop `llmChanged` bookkeeping; CapabilitySessionRegistry handles resets/display-message propagation.
@@ -35,10 +37,10 @@
    - [x] Update `SelectionFeature` to handle capability-keyed events and readiness tracking.
    - [ ] Update selection bootstrapper tests / fakes (if any) to cover the new dependency surface.
    - [x] Refresh `SelectionClientTests` to cover repeated pokes, capability ordering, and error propagation.
-   - [ ] Refresh `CapabilitySessionRegistryTests` to exercise repeated pokes/resource-only edits via the new API.
+   - [x] Refresh `CapabilitySessionRegistryTests` to exercise repeated pokes/resource-only edits via the new API.
 4. **Cleanup**
-   - [ ] Remove `CapabilitySessionSelection` type and any helper code now obsolete.
-   - [ ] Document the new flow in `docs/architecture/setup.md` (current doc reflects plan; architecture section still pending).
+   - [x] Remove `CapabilitySessionSelection` type and any helper code now obsolete.
+   - [x] Document the new flow in `docs/architecture/setup.md` (current doc reflects plan; architecture section still pending).
 
 ## Startup flow
 - `SelectionBootstrapper` still seeds storage, so at app launch each capability has either the last user choice or `nil`.

@@ -4,12 +4,16 @@ import XCTest
 final class CapabilitySessionsClientHistoryTests: XCTestCase {
     func testObserveHistoryMirrorsLlmState() async throws {
         let stateRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: stateRegistry,
             llmFactory: LlmCapabilityFactory { _ in (StubLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
         let client = CapabilitySessionsClient.live(registry: registry, stateRegistry: stateRegistry)
 
@@ -19,7 +23,7 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
         XCTAssertNil(idle?.provider)
 
         let snapshot = makeSnapshot(kind: .serverBacked, baseURL: "wss://example.invalid")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         _ = try await waitForState(stateRegistry, phase: .connected)
 
@@ -54,17 +58,21 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
 
     func testWithHistorySessionIsNoopWithoutTransport() async throws {
         let stateRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: stateRegistry,
             llmFactory: LlmCapabilityFactory { _ in (StubLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
         let client = CapabilitySessionsClient.live(registry: registry, stateRegistry: stateRegistry)
 
         let snapshot = makeSnapshot(kind: .serverBacked, baseURL: "wss://noop.invalid")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         _ = try await waitForState(stateRegistry, phase: .connected)
 
         let modeBox = HistorySessionModeBox()
@@ -79,17 +87,21 @@ final class CapabilitySessionsClientHistoryTests: XCTestCase {
     func testWithHistorySessionSharesLlmTransport() async throws {
         let transport = StubTransportConnection()
         let stateRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: stateRegistry,
             llmFactory: LlmCapabilityFactory { _ in (StubLlmCapability(), transport) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
         let client = CapabilitySessionsClient.live(registry: registry, stateRegistry: stateRegistry)
 
         let snapshot = makeSnapshot(kind: .serverBacked, baseURL: "wss://shared.invalid")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         _ = try await waitForState(stateRegistry, phase: .connected)
 
         let box = HistorySessionBox()
