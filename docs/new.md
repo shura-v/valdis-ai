@@ -38,7 +38,7 @@
 
 ### `.remote` authority
 1. `ServerBackedMessageFacet` получает промпт, `conversationId`, `message_id`, `response_id`, выбранную модель и параметры.
-2. При отсутствии записи создаём `TempConversation`, помечаем `state = .sending` и создаём `TempMessage`.
+2. При отсутствии записи создаём `TempConversation`, оставляем `state = .idle` (legacy `.sending` больше не используется) и создаём `TempMessage`.
 3. Отправляем `conversation.items.create` с обязательным `request_id`, данными сообщения, `conversationId` и `message_id` (без `model/params`).
    - `message_id` — клиентский идентификатор пользовательского сообщения, по которому затем промоутится temp-запись.
 4. Сразу после этого отправляем `response.create` с `conversationId`, `reply_to`, `response_id`, `request_id`, моделью и параметрами.

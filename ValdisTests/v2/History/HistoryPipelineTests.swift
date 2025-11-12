@@ -225,12 +225,13 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
                 return self.stateStream
             },
             observeHistory: { _ in self.stateStream },
-            withLlmSession: { _, _ in },
-            withLlmLease: { _, _ in },
+            withLlmSession: { _ in },
+            withLlmLease: { _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
-            withHistorySession: { _, _ in },
-        addBeforeDisconnectHook: { capability, action in
+            withHistorySession: { _ in },
+            historySessionSnapshot: { nil },
+            addBeforeDisconnectHook: { capability, action in
             guard capability == .llm,
                   let connectionId = self.latestConnectionId.get()
             else { return nil }
@@ -247,9 +248,9 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
             }
         },
         updateSelection: { _ in },
-        updateSessionForCapability: { _ in },
         reset: { _ in },
-        updateInventory: { _, _ in }
+        updateInventory: { _, _ in },
+        refreshInventory: { _ in }
     )
 }
 

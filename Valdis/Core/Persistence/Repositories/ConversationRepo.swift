@@ -214,11 +214,11 @@ actor ConversationRepo: Sendable {
 
     public func resetStreamingStates() async throws {
         let streamingStateRaw = ConversationStateCase.streaming.rawValue
-        let sendingStateRaw = ConversationStateCase.sending.rawValue
+        let legacySendingStateRaw = ConversationStateCase.legacySending.rawValue
         let fetch = FetchDescriptor<Conversation>(
             predicate: #Predicate {
                 $0.isDeleted == false &&
-                    ($0.stateRaw == streamingStateRaw || $0.stateRaw == sendingStateRaw)
+                    ($0.stateRaw == streamingStateRaw || $0.stateRaw == legacySendingStateRaw)
             }
         )
         let conversations = try modelContext.fetch(fetch)

@@ -27,6 +27,15 @@ actor RoleSelectionRepo {
             var capabilityObservers = observers[capability] ?? [:]
             capabilityObservers[token] = continuation
             observers[capability] = capabilityObservers
+            logger.debug(
+                "selection_repo_observer_added",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "token": .string(token.uuidString),
+                    "replay": .string(replayCurrent.description),
+                    "observerCount": .string("\(capabilityObservers.count)")
+                ]
+            )
 
             if replayCurrent {
                 continuation.yield(snapshot(capability: capability))
@@ -43,6 +52,14 @@ actor RoleSelectionRepo {
     private func removeObserver(capability: Capability, token: UUID) {
         guard var capabilityObservers = observers[capability] else { return }
         capabilityObservers[token] = nil
+        logger.debug(
+            "selection_repo_observer_removed",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "token": .string(token.uuidString),
+                "observerCount": .string("\(capabilityObservers.count)")
+            ]
+        )
         observers[capability] = capabilityObservers.isEmpty ? nil : capabilityObservers
     }
 

@@ -38,7 +38,7 @@ struct AppleTTSSetupView: View {
 
     @ViewBuilder
     private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Group {
             if !store.voicesForSelectedLanguage.isEmpty {
                 languageSelection
             }
@@ -72,15 +72,7 @@ struct AppleTTSSetupView: View {
     @ViewBuilder
     private var voiceSelection: some View {
         Group {
-            if store.isBusy {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .controlSize(.small)
-                    Text("Refreshing available voices…")
-                        .foregroundStyle(.secondary)
-                }
-            } else if store.voicesForSelectedLanguage.isEmpty {
+            if store.voicesForSelectedLanguage.isEmpty {
                 Text(
                     "No enhanced or premium voices installed. See info below."
                 )
@@ -101,10 +93,20 @@ struct AppleTTSSetupView: View {
                 .disabled(store.provider == nil)
             }
 
-            Button("Refresh Voices") {
-                store.send(.refreshVoices)
+            HStack {
+                Button("Refresh Voices") {
+                    store.send(.refreshVoices)
+                }
+                .disabled(store.provider == nil)
+
+                if store.state.isBusy {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .controlSize(.small)
+                    }
+                }
             }
-            .disabled(store.provider == nil)
         }
     }
 

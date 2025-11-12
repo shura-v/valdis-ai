@@ -46,6 +46,7 @@ struct StorageProviderInstancesClient: Sendable {
     var edit: @Sendable (StorageProviderInstanceEdit) async -> UUID?
     var snapshot: @Sendable (UUID) async -> ProviderSnapshot?
     var kind: @Sendable (UUID) async -> ProviderKind?
+    var observe: @Sendable (_ capability: Capability, _ replayCurrent: Bool) async -> AsyncStream<[ProviderSnapshot]>
 }
 
 struct StorageProviderInstanceEdit: Equatable, Sendable {
@@ -186,6 +187,9 @@ private extension StorageProviderInstancesClient {
             },
             kind: { id in
                 await storage.providerInstances.getKind(id: id)
+            },
+            observe: { capability, replayCurrent in
+                await storage.providerInstances.observe(capability: capability, replayCurrent: replayCurrent)
             }
         )
     }
@@ -394,6 +398,10 @@ extension StorageProviderInstancesClient {
             kind: { _ in
                 XCTFail("StorageProviderInstancesClient.kind is unimplemented")
                 return nil
+            },
+            observe: { capability, _ in
+                XCTFail("StorageProviderInstancesClient.observe(\(capability)) is unimplemented")
+                return AsyncStream { continuation in continuation.finish() }
             }
         )
     }
@@ -403,7 +411,8 @@ extension StorageProviderInstancesClient {
             list: { _ in [] },
             edit: { _ in nil },
             snapshot: { _ in nil },
-            kind: { _ in nil }
+            kind: { _ in nil },
+            observe: { _, _ in AsyncStream { $0.finish() } }
         )
     }
 }

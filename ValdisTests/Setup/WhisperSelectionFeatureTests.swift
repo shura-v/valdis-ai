@@ -480,6 +480,19 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         await store.receive(.validateSelection)
 
+        let connectingState = SessionState(
+            capability: .stt,
+            connectionId: nil,
+            provider: provider,
+            phase: .connecting,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(connectingState)) { state in
+            state.sessionState = connectingState
+        }
+
         await store.send(.refreshModelSupport) { state in
             state.errorMessage = nil
             state.isLoadingSupport = true
@@ -487,6 +500,103 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         await store.receive(.response(.progress(instanceId, .init(isActive: true))))
         await store.receive(.response(.progress(instanceId, .init(isActive: false)))) { state in
+            state.isLoadingSupport = false
+        }
+
+        await store.finish()
+        XCTAssertEqual(refreshCalls.value, [.stt])
+    }
+
+    func testRefreshModelSupportWhileConnectedWaitsForInventory() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .stt,
+                instanceId: instanceId,
+                resourceID: "",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+
+        let store = TestStore(initialState: WhisperSelectionFeature.State()) {
+            WhisperSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.storageClient = .testNoop
+        let refreshCalls = LockIsolated<[Capability]>([])
+        var capabilityClient = CapabilitySessionsClient.noop
+        capabilityClient.refreshInventory = { capability in
+            refreshCalls.withValue { $0.append(capability) }
+        }
+        store.dependencies.capabilitySessions = capabilityClient
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.modelSupport = .empty
+            state.selectedModel = nil
+            state.isSelectionValid = false
+            state.isLoadingSupport = true
+            state.pendingAutoApplyDefault = true
+            state.errorMessage = nil
+            state.statusText = "Idle"
+        }
+
+        await store.receive(.validateSelection)
+
+        let connectedState = SessionState(
+            capability: .stt,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(connectedState)) { state in
+            state.sessionState = connectedState
+            state.errorMessage = nil
+        }
+
+        await store.send(.refreshModelSupport) { state in
+            state.errorMessage = nil
+            state.isLoadingSupport = true
+        }
+
+        await store.receive(.response(.progress(instanceId, .init(isActive: true))))
+
+        var refreshedState = connectedState
+        let inventory = [
+            CapabilityInventoryItem.sttModel(id: "whisper-small", isDefault: true)
+        ]
+        refreshedState.inventory = inventory
+
+        await store.send(.sessionStateUpdated(refreshedState)) { state in
+            state.sessionState = refreshedState
+        }
+
+        await store.receive(
+            .response(
+                .supportLoaded(
+                    instanceId,
+                    .init(value: STTModelSupport(defaultModel: "whisper-small", supportedModels: ["whisper-small"]))
+                )
+            )
+        ) { state in
+            state.modelSupport = STTModelSupport(defaultModel: "whisper-small", supportedModels: ["whisper-small"])
             state.isLoadingSupport = false
         }
 

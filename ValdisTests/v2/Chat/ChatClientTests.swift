@@ -236,32 +236,33 @@ final class ChatClientTests: XCTestCase {
             },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             observeHistory: { _ in AsyncStream { $0.finish() } },
-            withLlmSession: { _, _ in },
-            withLlmLease: { _, _ in },
+            withLlmSession: { _ in },
+            withLlmLease: { _ in },
             withSttSession: { _, _ in },
             withTtsSession: { _, _ in },
-            withHistorySession: { _, _ in },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
-        updateSelection: { _ in },
-        updateSessionForCapability: { _ in },
-        reset: { _ in },
-        updateInventory: { _, _ in }
-    )
+            withHistorySession: { _ in },
+            historySessionSnapshot: { nil },
+            addBeforeDisconnectHook: { _, _ in nil },
+            removeBeforeDisconnectHook: { _ in },
+            updateSelection: { _ in },
+            reset: { _ in },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
 
         let probe = InferenceSessionsProbe()
 
         let inferenceSessions = InferenceSessionsClient(
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
-            withSession: { _, _, _ in },
+            withSession: { _, _ in },
             runInference: { command in
                 try await probe.run(command: command)
             },
             cancelInference: { cancellation in
                 await probe.cancel(cancellation: cancellation)
             },
-            addBeforeDisconnectHook: { _, _, _ in nil },
+            addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in }
         )
 
@@ -375,17 +376,18 @@ private func makeChatClientEnvironment(
         },
         observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
         observeHistory: { _ in AsyncStream { continuation in continuation.finish() } },
-        withLlmSession: { _, _ in },
-        withLlmLease: { _, _ in },
+        withLlmSession: { _ in },
+        withLlmLease: { _ in },
         withSttSession: { _, _ in },
         withTtsSession: { _, _ in },
-        withHistorySession: { _, _ in },
+        withHistorySession: { _ in },
+        historySessionSnapshot: { nil },
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
         updateSelection: { _ in },
-        updateSessionForCapability: { _ in },
         reset: { _ in },
-        updateInventory: { _, _ in }
+        updateInventory: { _, _ in },
+        refreshInventory: { _ in }
     )
 
     let probe = InferenceSessionsProbe()
@@ -395,14 +397,14 @@ private func makeChatClientEnvironment(
             capability == .llm ? sessionState : nil
         },
         observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
-        withSession: { _, _, _ in },
+        withSession: { _, _ in },
         runInference: { command in
             try await probe.run(command: command)
         },
         cancelInference: { cancellation in
             await probe.cancel(cancellation: cancellation)
         },
-        addBeforeDisconnectHook: { _, _, _ in nil },
+        addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in }
     )
 

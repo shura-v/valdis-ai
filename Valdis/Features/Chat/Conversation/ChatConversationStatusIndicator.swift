@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatConversationStatusIndicator: View {
     let conversationState: ConversationState
+    let isAwaitingResponse: Bool
     let availableHeight: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
@@ -11,13 +12,17 @@ struct ChatConversationStatusIndicator: View {
         Group {
             switch conversationState {
             case .idle:
-                EmptyView()
-            case .sending:
-                indicatorRow(
-                    text: "Sending…",
-                    color: .secondary,
-                    showsSpinner: true
-                )
+                if isAwaitingResponse {
+                    indicatorRow(
+                        text: "Sending…",
+                        color: .secondary,
+                        showsSpinner: true
+                    )
+                    .frame(minHeight: availableHeight - 100)
+                    .transition(streamingTransition)
+                } else {
+                    EmptyView()
+                }
             case .streaming:
                 indicatorRow(
                     text: "\(AppEnvironment.shared.appName) is thinking...",
@@ -29,15 +34,15 @@ struct ChatConversationStatusIndicator: View {
                 .onAppear {
                     scrollToBottom()
                 }
-        case .error(let message):
-            indicatorRow(
-                text: message,
-                color: .red,
-                showsSpinner: false,
-                retryAction: canRetry ? onRetry : nil
-            )
+            case .error(let message):
+                indicatorRow(
+                    text: message,
+                    color: .red,
+                    showsSpinner: false,
+                    retryAction: canRetry ? onRetry : nil
+                )
+            }
         }
-    }
     }
 
     private var streamingTransition: AnyTransition {

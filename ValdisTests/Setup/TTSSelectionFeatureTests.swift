@@ -494,6 +494,18 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         await store.receive(.validateSelection)
 
+        let connectingState = SessionState(
+            capability: .tts,
+            connectionId: nil,
+            provider: provider,
+            phase: .connecting,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+        await store.send(.sessionStateUpdated(connectingState)) { state in
+            state.sessionState = connectingState
+        }
+
         await store.send(.refreshVoices) { state in
             state.error = nil
             state.isBusy = true
@@ -504,6 +516,105 @@ final class TTSSelectionFeatureTests: XCTestCase {
             state.isBusy = false
         }
 
+        await store.finish()
+        XCTAssertEqual(refreshCalls.value, [.tts])
+    }
+
+    func testRefreshVoicesWhileConnectedWaitsForInventory() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .tts,
+                instanceId: instanceId,
+                resourceID: "en",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+
+        let store = TestStore(initialState: TTSSelectionFeature.State()) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.storageClient = .testNoop
+        let refreshCalls = LockIsolated<[Capability]>([])
+        var capabilityClient = CapabilitySessionsClient.noop
+        capabilityClient.refreshInventory = { capability in
+            refreshCalls.withValue { $0.append(capability) }
+        }
+        store.dependencies.capabilitySessions = capabilityClient
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.voices = []
+            state.languages = []
+            state.selectedLanguage = "en"
+            state.selectedVoiceID = nil
+            state.isSelectionValid = false
+            state.isBusy = true
+        }
+
+        await store.receive(.validateSelection)
+
+        let connectedState = SessionState(
+            capability: .tts,
+            connectionId: UUID(),
+            provider: provider,
+            phase: .connected,
+            lastTransitionAt: Date(),
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(connectedState)) { state in
+            state.sessionState = connectedState
+            state.error = nil
+        }
+
+        await store.send(.refreshVoices) { state in
+            state.error = nil
+            state.isBusy = true
+        }
+
+        await store.receive(.response(.progress(.init(instanceId: instanceId, isActive: true))))
+        await store.receive(.response(.progress(.init(instanceId: instanceId, isActive: false)))) { state in
+            state.isBusy = false
+        }
+
+        var refreshedState = connectedState
+        let voices = [
+            TTSVoice(id: "en-US-1", name: "English Voice", language: "en-US")
+        ]
+        refreshedState.inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+
+        await store.send(.sessionStateUpdated(refreshedState)) { state in
+            state.sessionState = refreshedState
+        }
+
+        await store.receive(
+            .response(
+                .voicesUpdated(
+                    .init(instanceId: instanceId, items: voices)
+                )
+            )
+        ) { state in
+            state.languages = ["en"]
+            state.voices = voices
+            state.isBusy = false
+        }
+
+        await store.receive(.validateSelection)
         await store.finish()
         XCTAssertEqual(refreshCalls.value, [.tts])
     }

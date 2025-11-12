@@ -87,14 +87,26 @@ extension CapabilitySessionRegistry {
     }
 
     func performTtsHandshake(connectionId: UUID, session: TtsSession, snapshot: ProviderSnapshot) async {
+        let requestID = UUID()
+        let stream = await session.events()
+        let voicesTask = Task<[TTSVoice], Error> {
+            try await self.waitForTtsVoiceList(stream: stream, requestID: requestID)
+        }
+        defer { voicesTask.cancel() }
+
         do {
-            let requestID = UUID()
             logger.debug("TTS handshake listModels", metadata: [
                 "provider": .string(snapshot.id.uuidString),
                 "connection": .string(connectionId.uuidString),
                 "requestID": .string(requestID.uuidString)
             ])
             try await session.listModels(TtsModelListRequest(requestID: requestID))
+            let voices = try await voicesTask.value
+            let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+            await sessionStateRegistry.updateState(for: .tts) { state in
+                guard state.connectionId == connectionId else { return }
+                state.inventory = inventory
+            }
             guard let current = ttsConnection, current.connectionId == connectionId else { return }
             logger.debug("TTS handshake succeeded", metadata: [
                 "provider": .string(snapshot.id.uuidString),
@@ -243,5 +255,35 @@ extension CapabilitySessionRegistry {
             }
             emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.tts, provider: nil))
         }
+    }
+}
+
+private extension CapabilitySessionRegistry {
+    func waitForTtsVoiceList(
+        stream: AsyncStream<TtsSessionEvent>,
+        requestID: UUID
+    ) async throws -> [TTSVoice] {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case let .voiceListResponse(response):
+                guard response.requestID == requestID else { continue }
+                return response.voices
+
+            case let .error(error):
+                throw ProviderError.operationFailed(error.message)
+
+            case let .disconnected(disconnection):
+                if disconnection.willRetry { continue }
+                throw ProviderError.operationFailed(
+                    disconnection.reason ?? "TTS capability disconnected"
+                )
+
+            case .connected:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("Voice list response missing")
     }
 }

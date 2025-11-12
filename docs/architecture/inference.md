@@ -12,7 +12,7 @@ This document captures the current shape of Valdis’s inference pipeline after 
 - **LocalMessageFacet** – entry point for local inference submissions. It normalises messages, updates conversation state to `.streaming`, and delegates execution to `InferenceRunner`.
 - **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
 - **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and relies on `ChatClient` for transport.
-- **ChatClient** – unified client for server-backed inferences. After the Stage D5 rewrite it caches conversation context, uses `CapabilitySessionsClient.withLlmSession`, and translates coordinator/inference errors into `ChatClientError` so features can decide whether to retry, stay in `.sending`, or surface failures.
+- **ChatClient** – unified client for server-backed inferences. After the Stage D5 rewrite it caches conversation context, uses `CapabilitySessionsClient.withLlmSession`, and translates coordinator/inference errors into `ChatClientError` so features can decide whether to retry, keep their buffered flags active, or surface failures.
 - **Realtime layer (`RealtimeRoutes`, `LocalMessageFacet.cancelActiveForConnection`, etc.)** – wires websocket disconnects into before-disconnect hooks and facet cancellations. Routing still uses a mix of new/legacy helpers, but cancel-on-disconnect now propagates correctly for both local and server-backed flows.
 
 ## Local Inference Flow (current state)
@@ -36,22 +36,23 @@ This document captures the current shape of Valdis’s inference pipeline after 
 3. The facet uses the new `ChatClient.setConversationContext` API to cache `ProviderSnapshot` + `SessionState` for the conversation. Missing context defaults `requiresConnection` to `true`, preventing offline submits.
 4. `ChatClient.submit` leases the active session via `InferenceSessionsClient.withActiveSession`, validates provider/connection metadata, cancels previous active responses if needed, and calls `session.createResponse`.
 5. Active responses are tracked per conversation and per connection so reconnect/disconnect hooks (`cancelAllForConnection`) can cooperate with realtime.
-6. `ChatClient` now normalises coordinator and inference session failures into `ChatClientError`. Transient session states (`sessionUnavailable`, `sessionNotConnected`) keep conversations in `.sending` so the feature can retry once the connection recovers; fatal errors still surface through `.error`.
+6. `ChatClient` now normalises coordinator and inference session failures into `ChatClientError`. Transient session states (`sessionUnavailable`, `sessionNotConnected`) keep the reducer’s buffered flags (`historyPhase`, `isFlushInFlight`, `bufferedMessages`) active so the feature can retry once the connection recovers; fatal errors still surface through `.error`.
+7. Conversation state is now treated as server-authoritative: the facet no longer mutates `Conversation.state` directly and instead watches `conversation.updated` events to reflect streaming/error/idle transitions in storage.
 
 ### Server-Backed Disconnect & Recovery
 
 - When a websocket connection drops, realtime invokes `cancelAllForConnection`. The chat client marks responses as cancelling, listens for terminal events, and clears state even if the event stream ends abruptly.
-- `ChatConversationFeature` differentiates between transient errors (`sessionUnavailable` / `sessionNotConnected`) and fatal ones. Transient cases leave the conversation in `.sending` and rely on the toolbar reconnect indicator for user feedback.
+- `ChatConversationFeature` differentiates between transient errors (`sessionUnavailable` / `sessionNotConnected`) and fatal ones. Transient cases keep local buffered messages + `isFlushInFlight` active and rely on the toolbar reconnect indicator for user feedback; fatal ones clear the backlog and surface `.error`.
 
-### Ordering & “Sending” Guard Rails
+### Ordering & Pending Flush Guard Rails
 
 - Temp messages are created immediately upon user input. The UI never waits for network round-trips to render them; durable history sync is the only prerequisite for flushing buffered messages.
-- Once `historyPhase` flips back to `.idle`, the reducer must flush regardless of the current `ConversationSnapshot.state`. Storage may still say “sending/streaming”, but that flag is informational; it must not block new submits.
+- Once `historyPhase` flips back to `.idle`, the reducer must flush regardless of the current `ConversationSnapshot.state`. Storage may still say `.streaming`, but pending/“sending” semantics now live entirely in reducer state.
 - The only valid reasons to defer flushing are:
   1. History is still syncing (we need the durable snapshot before replaying temp items).
   2. The selected provider requires an active transport and `CapabilitySessionsClient` reports it as unavailable (`ChatClientError.sessionUnavailable` / `.sessionNotConnected`).
 - Server-backed providers already deduplicate by `message_id`. Never add extra “safety” logic that prevents a user send: correctness lives in the upstream contract, UX wins even if the local server does extra work.
-- Conversation state transitions should still happen (they keep the UI honest), but if the state lags behind reality we continue to push new messages. Limiting flushes “just in case” is forbidden per `AGENTS.md`.
+- Conversation state transitions are now strictly server-authored (`.idle`/`.streaming`/`.error`). Reducers derive any “sending” indicator from `historyPhase`, `isFlushInFlight`, and `bufferedMessages`. Limiting flushes “just in case” is forbidden per `AGENTS.md`.
 
 ## Error Handling Snapshot
 

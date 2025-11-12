@@ -47,13 +47,14 @@ Setup screens no longer keep their own “is this provider configured?” flags.
 - `InferenceContextStore` + `LocalMessageFacet` no longer track `connectionId`;
   local inference keeps running even if the originating connection drops.
 - `ChatClient` registers per-connection cancellation so server-backed responses are cleaned up on disconnect.
+- `ChatConversationFeature` drives “sending” indications from its own state (`historyPhase`, `isFlushInFlight`, `bufferedMessages`). `Conversation.state` only reflects server-authored phases (`.idle`/`.streaming`/`.error`).
 - Setup flows use hooks to release temporary sessions when the capability UI is dismissed.
 - `HistoryPipelineActor` (see `Valdis/Core/v2/History/HistoryPipeline.swift`) observes `CapabilitySessionsClient.observeHistory(...)`, attaches hooks on the shared LLM connection, and runs sync resets before `selectionChanged` / `explicitReset` disconnects. The actor also gates sync requests on `AppSettingsFeature.State.isLocalRealtimeServerEnabled`: when the local realtime server is enabled, no mode-change events are emitted; once it is disabled, the next provider transition triggers a reset + follow-up hydrate.
 
 ## Using CapabilitySessionsClient
 
 1. **Read state** – call `await capabilitySessions.current(.llm)` for a snapshot, or `for await state in capabilitySessions.observe(.llm)` / `observeHistory()` (which mirrors LLM state) to react to transitions.
-2. **Borrow a live session** – wrap work inside `await capabilitySessions.withLlmSession(connectionId) { session in … }`. If `connectionId` is `nil`, the client will infer the correct value from the task-local disconnect context (useful when a hook needs to cancel work on the same connection).
+2. **Borrow a live session** – wrap work inside `await capabilitySessions.withLlmSession { session in … }`. The registry automatically selects the active (or disconnecting) session using the task-local context, so callers never pass `connectionId`.
 3. **Handle disconnects** – register hooks early and remember to remove them when no longer needed (`removeBeforeDisconnectHook`). The hook token is `Sendable` and can be stored alongside other per-connection state.
 
 ### Common Pitfalls

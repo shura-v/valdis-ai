@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct ChatListFeature {
@@ -102,6 +103,8 @@ struct ChatListFeature {
     @Dependency(\.conversationCommands) var conversationCommands
     @Dependency(\.conversations) var conversations
     @Dependency(\.uuid) var uuid
+
+    private let logger = Logger(label: "ChatListFeature")
 
     private enum CancelID: Hashable {
         case listRequest
@@ -233,9 +236,16 @@ struct ChatListFeature {
                 var effects: [Effect<Action>] = []
 
                 if isConnected {
+                    let logger = self.logger
                     effects.append(
                         .run { _ in
                             try await conversationCommands.requestList(requestId)
+                        } catch: { error, _ in
+                            guard (error as? CancellationError) == nil else { return }
+                            logger.debug(
+                                "conversation_list_request_failed",
+                                metadata: ["error": .string(String(describing: error))]
+                            )
                         }
                     )
                 }

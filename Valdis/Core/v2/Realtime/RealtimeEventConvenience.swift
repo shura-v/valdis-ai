@@ -71,6 +71,17 @@ extension ConversationItemAddedEvent {
     var isDeleted: Bool { message.is_deleted }
 }
 
+extension ConversationItemUpdatedEvent {
+    var conversationID: UUID { conversation_id }
+    var messageID: UUID { message.id }
+    var seq: Int { message.seq }
+    var role: MessageRole { message.role }
+    var text: String { message.text }
+    var createdAt: Date { message.created_at }
+    var updatedAt: Date { message.updated_at }
+    var isDeleted: Bool { message.is_deleted }
+}
+
 extension ConversationResponseCreatedEvent {
     init(
         conversationID: UUID,

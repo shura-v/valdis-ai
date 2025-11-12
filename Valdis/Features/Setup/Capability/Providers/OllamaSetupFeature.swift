@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct OllamaSetupFeature {
@@ -56,7 +57,7 @@ struct OllamaSetupFeature {
 
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.secretsClient) var secretsClient
-    @Dependency(\.capabilitySessions) var capabilitySessions
+    private let logger = Logger(label: "Setup.OllamaSetupFeature")
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -134,7 +135,7 @@ struct OllamaSetupFeature {
 
             let storageClient = self.storageClient
             let secretsClient = self.secretsClient
-            let capabilitySessions = self.capabilitySessions
+            let logger = self.logger
 
             let configureEffect: Effect<Action> = .run { [
                 instanceId,
@@ -144,51 +145,84 @@ struct OllamaSetupFeature {
                 secret,
                 storageClient,
                 secretsClient,
-                capabilitySessions
+                logger
             ] send in
                 do {
-                    let secretArgument: String?
-                    if let secret {
-                        secretArgument = secret
+                    let currentSnapshot = await storageClient.providerInstances.snapshot(instanceId)
+                    let shouldUpdateSecret = secret.map { $0.isEmpty == false } ?? false
+                    let shouldUpdateProvider = currentSnapshot == nil ||
+                        currentSnapshot?.baseURL != normalizedBaseURL ||
+                        shouldUpdateSecret
+                    let secretArgument = shouldUpdateSecret ? secret : nil
+
+                    if shouldUpdateProvider {
+                        logger.info(
+                            "ollama_submit_provider_update",
+                            metadata: [
+                                "instanceId": .string(instanceId.uuidString),
+                                "baseURL": .string(normalizedBaseURL)
+                            ]
+                        )
+                        _ = await storageClient.providerInstances.edit(
+                            StorageProviderInstanceEdit(
+                                id: instanceId,
+                                baseURL: normalizedBaseURL,
+                                authKind: .bearer,
+                                secret: secretArgument,
+                                secretSynchronizable: nil
+                            )
+                        )
                     } else {
-                        secretArgument = nil
+                        logger.debug(
+                            "ollama_submit_provider_skipped",
+                            metadata: ["instanceId": .string(instanceId.uuidString)]
+                        )
                     }
 
-                    _ = await storageClient.providerInstances.edit(
-                        StorageProviderInstanceEdit(
-                            id: instanceId,
-                            baseURL: normalizedBaseURL,
-                            authKind: .bearer,
-                            secret: secretArgument,
-                            secretSynchronizable: nil
-                        )
-                    )
+                    let selectionSnapshot = await storageClient.selections.snapshot(.llm)
+                    let selectionNeedsUpdate: Bool
+                    if let selectionSnapshot {
+                        let instanceMismatch = selectionSnapshot.instanceId != instanceId
+                        let resourcePresent = selectionSnapshot.resourceID.isEmpty == false
+                        let paramsPresent = selectionSnapshot.paramsJSON.isEmpty == false
+                        selectionNeedsUpdate = instanceMismatch || resourcePresent || paramsPresent
+                    } else {
+                        selectionNeedsUpdate = true
+                    }
 
-                    await storageClient.selections.apply(
-                        StorageSelectionWrite(
-                            capability: .llm,
-                            providerKind: providerKind,
-                            instanceId: instanceId,
-                            resourceID: nil,
-                            params: .none,
-                            clearParams: true
+                    if selectionNeedsUpdate {
+                        logger.info(
+                            "ollama_submit_selection_update",
+                            metadata: ["instanceId": .string(instanceId.uuidString)]
                         )
-                    )
+                        await storageClient.selections.apply(
+                            StorageSelectionWrite(
+                                capability: .llm,
+                                providerKind: providerKind,
+                                instanceId: instanceId,
+                                resourceID: nil,
+                                params: .none,
+                                clearParams: true
+                            )
+                        )
+                    } else {
+                        logger.debug(
+                            "ollama_submit_selection_skipped",
+                            metadata: ["instanceId": .string(instanceId.uuidString)]
+                        )
+                    }
 
-                    let snapshot = await storageClient.providerInstances.snapshot(instanceId)
+                    let snapshot = shouldUpdateProvider
+                        ? await storageClient.providerInstances.snapshot(instanceId)
+                        : currentSnapshot
                     let resolvedBaseURL = snapshot?.baseURL ?? normalizedBaseURL
                     let resolvedKeychainRef = snapshot?.keychainRef ?? keychainRef
 
                     let hasSecret: Bool
-                    if let secret {
-                        hasSecret = !secret.isEmpty
+                    if let secretArgument {
+                        hasSecret = !secretArgument.isEmpty
                     } else {
                         hasSecret = await secretsClient.hasSecret(resolvedKeychainRef)
-                    }
-
-                    if providerKind == .ollama {
-                        try await capabilitySessions.updateSessionForCapability(.llm)
-                        await capabilitySessions.refreshInventory(.llm)
                     }
 
                     await send(

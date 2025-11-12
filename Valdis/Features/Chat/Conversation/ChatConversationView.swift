@@ -2,14 +2,16 @@ import SwiftUI
 
 struct ChatConversationView: View {
     let messages: [MessageSnapshot]
-    let assistantMode: ChatConversationFeature.State.Mode
+    let errorMessage: String?
     let conversationState: ConversationState
+    let isAwaitingResponse: Bool
     let availableWidth: CGFloat
     let availableHeight: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var proxy: ScrollViewProxy?
+    @State private var lastRenderedMessageID: UUID?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -29,21 +31,24 @@ struct ChatConversationView: View {
             }
             .onAppear {
                 self.proxy = proxy
+                lastRenderedMessageID = latestVisibleMessageID
+                scrollToBottom(animated: false)
+            }
+            .onChange(of: latestVisibleMessageID) { _, newValue in
+                guard conversationState != .streaming else { return }
+                guard lastRenderedMessageID != newValue else { return }
+                lastRenderedMessageID = newValue
+                scrollToBottom(animated: true)
             }
         }
     }
 
     var content: some View {
         VStack(spacing: 8) {
-            if let message = errorMessage {
+            if let message = bannerMessage {
                 errorBanner(message)
             }
-
-            if assistantMode == .loading {
-                loadingIndicator
-            } else {
-                messageList
-            }
+            messageList
         }
         .appConversationMaxWidth()
         .appConversationPaddingHorizontal()
@@ -62,17 +67,14 @@ struct ChatConversationView: View {
 
             ChatConversationStatusIndicator(
                 conversationState: conversationState,
+                isAwaitingResponse: isAwaitingResponse,
                 availableHeight: availableHeight,
                 canRetry: canRetry,
                 onRetry: onRetry,
-                scrollToBottom: scrollToBottom
+                scrollToBottom: { scrollToBottom(animated: true) }
             )
             .animation(.easeInOut(duration: 0.3), value: conversationState)
-        }
-        .onAppear {
-            Task {
-                proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
-            }
+            .animation(.easeInOut(duration: 0.3), value: isAwaitingResponse)
         }
     }
 
@@ -80,28 +82,32 @@ struct ChatConversationView: View {
         return !message.text.isEmpty
     }
 
-    private func scrollToBottom() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+    private func scrollToBottom(animated: Bool = true) {
+        guard let proxy else { return }
+        if animated {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+            }
+        } else {
+            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
         }
     }
 
-    private var loadingIndicator: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .progressViewStyle(.circular)
-                .controlSize(.small)
-            Text("Loading conversation…")
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(.top, 20)
+    private var latestVisibleMessageID: UUID? {
+        messages
+            .filter(shouldDisplayMessage)
+            .last?
+            .id
     }
 
-    private var errorMessage: String? {
-        guard case let .error(message) = assistantMode else { return nil }
-        return message
+    private var bannerMessage: String? {
+        if let errorMessage, errorMessage.isEmpty == false {
+            return errorMessage
+        }
+        if case let .error(message) = conversationState {
+            return message
+        }
+        return nil
     }
 
     private func errorBanner(_ message: String) -> some View {

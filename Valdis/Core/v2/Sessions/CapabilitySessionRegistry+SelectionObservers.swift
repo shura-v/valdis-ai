@@ -2,37 +2,60 @@ import Foundation
 
 extension CapabilitySessionRegistry {
     func bootstrapSelectionObservers() async {
-        if let roleSelectionRepo {
-            for capability in Capability.allCases {
-                startSelectionObserver(for: capability, repo: roleSelectionRepo)
-            }
+        for capability in Capability.allCases {
+            startSelectionObserver(for: capability)
         }
 
-        if providerInstanceRepo != nil {
-            for capability in Capability.allCases {
-                startProviderObserver(for: capability)
-            }
+        for capability in Capability.allCases {
+            startProviderObserver(for: capability)
         }
     }
 
-    private func startSelectionObserver(for capability: Capability, repo: RoleSelectionRepo) {
+    private func startSelectionObserver(for capability: Capability) {
         selectionObservationTasks[capability]?.cancel()
         selectionObservationTasks[capability] = Task { [weak self] in
             guard let self else { return }
-            let stream = await repo.observe(capability: capability, replayCurrent: true)
+            logger.debug(
+                "selection_observer_attaching",
+                metadata: ["capability": .string(capability.rawValue)]
+            )
+            let stream = await storageSelections.observe(capability, true)
+            logger.debug(
+                "selection_observer_stream_attached",
+                metadata: ["capability": .string(capability.rawValue)]
+            )
+            await self.markSelectionObserverReady(capability)
+            logger.debug(
+                "selection_observer_ready",
+                metadata: ["capability": .string(capability.rawValue)]
+            )
             for await record in stream {
                 guard Task.isCancelled == false else { break }
+                logger.debug(
+                    "selection_observer_record_received",
+                    metadata: [
+                        "capability": .string(capability.rawValue),
+                        "instanceId": .string(record?.instanceId.uuidString ?? "nil")
+                    ]
+                )
                 await self.handleSelectionRecord(record, capability: capability)
             }
+            logger.debug(
+                "selection_observer_finished",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "cancelled": .string(Task.isCancelled.description)
+                ]
+            )
         }
     }
 
     private func startProviderObserver(for capability: Capability) {
-        guard let providerInstanceRepo else { return }
         providerObservationTasks[capability]?.cancel()
         providerObservationTasks[capability] = Task { [weak self] in
             guard let self else { return }
-            let stream = await providerInstanceRepo.observe(capability: capability, replayCurrent: true)
+            let stream = await providerInstances.observe(capability, true)
+            await self.markProviderObserverReady(capability)
             for await snapshots in stream {
                 guard Task.isCancelled == false else { break }
                 await self.handleProviderSnapshots(snapshots, capability: capability)
@@ -91,7 +114,16 @@ extension CapabilitySessionRegistry {
     private func applySelectionSnapshot(_ snapshot: ProviderSnapshot?, capability: Capability) async {
         let current = selection.snapshot(for: capability)
         let isSame = current == snapshot
-        if isSame { return }
+        if isSame {
+            logger.debug(
+                "provider_snapshot_unchanged",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "providerId": .string(snapshot?.id.uuidString ?? "nil")
+                ]
+            )
+            return
+        }
 
         switch capability {
         case .llm:

@@ -44,7 +44,6 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
 
 struct CapabilitySessionRegistryClient: Sendable {
     var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
-    var updateSession: @Sendable (Capability) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
     var sessionEvents: @Sendable () async -> AsyncStream<SessionEvent>
     var reset: @Sendable (Capability) async -> Void
@@ -54,9 +53,6 @@ extension CapabilitySessionRegistryClient {
     static let unimplemented = Self(
         updateSelection: { _ in
             XCTFail("CapabilitySessionRegistryClient.updateSelection is unimplemented")
-        },
-        updateSession: { capability in
-            XCTFail("CapabilitySessionRegistryClient.updateSession(\(capability)) is unimplemented")
         },
         events: {
             XCTFail("CapabilitySessionRegistryClient.events is unimplemented")
@@ -79,9 +75,6 @@ extension CapabilitySessionRegistryClient {
         Self(
             updateSelection: { selection in
                 try await registry.updateSelection(selection)
-            },
-            updateSession: { capability in
-                try await registry.updateSession(capability: capability)
             },
             events: {
                 await registry.events()
@@ -116,8 +109,8 @@ actor CapabilitySessionRegistry {
     let logger: Logger
     let providerInstances: StorageProviderInstancesClient
     let storageSelections: StorageSelectionClient
-    let roleSelectionRepo: RoleSelectionRepo?
-    let providerInstanceRepo: ProviderInstanceRepo?
+    private let observeStorage: Bool
+    nonisolated(unsafe) private var bootstrapTask: Task<Void, Never>?
 
     var selection = CapabilitySessionSelection()
     var selectionRecords: [Capability: RoleSelectionRecord?] = [:]
@@ -138,6 +131,9 @@ actor CapabilitySessionRegistry {
     var activeLeases: [Capability: [UUID: SessionLeaseToken]] = [:]
     var selectionObservationTasks: [Capability: Task<Void, Never>] = [:]
     var providerObservationTasks: [Capability: Task<Void, Never>] = [:]
+    var selectionObserverReady: Set<Capability> = []
+    var providerObserverReady: Set<Capability> = []
+    var bootstrapContinuations: [CheckedContinuation<Void, Never>] = []
 
     init(
         sessionRegistry: CapabilitySessionStateRegistry = CapabilitySessionStateRegistry(),
@@ -147,9 +143,8 @@ actor CapabilitySessionRegistry {
         policy: SessionPolicy,
         providerInstances: StorageProviderInstancesClient = .noop,
         storageSelections: StorageSelectionClient = .noop,
-        roleSelectionRepo: RoleSelectionRepo? = nil,
-        providerInstanceRepo: ProviderInstanceRepo? = nil,
-        logger: Logger = Logger(label: "CapabilitySessions")
+        logger: Logger = Logger(label: "CapabilitySessions"),
+        observeStorage: Bool = true
     ) {
         self.llmFactory = llmFactory
         self.sttFactory = sttFactory
@@ -157,17 +152,21 @@ actor CapabilitySessionRegistry {
         self.policy = policy
         self.sessionStateRegistry = sessionRegistry
         self.logger = logger
-        self.providerInstances = providerInstances
         self.storageSelections = storageSelections
-        self.roleSelectionRepo = roleSelectionRepo
-        self.providerInstanceRepo = providerInstanceRepo
+        self.providerInstances = providerInstances
+        self.observeStorage = observeStorage
+        self.bootstrapTask = nil
 
-        if roleSelectionRepo != nil || providerInstanceRepo != nil {
-            Task { await self.bootstrapSelectionObservers() }
+        if observeStorage {
+            bootstrapTask = Task { [weak self] in
+                guard let self else { return }
+                await self.bootstrapSelectionObservers()
+            }
         }
     }
 
     deinit {
+        bootstrapTask?.cancel()
         observers.values.forEach { $0.finish() }
         observers.removeAll()
         periodicProbeTasks.values.forEach { $0.cancel() }
@@ -180,6 +179,9 @@ actor CapabilitySessionRegistry {
 
     func updateSelection(_ selection: CapabilitySessionSelection) async throws {
         self.selection = selection
+        selectionRecords[.llm] = makeSelectionRecord(from: selection.llm, capability: .llm)
+        selectionRecords[.stt] = makeSelectionRecord(from: selection.stt, capability: .stt)
+        selectionRecords[.tts] = makeSelectionRecord(from: selection.tts, capability: .tts)
         try await ensureSession(for: .llm)
         try await ensureSession(for: .stt)
         try await ensureSession(for: .tts)
@@ -192,9 +194,40 @@ actor CapabilitySessionRegistry {
         }
     }
 
-    func updateSession(capability: Capability) async throws {
-        let record = await storageSelections.snapshot(capability)
-        try await applySelectionRecord(record, capability: capability)
+    func _testAwaitBootstrap() async {
+        guard observeStorage, let bootstrapTask else { return }
+        await bootstrapTask.value
+        await bootstrapReady()
+    }
+
+    private func bootstrapReady() async {
+        if selectionObserverReady.count == Capability.allCases.count &&
+            providerObserverReady.count == Capability.allCases.count {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            bootstrapContinuations.append(continuation)
+        }
+    }
+
+    func markSelectionObserverReady(_ capability: Capability) {
+        selectionObserverReady.insert(capability)
+        notifyBootstrapContinuationsIfNeeded()
+    }
+
+    func markProviderObserverReady(_ capability: Capability) {
+        providerObserverReady.insert(capability)
+        notifyBootstrapContinuationsIfNeeded()
+    }
+
+    private func notifyBootstrapContinuationsIfNeeded() {
+        guard selectionObserverReady.count == Capability.allCases.count,
+              providerObserverReady.count == Capability.allCases.count else { return }
+        let waiters = bootstrapContinuations
+        bootstrapContinuations.removeAll()
+        for continuation in waiters {
+            continuation.resume()
+        }
     }
 
     func applySelectionRecord(_ record: RoleSelectionRecord?, capability: Capability) async throws {
@@ -238,16 +271,15 @@ actor CapabilitySessionRegistry {
         }
     }
 
-    func withLlmSession(connectionId: UUID?, _ body: @Sendable (LlmSession) async -> Void) async {
-        guard let session = await sessionForLlm(connectionId: connectionId) else { return }
+    func withLlmSession(_ body: @Sendable (LlmSession) async -> Void) async {
+        guard let session = await sessionForLlm() else { return }
         await body(session)
     }
 
     func withLlmLease<R>(
-        connectionId: UUID?,
         _ body: @Sendable (SessionLease<LlmSession>) async throws -> R
     ) async throws -> R {
-        guard let lease = await makeLlmLease(connectionId: connectionId) else {
+        guard let lease = await makeLlmLease() else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         }
 
@@ -271,8 +303,8 @@ actor CapabilitySessionRegistry {
         await body(session)
     }
 
-    func withHistorySession(connectionId: UUID?, _ body: @Sendable (HistorySession) async -> Void) async {
-        guard let session = await sessionForHistory(connectionId: connectionId) else { return }
+    func withHistorySession(_ body: @Sendable (HistorySession) async -> Void) async {
+        guard let session = await sessionForHistory() else { return }
         await body(session)
     }
 }
@@ -365,6 +397,12 @@ extension CapabilitySessionRegistry {
         }
     }
 
+    func contextualConnectionId(for capability: Capability) -> UUID? {
+        guard let context = CapabilitySessionDisconnectContext.current else { return nil }
+        guard context.token.capability == capability else { return nil }
+        return context.token.connectionId
+    }
+
     func sessionEvents() async -> AsyncStream<SessionEvent> {
         await sessionStateRegistry.observe()
     }
@@ -426,7 +464,7 @@ extension CapabilitySessionRegistry {
                 return
             }
             if let entry = llmConnection,
-                let session = await sessionForLlm(connectionId: entry.connectionId)
+                let session = await resolveSession(from: entry)
             {
                 do {
                     _ = try await session.listModels(LlmModelListRequest(requestID: UUID()))
@@ -507,10 +545,18 @@ extension CapabilitySessionRegistry {
         else {
             return nil
         }
-        if let providerInstanceRepo {
-            return await providerInstanceRepo.snapshot(id: record.instanceId)
-        }
         return await providerInstances.snapshot(record.instanceId)
+    }
+
+    private func makeSelectionRecord(from snapshot: ProviderSnapshot?, capability: Capability) -> RoleSelectionRecord? {
+        guard let snapshot else { return nil }
+        return RoleSelectionRecord(
+            capability: capability,
+            instanceId: snapshot.id,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
     }
 
     func resolveSession<Session>(from entry: ConnectionEntry<Session>) async -> Session? {
@@ -561,6 +607,10 @@ extension CapabilitySessionRegistry {
         connectionId: UUID,
         event: RealtimeSessionEvent
     ) async {
+        if case .message = event {
+            return
+        }
+
         await updateState(for: capability) { state in
             guard state.connectionId == connectionId else { return }
             switch event {
@@ -583,7 +633,6 @@ extension CapabilitySessionRegistry {
                     message: failure.error.message,
                     occurredAt: .now
                 )
-
             case .message:
                 break
             }
@@ -641,6 +690,127 @@ extension CapabilitySessionRegistry {
             connectionId: connectionId,
             event: .failure(failure)
         )
+    }
+
+    func refreshInventory(capability: Capability) async {
+        let state = await sessionStateRegistry.currentState(for: capability)
+
+        switch state.phase {
+        case .connecting:
+            logger.debug(
+                "refresh_inventory_skip_connecting",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "phase": .string(state.phase.rawValue)
+                ]
+            )
+            return
+
+        case .disconnecting:
+            logger.debug(
+                "refresh_inventory_skip_disconnecting",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "phase": .string(state.phase.rawValue)
+                ]
+            )
+            return
+
+        case .connected:
+            await performConnectedInventoryRefresh(capability: capability)
+
+        case .failed, .idle, .noop:
+            await restartSessionForInventory(capability: capability, phase: state.phase)
+        }
+    }
+
+    private func performConnectedInventoryRefresh(capability: Capability) async {
+        switch capability {
+        case .llm:
+            guard let entry = llmConnection else {
+                logger.debug(
+                    "refresh_inventory_missing_connection",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            guard let session = await resolveSession(from: entry) else {
+                logger.warning(
+                    "refresh_inventory_missing_session",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            await performLlmHandshake(
+                connectionId: entry.connectionId,
+                session: session,
+                snapshot: entry.snapshot
+            )
+
+        case .stt:
+            guard let entry = sttConnection else {
+                logger.debug(
+                    "refresh_inventory_missing_connection",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            guard let session = await resolveSession(from: entry) else {
+                logger.warning(
+                    "refresh_inventory_missing_session",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            await performSttHandshake(
+                connectionId: entry.connectionId,
+                session: session,
+                snapshot: entry.snapshot
+            )
+
+        case .tts:
+            guard let entry = ttsConnection else {
+                logger.debug(
+                    "refresh_inventory_missing_connection",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            guard let session = await resolveSession(from: entry) else {
+                logger.warning(
+                    "refresh_inventory_missing_session",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            await performTtsHandshake(
+                connectionId: entry.connectionId,
+                session: session,
+                snapshot: entry.snapshot
+            )
+        }
+    }
+
+    private func restartSessionForInventory(capability: Capability, phase: SessionPhase) async {
+        logger.info(
+            "refresh_inventory_restart",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "phase": .string(phase.rawValue)
+            ]
+        )
+        do {
+            try await ensureSession(for: capability)
+        } catch {
+            logger.error(
+                "refresh_inventory_restart_failed",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "phase": .string(phase.rawValue),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
     }
 
 }

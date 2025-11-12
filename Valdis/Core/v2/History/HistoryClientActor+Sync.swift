@@ -91,6 +91,77 @@ extension HistoryClientActor {
         await resetAllConversationStates()
     }
 
+    enum HistoryTransportResolution {
+        case ready(any TransportConnection)
+        case noop
+        case pending
+        case skipped
+    }
+
+    func waitForHistoryTransport(
+        conversationID: UUID,
+        provider: ProviderSnapshot?
+    ) async -> HistoryTransportResolution {
+        var attempt = 0
+
+        while true {
+            if Task.isCancelled {
+                return .skipped
+            }
+            let resolution = await resolveHistorySession(
+                conversationID: conversationID,
+                provider: provider
+            )
+            switch resolution {
+            case .ready:
+                if attempt > 0 {
+                    var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                    metadata["attempts"] = .string("\(attempt)")
+                    logger.info("history_transport_ready_after_wait", metadata: metadata)
+                }
+                return resolution
+            case .noop:
+                return .noop
+            case .pending:
+                attempt += 1
+                if attempt == 1 {
+                    var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                    metadata["reason"] = .string("transport_unavailable")
+                    logger.debug("history_transport_waiting_for_connection", metadata: metadata)
+                }
+
+                do {
+                    try await Task.sleep(for: .milliseconds(100))
+                } catch is CancellationError {
+                    return .skipped
+                } catch {
+                    return .pending
+                }
+            case .skipped:
+                return .skipped
+            }
+        }
+    }
+
+    private func resolveHistorySession(
+        conversationID: UUID,
+        provider: ProviderSnapshot?
+    ) async -> HistoryTransportResolution {
+        guard let session = await capabilitySessions.historySessionSnapshot() else {
+            return .pending
+        }
+
+        if session.mode == .noop {
+            return .noop
+        }
+
+        guard let transport = session.transport else {
+            return .pending
+        }
+
+        return .ready(transport)
+    }
+
     func performSync(
         conversationID: UUID,
         provider: ProviderSnapshot?,

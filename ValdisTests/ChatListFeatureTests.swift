@@ -19,7 +19,7 @@ final class ChatListFeatureTests: XCTestCase {
                 title: "Second",
                 createdAt: Date(timeIntervalSince1970: 1_700_000_200),
                 lastActivityAt: Date(timeIntervalSince1970: 1_700_000_300),
-                state: .sending,
+                state: .streaming,
                 isDeleted: false
             )
         ]

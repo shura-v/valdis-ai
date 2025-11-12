@@ -34,7 +34,7 @@ final class SetupSessionsClientTests: XCTestCase {
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { _ in state },
-                withLlmSession: { _, body in await body(session) },
+                withLlmSession: { body in await body(session) },
                 updateInventory: { capability, inventory in
                     inventoryUpdates.withValue { $0.append((capability, inventory)) }
                 }
@@ -85,7 +85,7 @@ final class SetupSessionsClientTests: XCTestCase {
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { capability in capability == .tts ? state : nil },
-                withLlmSession: { _, _ in },
+                withLlmSession: { _ in },
                 withSttSession: { _, _ in },
                 withTtsSession: { _, body in await body(session) },
                 updateInventory: { capability, inventory in
@@ -140,7 +140,7 @@ final class SetupSessionsClientTests: XCTestCase {
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { capability in capability == .stt ? state : nil },
-                withLlmSession: { _, _ in },
+                withLlmSession: { _ in },
                 withSttSession: { _, body in await body(session) },
                 withTtsSession: { _, _ in },
                 updateInventory: { capability, inventory in
@@ -242,11 +242,14 @@ private actor AppleVoicesStub {
 private extension CapabilitySessionsClient {
     static func capturing(
         current: @escaping @Sendable (Capability) async -> SessionState?,
-        withLlmSession: @escaping @Sendable (UUID?, @Sendable (LlmSession) async -> Void) async -> Void,
-        withLlmLease: @escaping @Sendable (UUID?, @Sendable (SessionLease<LlmSession>) async throws -> Void) async throws -> Void = { _, _ in },
+        withLlmSession: @escaping @Sendable (@Sendable (LlmSession) async -> Void) async -> Void,
+        withLlmLease: @escaping @Sendable (@Sendable (SessionLease<LlmSession>) async throws -> Void) async throws -> Void = { _ in },
         withSttSession: @escaping @Sendable (UUID?, @Sendable (SttSession) async -> Void) async -> Void = { _, _ in },
         withTtsSession: @escaping @Sendable (UUID?, @Sendable (TtsSession) async -> Void) async -> Void = { _, _ in },
-        updateInventory: @escaping @Sendable (Capability, [CapabilityInventoryItem]) async -> Void = { _, _ in }
+        updateInventory: @escaping @Sendable (Capability, [CapabilityInventoryItem]) async -> Void = { _, _ in },
+        refreshInventory: @escaping @Sendable (Capability) async -> Void = { _ in },
+        withHistorySession: @escaping @Sendable (@Sendable (HistorySession) async -> Void) async -> Void = { _ in },
+        historySessionSnapshot: @escaping @Sendable () async -> HistorySession? = { nil }
     ) -> CapabilitySessionsClient {
         CapabilitySessionsClient(
             current: current,
@@ -256,13 +259,14 @@ private extension CapabilitySessionsClient {
             withLlmLease: withLlmLease,
             withSttSession: withSttSession,
             withTtsSession: withTtsSession,
-            withHistorySession: { _, _ in },
+            withHistorySession: withHistorySession,
+            historySessionSnapshot: historySessionSnapshot,
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in },
             updateSelection: { _ in },
-            updateSessionForCapability: { _ in },
             reset: { _ in },
-            updateInventory: updateInventory
+            updateInventory: updateInventory,
+            refreshInventory: refreshInventory
         )
     }
 }

@@ -19,7 +19,7 @@ struct ServerBackedSetupView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        Group {
             hostField
             if store.showsPortField {
                 portField

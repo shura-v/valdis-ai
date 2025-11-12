@@ -161,7 +161,8 @@ struct WhisperSelectionFeature {
             guard let instanceId = state.instanceId else { return .none }
             state.errorMessage = nil
             state.isLoadingSupport = true
-            return requestModelSupportRefresh(instanceId: instanceId)
+            let phase = state.sessionState?.phase
+            return requestModelSupportRefresh(instanceId: instanceId, sessionPhase: phase)
 
         case .selectModel(let modelId):
             state.selectedModel = modelId?.nonEmpty
@@ -314,11 +315,13 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func requestModelSupportRefresh(instanceId: UUID) -> Effect<Action> {
+    private func requestModelSupportRefresh(instanceId: UUID, sessionPhase: SessionPhase?) -> Effect<Action> {
         .run { [instanceId, capabilitySessions] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
             await capabilitySessions.refreshInventory(.stt)
-            await send(.response(.progress(instanceId, .init(isActive: false))))
+            if sessionPhase == .connecting || sessionPhase == .disconnecting {
+                await send(.response(.progress(instanceId, .init(isActive: false))))
+            }
         }
         .cancellable(id: CancelID.sttProbe(instanceId), cancelInFlight: true)
     }

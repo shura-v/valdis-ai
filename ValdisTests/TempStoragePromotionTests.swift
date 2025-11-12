@@ -33,7 +33,7 @@ final class TempStoragePromotionTests: XCTestCase {
             title: "Temp",
             createdAt: createdAt,
             lastActivityAt: createdAt,
-            state: .sending
+            state: .streaming
         )
         try await client.tempHistory.createConversation(temp)
 
@@ -231,5 +231,25 @@ final class TempStoragePromotionTests: XCTestCase {
         let context = ModelContext(storage.modelContainer)
         let tempFetch = FetchDescriptor<TempMessage>(predicate: #Predicate { $0.id == messageId })
         XCTAssertTrue(try context.fetch(tempFetch).isEmpty)
+    }
+}
+
+final class ConversationStateDecodingTests: XCTestCase {
+    func testDecodesLegacySendingCaseAsIdle() throws {
+        let payload = #"{"caseName":"sending"}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(ConversationState.self, from: payload)
+        XCTAssertEqual(decoded, .idle)
+    }
+
+    func testConversationModelMapsLegacySendingRawToIdle() {
+        let conversation = Conversation()
+        conversation.stateRaw = ConversationStateCase.legacySending.rawValue
+        XCTAssertEqual(conversation.state, .idle)
+    }
+
+    func testTempConversationMapsLegacySendingRawToIdle() {
+        let tempConversation = TempConversation()
+        tempConversation.stateRaw = ConversationStateCase.legacySending.rawValue
+        XCTAssertEqual(tempConversation.state, .idle)
     }
 }
