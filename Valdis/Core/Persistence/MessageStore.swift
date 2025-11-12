@@ -140,13 +140,6 @@ private extension MessageStore {
             }
         } else {
             let model = durable.toModel()
-            if model.seq <= 0 {
-                model.seq = try normalizedSequence(
-                    candidate: model.seq,
-                    conversationId: model.conversationId,
-                    in: context
-                )
-            }
             context.insert(model)
             promotedIDs.append(durable.id)
         }
@@ -177,18 +170,6 @@ private extension MessageStore {
             didChange = true
         }
 
-        if message.seq <= 0 {
-            let normalized = try normalizedSequence(
-                candidate: message.seq,
-                conversationId: message.conversationId,
-                in: context
-            )
-            if message.seq != normalized {
-                message.seq = normalized
-                didChange = true
-            }
-        }
-
         if message.isDeleted != snapshot.isDeleted {
             message.isDeleted = snapshot.isDeleted
             didChange = true
@@ -217,30 +198,5 @@ private extension MessageStore {
         return didChange
     }
 
-    static func normalizedSequence(
-        candidate: Int,
-        conversationId: UUID,
-        in context: ModelContext
-    ) throws -> Int {
-        let highest = try highestSequence(
-            for: conversationId,
-            in: context
-        )
-        if candidate > highest {
-            return candidate
-        }
-        return highest + 1
-    }
-
-    static func highestSequence(
-        for conversationId: UUID,
-        in context: ModelContext
-    ) throws -> Int {
-        var fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
-            sortBy: [SortDescriptor(\.seq, order: .reverse)]
-        )
-        fetch.fetchLimit = 1
-        return try context.fetch(fetch).first?.seq ?? 0
-    }
+    // Intentionally empty – seq is authored by the server (user = 0, assistant = 1).
 }

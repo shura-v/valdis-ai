@@ -206,7 +206,7 @@ final class HistoryClientStateTests: XCTestCase {
         let userMessage = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 1,
+            seq: 0,
             role: .user,
             text: "Hello",
             createdAt: now,
@@ -216,7 +216,7 @@ final class HistoryClientStateTests: XCTestCase {
         let assistantMessage = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 2,
+            seq: 1,
             role: .assistant,
             text: "Hi there",
             createdAt: now,

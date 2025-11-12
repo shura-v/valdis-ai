@@ -159,11 +159,7 @@ private struct ChatConversationTCARenderer: View {
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
-            sort: [
-                SortDescriptor(\.seq, order: .forward),
-                SortDescriptor(\.createdAt, order: .forward),
-                SortDescriptor(\.id, order: .forward)
-            ]
+            sort: Self.durableSortDescriptors
         )
         _tempMessages = Query(
             filter: #Predicate { $0.conversationId == conversationId },
@@ -216,6 +212,10 @@ private struct ChatConversationTCARenderer: View {
 
         var combined = Array(merged.values)
         combined.sort { lhs, rhs in
+            if lhs.updatedAt != rhs.updatedAt {
+                return lhs.updatedAt < rhs.updatedAt
+            }
+
             if lhs.createdAt != rhs.createdAt {
                 return lhs.createdAt < rhs.createdAt
             }
@@ -229,4 +229,11 @@ private struct ChatConversationTCARenderer: View {
 
         return combined
     }
+
+    private static let durableSortDescriptors: [SortDescriptor<Message>] = [
+        SortDescriptor(\.updatedAt, order: .forward),
+        SortDescriptor(\.createdAt, order: .forward),
+        SortDescriptor(\.seq, order: .forward),
+        SortDescriptor(\.id, order: .forward)
+    ]
 }

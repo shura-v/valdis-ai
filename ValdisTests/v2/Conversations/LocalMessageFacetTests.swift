@@ -55,7 +55,7 @@ final class LocalMessageFacetTests: XCTestCase {
         let emittedMessages = await eventEmitter.createdMessages
         XCTAssertEqual(emittedMessages.count, 1)
         XCTAssertEqual(emittedMessages.first?.id, messageID)
-        XCTAssertGreaterThan(emittedMessages.first?.seq ?? 0, 0)
+        XCTAssertEqual(emittedMessages.first?.seq, 0)
 
         let states = await eventEmitter.stateChanges
         XCTAssertTrue(states.contains { $0.state == .streaming })
