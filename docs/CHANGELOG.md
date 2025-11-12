@@ -1,3 +1,6 @@
+## 2025-11-13 01:25 – Connection ID removal plan
+- Added `docs/tasks/connection-id.md` describing the staged approach for deleting `connectionId` from the capability stack so we can simplify the session model without another large-bang refactor.
+
 ## 2025-11-12 23:58 – Drop seq ack helpers
 - Removed the unused `highestAcknowledgedSequence` plumbing from `MessageRepo`/`MessagesClient` and adjusted chat tests, so no API surface encourages rebuilding seq counters on the client.
 
