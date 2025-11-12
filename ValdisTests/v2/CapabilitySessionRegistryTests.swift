@@ -2,13 +2,20 @@ import XCTest
 @testable import Valdis
 
 final class CapabilitySessionRegistryTests: XCTestCase {
-    func testUpdateSelectionCreatesSessionsOncePerCapability() async throws {
+    func testSelectionRecordCreatesSessionsOncePerCapability() async throws {
         let llmRecorder = InvocationRecorder<ProviderSnapshot>()
         let sttRecorder = InvocationRecorder<ProviderSnapshot>()
         let ttsRecorder = InvocationRecorder<ProviderSnapshot>()
 
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let sttSupport = STTModelSupport(defaultModel: "base", supportedModels: ["base", "large"])
+        let ttsVoices = [
+            TTSVoice(id: "ava", name: "Ava", language: "en-US"),
+            TTSVoice(id: "liam", name: "Liam", language: "en-GB")
+        ]
+
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
@@ -17,36 +24,33 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: SttCapabilityFactory { snapshot in
                 await sttRecorder.record(snapshot)
-                return TestSttCapability()
+                return InventoryReportingSttCapability(support: sttSupport)
             },
             ttsFactory: TtsCapabilityFactory { snapshot in
                 await ttsRecorder.record(snapshot)
-                return TestTtsCapability()
+                return InventoryReportingTtsCapability(voices: ttsVoices)
             },
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
-        let selection = CapabilitySessionSelection(
-            llm: makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local"),
-            stt: makeSnapshot(capability: .stt, kind: .whisper),
-            tts: makeSnapshot(capability: .tts, kind: .apple)
-        )
+        let llmSelection = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
+        let sttSelection = makeSnapshot(capability: .stt, kind: .whisper)
+        let ttsSelection = makeSnapshot(capability: .tts, kind: .apple)
 
-        try await registry.updateSelection(selection)
+        try await applySelection(llmSelection, capability: .llm, registry: registry, store: providerStore)
+        try await applySelection(sttSelection, capability: .stt, registry: registry, store: providerStore)
+        try await applySelection(ttsSelection, capability: .tts, registry: registry, store: providerStore)
 
         await assertRecorderCount(llmRecorder, equals: 1)
         await assertRecorderCount(sttRecorder, equals: 1)
         await assertRecorderCount(ttsRecorder, equals: 1)
 
-        try await registry.updateSelection(selection)
-
-        await assertRecorderCount(llmRecorder, equals: 1)
-        await assertRecorderCount(sttRecorder, equals: 1)
-        await assertRecorderCount(ttsRecorder, equals: 1)
-
-        try await registry.withLlmLease { _ in }
-        await registry.withSttSession(connectionId: nil) { _ in }
-        await registry.withTtsSession(connectionId: nil) { _ in }
+        try await applySelection(llmSelection, capability: .llm, registry: registry, store: providerStore)
+        try await applySelection(sttSelection, capability: .stt, registry: registry, store: providerStore)
+        try await applySelection(ttsSelection, capability: .tts, registry: registry, store: providerStore)
 
         await assertRecorderCount(llmRecorder, equals: 1)
         await assertRecorderCount(sttRecorder, equals: 1)
@@ -57,6 +61,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
@@ -65,16 +70,19 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         await assertRecorderCount(recorder, equals: 1)
 
         try await registry.withLlmLease { _ in }
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
+        try await applySelection(nil, capability: .llm, registry: registry, store: providerStore)
 
         do {
             try await registry.withLlmLease { _ in }
@@ -90,6 +98,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
@@ -98,16 +107,19 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let firstSnapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
         let secondSnapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.backup")
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: firstSnapshot))
+        try await applySelection(firstSnapshot, capability: .llm, registry: registry, store: providerStore)
         await assertRecorderCount(recorder, equals: 1)
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: secondSnapshot))
+        try await applySelection(secondSnapshot, capability: .llm, registry: registry, store: providerStore)
         await assertRecorderCount(recorder, equals: 2)
 
         let values = await recorder.values()
@@ -119,6 +131,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
@@ -127,11 +140,14 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         await assertRecorderCount(recorder, equals: 1)
 
@@ -139,7 +155,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         await registry.reset(capability: .llm)
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         try await registry.withLlmLease { _ in }
 
         await assertRecorderCount(recorder, equals: 2)
@@ -151,6 +167,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
@@ -159,22 +176,25 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         try await registry.withLlmLease { _ in }
         await assertRecorderCount(recorder, equals: 1)
 
         await registry.reset(capability: .llm)
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         try await registry.withLlmLease { _ in }
         await assertRecorderCount(recorder, equals: 2)
 
         await registry.reset(capability: .llm)
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         try await registry.withLlmLease { _ in }
         await assertRecorderCount(recorder, equals: 3)
 
@@ -217,7 +237,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             baseURL: initialURL,
             id: instanceId
         )
-        try await registry.updateSelection(CapabilitySessionSelection(llm: initialSnapshot))
+        try await registry.applySelectionRecord(
+            makeSelectionRecord(for: initialSnapshot, capability: .llm),
+            capability: .llm
+        )
 
         let initialConnected = await awaitState(sessionRegistry, capability: .llm) { state in
             state.phase == .connected &&
@@ -305,6 +328,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testRefreshInventoryWhileConnectedRunsHandshake() async throws {
         let capability = CountingLlmCapability()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
@@ -313,7 +337,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -322,7 +349,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             baseURL: "http://ollama.local"
         )
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         let connected = await awaitState(sessionRegistry, capability: .llm) { state in
             state.phase == .connected
@@ -350,6 +377,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testRefreshInventoryWhileFailedForcesReconnect() async throws {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
@@ -358,7 +386,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -367,7 +398,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             baseURL: "http://ollama.local"
         )
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         await assertRecorderCount(recorder, equals: 1)
 
         await registry.reset(capability: .llm)
@@ -384,6 +415,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testRefreshInventoryWhileConnectingIsNoop() async throws {
         let recorder = InvocationRecorder<ProviderSnapshot>()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { snapshot in
@@ -392,7 +424,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -401,7 +436,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             baseURL: "http://ollama.local"
         )
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         await assertRecorderCount(recorder, equals: 1)
 
         await registry.updateState(for: .llm) { state in
@@ -417,16 +452,20 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testLlmLeaseProvidesStateAndToken() async throws {
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         try await registry.withLlmLease { _ in }
 
@@ -457,16 +496,20 @@ final class CapabilitySessionRegistryTests: XCTestCase {
     func testLeaseBarrierWaitsBeforeSwitchingProvider() async throws {
         let policy = SessionPolicy()
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { _ in (TestLlmCapability(), nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         try await registry.withLlmLease { _ in }
 
@@ -486,7 +529,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         await gate.waitUntilHeld()
 
         let teardownTask = Task {
-            try await registry.updateSelection(CapabilitySessionSelection(llm: nil))
+            try await applySelection(nil, capability: .llm, registry: registry, store: providerStore)
         }
 
         try await Task.sleep(nanoseconds: 20_000_000)
@@ -508,17 +551,21 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let capability = CountingLlmCapability()
         let policy = SessionPolicy(periodicProbeInterval: .milliseconds(50))
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         try await registry.withLlmLease { _ in }
 
@@ -540,17 +587,21 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let capability = CountingLlmCapability(failureIndices: [2])
         let policy = SessionPolicy(periodicProbeInterval: .milliseconds(50))
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         try await registry.withLlmLease { _ in }
 
@@ -575,16 +626,20 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let capability = CountingLlmCapability(failureIndices: [1])
         let policy = SessionPolicy(periodicProbeInterval: .milliseconds(50))
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: policy
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(capability: .llm, kind: .ollama, baseURL: "http://ollama.local")
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         let clock = ContinuousClock()
         let deadline = clock.now + .seconds(3)
@@ -745,12 +800,16 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let models = ["llama3", "phi3"]
         let capability = InventoryReportingLlmCapability(models: models)
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -759,7 +818,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             baseURL: "https://example.com"
         )
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
         let expectedInventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
         let populated = await awaitState(sessionRegistry, capability: .llm) { state in
@@ -775,12 +834,16 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let support = STTModelSupport(defaultModel: "base", supportedModels: ["base", "large"])
         let capability = InventoryReportingSttCapability(support: support)
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: .unsupported,
             sttFactory: SttCapabilityFactory { _ in capability },
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -789,7 +852,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             baseURL: "https://example.com"
         )
 
-        try await registry.updateSelection(CapabilitySessionSelection(stt: snapshot))
+        try await applySelection(snapshot, capability: .stt, registry: registry, store: providerStore)
 
         let expectedInventory = support.supportedModels.map {
             CapabilityInventoryItem.sttModel(id: $0, isDefault: $0 == support.defaultModel)
@@ -810,12 +873,16 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         ]
         let capability = InventoryReportingTtsCapability(voices: voices)
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: .unsupported,
             sttFactory: .unsupported,
             ttsFactory: TtsCapabilityFactory { _ in capability },
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -824,7 +891,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             baseURL: "https://example.com"
         )
 
-        try await registry.updateSelection(CapabilitySessionSelection(tts: snapshot))
+        try await applySelection(snapshot, capability: .tts, registry: registry, store: providerStore)
 
         let expectedInventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
         let populated = await awaitState(sessionRegistry, capability: .tts) { state in
@@ -842,12 +909,16 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             (capability, nil)
         }
         let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
             llmFactory: llmFactory,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
-            policy: SessionPolicy()
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
         )
 
         let snapshot = makeSnapshot(
@@ -856,7 +927,7 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             baseURL: "https://example.com"
         )
 
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         let connected = await awaitState(sessionRegistry, capability: .llm) { $0.phase == .connected }
         XCTAssertTrue(connected)
         let initialCount = await capability.count()

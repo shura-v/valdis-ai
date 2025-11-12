@@ -68,6 +68,38 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(recorded.count, 1)
     }
 
+    func testHandleConversationItemsCreateStartsResponseWhenEnvelopeProvided() async throws {
+        let system = try await makeSystem()
+        let connectionId = UUID()
+        let conversationId = UUID()
+        let messageId = UUID()
+        let requestId = UUID()
+        let responseId = UUID()
+
+        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
+            response_id: responseId,
+            reply_to: messageId,
+            model: "llama",
+            params: nil
+        )
+        let event = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [.init(text: "Hello", id: messageId)],
+            create_response: envelope
+        )
+
+        await system.selection.setProvider(kind: .ollama)
+        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+
+        let started = await system.facet.recordedStartRequests()
+        XCTAssertEqual(started.count, 1)
+        XCTAssertEqual(started.first?.responseID, responseId)
+        XCTAssertEqual(started.first?.replyTo, messageId)
+        XCTAssertEqual(started.first?.requestID, requestId)
+        XCTAssertEqual(started.first?.model, envelope.model)
+    }
+
     func testHandleConversationResponseCreateDelegatesToLocalFacetStart() async throws {
         let system = try await makeSystem()
         let connectionId = UUID()
@@ -323,24 +355,20 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         let requestId = UUID()
         let responseId = UUID()
 
-        let ingestEvent = ConversationItemsCreateEvent(
-            request_id: requestId,
-            conversation_id: conversationId,
-            items: [.init(text: "Hello from realtime", id: messageId)]
-        )
-
-        await system.routes.handleConversationItemsCreate(ingestEvent, connectionId: connectionId)
-
-        let responseEvent = ConversationResponseCreateEvent(
-            request_id: UUID(),
-            conversation_id: conversationId,
-            reply_to: messageId,
+        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
             response_id: responseId,
+            reply_to: messageId,
             model: "integration-model",
             params: nil
         )
+        let ingestEvent = ConversationItemsCreateEvent(
+            request_id: requestId,
+            conversation_id: conversationId,
+            items: [.init(text: "Hello from realtime", id: messageId)],
+            create_response: responseEnvelope
+        )
 
-        await system.routes.handleConversationResponseCreate(responseEvent, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(ingestEvent, connectionId: connectionId)
 
         let snapshots = try await system.waitForAssistantMessage(conversationId: conversationId)
         XCTAssertEqual(snapshots.count, 2)
@@ -350,7 +378,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         let recordedRequests = await system.capabilityHandler.requests()
         XCTAssertEqual(recordedRequests.count, 1)
         XCTAssertEqual(recordedRequests.first?.prompt, "User: Hello from realtime")
-        XCTAssertEqual(recordedRequests.first?.modelID, responseEvent.model)
+        XCTAssertEqual(recordedRequests.first?.modelID, responseEnvelope.model)
 
         let conversation = try await system.storage.conversations.snapshot(conversationId)
         XCTAssertEqual(conversation?.state, .idle)
@@ -370,21 +398,16 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         let ingestEvent = ConversationItemsCreateEvent(
             request_id: UUID(),
             conversation_id: conversationId,
-            items: [.init(text: "Should route remotely", id: messageId)]
+            items: [.init(text: "Should route remotely", id: messageId)],
+            create_response: .init(
+                response_id: UUID(),
+                reply_to: messageId,
+                model: "integration-model",
+                params: nil
+            )
         )
 
         await system.routes.handleConversationItemsCreate(ingestEvent, connectionId: connectionId)
-
-        let responseEvent = ConversationResponseCreateEvent(
-            request_id: UUID(),
-            conversation_id: conversationId,
-            reply_to: messageId,
-            response_id: UUID(),
-            model: "integration-model",
-            params: nil
-        )
-
-        await system.routes.handleConversationResponseCreate(responseEvent, connectionId: connectionId)
 
         let recordedRequests = await system.capabilityHandler.requests()
         XCTAssertTrue(recordedRequests.isEmpty)
@@ -393,7 +416,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         XCTAssertTrue(messages.isEmpty)
 
         let errors = await system.eventEmitter.errors
-        XCTAssertEqual(errors.count, 2)
+        XCTAssertEqual(errors.count, 1)
         XCTAssertTrue(errors.allSatisfy { $0.contains("server-backed") })
     }
 
@@ -593,7 +616,6 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
         historySessionSnapshot: { nil },
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
-        updateSelection: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
@@ -701,6 +723,7 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
     let eventEmitter = TestEventEmitter()
     let stateRegistry = CapabilitySessionStateRegistry()
     let handler = IntegrationTestLlmCapabilityHandler()
+    let providerStore = ProviderSnapshotStore()
 
     let registry = CapabilitySessionRegistry(
         sessionRegistry: stateRegistry,
@@ -709,7 +732,10 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         },
         sttFactory: .unsupported,
         ttsFactory: .unsupported,
-        policy: SessionPolicy()
+        policy: SessionPolicy(),
+        providerInstances: .test(store: providerStore),
+        storageSelections: .noop,
+        observeStorage: false
     )
 
     let capabilitySessions = CapabilitySessionsClient.live(
@@ -769,7 +795,8 @@ private func makeIntegrationSystem() async throws -> RealtimeInferenceTestSystem
         registry: registry,
         stateRegistry: stateRegistry,
         eventEmitter: eventEmitter,
-        capabilityHandler: handler
+        capabilityHandler: handler,
+        providerStore: providerStore
     )
 }
 
@@ -781,6 +808,7 @@ private struct RealtimeInferenceTestSystem {
     let stateRegistry: CapabilitySessionStateRegistry
     let eventEmitter: TestEventEmitter
     let capabilityHandler: IntegrationTestLlmCapabilityHandler
+    let providerStore: ProviderSnapshotStore
 
     func configureProvider(
         kind: ProviderKind,
@@ -794,7 +822,7 @@ private struct RealtimeInferenceTestSystem {
             label: "\(kind.rawValue.capitalized)",
             baseURL: baseURL ?? defaultBaseURL(for: kind)
         )
-        try await registry.updateSelection(CapabilitySessionSelection(llm: snapshot))
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
         try await waitUntilConnected()
         return snapshot
     }

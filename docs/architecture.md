@@ -513,19 +513,20 @@ shape that is trivial to extend without breaking existing decoders.
 
 ### Selection-driven capability sessions
 
-`SelectionClient` observes SwiftData selections for every capability, resolves matching
-`ProviderSnapshot`s, and applies the aggregated `CapabilitySessionSelection` to
-`CapabilitySessionsClient`. When the LLM provider changes it performs the same reset
-sequence that used to live in SwiftUI (`capabilitySessions.reset(.llm)`, `ChatClient.reset()`)
-before calling `updateSelection`, guaranteeing that
-chat/history reducers always see a clean session state. Because the client is an actor,
-selection updates are deduplicated and scoped independently of SwiftUI window lifecycles.
+`CapabilitySessionRegistry` now owns the entire “selection → session” pipeline. At launch
+the actor attaches to `StorageSelectionClient.observe(capability, replayCurrent: true)` and
+`StorageProviderInstancesClient.observe(capability, replayCurrent: true)` for every capability.
+Each `RoleSelectionRecord` is resolved to a `ProviderSnapshot?` inside the actor and immediately
+passed to `ensureSession(for:)`, so switching or clearing a provider flows through the same code
+paths that handle transport failures. There is no aggregated `CapabilitySessionSelection`
+struct outside the registry and no extra SelectionClient actor to dedupe updates—the storage
+stream is the single source of truth, and the registry reacts to every emission.
 
-`SelectionFeature` owns the client's lifecycle. It runs inside `ValdisApp`, blocks the
-root scene behind a lightweight progress view until the first `selectionApplied` event
-arrives, and surfaces any bootstrap failures through its state so the shell can retry.
-This removes the environment-object shim (`SelectionContext`) and ensures capability
-sessions continue to update even when the UI is backgrounded.【F:Valdis/Features/Selection/SelectionFeature.swift†L1-L94】【F:Valdis/Core/Dependencies/SelectionClient.swift†L1-L188】
+`SelectionFeature` still gates the root scene until the registry confirms it has replayed the
+initial storage snapshots, ensuring that setup/chat reducers never run without a well-defined
+selection (either a persisted provider or `nil`). Bootstrap failures bubble through the feature
+so the shell can display retry UI, but once the observers are online they continue to run even
+when SwiftUI scenes are backgrounded.
 
 The root coordinator still treats provider flips as a hard reset for all LLM runtime
 state: `.providerSelectionChanged` clears the shared `CapabilitySessionStateRegistry`,

@@ -21,7 +21,6 @@ struct CapabilitySessionsClient: Sendable {
             _ action: @Sendable @escaping () async -> Void
         ) async -> DisconnectHookToken?
     var removeBeforeDisconnectHook: @Sendable (_ token: DisconnectHookToken) async -> Void
-    var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
     var reset: @Sendable (Capability) async -> Void
     var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
     var refreshInventory: @Sendable (_ capability: Capability) async -> Void
@@ -46,7 +45,6 @@ extension CapabilitySessionsClient {
         historySessionSnapshot: { nil },
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
-        updateSelection: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
@@ -94,9 +92,6 @@ extension CapabilitySessionsClient {
         },
         removeBeforeDisconnectHook: { _ in
             XCTFail("CapabilitySessionsClient.removeBeforeDisconnectHook is unimplemented")
-        },
-        updateSelection: { _ in
-            XCTFail("CapabilitySessionsClient.updateSelection is unimplemented")
         },
         reset: { capability in
             XCTFail("CapabilitySessionsClient.reset(\(capability)) is unimplemented")
@@ -154,9 +149,6 @@ extension CapabilitySessionsClient {
             },
             removeBeforeDisconnectHook: { token in
                 await stateRegistry.removeBeforeDisconnectHook(token)
-            },
-            updateSelection: { selection in
-                try await registry.updateSelection(selection)
             },
             reset: { capability in
                 await registry.reset(capability: capability)

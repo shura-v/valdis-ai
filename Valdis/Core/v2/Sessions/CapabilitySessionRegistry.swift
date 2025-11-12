@@ -2,33 +2,6 @@ import Foundation
 import Logging
 import XCTestDynamicOverlay
 
-struct CapabilitySessionSelection: Equatable, Sendable {
-    var llm: ProviderSnapshot?
-    var stt: ProviderSnapshot?
-    var tts: ProviderSnapshot?
-
-    init(
-        llm: ProviderSnapshot? = nil,
-        stt: ProviderSnapshot? = nil,
-        tts: ProviderSnapshot? = nil
-    ) {
-        self.llm = llm
-        self.stt = stt
-        self.tts = tts
-    }
-
-    func snapshot(for capability: Capability) -> ProviderSnapshot? {
-        switch capability {
-        case .llm:
-            return llm
-        case .stt:
-            return stt
-        case .tts:
-            return tts
-        }
-    }
-}
-
 enum CapabilitySessionRegistryError: Error, Equatable {
     case capabilityNotConfigured(Capability)
 }
@@ -43,7 +16,6 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
 }
 
 struct CapabilitySessionRegistryClient: Sendable {
-    var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
     var sessionEvents: @Sendable () async -> AsyncStream<SessionEvent>
     var reset: @Sendable (Capability) async -> Void
@@ -51,9 +23,6 @@ struct CapabilitySessionRegistryClient: Sendable {
 
 extension CapabilitySessionRegistryClient {
     static let unimplemented = Self(
-        updateSelection: { _ in
-            XCTFail("CapabilitySessionRegistryClient.updateSelection is unimplemented")
-        },
         events: {
             XCTFail("CapabilitySessionRegistryClient.events is unimplemented")
             return AsyncStream<CapabilitySessionRegistryEvent> { continuation in
@@ -73,9 +42,6 @@ extension CapabilitySessionRegistryClient {
 
     static func live(registry: CapabilitySessionRegistry) -> Self {
         Self(
-            updateSelection: { selection in
-                try await registry.updateSelection(selection)
-            },
             events: {
                 await registry.events()
             },
@@ -112,7 +78,9 @@ actor CapabilitySessionRegistry {
     private let observeStorage: Bool
     nonisolated(unsafe) private var bootstrapTask: Task<Void, Never>?
 
-    var selection = CapabilitySessionSelection()
+    var selectedLlmProvider: ProviderSnapshot?
+    var selectedSttProvider: ProviderSnapshot?
+    var selectedTtsProvider: ProviderSnapshot?
     var selectionRecords: [Capability: RoleSelectionRecord?] = [:]
     var providerInventories: [Capability: [ProviderSnapshot]] = [:]
     var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
@@ -177,16 +145,6 @@ actor CapabilitySessionRegistry {
         providerObservationTasks.removeAll()
     }
 
-    func updateSelection(_ selection: CapabilitySessionSelection) async throws {
-        self.selection = selection
-        selectionRecords[.llm] = makeSelectionRecord(from: selection.llm, capability: .llm)
-        selectionRecords[.stt] = makeSelectionRecord(from: selection.stt, capability: .stt)
-        selectionRecords[.tts] = makeSelectionRecord(from: selection.tts, capability: .tts)
-        try await ensureSession(for: .llm)
-        try await ensureSession(for: .stt)
-        try await ensureSession(for: .tts)
-    }
-
     func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
         AsyncStream { continuation in
             let id = UUID()
@@ -230,6 +188,28 @@ actor CapabilitySessionRegistry {
         }
     }
 
+    func selectedProvider(for capability: Capability) -> ProviderSnapshot? {
+        switch capability {
+        case .llm:
+            return selectedLlmProvider
+        case .stt:
+            return selectedSttProvider
+        case .tts:
+            return selectedTtsProvider
+        }
+    }
+
+    func setSelectedProvider(_ provider: ProviderSnapshot?, capability: Capability) {
+        switch capability {
+        case .llm:
+            selectedLlmProvider = provider
+        case .stt:
+            selectedSttProvider = provider
+        case .tts:
+            selectedTtsProvider = provider
+        }
+    }
+
     func applySelectionRecord(_ record: RoleSelectionRecord?, capability: Capability) async throws {
         selectionRecords[capability] = record
         logger.info(
@@ -241,14 +221,7 @@ actor CapabilitySessionRegistry {
             ]
         )
         let provider = await resolveProvider(from: record)
-        switch capability {
-        case .llm:
-            selection.llm = provider
-        case .stt:
-            selection.stt = provider
-        case .tts:
-            selection.tts = provider
-        }
+        setSelectedProvider(provider, capability: capability)
 
         try await ensureSession(for: capability)
 
@@ -392,7 +365,7 @@ extension CapabilitySessionRegistry {
         observers[id] = continuation
 
         for capability in Capability.allCases {
-            let provider = selection.snapshot(for: capability)
+            let provider = selectedProvider(for: capability)
             continuation.yield(.activeProviderChanged(capability: capability, provider: provider))
         }
     }
@@ -459,7 +432,7 @@ extension CapabilitySessionRegistry {
     func performPeriodicProbe(for capability: Capability) async {
         switch capability {
         case .llm:
-            guard selection.llm != nil else {
+            guard selectedLlmProvider != nil else {
                 cancelPeriodicProbe(for: .llm)
                 return
             }
@@ -481,7 +454,7 @@ extension CapabilitySessionRegistry {
             }
 
         case .stt:
-            guard selection.stt != nil else {
+            guard selectedSttProvider != nil else {
                 cancelPeriodicProbe(for: .stt)
                 return
             }
@@ -503,7 +476,7 @@ extension CapabilitySessionRegistry {
             }
 
         case .tts:
-            guard selection.tts != nil else {
+            guard selectedTtsProvider != nil else {
                 cancelPeriodicProbe(for: .tts)
                 return
             }
@@ -530,11 +503,11 @@ extension CapabilitySessionRegistry {
     func ensureSession(for capability: Capability) async throws {
         switch capability {
         case .llm:
-            try await ensureLlmConnection(snapshot: selection.llm)
+            try await ensureLlmConnection(snapshot: selectedLlmProvider)
         case .stt:
-            try await ensureSttConnection(snapshot: selection.stt)
+            try await ensureSttConnection(snapshot: selectedSttProvider)
         case .tts:
-            try await ensureTtsConnection(snapshot: selection.tts)
+            try await ensureTtsConnection(snapshot: selectedTtsProvider)
         }
     }
 
@@ -546,17 +519,6 @@ extension CapabilitySessionRegistry {
             return nil
         }
         return await providerInstances.snapshot(record.instanceId)
-    }
-
-    private func makeSelectionRecord(from snapshot: ProviderSnapshot?, capability: Capability) -> RoleSelectionRecord? {
-        guard let snapshot else { return nil }
-        return RoleSelectionRecord(
-            capability: capability,
-            instanceId: snapshot.id,
-            resourceID: "",
-            paramsJSON: Data(),
-            updatedAt: Date()
-        )
     }
 
     func resolveSession<Session>(from entry: ConnectionEntry<Session>) async -> Session? {
