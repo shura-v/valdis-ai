@@ -378,6 +378,88 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "type": RealtimeEventType.conversationItemsCreate.rawValue
                 ]
             )
+            return
+        }
+
+        guard let responseEnvelope = event.create_response else {
+            logger.info(
+                "conversation.items.create missing create_response payload",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString)
+                ]
+            )
+            return
+        }
+
+        await startResponse(
+            responseEnvelope,
+            for: event,
+            sessionState: sessionState,
+            connectionId: connectionId
+        )
+    }
+
+    @MainActor
+    private func startResponse(
+        _ envelope: ConversationItemsCreateEvent.ResponseEnvelope,
+        for event: ConversationItemsCreateEvent,
+        sessionState: SessionState,
+        connectionId: UUID
+    ) async {
+        let conversationId = event.conversation_id
+        if processedResponseRequestIDs[conversationId, default: []].contains(event.request_id) {
+            logger.debug(
+                "Ignoring duplicate conversation.items.create response payload",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString)
+                ]
+            )
+            return
+        }
+
+        var responseIds = processedResponseRequestIDs[conversationId, default: []]
+        responseIds.insert(event.request_id)
+        if responseIds.count > 32, let first = responseIds.first {
+            responseIds.remove(first)
+        }
+        processedResponseRequestIDs[conversationId] = responseIds
+
+        let request = LocalMessageRequest(
+            session: sessionState,
+            conversationID: conversationId,
+            items: [],
+            model: envelope.model,
+            params: envelope.params,
+            source: .realtime(connectionId: connectionId),
+            replyTo: envelope.reply_to,
+            requestID: event.request_id,
+            responseID: envelope.response_id
+        )
+
+        do {
+            try await localMessageFacet.startResponse(request)
+        } catch {
+            logger.error(
+                "Failed to start local inference from conversation.items.create",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(envelope.response_id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await eventEmitter.sendError(
+                msg: error.localizedDescription,
+                ws: nil,
+                connectionId: connectionId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationItemsCreate.rawValue
+                ]
+            )
         }
     }
 

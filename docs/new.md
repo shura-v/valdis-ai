@@ -39,11 +39,11 @@
 ### `.remote` authority
 1. `ServerBackedMessageFacet` получает промпт, `conversationId`, `message_id`, `response_id`, выбранную модель и параметры.
 2. При отсутствии записи создаём `TempConversation`, оставляем `state = .idle` (legacy `.sending` больше не используется) и создаём `TempMessage`.
-3. Отправляем `conversation.items.create` с обязательным `request_id`, данными сообщения, `conversationId` и `message_id` (без `model/params`).
-   - `message_id` — клиентский идентификатор пользовательского сообщения, по которому затем промоутится temp-запись.
-4. Сразу после этого отправляем `response.create` с `conversationId`, `reply_to`, `response_id`, `request_id`, моделью и параметрами.
-   - `reply_to` содержит тот же `message_id`, чтобы сервер сопоставил ответ и исходное сообщение.
-   - `response_id` генерируется на клиенте и живёт, пока ответ не подтверждён; он используется для отмен/повторов.
+3. Отправляем `conversation.items.create` с обязательным `request_id`, данными сообщения, `conversationId` и `message_id`. В payload добавляем `create_response` — envelope с `response_id`, `reply_to`, `model`, `params`.
+- `message_id` — клиентский идентификатор пользовательского сообщения, по которому промоутится temp-запись.
+- `create_response.response_id` генерируется на клиенте и живёт, пока ответ не подтверждён; он используется для отмен/повторов.
+- `create_response.reply_to` содержит тот же `message_id`, чтобы сервер сопоставил ответ и исходное сообщение.
+4. Сервер читает `create_response`, сразу запускает inference и по-прежнему использует live-события `conversation.response.*` для статуса. Команда `response.create` остаётся в контракте, но клиентами больше не отправляется, чтобы избежать гонок между двумя событиями.
 5. На `conversation.updated` промоутим `TempConversation` в основную запись и удаляем temp-хранилище (хард delete).
 6. На `conversation.item.added`/`updated` промоутим `TempMessage` и тоже удаляем temp.
 7. Ошибка сервера оставляет Temp-записи для повторной отправки и рисует ошибку в UI; никаких авто-ретраев вне отдельного раннера.

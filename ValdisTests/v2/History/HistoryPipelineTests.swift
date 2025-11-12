@@ -247,7 +247,6 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
                 _ = storage.removeValue(forKey: token.hookId)
             }
         },
-        updateSelection: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
