@@ -466,10 +466,7 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleHistoryRequest(_ event: ConversationHistoryRequestEvent, ws: WebSocket) async throws {
         do {
-            let snapshots = try await storage.messages.messages(
-                since: event.since_seq,
-                conversationId: event.conversation_id
-            )
+            let snapshots = try await storage.messages.orderedMessages(conversationId: event.conversation_id)
             let dto = snapshots.map(MessageDTO.init)
             let result = ConversationHistoryResponseEvent(
                 request_id: event.request_id,
@@ -746,8 +743,8 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleConversationSubscribe(_ event: ConversationSubscribeEvent, connectionId: UUID, ws _: WebSocket) async throws {
         _ = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
-        if let conversationId = event.conversation_id, let after = event.after_seq {
-            let snapshots = try await storage.messages.messages(since: after, conversationId: conversationId)
+        if let conversationId = event.conversation_id {
+            let snapshots = try await storage.messages.orderedMessages(conversationId: conversationId)
             if snapshots.isEmpty == false {
                 for snapshot in snapshots {
                     try await eventEmitter.sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)

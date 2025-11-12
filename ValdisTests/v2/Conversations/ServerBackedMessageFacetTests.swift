@@ -400,6 +400,53 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(activity?.lastActivityAt, updatedAt)
     }
 
+    func testLateUserPromotionKeepsAssistantAsLatest() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: .testValue,
+            eventEmitter: NoopEventEmitter(),
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_000) })
+        )
+
+        let conversationID = UUID()
+        try await storage.conversations.create(
+            id: conversationID,
+            createdAt: Date(),
+            state: .idle
+        )
+
+        let assistantEvent = ConversationItemAddedEvent(
+            conversationID: conversationID,
+            messageID: UUID(),
+            seq: 1,
+            role: .assistant,
+            text: "Response",
+            createdAt: Date(timeIntervalSince1970: 1_700_000_100),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_100)
+        )
+
+        await facet.handleMessageCreated(assistantEvent)
+
+        let userEvent = ConversationItemAddedEvent(
+            conversationID: conversationID,
+            messageID: UUID(),
+            seq: 0,
+            role: .user,
+            text: "Question",
+            createdAt: Date(timeIntervalSince1970: 1_700_000_050),
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_050)
+        )
+
+        await facet.handleMessageCreated(userEvent)
+
+        let ordered = try await storage.messages.orderedMessages(conversationId: conversationID)
+        XCTAssertEqual(ordered.last?.role, .assistant)
+    }
+
     func testInferenceCompletionEmitsRealtimeMessage() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
@@ -417,7 +464,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                         message: ConversationItemAddedEvent(
                             conversationID: itemsEvent.conversation_id,
                             messageID: UUID(),
-                            seq: 2,
+                            seq: 1,
                             role: .assistant,
                             text: "Server response",
                             createdAt: now,

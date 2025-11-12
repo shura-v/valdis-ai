@@ -234,7 +234,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let userTrailing = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 3,
+            seq: 0,
             role: .user,
             text: "Pending question",
             createdAt: now,
@@ -244,7 +244,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let assistantMessage = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 2,
+            seq: 1,
             role: .assistant,
             text: "Previous answer",
             createdAt: now.addingTimeInterval(-10),
@@ -254,7 +254,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let initialUser = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 1,
+            seq: 0,
             role: .user,
             text: "Hello",
             createdAt: now.addingTimeInterval(-20),
@@ -1592,7 +1592,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let assistantTrailing = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 2,
+            seq: 1,
             role: .assistant,
             text: "Already answered",
             createdAt: now,
@@ -1602,7 +1602,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let userMessage = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 1,
+            seq: 0,
             role: .user,
             text: "Question",
             createdAt: now.addingTimeInterval(-10),
