@@ -93,6 +93,7 @@ actor CapabilitySessionRegistry {
     var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
     var pendingLlmRehandshakeConnectionId: UUID? = nil
+    var llmHandshakeRetryTasks: [UUID: Task<Void, Never>] = [:]
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
     var leaseWaiters: [Capability: [LeaseWaiter]] = [:]
     var leaseBarrierCounts: [Capability: Int] = [:]
@@ -385,12 +386,43 @@ extension CapabilitySessionRegistry {
     }
 
     func markConnectionReady(capability: Capability, connectionId: UUID) async {
+        if capability == .llm {
+            cancelLlmHandshakeRetry(connectionId: connectionId)
+        }
         await updateState(for: capability) { state in
             guard state.connectionId == connectionId else { return }
             state.phase = .connected
             state.failure = nil
         }
         await schedulePeriodicProbe(for: capability, immediate: false)
+    }
+
+    func cancelLlmHandshakeRetry(connectionId: UUID) {
+        if let task = llmHandshakeRetryTasks.removeValue(forKey: connectionId) {
+            task.cancel()
+        }
+    }
+
+    func scheduleLlmHandshakeRetry(connectionId: UUID) {
+        llmHandshakeRetryTasks[connectionId]?.cancel()
+        let delay = policy.retryPolicy.delay
+        llmHandshakeRetryTasks[connectionId] = Task { [weak self] in
+            guard let self else { return }
+            if delay > .zero {
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    return
+                }
+            }
+            await self.runLlmHandshakeRetry(connectionId: connectionId)
+        }
+    }
+
+    func runLlmHandshakeRetry(connectionId: UUID) async {
+        defer { llmHandshakeRetryTasks.removeValue(forKey: connectionId) }
+        guard let entry = llmConnection, entry.connectionId == connectionId else { return }
+        await rehandshakeLlmConnection(connectionId: connectionId)
     }
 
     func schedulePeriodicProbe(for capability: Capability, immediate: Bool) async {
@@ -577,7 +609,7 @@ extension CapabilitySessionRegistry {
             guard state.connectionId == connectionId else { return }
             switch event {
             case .connected:
-                state.phase = .connected
+                state.phase = .connecting
                 state.failure = nil
 
             case let .disconnected(disconnection):

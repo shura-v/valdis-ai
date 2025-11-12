@@ -14,50 +14,53 @@ struct ChatConversationView: View {
     @State private var lastRenderedMessageID: UUID?
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    content
-                        .id(Self.bottomAnchor)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 16)
+        ZStack(alignment: .bottom) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        content
+                            .id(Self.bottomAnchor)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 16)
 
-                #if os(iOS)
-                    .hideKeyboardOnTap()
-                #else
-                    .overlayScrollbars()
-                #endif
+                    #if os(iOS)
+                        .hideKeyboardOnTap()
+                    #else
+                        .overlayScrollbars()
+                    #endif
+                }
+                .onAppear {
+                    self.proxy = proxy
+                    lastRenderedMessageID = latestVisibleMessageID
+                    scrollToBottom(animated: false)
+                }
+                .onChange(of: latestVisibleMessageID) { _, newValue in
+                    guard conversationState != .streaming else { return }
+                    guard lastRenderedMessageID != newValue else { return }
+                    lastRenderedMessageID = newValue
+                    scrollToBottom(animated: true)
+                }
             }
-            .onAppear {
-                self.proxy = proxy
-                lastRenderedMessageID = latestVisibleMessageID
-                scrollToBottom(animated: false)
-            }
-            .onChange(of: latestVisibleMessageID) { _, newValue in
-                guard conversationState != .streaming else { return }
-                guard lastRenderedMessageID != newValue else { return }
-                lastRenderedMessageID = newValue
-                scrollToBottom(animated: true)
+
+            if let message = bannerMessage {
+                errorOverlay(message)
             }
         }
     }
 
     var content: some View {
         VStack(spacing: 8) {
-            if let message = bannerMessage {
-                errorBanner(message)
-            }
             messageList
         }
+        .padding(.bottom, bannerMessage == nil ? 0 : 72)
         .appConversationMaxWidth()
         .appConversationPaddingHorizontal()
     }
 
     private var messageList: some View {
         VStack(spacing: 0) {
-            let visibleMessages = messages.filter(shouldDisplayMessage)
-            ForEach(visibleMessages, id: \.id) { message in
+            ForEach(messages, id: \.id) { message in
                 ChatMessageRowView(
                     message: message,
                     containerWidth: availableWidth,
@@ -78,10 +81,6 @@ struct ChatConversationView: View {
         }
     }
 
-    private func shouldDisplayMessage(_ message: MessageSnapshot) -> Bool {
-        return !message.text.isEmpty
-    }
-
     private func scrollToBottom(animated: Bool = true) {
         guard let proxy else { return }
         if animated {
@@ -94,29 +93,40 @@ struct ChatConversationView: View {
     }
 
     private var latestVisibleMessageID: UUID? {
-        messages
-            .filter(shouldDisplayMessage)
-            .last?
-            .id
+        messages.last?.id
     }
 
     private var bannerMessage: String? {
         if let errorMessage, errorMessage.isEmpty == false {
             return errorMessage
         }
-        if case let .error(message) = conversationState {
+        if case .error(let message) = conversationState {
             return message
         }
         return nil
     }
 
     private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 8) {
             Image(systemName: "xmark.octagon.fill")
             Text(message)
             Spacer()
         }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 12)
         .foregroundStyle(.red)
         .font(.system(size: 15))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.thinMaterial)
+        )
+    }
+
+    private func errorOverlay(_ message: String) -> some View {
+        errorBanner(message)
+            .appConversationPaddingHorizontal()
+            .appConversationMaxWidth()
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity)
     }
 }

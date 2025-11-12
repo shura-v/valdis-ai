@@ -144,6 +144,7 @@ struct ChatConversationFeature {
                 state.sessionState = sessionState
                 state.isSessionConnected = sessionState.isConnected
                 guard state.activeConversationId != nil else { return .none }
+                let provider = state.activeProvider ?? sessionState.provider
                 switch sessionState.phase {
                 case .connected, .noop:
                     guard state.connectionState != .connected else { return .none }
@@ -151,14 +152,19 @@ struct ChatConversationFeature {
 
                 case .failed:
                     guard state.connectionState != .failed else { return .none }
-                    let message = sessionState.failure?.displayMessage ?? "Session failed"
+                    let message = sessionFailureDisplayMessage(
+                        provider: provider,
+                        failure: sessionState.failure
+                    )
                     let payload = RealtimeErrorPayload(message: message)
                     return .send(.sessionEvent(.error(payload)))
 
                 case .connecting, .idle, .disconnecting:
                     guard state.connectionState == .connected else { return .none }
                     let disconnection = RealtimeSessionDisconnection(
-                        reason: sessionState.failure?.displayMessage,
+                        reason: sessionState.failure.map {
+                            sessionFailureDisplayMessage(provider: provider, failure: $0)
+                        },
                         willRetry: sessionState.phase == .connecting
                     )
                     return .send(.sessionEvent(.disconnected(disconnection)))
@@ -1321,6 +1327,8 @@ private extension ChatConversationFeature.State {
 private let resumeLogger = Logger(label: "ChatConversationFeature.Resume")
 private let sendLogger = Logger(label: "ChatConversationFeature.Send")
 private let conversationEventLogger = Logger(label: "ChatConversationFeature.Events")
+private let serverBackedConnectionErrorMessage =
+    "Can't connect to the server-backed session. Make sure your Mac or VPN is online."
 
 private func sendMetadata(
     conversationId: UUID,
@@ -1332,12 +1340,24 @@ private func sendMetadata(
 }
 
 private func errorMessage(_ payload: RealtimeErrorPayload) -> String {
-    let trimmed = payload.message.trimmingCharacters(in: .whitespacesAndNewlines)
-    let head = trimmed.isEmpty ? "Unexpected error" : trimmed
-    if head.hasSuffix(".") {
-        return head
+    let headline = payload.displayMessage
+    if headline.hasSuffix(".") {
+        return headline
     }
-    return "\(head)."
+    return "\(headline)."
+}
+
+private func sessionFailureDisplayMessage(
+    provider: ProviderSnapshot?,
+    failure: SessionFailure?
+) -> String {
+    if provider?.conversationAuthority.isServerBacked == true {
+        return serverBackedConnectionErrorMessage
+    }
+    if let failure {
+        return failure.displayMessage
+    }
+    return "Session failed"
 }
 
 private extension Logger.MetadataValue {

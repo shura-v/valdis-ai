@@ -91,6 +91,12 @@ struct RealtimeErrorPayload: Codable, Equatable, Sendable {
     }
 }
 
+extension RealtimeErrorPayload {
+    var displayMessage: String {
+        SessionFailure.makeHeadline(from: message, fallback: "Unexpected error")
+    }
+}
+
 struct ErrorEvent: RealtimeEvent {
     static let eventType = RealtimeEventType.error
     let error: RealtimeErrorPayload

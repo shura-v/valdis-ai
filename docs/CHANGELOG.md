@@ -1,3 +1,10 @@
+## 2025-11-12 15:34 – Conversation error sits above the composer
+- `ChatConversationView` now overlays its error banner at the bottom of the conversation container (with extra bottom padding), so failures appear right above the composer instead of pushing the transcript down from the top.
+- Chat conversation errors reuse the same headline formatter as session failures (via `displayMessage`), so realtime/session banners only show the first sentence rather than dumping the full transport payload.
+- Server-backed session failures now surface a concise hint ("Can't connect to the server-backed session. Make sure your Mac or VPN is online.") instead of the raw `NSURLErrorDomain` blob.
+- `CapabilitySessionRegistry` keeps `SessionPhase` in `.connecting` until the provider handshake (`listModels`) finishes, so `.connected` now truly means the session is ready to serve requests.
+- Server-backed LLM handshakes now automatically retry after failures, so reconnects recover without needing a manual “Poke”.
+
 ## 2025-11-12 14:49 – Registry owns selection streams
 - Rewrote `CapabilitySessionRegistryTests`, realtime route helpers, and history session tests to drive the actor via `RoleSelectionRecord`/storage observers, dropping the `CapabilitySessionSelection` helper struct entirely.
 - Removed the unused `CapabilitySessionsClient.updateSelection` surface plus the registry’s legacy `updateSelection(_:)` entry point; the actor now keeps per-capability provider snapshots internally and resolves every change directly from storage.
