@@ -10,7 +10,7 @@ final class BroadcastingTransportConnection: TransportConnection, @unchecked Sen
     init(base: any TransportConnection) {
         self.base = base
         self.policy = base.policy
-        self.eventBroadcaster = AsyncStreamBroadcaster(source: base.events())
+        self.eventBroadcaster = AsyncStreamBroadcaster(source: base.events(), replayLatest: true)
         self.provisioningBroadcaster = AsyncStreamBroadcaster(source: base.provisioningEvents())
     }
 
@@ -39,9 +39,12 @@ final class BroadcastingTransportConnection: TransportConnection, @unchecked Sen
 
 actor AsyncStreamBroadcaster<Event: Sendable> {
     private var continuations: [UUID: AsyncStream<Event>.Continuation] = [:]
+    private var lastValue: Event?
+    private let replayLatest: Bool
     private var pumpTask: Task<Void, Never>?
 
-    init(source: AsyncStream<Event>) {
+    init(source: AsyncStream<Event>, replayLatest: Bool = false) {
+        self.replayLatest = replayLatest
         Task { await self.startPump(source: source) }
     }
 
@@ -64,6 +67,9 @@ actor AsyncStreamBroadcaster<Event: Sendable> {
         id: UUID
     ) {
         continuations[id] = continuation
+        if replayLatest, let lastValue {
+            _ = continuation.yield(lastValue)
+        }
     }
 
     private func remove(_ id: UUID) {
@@ -72,12 +78,16 @@ actor AsyncStreamBroadcaster<Event: Sendable> {
     }
 
     private func broadcast(_ value: Event) {
+        if replayLatest {
+            lastValue = value
+        }
         for continuation in continuations.values {
             continuation.yield(value)
         }
     }
 
     private func finishAll() {
+        lastValue = nil
         let sinks = continuations.values
         continuations.removeAll()
         sinks.forEach { $0.finish() }
