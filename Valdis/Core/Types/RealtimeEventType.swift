@@ -149,11 +149,31 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
         let id: UUID
     }
 
+    struct ResponseEnvelope: Codable, Equatable, Sendable {
+        let response_id: UUID
+        let reply_to: UUID
+        let model: String
+        let params: LLMParams?
+    }
+
     static let eventType = RealtimeEventType.conversationItemsCreate
 
     let request_id: UUID
     let conversation_id: UUID
     let items: [Item]
+    let create_response: ResponseEnvelope?
+
+    init(
+        request_id: UUID,
+        conversation_id: UUID,
+        items: [Item],
+        create_response: ResponseEnvelope? = nil
+    ) {
+        self.request_id = request_id
+        self.conversation_id = conversation_id
+        self.items = items
+        self.create_response = create_response
+    }
 }
 
 struct ConversationResponseCreateEvent: RealtimeEvent {

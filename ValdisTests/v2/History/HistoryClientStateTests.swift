@@ -37,7 +37,6 @@ final class HistoryClientStateTests: XCTestCase {
         historySessionSnapshot: { nil },
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
-        updateSelection: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
@@ -127,7 +126,6 @@ final class HistoryClientStateTests: XCTestCase {
         historySessionSnapshot: { historySession },
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
-        updateSelection: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
@@ -269,7 +267,6 @@ final class HistoryClientStateTests: XCTestCase {
         historySessionSnapshot: { historySession },
         addBeforeDisconnectHook: { _, _ in nil },
         removeBeforeDisconnectHook: { _ in },
-        updateSelection: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
@@ -407,7 +404,6 @@ final class HistoryClientStateTests: XCTestCase {
             },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
             reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }
@@ -499,7 +495,6 @@ final class HistoryClientStateTests: XCTestCase {
             },
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
             reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }

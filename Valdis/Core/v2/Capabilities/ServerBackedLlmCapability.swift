@@ -249,35 +249,25 @@ private extension ServerBackedLlmCapability {
             throw ProviderError.operationFailed("Response items missing")
         }
 
-        let itemsEvent = ConversationItemsCreateEvent(
-            request_id: request.requestID,
-            conversation_id: request.conversationID,
-            items: request.items
-        )
-
-        let responseEvent = ConversationResponseCreateEvent(
-            request_id: request.requestID,
-            conversation_id: request.conversationID,
-            reply_to: request.replyToMessageID,
+        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
             response_id: request.responseID,
+            reply_to: request.replyToMessageID,
             model: request.modelID,
             params: request.params
         )
 
-        do {
-            try await sendCommand(
-                id: request.requestID,
-                event: itemsEvent,
-                context: context
-            )
-            try await sendCommand(
-                id: request.requestID,
-                event: responseEvent,
-                context: context
-            )
-        } catch {
-            throw error
-        }
+        let itemsEvent = ConversationItemsCreateEvent(
+            request_id: request.requestID,
+            conversation_id: request.conversationID,
+            items: request.items,
+            create_response: responseEnvelope
+        )
+
+        try await sendCommand(
+            id: request.requestID,
+            event: itemsEvent,
+            context: context
+        )
     }
 
     func handle(sessionEvent: RealtimeSessionEvent) async {

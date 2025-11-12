@@ -64,7 +64,11 @@ struct MainView: View {
                         .navigationBarTitleDisplayMode(.inline)
                     #endif
                 }
-                .frame(width: sidebarWidth)
+                .frame(
+                    width: sidebarWidth,
+                    height: geometry.size.height,
+                    alignment: .top
+                )
                 .shadow(radius: 10)
 
                 NavigationStack {
@@ -82,8 +86,13 @@ struct MainView: View {
                             setSidebarPresented(false)
                         }
                 }
-                .frame(width: viewportWidth)
+                .frame(
+                    width: viewportWidth,
+                    height: geometry.size.height,
+                    alignment: .top
+                )
             }
+            .frame(height: geometry.size.height, alignment: .top)
             .offset(x: viewStore.isSidebarPresented ? 0 : -sidebarWidth)
             .gesture(sidebarDragGesture)
         }

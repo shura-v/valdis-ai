@@ -263,7 +263,6 @@ private extension CapabilitySessionsClient {
             historySessionSnapshot: historySessionSnapshot,
             addBeforeDisconnectHook: { _, _ in nil },
             removeBeforeDisconnectHook: { _ in },
-            updateSelection: { _ in },
             reset: { _ in },
             updateInventory: updateInventory,
             refreshInventory: refreshInventory
