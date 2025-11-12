@@ -1328,7 +1328,7 @@ private let resumeLogger = Logger(label: "ChatConversationFeature.Resume")
 private let sendLogger = Logger(label: "ChatConversationFeature.Send")
 private let conversationEventLogger = Logger(label: "ChatConversationFeature.Events")
 private let serverBackedConnectionErrorMessage =
-    "Can't connect to the server-backed session. Make sure your Mac or VPN is online."
+    "Can't connect to the server. Make sure your Mac or VPN is online."
 
 private func sendMetadata(
     conversationId: UUID,

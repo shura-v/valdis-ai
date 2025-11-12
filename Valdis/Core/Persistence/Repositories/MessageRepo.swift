@@ -137,13 +137,6 @@ actor MessageRepo {
         return try modelContext.fetch(fetch).first?.toSnapshot()
     }
 
-    func highestAcknowledgedSequence(
-        conversationId: UUID,
-        excluding pendingMessageIds: Set<UUID>
-    ) async throws -> Int? {
-        return nil
-    }
-
     func deleteConversation(_ id: UUID) async throws {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == id })
         let messages = try modelContext.fetch(fetch)
