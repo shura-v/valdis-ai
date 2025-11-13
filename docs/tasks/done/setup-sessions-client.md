@@ -1,5 +1,9 @@
 # SetupSessionsClient
 
+> **Status:** Historical reference from the original task handoff. The up-to-date
+> setup contract now lives in `docs/architecture/setup.md`. Keep this file for
+> background only; new work should follow the architecture doc.
+
 ## Goal
 Provide setup features (LLM/STT/TTS/History) with a single entry point for reading
 provider session state and executing capability-specific actions without touching

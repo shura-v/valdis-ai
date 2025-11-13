@@ -1,7 +1,7 @@
 # Завершение миграции на сессионный стек v2
 
 > **Status:** ✅ выполнено. План зафиксирован для истории — фазы temp-first epic продолжаются в [`docs/tasks/sync-and-inference.md`](../tasks/sync-and-inference.md).
-> **Scope:** закрываем задачи до и включая пункт 5 из раздела «Полный переход на v2» в `docs/inference.md`. Дополнительные доработки (Phase 6 и далее) вынесены в отдельный эпик.
+> **Scope:** закрываем задачи до и включая пункт 5 из раздела «Полный переход на v2» в `docs/architecture/inference.md`. Дополнительные доработки (Phase 6 и далее) вынесены в отдельный эпик.
 
 ## 1. Нативные HTTP-капакабилити
 - Вынести код из `LLMProvider`-реализаций (`OllamaProvider`, `OpenAIProvider`, при наличии других HTTP-провайдеров — аналогично) в отдельные типы, реализующие `LlmCapability` без промежуточного адаптера.
@@ -32,4 +32,4 @@
 - [x] `CapabilitySessionStateRegistry` обслуживает только нативные капакабилити.
 - [x] Интеграционные тесты `ChatClient`/`Root` проходят без `LLMProvider`.
 - [x] Билд не содержит ссылок на `LegacyLlmCapabilityAdapter`, `LLMProvider`, `SttProvider` и `TtsProvider`.
-- [x] Документация обновлена: `docs/inference.md` и roadmap указывают на завершённую миграцию.
+- [x] Документация обновлена: `docs/architecture/inference.md` и roadmap указывают на завершённую миграцию.

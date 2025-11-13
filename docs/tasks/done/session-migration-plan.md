@@ -369,7 +369,7 @@
 ## Phase 4b — History synchronisation hookup
 
 > Совместный чек-лист temp-first синка и инференса лежит в
-> [`docs/inference.md`](../../inference.md#совместный-план-внедрения-temp-first-синка-и-инференса).
+> [`docs/architecture/inference.md`](../../architecture/inference.md).
 > Хранение курсоров и сбросы дополняются в [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md),
 > а структура хранилища зафиксирована в [`docs/tasks/sync-state-json.md`](../sync-state-json.md).
 > Этот этап переносит их в новый сессионный стек без регрессий v1 UI.
@@ -414,7 +414,7 @@
      - WebSocket handshakes include the persisted `(sinceTimestamp,
        lastMessageID)` pair so reconnects resume from the precise
        `(updatedAt, id)` tuple captured in
-      совместного плана (см. [`docs/inference.md`](../../inference.md#совместный-план-внедрения-temp-first-синка-и-инференса))
+      совместного плана (см. [`docs/architecture/inference.md`](../../architecture/inference.md))
       и структуру курсора из [`docs/chat-history-sync-plan.md`](../../chat-history-sync-plan.md)
        и [`docs/tasks/sync-state-json.md`](../sync-state-json.md). REST
        transports owned by the server pass the same tuple as query parameters or
@@ -524,7 +524,7 @@ phases.
 - Connect `RootFeature` to `CapabilitySessionStateRegistry` so attach/detach flows run entirely
   through the `v2` factories.
 - Enforce the canonical boot sequence `attach → hydrate → flush → subscribe`: очередь уже подтверждает `attach → hydrate → flush` (`LlmSessionServerBackedQueueTests`), история — `attach → hydrate → stream` (`ChatShellPrototypeTests`). Phase 5 связывает flush и subscribe интеграционным тестом и подтверждает повторное использование `CancelID.history`.
-- Шаг `reconcile(up)` между `hydrate` и `flush`, поднимающий локальные create/edit/delete перед подпиской, зафиксирован в разделе Stage E temp-first плана инференса ([`docs/inference.md`](../../inference.md#этапы-внедрения)). Phase 5 подтверждает существующую дисциплину без upstream sync и не расширяет Root.
+- Шаг `reconcile(up)` между `hydrate` и `flush`, поднимающий локальные create/edit/delete перед подпиской, зафиксирован в разделе Stage E temp-first плана инференса ([`docs/architecture/inference.md`](../../architecture/inference.md)). Phase 5 подтверждает существующую дисциплину без upstream sync и не расширяет Root.
 - Checkpoint: Root no longer calls the v1 services; cancelling the Root scope
   tears down registry subscriptions cleanly.
 
@@ -562,7 +562,7 @@ phases.
   event handling/promotion in Conversation.
 - Honour the snapshot barrier: `response.create` commands stay queued until
   temp promotion confirms snapshot progress, then dispatch in order to avoid
-  racing storage (documented in [`docs/inference.md`](../../inference.md#temp-first-confirmation-flow)).
+  racing storage (documented in [`docs/architecture/inference.md`](../../architecture/inference.md#ordering--pending-flush-guard-rails)).
 - Enforce the event order `message.created → response.created → response.completed | response.failed | response.cancelled`. A new
   `message.created` immediately cancels the in-flight inference via
   `CancelID.llmStream(conversationID)`; the old stream emits a single

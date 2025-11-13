@@ -1,7 +1,7 @@
 # New architecture migration plan
 
 ## Overview
-Документ `docs/new.md` описывает полный переход на новую архитектуру синхронизации и инференса: два режима работы с явным `ConversationAuthority`, фасеты сообщений, перевод создания беседы на единое событие `conversation.items.create`, управление состоянием бесед и историю синка через `HistoryState`. Ниже — консолидированный план работ, покрывающий все разделы из спецификации, с зависимостями и оценкой объёма.
+Документы `docs/architecture/inference.md` и `docs/architecture/history.md` описывают полный переход на новую архитектуру синхронизации и инференса: два режима работы с явным `ConversationAuthority`, фасеты сообщений, перевод создания беседы на единое событие `conversation.items.create`, управление состоянием бесед и историю синка через `HistoryState`. Ниже — консолидированный план работ, покрывающий все разделы из спецификации, с зависимостями и оценкой объёма.
 
 ### Контекст от владельца
 - Проект ещё не в продакшене, поэтому легаси-механизмы (например, capability `.history`) можно удалять без периода совместимости.
@@ -17,7 +17,7 @@
    - Объём: средний (затрагивает несколько зависимостей и слоёв инициализации).
    - Статус: ✅ реализовано, см. docs/tasks/done/mode-infrastructure.md.
 
-Refer to: docs/tasks/new-architecture-migration, docs/new.md, docs/tasks/done/mode-infrastructure.md
+Refer to: docs/tasks/new-architecture-migration, docs/architecture/inference.md, docs/tasks/done/mode-infrastructure.md
 
 2. **Локальный режим и локальный сервер (LocalMessageFacet + LocalServerEvents)**
    - [x] Реализовать поток обработки `LocalMessageFacet` по шагам из спецификации: принимать `conversationId`, `messageId`, модель и параметры, валидировать выбор провайдера и сразу писать пользовательское сообщение в `MessageRepo`.
@@ -29,7 +29,7 @@ Refer to: docs/tasks/new-architecture-migration, docs/new.md, docs/tasks/done/mo
    - В настройках оставить возможность выбирать серверных провайдеров, но блокировать фактическое использование в локальном режиме и подсвечивать ошибку конфигурации; health-check для таких провайдеров не стартует, пока режим не сменится.
    - Объём: крупный (фасет, локальный сервер, InferenceRunner, состояние беседы, валидация selection).
 
-Refer to: docs/tasks/local-mode-server.md, docs/tasks/new-architecture-migration, docs/new.md
+Refer to: docs/tasks/local-mode-server.md, docs/tasks/new-architecture-migration, docs/architecture/inference.md
 
 3. **Server-backed режим (ServerBackedMessageFacet + единое `conversation.items.create`)**
    - Перевести создание беседы на событие `conversation.items.create`: UI и входящие WebSocket-команды отправляют одинаковые payload'ы, `ServerBackedMessageFacet` создаёт `TempConversation`/`TempMessage` до прихода live-событий.
@@ -44,7 +44,7 @@ Refer to: docs/tasks/local-mode-server.md, docs/tasks/new-architecture-migration
      - добавить тесты на сценарий «пользователь отправляет новое сообщение во время стриминга» для обоих режимов, фиксируя ожидаемое отменяющее поведение.
    - Объём: крупный (клиентские фасеты, транспорт, сервер, тесты и синхронизация temp-объектов).
 
-Refer to: docs/tasks/new-architecture-migration, docs/new.md
+Refer to: docs/tasks/new-architecture-migration, docs/architecture/inference.md
 
 4. **Управление состоянием беседы**
    - Обновить модели `Conversation` и связанные редьюсеры, чтобы `state` менялся строго при старте/завершении инференса, а записи были durable.
@@ -53,7 +53,7 @@ Refer to: docs/tasks/new-architecture-migration, docs/new.md
    - Объём: средний (модель + синхронизация).
    - Убрать loading state из сайдбара в списке ChatList
 
-Refer to: docs/tasks/new-architecture-migration, docs/new.md
+Refer to: docs/tasks/new-architecture-migration, docs/architecture/inference.md
 
 5. **History Sync + HistoryState**
    - [x] Создать `HistoryState` в SwiftData (по записи на беседу) и обновлять `lastSyncAt` только после успешного ответа синка.
@@ -63,7 +63,7 @@ Refer to: docs/tasks/new-architecture-migration, docs/new.md
    - [x] При активном локальном сервере блокировать синк для провайдеров с `kind == .serverBacked`, чтобы не смешивать режимы, и возвращать конфигурационную ошибку до старта обмена.
    - Объём: крупный (новая модель синка, требует координации клиента/сервера).
 
-Refer to: docs/tasks/new-architecture-migration, docs/new.md
+Refer to: docs/tasks/new-architecture-migration, docs/architecture/inference.md
 
 6. **Тесты и операционный контроль**
    - Расширить юнит и интеграционные тесты для двух режимов, покрывая создание/удаление/восстановление бесед, upsert сообщений и гонки синка.

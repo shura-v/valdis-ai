@@ -43,7 +43,7 @@
 ## 2025-11-12 14:13 – Realtime response envelope
 - `conversation.items.create` now accepts an optional `create_response` envelope carrying the response id, reply target, model and params; the server starts inference as soon as the items event lands and logs whenever a client omits the envelope.
 - `ServerBackedLlmCapability` only emits one websocket command per submission, embedding the response metadata instead of issuing a separate `conversation.response.create`.
-- Updated realtime route tests/integration coverage plus docs (`docs/new.md`) to describe the new contract and keep regressions from reintroducing the two-event race.
+- Updated realtime route tests/integration coverage plus docs (`docs/architecture/inference.md`) to describe the new contract and keep regressions from reintroducing the two-event race.
 
 ## 2025-11-12 13:10 – Prompt history count logging
 - `LocalMessageFacet` now logs how many messages are present in SwiftData right before building a prompt so we can see whether the history is unexpectedly empty when inference refuses to start.

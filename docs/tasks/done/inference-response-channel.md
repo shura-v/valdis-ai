@@ -17,7 +17,7 @@
 - [x] Специфицировать payload `response.create`: использовать поля (`conversation_id`, `reply_to`, `response_id`, `model`, `params`, `request_id`); `reply_to` указывает на id последнего пользовательского сообщения, `response_id` генерируется на клиенте (для возможности отмены, отмену делаем не в этой задаче).
 - [x] Обновить payload `conversation.items.create`: убрать model и params, остальное оставить как есть.
 - [x] Обновить контракт realtime/HTTP: `response.create` использует `request_id` для корреляции, без дополнительных ack-потоков.
-- [x] Обновить `docs/new.md` и связанные схемы, описывая двуступенчатую отправку (`conversation.items.create` → `response.create`).
+- [x] Обновить `docs/architecture/inference.md` и связанные схемы, описывая двуступенчатую отправку (`conversation.items.create` → `response.create`).
 
 ### Client Implementation
 - [x] Переписать `ServerBackedMessageFacet`: после `conversation.items.create` (без `model/params`, с `message_id`) сразу отправлять `response.create` (с `response_id`) и ожидать стандартные live-эвенты `conversation.item.*` для промоушена temp.

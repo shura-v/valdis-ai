@@ -4,7 +4,7 @@
 > Любые новые реализации history не должны ссылаться на `ChatShellPrototype`, `HistoryProviderFactory` и dispatcher-уровень.
 
 ## Контекст и зависимости
-- Базовый контракт sync/inference описан в `docs/new.md`.
+- Базовый контракт sync/inference описан в `docs/architecture/inference.md` и `docs/architecture/history.md`.
 - Durable ↔ temp разделение зафиксировано в `docs/tasks/done/history-durable-sync.md`.
 - Stage B общего плана (`docs/tasks/done/migration.md`) считается выполненным, когда все фазы ниже закрыты.
 

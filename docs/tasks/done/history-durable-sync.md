@@ -3,7 +3,7 @@
 ## Outcome
 - HistoryClient формирует двойной поток: durable history внутри sync, temp-сообщения — только через командный канал.
 - Повторная отправка темпов запускается после успешного `history.syncConversation`, используя актуальные `model/params` из selection.
-- Документация обновлена, контракт зафиксирован в `docs/new.md` и `docs/tasks/done/history-migration.md`.
+- Документация обновлена, контракт зафиксирован в `docs/architecture/history.md` и `docs/tasks/done/history-migration.md`.
 
 ## Final Contract
 
@@ -27,7 +27,7 @@
 - [x] Гарантировать, что HistorySync работает только с устойчивыми сообщениями (`updatedAt` как арбитр).
 - [x] Настроить повторную отправку темпов строго после успешного history-sync.
 - [x] Обновить тесты для diff без повторной отправки; добавить сценарий реплея темпов.
-- [x] Переписать документацию: раздел `History Sync` в `docs/new.md`, changelog, связанный план миграции.
+- [x] Переписать документацию: раздел `History Sync` в `docs/architecture/history.md`, changelog, связанный план миграции.
 
 ## Dependencies
 - Нужны существующие `HistorySyncStateClient` и актуальный storage API.

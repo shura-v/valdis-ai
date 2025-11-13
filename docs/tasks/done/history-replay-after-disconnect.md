@@ -19,7 +19,7 @@
 - [x] На событиях disconnect/reconnect history capability запускать переотправку `conversation.items.create` только для бесед с установленным флагом; `response.create` и temp сообщения не затрагивать.
 - [x] Добавить условие: после истории и ACK темпов запускать `response.create` только если последнее актуальное сообщение в беседе принадлежит пользователю.
 - [x] Добавить/обновить тесты `HistoryClient`/`HistoryPipeline`: реконнект без initial sync, реконнект после успешного sync, проверка отсутствия `response.create`.
-- [x] Обновить документацию (`docs/new.md`, migration) описанием разделения «initial sync → replay only» и ссылкой на этот контракт.
+- [x] Обновить документацию (`docs/architecture/history.md`, migration) описанием разделения «initial sync → replay only» и ссылкой на этот контракт.
 
 Работы по визуальной индикации статуса синка вынесены в `docs/tasks/history-sync-indicators.md`.
 
