@@ -220,10 +220,8 @@ final class ChatClientTests: XCTestCase {
 
         let reconnectedSession = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil
         )
 
@@ -237,17 +235,14 @@ final class ChatClientTests: XCTestCase {
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             observeHistory: { _ in AsyncStream { $0.finish() } },
             withLlmSession: { _ in },
-            withLlmLease: { _ in },
-            withSttSession: { _, _ in },
-            withTtsSession: { _, _ in },
-            withHistorySession: { _ in },
-            historySessionSnapshot: { nil },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
-            reset: { _ in },
-            updateInventory: { _, _ in },
-            refreshInventory: { _ in }
-        )
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
+        withHistorySession: { _ in },
+        historySessionSnapshot: { nil },
+        reset: { _ in },
+        updateInventory: { _, _ in },
+        refreshInventory: { _ in }
+    )
 
         let probe = InferenceSessionsProbe()
 
@@ -255,15 +250,13 @@ final class ChatClientTests: XCTestCase {
             current: { _ in nil },
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { _, _ in },
-            runInference: { command in
-                try await probe.run(command: command)
-            },
-            cancelInference: { cancellation in
-                await probe.cancel(cancellation: cancellation)
-            },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
-        )
+        runInference: { command in
+            try await probe.run(command: command)
+        },
+        cancelInference: { cancellation in
+            await probe.cancel(cancellation: cancellation)
+        }
+    )
 
         let client = ChatClient.live(
             capabilitySessions: capabilitySessions,
@@ -310,7 +303,6 @@ final class ChatClientTests: XCTestCase {
         let task = try await client.submit(secondItemsEvent, secondResponseEvent, nil as UUID?)
 
         let command = await probe.nextCommand()
-        XCTAssertEqual(command.sessionState.connectionId, reconnectedSession.connectionId)
         XCTAssertEqual(command.sessionState.provider?.id, provider.id)
 
         let now = Date()
@@ -362,10 +354,8 @@ private func makeChatClientEnvironment(
 
     let sessionState = SessionState(
         capability: .llm,
-        connectionId: UUID(),
         provider: snapshot,
         phase: .connected,
-        lastTransitionAt: Date(),
         failure: nil
     )
 
@@ -376,13 +366,10 @@ private func makeChatClientEnvironment(
         observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
         observeHistory: { _ in AsyncStream { continuation in continuation.finish() } },
         withLlmSession: { _ in },
-        withLlmLease: { _ in },
-        withSttSession: { _, _ in },
-        withTtsSession: { _, _ in },
+        withSttSession: { _ in },
+        withTtsSession: { _ in },
         withHistorySession: { _ in },
         historySessionSnapshot: { nil },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
@@ -401,9 +388,7 @@ private func makeChatClientEnvironment(
         },
         cancelInference: { cancellation in
             await probe.cancel(cancellation: cancellation)
-        },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in }
+        }
     )
 
     let client = ChatClient.live(

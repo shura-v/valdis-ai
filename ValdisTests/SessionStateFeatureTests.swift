@@ -100,10 +100,8 @@ private func makeSessionState(
 ) -> SessionState {
     SessionState(
         capability: capability,
-        connectionId: UUID(),
         provider: nil,
         phase: phase,
-        lastTransitionAt: Date(timeIntervalSince1970: timestamp),
         failure: nil
     )
 }

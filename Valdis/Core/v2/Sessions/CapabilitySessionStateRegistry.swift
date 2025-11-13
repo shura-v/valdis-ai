@@ -11,17 +11,10 @@ actor CapabilitySessionStateRegistry {
         var continuation: AsyncStream<SessionState>.Continuation
     }
 
-    private struct HookEntry: Sendable {
-        var token: DisconnectHookToken
-        var action: @Sendable () async -> Void
-    }
-
-    private typealias ConnectionHooks = [UUID: HookEntry]
-
     private var states: [Capability: SessionState]
     private var eventObservers: [UUID: EventObserver] = [:]
     private var stateObservers: [UUID: StateObserver] = [:]
-    private var disconnectHooks: [Capability: [UUID: ConnectionHooks]] = [:]
+    private var connectionKeys: [Capability: UUID] = [:]
     private let logger = Logger(label: "CapabilitySessionStateRegistry")
 
     init(initialStates: [Capability: SessionState] = CapabilitySessionStateRegistry.makeDefaultStates()) {
@@ -52,28 +45,45 @@ actor CapabilitySessionStateRegistry {
         states[capability] ?? CapabilitySessionStateRegistry.makeDefaultState(capability: capability)
     }
 
+    func setConnectionKey(_ connectionId: UUID?, for capability: Capability) {
+        if let connectionId {
+            connectionKeys[capability] = connectionId
+        } else {
+            connectionKeys.removeValue(forKey: capability)
+        }
+    }
+
+    func connectionKey(for capability: Capability) -> UUID? {
+        connectionKeys[capability]
+    }
+
     @discardableResult
     func updateState(
         for capability: Capability,
+        expectConnectionId: UUID? = nil,
         mutation: @Sendable (inout SessionState) -> Void
     ) -> SessionState {
         var state = currentState(for: capability)
+        if let expectConnectionId {
+            guard connectionKeys[capability] == expectConnectionId else {
+                return state
+            }
+        }
         let previous = state
         mutation(&state)
-        let providerChanged = previous.provider?.id != state.provider?.id
-        if providerChanged {
+        if previous.provider?.id != state.provider?.id {
             state.inventory = []
         }
-        state.lastTransitionAt = .now
         states[capability] = state
         if capability == .tts {
+            let connectionMetadata = connectionKeys[capability]?.uuidString ?? IdGenerator.null.uuidString
             logger.debug(
                 "TTS state updated",
                 metadata: [
                     "phase.prev": .string(previous.phase.rawValue),
                     "phase.new": .string(state.phase.rawValue),
                     "provider": .string((state.provider?.id ?? IdGenerator.null).uuidString),
-                    "connection": .string((state.connectionId ?? IdGenerator.null).uuidString),
+                    "connection": .string(connectionMetadata),
                     "failure": .string(state.failure?.displayMessage ?? "nil")
                 ]
             )
@@ -84,62 +94,12 @@ actor CapabilitySessionStateRegistry {
     }
 
     func clear(capability: Capability) {
+        setConnectionKey(nil, for: capability)
         _ = updateState(for: capability) { state in
-            state.connectionId = nil
             state.provider = nil
             state.phase = .idle
             state.failure = nil
             state.inventory = []
-        }
-        disconnectHooks[capability] = nil
-    }
-
-    func addBeforeDisconnectHook(
-        capability: Capability,
-        action: @Sendable @escaping () async -> Void
-    ) -> DisconnectHookToken? {
-        let state = currentState(for: capability)
-        guard let connectionId = state.connectionId else { return nil }
-
-        let token = DisconnectHookToken(
-            capability: capability,
-            connectionId: connectionId,
-            hookId: UUID()
-        )
-        let entry = HookEntry(token: token, action: action)
-        insertHook(entry, for: token)
-        return token
-    }
-
-    func removeBeforeDisconnectHook(_ token: DisconnectHookToken) {
-        removeHook(token)
-    }
-
-    func clearDisconnectHooks(capability: Capability, connectionId: UUID) {
-        _ = takeHooks(capability: capability, connectionId: connectionId)
-    }
-}
-
-extension CapabilitySessionStateRegistry {
-    func runBeforeDisconnectHooks(
-        capability: Capability,
-        connectionId: UUID,
-        reason: SessionDisconnectReason
-    ) async {
-        let hooks = takeHooks(capability: capability, connectionId: connectionId)
-        guard hooks.isEmpty == false else { return }
-
-        let tasks = hooks.map { hook in
-            Task {
-                let context = DisconnectContext(token: hook.token, reason: reason)
-                await CapabilitySessionDisconnectContext.$current.withValue(context) {
-                    await hook.action()
-                }
-            }
-        }
-
-        for task in tasks {
-            await task.value
         }
     }
 }
@@ -196,50 +156,10 @@ private extension CapabilitySessionStateRegistry {
     static func makeDefaultState(capability: Capability) -> SessionState {
         SessionState(
             capability: capability,
-            connectionId: nil,
             provider: nil,
             phase: .idle,
-            lastTransitionAt: .now,
             failure: nil,
             inventory: []
         )
     }
-
-    private func insertHook(_ entry: HookEntry, for token: DisconnectHookToken) {
-        var capabilityHooks = disconnectHooks[token.capability] ?? [:]
-        var connectionHooks = capabilityHooks[token.connectionId] ?? [:]
-        connectionHooks[token.hookId] = entry
-        capabilityHooks[token.connectionId] = connectionHooks
-        disconnectHooks[token.capability] = capabilityHooks
-    }
-
-    private func removeHook(_ token: DisconnectHookToken) {
-        guard var capabilityHooks = disconnectHooks[token.capability] else { return }
-        guard var connectionHooks = capabilityHooks[token.connectionId] else { return }
-        connectionHooks.removeValue(forKey: token.hookId)
-        if connectionHooks.isEmpty {
-            capabilityHooks.removeValue(forKey: token.connectionId)
-        } else {
-            capabilityHooks[token.connectionId] = connectionHooks
-        }
-        if capabilityHooks.isEmpty {
-            disconnectHooks.removeValue(forKey: token.capability)
-        } else {
-            disconnectHooks[token.capability] = capabilityHooks
-        }
-    }
-
-    private func takeHooks(capability: Capability, connectionId: UUID) -> [HookEntry] {
-        guard var capabilityHooks = disconnectHooks[capability] else { return [] }
-        guard let connectionHooks = capabilityHooks.removeValue(forKey: connectionId) else {
-            return []
-        }
-        if capabilityHooks.isEmpty {
-            disconnectHooks.removeValue(forKey: capability)
-        } else {
-            disconnectHooks[capability] = capabilityHooks
-        }
-        return Array(connectionHooks.values)
-    }
-
 }

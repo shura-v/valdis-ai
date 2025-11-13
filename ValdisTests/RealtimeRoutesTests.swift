@@ -332,15 +332,6 @@ final class RealtimeRoutesTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
-func testBeforeDisconnectCancelsLocalFacet() async throws {
-        let system = try await makeSystem()
-        let connectionId = UUID()
-
-        await system.routes.notifyBeforeDisconnect(connectionId: connectionId)
-
-        let cancellations = await system.facet.recordedCancellationConnections()
-        XCTAssertEqual(cancellations, [connectionId])
-    }
 }
 
 @MainActor
@@ -501,7 +492,6 @@ private actor LocalMessageFacetStub {
     private var ingested: [LocalMessageRequest] = []
     private var started: [LocalMessageRequest] = []
     private var injectedError: Error?
-    private var cancelledConnections: [UUID] = []
 
     func client() -> LocalMessageFacetClient {
         LocalMessageFacetClient(
@@ -516,10 +506,6 @@ private actor LocalMessageFacetStub {
             submit: { [weak self] request in
                 guard let self else { return }
                 try await self.handleSubmit(request)
-            },
-            cancelActiveForConnection: { [weak self] connectionId in
-                guard let self else { return }
-                await self.recordCancellation(connectionId)
             }
         )
     }
@@ -531,8 +517,6 @@ private actor LocalMessageFacetStub {
     func recordedIngestRequests() -> [LocalMessageRequest] { ingested }
 
     func recordedStartRequests() -> [LocalMessageRequest] { started }
-
-    func recordedCancellationConnections() -> [UUID] { cancelledConnections }
 
     private func recordIngest(_ request: LocalMessageRequest) {
         ingested.append(request)
@@ -561,9 +545,6 @@ private actor LocalMessageFacetStub {
         try await handleStart(request)
     }
 
-    private func recordCancellation(_ connectionId: UUID) {
-        cancelledConnections.append(connectionId)
-    }
 }
 
 @MainActor
@@ -576,17 +557,14 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
             guard let provider = await selectionHarness.currentProvider() else { return nil }
             return SessionState(
                 capability: .llm,
-                connectionId: UUID(),
                 provider: provider,
                 phase: .connected,
-                lastTransitionAt: Date(),
                 failure: nil
             )
         },
         observeStream: { _, _ in AsyncStream { $0.finish() } },
         observeHistory: { _ in AsyncStream { $0.finish() } },
-        withLlmSession: { _ in },
-        withLlmLease: { body in
+        withLlmSession: { body in
             guard let provider = await selectionHarness.currentProvider() else {
                 throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
             }
@@ -597,25 +575,16 @@ private func makeCapabilitySessions(selectionHarness: SelectionHarness) -> Capab
             )
             let state = SessionState(
                 capability: .llm,
-                connectionId: UUID(),
                 provider: provider,
                 phase: .connected,
-                lastTransitionAt: Date(),
                 failure: nil
             )
-            let lease = SessionLease(
-                session: session,
-                state: state,
-                token: SessionLeaseToken(capability: .llm, connectionId: nil)
-            )
-            try await body(lease)
+            try await body(session, state)
         },
-        withSttSession: { _, _ in },
-        withTtsSession: { _, _ in },
+        withSttSession: { _ in },
+        withTtsSession: { _ in },
         withHistorySession: { _ in },
         historySessionSnapshot: { nil },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }

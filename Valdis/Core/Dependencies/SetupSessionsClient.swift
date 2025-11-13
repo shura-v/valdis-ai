@@ -18,12 +18,6 @@ struct SetupSessionsClient: Sendable {
             _ onProgress: @escaping @Sendable (Double) -> Void
         ) async throws -> URL
     var runProbeSTT: @Sendable () async throws -> Void
-    var addBeforeDisconnectHook:
-        @Sendable (
-            _ capability: Capability,
-            _ action: @Sendable @escaping () async -> Void
-        ) async -> DisconnectHookToken?
-    var removeBeforeDisconnectHook: @Sendable (_ token: DisconnectHookToken) async -> Void
 }
 
 extension SetupSessionsClient {
@@ -70,24 +64,18 @@ extension SetupSessionsClient {
             runLoadModelSupport: {
                 try await implementation.loadModelSupport()
             },
-            runDownloadModel: { modelID, useBackgroundSession, onProgress in
-                try await implementation.downloadModel(
-                    modelID: modelID,
-                    useBackgroundSession: useBackgroundSession,
-                    onProgress: onProgress
-                )
-            },
-            runProbeSTT: {
-                _ = try await implementation.loadModelSupport()
-            },
-            addBeforeDisconnectHook: { capability, action in
-                await capabilitySessions.addBeforeDisconnectHook(capability, action)
-            },
-            removeBeforeDisconnectHook: { token in
-                await capabilitySessions.removeBeforeDisconnectHook(token)
-            }
-        )
-    }
+        runDownloadModel: { modelID, useBackgroundSession, onProgress in
+            try await implementation.downloadModel(
+                modelID: modelID,
+                useBackgroundSession: useBackgroundSession,
+                onProgress: onProgress
+            )
+        },
+        runProbeSTT: {
+            _ = try await implementation.loadModelSupport()
+        }
+    )
+}
 }
 
 // MARK: - Unimplemented
@@ -126,13 +114,6 @@ extension SetupSessionsClient {
         },
         runProbeSTT: {
             XCTFail("SetupSessionsClient.runProbeSTT is unimplemented")
-        },
-        addBeforeDisconnectHook: { capability, _ in
-            XCTFail("SetupSessionsClient.addBeforeDisconnectHook(\(capability)) is unimplemented")
-            return nil
-        },
-        removeBeforeDisconnectHook: { _ in
-            XCTFail("SetupSessionsClient.removeBeforeDisconnectHook is unimplemented")
         }
     )
 }

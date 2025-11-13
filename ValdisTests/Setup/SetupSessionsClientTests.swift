@@ -21,20 +21,17 @@ final class SetupSessionsClientTests: XCTestCase {
             capability: capability,
             policy: SessionPolicy()
         )
-        let connectionID = UUID()
         let state = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 
         let client = SetupSessionsClient.live(
             capabilitySessions: .capturing(
                 current: { _ in state },
-                withLlmSession: { body in await body(session) },
+                withLlmSession: { body in try await body(session) },
                 updateInventory: { capability, inventory in
                     inventoryUpdates.withValue { $0.append((capability, inventory)) }
                 }
@@ -71,13 +68,10 @@ final class SetupSessionsClientTests: XCTestCase {
             capability: capability,
             policy: SessionPolicy()
         )
-        let connectionID = UUID()
         let state = SessionState(
             capability: .tts,
-            connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 
@@ -86,8 +80,8 @@ final class SetupSessionsClientTests: XCTestCase {
             capabilitySessions: .capturing(
                 current: { capability in capability == .tts ? state : nil },
                 withLlmSession: { _ in },
-                withSttSession: { _, _ in },
-                withTtsSession: { _, body in await body(session) },
+                withSttSession: { _ in },
+                withTtsSession: { body in try await body(session) },
                 updateInventory: { capability, inventory in
                     inventoryUpdates.withValue { $0.append((capability, inventory)) }
                 }
@@ -130,10 +124,8 @@ final class SetupSessionsClientTests: XCTestCase {
         )
         let state = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 
@@ -141,8 +133,8 @@ final class SetupSessionsClientTests: XCTestCase {
             capabilitySessions: .capturing(
                 current: { capability in capability == .stt ? state : nil },
                 withLlmSession: { _ in },
-                withSttSession: { _, body in await body(session) },
-                withTtsSession: { _, _ in },
+                withSttSession: { body in try await body(session) },
+                withTtsSession: { _ in },
                 updateInventory: { capability, inventory in
                     inventoryUpdates.withValue { $0.append((capability, inventory)) }
                 }
@@ -242,10 +234,9 @@ private actor AppleVoicesStub {
 private extension CapabilitySessionsClient {
     static func capturing(
         current: @escaping @Sendable (Capability) async -> SessionState?,
-        withLlmSession: @escaping @Sendable (@Sendable (LlmSession) async -> Void) async -> Void,
-        withLlmLease: @escaping @Sendable (@Sendable (SessionLease<LlmSession>) async throws -> Void) async throws -> Void = { _ in },
-        withSttSession: @escaping @Sendable (UUID?, @Sendable (SttSession) async -> Void) async -> Void = { _, _ in },
-        withTtsSession: @escaping @Sendable (UUID?, @Sendable (TtsSession) async -> Void) async -> Void = { _, _ in },
+        withLlmSession: @escaping @Sendable (@Sendable (LlmSession) async throws -> Void) async throws -> Void,
+        withSttSession: @escaping @Sendable (@Sendable (SttSession) async throws -> Void) async throws -> Void = { _ in },
+        withTtsSession: @escaping @Sendable (@Sendable (TtsSession) async throws -> Void) async throws -> Void = { _ in },
         updateInventory: @escaping @Sendable (Capability, [CapabilityInventoryItem]) async -> Void = { _, _ in },
         refreshInventory: @escaping @Sendable (Capability) async -> Void = { _ in },
         withHistorySession: @escaping @Sendable (@Sendable (HistorySession) async -> Void) async -> Void = { _ in },
@@ -255,14 +246,32 @@ private extension CapabilitySessionsClient {
             current: current,
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             observeHistory: { _ in AsyncStream { $0.finish() } },
-            withLlmSession: withLlmSession,
-            withLlmLease: withLlmLease,
-            withSttSession: withSttSession,
-            withTtsSession: withTtsSession,
+            withLlmSession: { body in
+                guard let state = await current(.llm) else {
+                    throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+                }
+                try await withLlmSession { session in
+                    try await body(session, state)
+                }
+            },
+            withSttSession: { body in
+                guard let state = await current(.stt) else {
+                    throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+                }
+                try await withSttSession { session in
+                    try await body(session, state)
+                }
+            },
+            withTtsSession: { body in
+                guard let state = await current(.tts) else {
+                    throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+                }
+                try await withTtsSession { session in
+                    try await body(session, state)
+                }
+            },
             withHistorySession: withHistorySession,
             historySessionSnapshot: historySessionSnapshot,
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
             reset: { _ in },
             updateInventory: updateInventory,
             refreshInventory: refreshInventory

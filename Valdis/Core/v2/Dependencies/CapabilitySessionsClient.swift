@@ -6,21 +6,14 @@ struct CapabilitySessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
     var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
     var observeHistory: @Sendable (_ replayCurrent: Bool) -> AsyncStream<SessionState>
-    var withLlmSession: @Sendable (_ body: @Sendable (LlmSession) async -> Void) async -> Void
-    var withLlmLease:
-        @Sendable (_ body: @Sendable (SessionLease<LlmSession>) async throws -> Void) async throws -> Void
+    var withLlmSession:
+        @Sendable (_ body: @Sendable (LlmSession, SessionState) async throws -> Void) async throws -> Void
     var withSttSession:
-        @Sendable (_ connectionId: UUID?, _ body: @Sendable (SttSession) async -> Void) async -> Void
+        @Sendable (_ body: @Sendable (SttSession, SessionState) async throws -> Void) async throws -> Void
     var withTtsSession:
-        @Sendable (_ connectionId: UUID?, _ body: @Sendable (TtsSession) async -> Void) async -> Void
+        @Sendable (_ body: @Sendable (TtsSession, SessionState) async throws -> Void) async throws -> Void
     var withHistorySession: @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void
     var historySessionSnapshot: @Sendable () async -> HistorySession?
-    var addBeforeDisconnectHook:
-        @Sendable (
-            _ capability: Capability,
-            _ action: @Sendable @escaping () async -> Void
-        ) async -> DisconnectHookToken?
-    var removeBeforeDisconnectHook: @Sendable (_ token: DisconnectHookToken) async -> Void
     var reset: @Sendable (Capability) async -> Void
     var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
     var refreshInventory: @Sendable (_ capability: Capability) async -> Void
@@ -38,13 +31,10 @@ extension CapabilitySessionsClient {
         observeStream: { _, _ in AsyncStream { $0.finish() } },
         observeHistory: { _ in AsyncStream { $0.finish() } },
         withLlmSession: { _ in },
-        withLlmLease: { _ in },
-        withSttSession: { _, _ in },
-        withTtsSession: { _, _ in },
+        withSttSession: { _ in },
+        withTtsSession: { _ in },
         withHistorySession: { _ in },
         historySessionSnapshot: { nil },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
@@ -69,15 +59,15 @@ extension CapabilitySessionsClient {
         },
         withLlmSession: { _ in
             XCTFail("CapabilitySessionsClient.withLlmSession is unimplemented")
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         },
-        withLlmLease: { _ in
-            XCTFail("CapabilitySessionsClient.withLlmLease is unimplemented")
-        },
-        withSttSession: { _, _ in
+        withSttSession: { _ in
             XCTFail("CapabilitySessionsClient.withSttSession is unimplemented")
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
         },
-        withTtsSession: { _, _ in
+        withTtsSession: { _ in
             XCTFail("CapabilitySessionsClient.withTtsSession is unimplemented")
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
         },
         withHistorySession: { _ in
             XCTFail("CapabilitySessionsClient.withHistorySession is unimplemented")
@@ -85,13 +75,6 @@ extension CapabilitySessionsClient {
         historySessionSnapshot: {
             XCTFail("CapabilitySessionsClient.historySessionSnapshot is unimplemented")
             return nil
-        },
-        addBeforeDisconnectHook: { capability, _ in
-            XCTFail("CapabilitySessionsClient.addBeforeDisconnectHook(\(capability)) is unimplemented")
-            return nil
-        },
-        removeBeforeDisconnectHook: { _ in
-            XCTFail("CapabilitySessionsClient.removeBeforeDisconnectHook is unimplemented")
         },
         reset: { capability in
             XCTFail("CapabilitySessionsClient.reset(\(capability)) is unimplemented")
@@ -119,36 +102,19 @@ extension CapabilitySessionsClient {
                 makeStateStream(for: .llm, stateRegistry: stateRegistry, replayCurrent: replay)
             },
             withLlmSession: { body in
-                await registry.withLlmSession(body)
+                try await registry.withLlmSession(body)
             },
-            withLlmLease: { body in
-                try await registry.withLlmLease(body)
+            withSttSession: { body in
+                try await registry.withSttSession(body)
             },
-            withSttSession: { connectionId, body in
-                let contextualConnectionId = connectionIdFromContext(for: .stt)
-                await registry.withSttSession(
-                    connectionId: connectionId ?? contextualConnectionId,
-                    body
-                )
-            },
-            withTtsSession: { connectionId, body in
-                let contextualConnectionId = connectionIdFromContext(for: .tts)
-                await registry.withTtsSession(
-                    connectionId: connectionId ?? contextualConnectionId,
-                    body
-                )
+            withTtsSession: { body in
+                try await registry.withTtsSession(body)
             },
             withHistorySession: { body in
                 await registry.withHistorySession(body)
             },
             historySessionSnapshot: {
                 await registry.sessionForHistory()
-            },
-            addBeforeDisconnectHook: { capability, action in
-                await stateRegistry.addBeforeDisconnectHook(capability: capability, action: action)
-            },
-            removeBeforeDisconnectHook: { token in
-                await stateRegistry.removeBeforeDisconnectHook(token)
             },
             reset: { capability in
                 await registry.reset(capability: capability)
@@ -179,12 +145,6 @@ extension DependencyValues {
 }
 
 private extension CapabilitySessionsClient {
-    static func connectionIdFromContext(for capability: Capability) -> UUID? {
-        guard let context = CapabilitySessionDisconnectContext.current else { return nil }
-        guard context.token.capability == capability else { return nil }
-        return context.token.connectionId
-    }
-
     static func makeStateStream(
         for capability: Capability,
         stateRegistry: CapabilitySessionStateRegistry,

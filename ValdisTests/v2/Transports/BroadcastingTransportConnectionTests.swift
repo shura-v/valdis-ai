@@ -30,8 +30,11 @@ final class BroadcastingTransportConnectionTests: XCTestCase {
         let base = PassthroughTransportConnection()
         let transport = BroadcastingTransportConnection(base: base)
 
-        let firstTask = Task { await collectProvisionEvents(stream: transport.provisioningEvents(), count: 1) }
-        let secondTask = Task { await collectProvisionEvents(stream: transport.provisioningEvents(), count: 1) }
+        let firstStream = transport.provisioningEvents()
+        let secondStream = transport.provisioningEvents()
+
+        let firstTask = Task { await collectProvisionEvents(stream: firstStream, count: 1) }
+        let secondTask = Task { await collectProvisionEvents(stream: secondStream, count: 1) }
 
         base.emitProvision(.progress(.init(completedUnitCount: 0, totalUnitCount: 1, fractionCompleted: nil)))
         base.finish()
@@ -41,6 +44,18 @@ final class BroadcastingTransportConnectionTests: XCTestCase {
 
         XCTAssertEqual(first, [.progress(.init(completedUnitCount: 0, totalUnitCount: 1, fractionCompleted: nil))])
         XCTAssertEqual(first, second)
+    }
+
+    func testProvisioningEventsReplayLastValueForNewSubscribers() async {
+        let base = PassthroughTransportConnection()
+        let transport = BroadcastingTransportConnection(base: base)
+
+        base.emitProvision(.progress(.init(completedUnitCount: 42, totalUnitCount: 100, fractionCompleted: 0.42)))
+
+        let replayed = await collectProvisionEvents(stream: transport.provisioningEvents(), count: 1)
+        XCTAssertEqual(replayed, [
+            .progress(.init(completedUnitCount: 42, totalUnitCount: 100, fractionCompleted: 0.42))
+        ])
     }
 
     func testEventsReplayLastValueForNewSubscribers() async {

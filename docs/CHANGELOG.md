@@ -1,3 +1,15 @@
+## 2025-11-13 12:19 – Retire disconnect hooks
+- Removed the realtime `BeforeDisconnectRegistry`, the `add/removeBeforeDisconnectHook` API surface, and the per-connection cancel helpers on chat/local/server facets. Websocket drops now just surface an error while history/local/server-backed cleanups run off `SessionState` transitions (`.disconnecting`), so `ChatClient`, realtime routes, and setup/session docs all describe the simplified lifecycle. Tests covering the hook plumbing were deleted and the remaining fixtures were updated to the leaner client contracts.
+
+## 2025-11-13 21:52 – Session/state sync keeps history honest
+- `withLlm/Stt/TtsSession` now capture the connection key before yielding and reject stale entries, so clients never see a mismatched session handle + `SessionState`. History resets are again triggered for provider changes and explicit capability resets (even without disconnect hooks), and the docs were updated to describe the tighter cancellation/reset flows.
+
+## 2025-11-13 10:55 – Remove disconnect hooks
+- Deleted the `add/removeBeforeDisconnectHook` plumbing (registry actors, setup clients, realtime routes, history/server facets) and now trigger history resets, local/server facet cleanup, and chat cancellations directly off `SessionState` transitions (e.g. `.disconnecting`). History pipeline watches provider/phase changes to request syncs, ServerBackedMessageFacet drops connection-scoped tokens, and tests/docs were updated to reflect the simplified lifecycle.
+
+## 2025-11-13 09:41 – Features follow session phases
+- Client-facing session state no longer exposes `connectionId`/`lastTransitionAt`: capability clients, leases, and disconnect hooks now share a single lifecycle key, and RealtimeObserverFeature, HistoryPipeline, LocalMessageFacet, ServerBackedMessageFacet, and setup flows all restart their work off explicit provider/phase transitions instead of ID diffs (history/session helpers now gate transports on the current provider, and setup `.task` observers key off `(providerId, phase)` tuples to stay in sync).
+
 ## 2025-11-13 01:25 – Connection ID removal plan
 - Added `docs/tasks/connection-id.md` describing the staged approach for deleting `connectionId` from the capability stack so we can simplify the session model without another large-bang refactor.
 

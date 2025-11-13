@@ -389,13 +389,12 @@ extension ChatRootFeature {
         ) -> Effect<Action> {
             .run { [capabilitySessions, logger] send in
                 do {
-                    try await capabilitySessions.withLlmLease { lease in
-                        guard let leasedProvider = lease.state.provider else {
+                    try await capabilitySessions.withLlmSession { session, state in
+                        guard let leasedProvider = state.provider else {
                             logger.error(
                                 "Lease returned without provider",
                                 metadata: [
-                                    "conversationID": .string(conversationID.uuidString),
-                                    "leaseId": .string(lease.token.leaseId.uuidString)
+                                    "conversationID": .string(conversationID.uuidString)
                                 ]
                             )
                             throw SessionError(
@@ -428,7 +427,7 @@ extension ChatRootFeature {
 
                         do {
                             if authority.requiresQueueing {
-                                let flushResult = try await lease.session.performServerBackedLifecycle(
+                                let flushResult = try await session.performServerBackedLifecycle(
                                     attach: attach,
                                     hydrate: hydrate
                                 )

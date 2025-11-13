@@ -11,7 +11,7 @@ final class BroadcastingTransportConnection: TransportConnection, @unchecked Sen
         self.base = base
         self.policy = base.policy
         self.eventBroadcaster = AsyncStreamBroadcaster(source: base.events(), replayLatest: true)
-        self.provisioningBroadcaster = AsyncStreamBroadcaster(source: base.provisioningEvents())
+        self.provisioningBroadcaster = AsyncStreamBroadcaster(source: base.provisioningEvents(), replayLatest: true)
     }
 
     func send(_ command: TransportCommand) async throws {

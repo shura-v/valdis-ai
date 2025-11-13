@@ -80,10 +80,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: inventory
         )
@@ -194,10 +192,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: inventory
         )
@@ -258,10 +254,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: inventory
         )
@@ -368,10 +362,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
         )
         let sessionState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(timeIntervalSince1970: 0),
             failure: nil
         )
 
@@ -423,10 +415,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
         )
         let sessionState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: provider,
             phase: .failed,
-            lastTransitionAt: Date(),
             failure: failure
         )
 
@@ -496,10 +486,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         let connectingState = SessionState(
             capability: .tts,
-            connectionId: nil,
             provider: provider,
             phase: .connecting,
-            lastTransitionAt: Date(),
             failure: nil
         )
         await store.send(.sessionStateUpdated(connectingState)) { state in
@@ -570,10 +558,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
 
         let connectedState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil
         )
 

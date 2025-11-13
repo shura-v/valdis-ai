@@ -42,7 +42,7 @@ This document captures the current state of the setup flow (November 2025) aft
 
 - The setup UI never constructs status strings manually; it relies on mapped values from `SessionState` (phase, failure). `SetupHealthCheckFeature.deriveStatus` centralizes the conversion into human-readable labels (`Connected`, `Connecting`, `Failed: …`).
 - When a provider loses connectivity (e.g. websocket drops), the observed `SessionState.phase` transitions away from `.connected`, instantly reflecting the degraded state in both the setup view and the health check dashboard. No explicit polling is required.
-- Before-disconnect hooks can be registered through `SetupSessionsClient.addBeforeDisconnectHook` when a provider requires cleanup, but current setup flows rely on capability sessions to tear down automatically once selections change.
+- Setup flows rely solely on the streamed `SessionState`. When a provider or selection changes, the registry emits `.disconnecting` followed by `.idle`, and the UI reflects the change without registering additional cleanup callbacks.
 
 ## Provider-Specific Notes
 

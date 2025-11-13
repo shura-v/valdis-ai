@@ -268,11 +268,6 @@ struct ValdisApp: App {
                 realtimeDeps: realtimeDependencies,
                 localMessageFacet: .live(facet: localMessageFacetActor)
             )
-            Task {
-                await realtimeRoutes.addBeforeDisconnectHandler { connectionId in
-                    await chatClient.cancelAllForConnection(connectionId)
-                }
-            }
             let realtimeServerManager = RealtimeServerManager(routes: realtimeRoutes)
             let serverRunner = RealtimeServerRunner(
                 serverManager: realtimeServerManager,

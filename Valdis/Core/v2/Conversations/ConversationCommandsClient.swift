@@ -32,20 +32,20 @@ extension ConversationCommandsClient {
     ) -> Self {
         Self(
             rename: { id, title in
-                try await performWithLease(capabilitySessions: capabilitySessions) { lease in
-                    guard let facet = await lease.session.currentConversationsFacet() else { return }
+                try await performWithSession(capabilitySessions: capabilitySessions) { session, _ in
+                    guard let facet = await session.currentConversationsFacet() else { return }
                     try await facet.editConversation(id: id, title: title)
                 }
             },
             delete: { id in
-                try await performWithLease(capabilitySessions: capabilitySessions) { lease in
-                    guard let facet = await lease.session.currentConversationsFacet() else { return }
+                try await performWithSession(capabilitySessions: capabilitySessions) { session, _ in
+                    guard let facet = await session.currentConversationsFacet() else { return }
                     try await facet.deleteConversation(id: id)
                 }
             },
             requestList: { requestId in
-                try await performWithLease(capabilitySessions: capabilitySessions) { lease in
-                    guard let transport = await lease.session.transportConnection() else { return }
+                try await performWithSession(capabilitySessions: capabilitySessions) { session, _ in
+                    guard let transport = await session.transportConnection() else { return }
                     let envelope = try RealtimeEventEnvelope(
                         ConversationListRequestEvent(request_id: requestId)
                     )
@@ -56,13 +56,11 @@ extension ConversationCommandsClient {
         )
     }
 
-    private static func performWithLease(
+    private static func performWithSession(
         capabilitySessions: CapabilitySessionsClient,
-        _ operation: @escaping @Sendable (SessionLease<LlmSession>) async throws -> Void
+        _ operation: @escaping @Sendable (LlmSession, SessionState) async throws -> Void
     ) async throws {
-        try await capabilitySessions.withLlmLease { lease in
-            try await operation(lease)
-        }
+        try await capabilitySessions.withLlmSession(operation)
     }
 }
 

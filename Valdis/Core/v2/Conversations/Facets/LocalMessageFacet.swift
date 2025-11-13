@@ -19,6 +19,8 @@ actor LocalMessageFacet {
     private let inferenceSessions: InferenceSessionsClient
     private let idGenerator: IdGenerator
     private var activeInferences: [UUID: ActiveInference] = [:]
+    private var latestSessionState: SessionState?
+    private var sessionObservationTask: Task<Void, Never>?
 
     private struct ActiveInference {
         var responseID: UUID
@@ -49,6 +51,9 @@ actor LocalMessageFacet {
         self.capabilitySessions = capabilitySessions
         self.inferenceSessions = inferenceSessions
         self.idGenerator = idGenerator
+        Task { [weak self] in
+            await self?.startSessionObservation()
+        }
     }
 
     func submit(_ request: LocalMessageRequest) async throws {
@@ -92,13 +97,13 @@ actor LocalMessageFacet {
         do {
             try await inferenceSessions.withActiveSession(
                 capability: .llm
-            ) { [weak self] lease in
+            ) { [weak self] state in
                 guard let self else { return }
                 try await self.startResponse(
                     request: enrichedRequest,
                     prompt: prompt,
                     model: model,
-                    lease: lease
+                    sessionState: state
                 )
             }
         } catch {
@@ -121,15 +126,19 @@ actor LocalMessageFacet {
         }
     }
 
-    func cancelActiveForConnection(_ connectionId: UUID) async {
-        logger.debug(
-            "cancelActiveForConnection invoked without connection-scoped tracking",
-            metadata: ["connectionId": .string(connectionId.uuidString)]
-        )
+    deinit {
+        sessionObservationTask?.cancel()
     }
 }
 
 private extension LocalMessageFacet {
+    func startSessionObservation() async {
+        guard sessionObservationTask == nil else { return }
+        sessionObservationTask = Task {
+            await self.observeSessionStateChanges()
+        }
+    }
+
     @discardableResult
     func ingestMessages(_ request: LocalMessageRequest) async throws -> Bool {
         let normalizedMessages = normalize(items: request.items)
@@ -232,34 +241,18 @@ private extension LocalMessageFacet {
             return
         }
 
-        logger.info(
-            "Cancelling active inference due to new user message",
-            metadata: [
-                "conversationId": .string(conversationId.uuidString),
-                "responseId": .string(inference.responseID.uuidString)
-            ]
+        let didCancel = await cancelInferenceOnProvider(
+            conversationId: conversationId,
+            inference: inference,
+            reason: .userMessage
         )
-
-        do {
-            try await inferenceSessions.cancelInference(
-                InferenceCancellation(
-                    sessionState: inference.sessionState,
-                    conversationID: conversationId,
-                    responseID: inference.responseID
-                )
-            )
-        } catch {
-            logger.warning(
-                "Failed to cancel active inference",
-                metadata: [
-                    "conversationId": .string(conversationId.uuidString),
-                    "responseId": .string(inference.responseID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
+        activeInferences.removeValue(forKey: conversationId)
+        if didCancel == false {
+            logger.info(
+                "Cleared local inference after provider cancellation failed",
+                metadata: ["conversationId": .string(conversationId.uuidString)]
             )
         }
-
-        await inferenceStore.cancel(conversationId: conversationId)
     }
 
     enum ConversationResult {
@@ -329,13 +322,13 @@ private extension LocalMessageFacet {
         request: LocalMessageRequest,
         prompt: String,
         model: String,
-        lease: SessionLease<LlmSession>
+        sessionState: SessionState
     ) async throws {
-        try validate(state: lease.state)
+        try validate(state: sessionState)
 
         var enrichedRequest = request
-        enrichedRequest.session = lease.state
-        let connectionId = request.source.connectionId ?? lease.state.connectionId
+        enrichedRequest.session = sessionState
+        let connectionId = request.source.connectionId
         let conversationId = enrichedRequest.conversationID
 
         guard let responseID = enrichedRequest.responseID else {
@@ -348,7 +341,7 @@ private extension LocalMessageFacet {
 
         activeInferences[conversationId] = ActiveInference(
             responseID: responseID,
-            sessionState: lease.state
+            sessionState: sessionState
         )
         defer { activeInferences.removeValue(forKey: conversationId) }
 
@@ -360,7 +353,7 @@ private extension LocalMessageFacet {
         do {
             try await inferenceRunner.run(
                 InferenceRequest(
-                    session: lease.state,
+                    session: sessionState,
                     conversationId: conversationId,
                     prompt: prompt,
                     model: model,
@@ -405,9 +398,6 @@ private extension LocalMessageFacet {
             throw LocalMessageFacetError.sessionNotConnected(state.phase)
         }
 
-        if sessionProvider.requiresConnection && state.connectionId == nil {
-            throw LocalMessageFacetError.sessionUnavailable
-        }
     }
 
     func updateConversationState(conversationId: UUID, state: ConversationState) async {
@@ -490,6 +480,60 @@ private extension LocalMessageFacet {
                 ]
             )
         }
+    }
+
+    private func observeSessionStateChanges() async {
+        let stream = capabilitySessions.observe(.llm)
+        for await state in stream {
+            await handleSessionStateChanged(state)
+        }
+    }
+
+    private func handleSessionStateChanged(_ state: SessionState) async {
+        latestSessionState = state
+    }
+
+    private func cancelInferenceOnProvider(
+        conversationId: UUID,
+        inference: ActiveInference,
+        reason: CancellationReason
+    ) async -> Bool {
+        logger.info(
+            "Cancelling active inference",
+            metadata: [
+                "conversationId": .string(conversationId.uuidString),
+                "responseId": .string(inference.responseID.uuidString),
+                "reason": .string(reason.rawValue)
+            ]
+        )
+
+        var didCancel = true
+        do {
+            try await inferenceSessions.cancelInference(
+                InferenceCancellation(
+                    sessionState: inference.sessionState,
+                    conversationID: conversationId,
+                    responseID: inference.responseID
+                )
+            )
+        } catch {
+            didCancel = false
+            logger.warning(
+                "Failed to cancel active inference",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(inference.responseID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
+
+        await inferenceStore.cancel(conversationId: conversationId)
+        return didCancel
+    }
+
+    private enum CancellationReason: String {
+        case userMessage = "user_message"
     }
 }
 

@@ -37,7 +37,7 @@ extension HistoryClientActor {
         isHistorySessionConnected = isConnected
         hasObservedSessionState = true
         if isConnected {
-            await updateActiveTransport(connectionId: state.connectionId)
+            await updateActiveTransport()
         } else {
             activeTransport = nil
         }
@@ -61,14 +61,14 @@ extension HistoryClientActor {
         hasObservationStreamCompleted = true
     }
 
-    func updateActiveTransport(connectionId: UUID?) async {
-        guard let connectionId else {
-            storeActiveTransport(nil)
-            return
-        }
+    func updateActiveTransport() async {
+        let expectedProviderId = latestSessionState?.provider?.id
         await capabilitySessions.withHistorySession { [weak self] session in
             guard let self else { return }
-            await self.storeTransportIfCurrent(connectionId: connectionId, transport: session.transport)
+            await self.updateTransportIfCurrent(
+                expectedProviderId: expectedProviderId,
+                transport: session.transport
+            )
         }
     }
 
@@ -76,8 +76,11 @@ extension HistoryClientActor {
         activeTransport = transport
     }
 
-    private func storeTransportIfCurrent(connectionId: UUID, transport: (any TransportConnection)?) async {
-        guard latestSessionState?.connectionId == connectionId else { return }
+    private func updateTransportIfCurrent(
+        expectedProviderId: UUID?,
+        transport: (any TransportConnection)?
+    ) {
+        guard expectedProviderId == latestSessionState?.provider?.id else { return }
         storeActiveTransport(transport)
     }
 }

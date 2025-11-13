@@ -9,6 +9,11 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
+private struct SessionTaskKey: Equatable {
+    var providerID: UUID?
+    var phase: SessionPhase
+}
+
 private extension String {
     var whisperDisplayName: String {
         self
@@ -32,7 +37,10 @@ struct WhisperSetupView: View {
     var body: some View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: .stt) }
         let sessionState = sessionStateStore.withState { $0.sessionState(for: .stt) }
-        let sessionTaskID = sessionState?.lastTransitionAt ?? .distantPast
+        let sessionTaskID = SessionTaskKey(
+            providerID: sessionState?.provider?.id,
+            phase: sessionState?.phase ?? .idle
+        )
 
         return content
             .task {

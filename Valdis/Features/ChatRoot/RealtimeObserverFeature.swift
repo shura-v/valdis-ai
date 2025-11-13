@@ -6,7 +6,6 @@ struct RealtimeObserverFeature {
     @ObservableState
     struct State: Equatable {
         var isObserving = false
-        var connectionId: UUID?
         var isConnected = false
     }
 
@@ -57,23 +56,17 @@ struct RealtimeObserverFeature {
 
             case let ._sessionStateChanged(sessionState):
                 let wasConnected = state.isConnected
-                let newConnectionId = sessionState?.connectionId
-                let isConnected = (sessionState?.phase == .connected) && (sessionState?.provider != nil)
+                let isConnected = sessionState?.isConnected ?? false
                 var effects: [Effect<Action>] = []
 
                 if isConnected {
-                    state.isConnected = true
-                    let connectionChanged = state.connectionId != newConnectionId
-                    state.connectionId = newConnectionId
-                    if connectionChanged {
-                        effects.append(startEventStreamEffect(connectionId: newConnectionId))
-                    }
                     if wasConnected == false {
+                        effects.append(startEventStreamEffect())
                         effects.append(.send(.delegate(.didOpen)))
                     }
+                    state.isConnected = true
                 } else {
                     state.isConnected = false
-                    state.connectionId = nil
                     effects.append(.cancel(id: CancelID.events))
                     if wasConnected {
                         effects.append(.send(.delegate(.didClose)))
@@ -106,21 +99,22 @@ struct RealtimeObserverFeature {
         }
     }
 
-    private func startEventStreamEffect(connectionId: UUID?) -> Effect<Action> {
-        guard connectionId != nil else { return .none }
+    private func startEventStreamEffect() -> Effect<Action> {
         return .run { send in
-            await capabilitySessions.withLlmSession { session in
-                guard let transport = await session.transportConnection() else { return }
-                await withTaskCancellationHandler {
-                    let events = transport.events()
-                    for await event in events {
-                        guard Task.isCancelled == false else { break }
-                        if case let .message(envelope) = event {
-                            await send(._event(envelope))
+            do {
+                try await capabilitySessions.withLlmSession { session, _ in
+                    guard let transport = await session.transportConnection() else { return }
+                    await withTaskCancellationHandler {
+                        let events = transport.events()
+                        for await event in events {
+                            guard Task.isCancelled == false else { break }
+                            if case let .message(envelope) = event {
+                                await send(._event(envelope))
+                            }
                         }
-                    }
-                } onCancel: {}
-            }
+                    } onCancel: {}
+                }
+            } catch {}
         }
         .cancellable(id: CancelID.events, cancelInFlight: true)
     }

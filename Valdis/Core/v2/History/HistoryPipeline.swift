@@ -76,7 +76,6 @@ private actor HistoryPipelineActor {
 
     private var continuations: [UUID: AsyncStream<HistoryPipelineEvent>.Continuation] = [:]
     private var observationTask: Task<Void, Never>?
-    private var currentHook: DisconnectHookToken?
     private var latestSessionState: SessionState?
 
     init(
@@ -116,55 +115,47 @@ private actor HistoryPipelineActor {
     }
 
     private func handleSessionStateChanged(_ state: SessionState) async {
-        let previousProviderId = latestSessionState?.provider?.id
-        let previousPhase = latestSessionState?.phase ?? .idle
+        let previousState = latestSessionState
         latestSessionState = state
-
-        await updateDisconnectHook(for: state)
 
         guard await shouldProcessSyncs() else { return }
 
+        let previousProviderId = previousState?.provider?.id
+        let previousPhase = previousState?.phase ?? .idle
         let newProviderId = state.provider?.id
         let newPhase = state.phase
 
-        if let newProviderId, newProviderId != previousProviderId {
+        if newPhase == .disconnecting,
+           let reason = state.failure?.reason,
+           reason == .explicitReset || reason == .selectionChanged {
             await requestSync(resetState: true)
             return
         }
 
-        if newPhase == .connected, previousPhase != .connected, state.provider != nil {
-            await requestSync(resetState: false)
-        }
-    }
+        let providerChanged = {
+            if let previousProviderId, let newProviderId {
+                return previousProviderId != newProviderId
+            }
+            return false
+        }()
 
-    private func updateDisconnectHook(for state: SessionState) async {
-        let hasActiveSession = state.provider != nil
-        let connectionId = state.connectionId
+        let providerRemoved = previousProviderId != nil && newProviderId == nil
 
-        if let token = currentHook,
-           hasActiveSession == false || token.connectionId != connectionId {
-            await capabilitySessions.removeBeforeDisconnectHook(token)
-            currentHook = nil
-        }
-
-        guard hasActiveSession,
-              let connectionId,
-              currentHook?.connectionId != connectionId else {
+        if providerChanged || providerRemoved {
+            await requestSync(resetState: true)
             return
         }
 
-        let capabilitySessions = capabilitySessions
-        currentHook = await capabilitySessions.addBeforeDisconnectHook(.llm) {
-            guard let reason = CapabilitySessionDisconnectContext.current?.reason else { return }
-            await self.handleBeforeDisconnect(reason)
-        }
-    }
+        guard state.provider != nil else { return }
 
-    private func handleBeforeDisconnect(_ reason: SessionDisconnectReason) async {
-        guard reason == .selectionChanged || reason == .explicitReset else { return }
-        guard latestSessionState?.provider != nil else { return }
-        guard await shouldProcessSyncs() else { return }
-        await requestSync(resetState: true)
+        if newPhase == .connected {
+            if previousPhase != .connected {
+                await requestSync(resetState: false)
+                return
+            }
+
+            return
+        }
     }
 
     private func requestSync(resetState: Bool) async {
@@ -196,13 +187,6 @@ private actor HistoryPipelineActor {
 
     deinit {
         observationTask?.cancel()
-        let hook = currentHook
-        if let hook {
-            let client = capabilitySessions
-            Task {
-                await client.removeBeforeDisconnectHook(hook)
-            }
-        }
         for continuation in continuations.values {
             continuation.finish()
         }

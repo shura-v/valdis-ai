@@ -204,10 +204,8 @@ final class CapabilitySetupFeatureTests: XCTestCase {
 
         var sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: snapshot,
             phase: .connected,
-            lastTransitionAt: .now,
             failure: nil
         )
 

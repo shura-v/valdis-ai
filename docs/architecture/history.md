@@ -34,8 +34,11 @@ This document summarizes the current history pipeline after the Stage B migrat
 
 ## Disconnect & Reconnect
 
-- Capability-level disconnect hooks trigger another `syncConversation`. If the capability returns `.skipped`, UI keeps the phase as `.syncing` until a real session is available.
-- For conversations with initial sync complete, the replay logic fires after the next successful sync. Temp storage retains pending items until they are acknowledged via durable events.
+- History reacts purely to streamed session phases. The pipeline requests `resetState: true` in two situations:
+  1. The active provider was removed or replaced (`providerA → nil` or `providerA → providerB`).
+  2. The session transitions to `.disconnecting` with `SessionFailure.reason` of `.explicitReset` or `.selectionChanged`.
+  Transient drops (`reason == .networkLost`) keep cursors intact; we simply wait for the session to reconnect.
+- After any successful reconnect (`phase: .connected`), the pipeline issues a `resetState: false` sync so replay logic can flush temps again. Temp storage retains pending items until they are acknowledged via durable events, so reconnects behave like cold starts without connection identifiers.
 
 ## Outstanding Work / TODOs
 

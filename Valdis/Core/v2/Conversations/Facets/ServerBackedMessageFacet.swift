@@ -10,10 +10,9 @@ actor ServerBackedMessageFacet {
     private let logger: Logger
     private let capabilitySessions: CapabilitySessionsClient
     private let inferenceSessions: InferenceSessionsClient
-    private var connectionByConversation: [UUID: UUID] = [:]
-    private var conversationsByConnection: [UUID: Set<UUID>] = [:]
-    private var disconnectTokens: [UUID: DisconnectHookToken] = [:]
     private var observersByResponse: [UUID: Task<Void, Never>] = [:]
+    private var latestSessionState: SessionState?
+    private var sessionObservationTask: Task<Void, Never>?
 
     init(
         conversations: ConversationsClient,
@@ -33,6 +32,9 @@ actor ServerBackedMessageFacet {
         self.logger = logger
         self.capabilitySessions = capabilitySessions
         self.inferenceSessions = inferenceSessions
+        Task { [weak self] in
+            await self?.startSessionObservation()
+        }
     }
 
     func stage(_ request: ServerBackedMessageStageRequest) async throws {
@@ -173,8 +175,7 @@ actor ServerBackedMessageFacet {
                     "providerId": uuidMetadata(request.provider.id),
                     "requestId": uuidMetadata(request.requestID),
                     "responseId": uuidMetadata(request.responseID),
-                    "itemCount": .string("\(request.items.count)"),
-                    "hasConnectionId": boolMetadata(request.currentConnectionID != nil)
+                    "itemCount": .string("\(request.items.count)")
                 ]
             )
         )
@@ -185,16 +186,6 @@ actor ServerBackedMessageFacet {
             request.provider,
             session
         )
-
-        if let connectionId = request.currentConnectionID {
-            await trackConnection(
-                connectionId: connectionId,
-                conversationId: request.conversationID
-            )
-            await ensureDisconnectHook(for: connectionId)
-        } else {
-            await clearConnectionTracking(for: request.conversationID)
-        }
 
         guard let replyTo = request.items.last?.id else {
             throw ServerBackedMessageFacetError.invalidSubmission("Missing message_id for response correlation")
@@ -217,24 +208,20 @@ actor ServerBackedMessageFacet {
 
         let inferenceTask: Task<LlmResponseResult, Error>
         do {
-            var dispatchMetadata: Logger.Metadata = [
-                "requestId": uuidMetadata(request.requestID),
-                "responseId": uuidMetadata(request.responseID)
-            ]
-            if let connectionId = request.currentConnectionID {
-                dispatchMetadata["connectionId"] = uuidMetadata(connectionId)
-            }
             logger.info(
                 "Dispatching submit request to chat client",
                 metadata: conversationMetadata(
                     request.conversationID,
-                    extra: dispatchMetadata
+                    extra: [
+                        "requestId": uuidMetadata(request.requestID),
+                        "responseId": uuidMetadata(request.responseID)
+                    ]
                 )
             )
             inferenceTask = try await chatClient.submit(
                 itemsEvent,
                 responseEvent,
-                request.currentConnectionID
+                nil
             )
             logger.info(
                 "Submit request enqueued",
@@ -299,8 +286,8 @@ actor ServerBackedMessageFacet {
         )
     }
 
-    func cancelActiveForConnection(_ connectionId: UUID) async {
-        await cancelConversations(for: connectionId)
+    deinit {
+        sessionObservationTask?.cancel()
     }
 
     private func handleSubmissionFailure(
@@ -317,33 +304,22 @@ actor ServerBackedMessageFacet {
         if let snapshot = try? await conversations.snapshot(conversationId) {
             await emitStateChange(snapshot: snapshot, source: "submit_failed")
         }
-        await clearConnectionTracking(for: conversationId)
     }
 
     private func handleCompletion(
-        conversationId: UUID,
-        connectionId: UUID?
+        conversationId: UUID
     ) async {
-        var completionMetadata: Logger.Metadata = [:]
-        if let connectionId {
-            completionMetadata["connectionId"] = uuidMetadata(connectionId)
-        }
         logger.info(
             "Submission completed",
             metadata: conversationMetadata(
                 conversationId,
-                extra: completionMetadata
+                extra: [:]
             )
         )
         if let snapshot = try? await conversations.snapshot(conversationId) {
             await emitStateChange(snapshot: snapshot, source: "submit_completed")
         }
 
-        if let _ = connectionId {
-            _ = await clearConnectionTracking(for: conversationId)
-        } else {
-            await clearConnectionTracking(for: conversationId)
-        }
     }
 
     private func handleSubmissionCancellation(conversationId: UUID) async {
@@ -354,7 +330,6 @@ actor ServerBackedMessageFacet {
         if let snapshot = try? await conversations.snapshot(conversationId) {
             await emitStateChange(snapshot: snapshot, source: "submit_cancelled")
         }
-        await clearConnectionTracking(for: conversationId)
     }
 
     private func handleSessionUnavailable(conversationId: UUID) async {
@@ -538,14 +513,10 @@ actor ServerBackedMessageFacet {
         let snapshots = snapshots(from: event.conversation)
         await promoteConversation(temp: snapshots.temp, durable: snapshots.durable)
         await importConversation(event.conversation)
-        if event.conversation.state != .streaming {
-            await clearConnectionTracking(for: event.conversation.id)
-        }
         await emitStateChange(snapshot: snapshots.durable, source: "conversation_updated_event")
     }
 
     func handleConversationDeleted(_ event: ConversationDeletedEvent) async {
-        await clearConnectionTracking(for: event.conversationID)
         do {
             try await tempHistory.deleteConversation(event.conversationID)
         } catch {
@@ -651,6 +622,13 @@ actor ServerBackedMessageFacet {
 }
 
 private extension ServerBackedMessageFacet {
+    func startSessionObservation() async {
+        guard sessionObservationTask == nil else { return }
+        sessionObservationTask = Task {
+            await self.observeSessionStateChanges()
+        }
+    }
+
     func observeInferenceResult(
         task: Task<LlmResponseResult, Error>,
         request: ServerBackedMessageSubmitRequest
@@ -700,7 +678,7 @@ private extension ServerBackedMessageFacet {
                 try await eventEmitter.sendMessageCreated(
                     message.message,
                     conversationId: message.conversationID,
-                    initiating: request.currentConnectionID
+                    initiating: nil
                 )
             } catch {
                 logger.error(
@@ -713,8 +691,7 @@ private extension ServerBackedMessageFacet {
                 )
             }
             await handleCompletion(
-                conversationId: completion.conversationID,
-                connectionId: request.currentConnectionID
+                conversationId: completion.conversationID
             )
 
         case let .failed(payload):
@@ -752,128 +729,45 @@ private extension ServerBackedMessageFacet {
         do {
             return try await inferenceSessions.withActiveSession(
                 capability: .llm
-            ) { lease -> SessionState? in
-                guard let linkedProvider = lease.state.provider, linkedProvider.id == provider.id else {
+            ) { state -> SessionState? in
+                guard let linkedProvider = state.provider, linkedProvider.id == provider.id else {
                     return nil
                 }
-                return lease.state
+                return state
             }
         } catch {
             return nil
         }
     }
 
-    func trackConnection(connectionId: UUID, conversationId: UUID) async {
-        if let existing = connectionByConversation[conversationId], existing != connectionId {
-            await clearConnectionTracking(for: conversationId)
-        }
-
-        connectionByConversation[conversationId] = connectionId
-        var conversations = conversationsByConnection[connectionId] ?? []
-        conversations.insert(conversationId)
-        conversationsByConnection[connectionId] = conversations
-        logger.info(
-            "Tracking connection for conversation",
-            metadata: conversationMetadata(
-                conversationId,
-                extra: [
-                    "connectionId": uuidMetadata(connectionId),
-                    "conversationCount": .string("\(conversations.count)")
-                ]
-            )
-        )
-    }
-
-    func ensureDisconnectHook(for connectionId: UUID) async {
-        guard disconnectTokens[connectionId] == nil else {
-            logger.debug(
-                "Disconnect hook already installed",
-                metadata: ["connectionId": uuidMetadata(connectionId)]
-            )
-            return
-        }
-        guard let token = await inferenceSessions.addBeforeDisconnectHook(
-            .llm,
-            { [weak self] in
-                await self?.cancelConversations(for: connectionId)
-            }
-        ) else {
-            return
-        }
-        guard token.connectionId == connectionId else {
-            await inferenceSessions.removeBeforeDisconnectHook(token)
-            logger.debug(
-                "Discarded disconnect hook due to connection mismatch",
-                metadata: [
-                    "connectionId": uuidMetadata(connectionId),
-                    "tokenConnectionId": uuidMetadata(token.connectionId)
-                ]
-            )
-            return
-        }
-
-        disconnectTokens[connectionId] = token
-        logger.debug(
-            "Disconnect hook installed",
-            metadata: ["connectionId": uuidMetadata(connectionId)]
-        )
-    }
-
-    func cancelConversations(for connectionId: UUID) async {
-        guard let conversations = conversationsByConnection[connectionId], conversations.isEmpty == false else {
-            return
-        }
-
-        logger.info(
-            "Cancelling active conversations for connection",
-            metadata: [
-                "connectionId": uuidMetadata(connectionId),
-                "conversationCount": .string("\(conversations.count)")
-            ]
-        )
-        await chatClient.cancelActive(nil, connectionId)
-
-        guard let activeConversations = conversationsByConnection[connectionId],
-              activeConversations.isEmpty == false else {
-            return
-        }
-
-        for conversationId in activeConversations {
-            guard connectionByConversation[conversationId] == connectionId else { continue }
-            await handleSubmissionCancellation(conversationId: conversationId)
+    private func observeSessionStateChanges() async {
+        let stream = capabilitySessions.observe(.llm)
+        for await state in stream {
+            await handleSessionStateChanged(state)
         }
     }
 
-    @discardableResult
-    func clearConnectionTracking(for conversationId: UUID) async -> UUID? {
-        guard let connectionId = connectionByConversation.removeValue(forKey: conversationId) else {
-            return nil
-        }
+    private func handleSessionStateChanged(_ state: SessionState) async {
+        let previousState = latestSessionState
+        latestSessionState = state
 
-        var conversations = conversationsByConnection[connectionId] ?? []
-        conversations.remove(conversationId)
+        guard let previousState else { return }
 
-        if conversations.isEmpty {
-            conversationsByConnection.removeValue(forKey: connectionId)
-            if let token = disconnectTokens.removeValue(forKey: connectionId) {
-                await inferenceSessions.removeBeforeDisconnectHook(token)
-            }
-        } else {
-            conversationsByConnection[connectionId] = conversations
-        }
+        let providerChanged = previousState.provider?.id != state.provider?.id
+        let lostConnection = previousState.isConnected && state.isConnected == false
+        guard providerChanged || lostConnection else { return }
 
-        logger.debug(
-            "Cleared connection tracking for conversation",
-            metadata: conversationMetadata(
-                conversationId,
-                extra: [
-                    "connectionId": uuidMetadata(connectionId),
-                    "remainingConversations": .string("\(conversations.count)")
-                ]
+        if providerChanged {
+            logger.info(
+                "Provider changed; clearing tracked submissions",
+                metadata: ["reason": .string("provider_changed")]
             )
-        )
-
-        return connectionId
+        } else if lostConnection {
+            logger.info(
+                "Session transitioned away from connected; clearing tracked submissions",
+                metadata: ["reason": .string("session_transition")]
+            )
+        }
     }
 
     func conversationMetadata(

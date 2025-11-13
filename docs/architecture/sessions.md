@@ -6,10 +6,10 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 
 ## Core Building Blocks
 
-- **CapabilitySessionRegistry** – owns the single live connection for each capability (`llm`, `stt`, `tts`). History no longer has its own capability: every history call reuses the active LLM session/transport, and `withHistorySession` simply proxies the shared websocket. Regardless of provider kind, the registry guarantees at most one active connection per capability; handshakes/periodic probes reuse that entry and rely on the underlying transport’s reconnect loop instead of spawning parallel sockets. When the selected LLM provider changes, the registry first runs disconnect hooks, then shuts down the existing websocket before starting a new one.
-- **CapabilitySessionStateRegistry** – lightweight cache of `SessionState` snapshots. It mirrors the registry but focuses on structured state (`phase`, `provider`, `connectionId`, `requiresConnection`, metadata) that can be replayed to UI/features without yielding the actual capability session.
-- **CapabilitySessionsClient** – the public façade injected through `DependencyValues`. It combines the two registries: `current` and `observe` read from the state registry, while the various `with…Session` helpers proxy into the live registry. It also coordinates before-disconnect hooks via the state registry.
-- **CapabilitySessionDisconnectContext** – task-local context used when before-disconnect hooks invoke `CapabilitySessionsClient`. It allows helper code to reuse the connection identifier that triggered the hook without having to thread it through every API call.
+- **CapabilitySessionRegistry** – owns the single live connection for each capability (`llm`, `stt`, `tts`). History no longer has its own capability: every history call reuses the active LLM session/transport, and `withHistorySession` simply proxies the shared websocket. Regardless of provider kind, the registry guarantees at most one active connection per capability; handshakes/periodic probes reuse that entry and rely on the underlying transport’s reconnect loop instead of spawning parallel sockets. When the selected provider changes, the registry transitions that capability through `.disconnecting → .idle` (or `.failed`) and only then establishes the replacement connection.
+- **CapabilitySessionStateRegistry** – lightweight cache of `SessionState` snapshots. It mirrors the registry but focuses on structured state (`phase`, `provider`, `requiresConnection`, metadata) that can be replayed to UI/features without yielding the actual capability session.
+- **CapabilitySessionsClient** – the public façade injected through `DependencyValues`. It combines the two registries: `current` and `observe` read from the state registry, while the various `with…Session` helpers proxy into the live registry.
+- **Connection keys** – each capability keeps an internal `connectionId` (`connectionKey`) inside `CapabilitySessionStateRegistry`. `with{Llm,Stt,Tts}Session` captures that key before yielding and validates it again after fetching the `SessionState`, ensuring the session handle and state snapshot belong to the same lifecycle even without the old lease API.
 - **Legacy registries** – the old `LegacySessionRegistry`/`SessionsClient` combo has been removed. All acquisition/teardown logic now goes through `CapabilitySessionRegistry` via the capability clients.
 - **InferenceSessionsClient** – the inference-specific façade layered on top of `CapabilitySessionsClient`. It adds helpers for LLM leasing (`withSession`), events, and inference command shims. See `./inference.md` for details on how inference flows depend on it today.
 
@@ -21,13 +21,12 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 
 ## SessionState Semantics
 
-`SessionState` is the canonical summary of a capability session. Recent updates removed the `revision` counter; consumers now reason about:
+`SessionState` is the canonical summary of a capability session. Recent updates removed the `revision` counter and the exposed `connectionId`; consumers now reason about:
 
 - `capability` – the capability the state belongs to (`.llm`, `.stt`, etc.).
 - `provider` – optional `ProviderSnapshot` detailing the connected provider instance. `nil` means the session is offline or not yet acquired.
 - `phase` – connection lifecycle (`.connecting`, `.connected`, `.disconnecting`, `.failed`, `.idle`).
 - `requiresConnection` – indicates whether the underlying provider needs an active connection before requests succeed.
-- `connectionId` – the unique identifier for the active connection, populated when the provider requires one.
 - `metadata` – capability-specific extras (currently used for speech-to-text/audio sessions).
 
 The state registry streams `SessionState` values via `observe(capability:replayCurrent:)`. Consumers should treat the first emission as the latest cached snapshot (unless `replayCurrent: false`), then respond to subsequent transitions. The default `replayCurrent: true` is what most features use so UI state stays in sync immediately on subscription.
@@ -36,32 +35,27 @@ The state registry streams `SessionState` values via `observe(capability:replayC
 
 Setup screens no longer keep their own “is this provider configured?” flags. They render the raw form inputs and rely entirely on Selection + the streamed `SessionState` to decide whether a provider is usable. A submit (“Poke”) simply applies the selection; if the transport cannot connect, the resulting failure flows back through `SessionState.failure.displayMessage`, which the UI shows inline. This keeps reducers free of lifecycle logic and ensures every error comes from the same structured source.
 
-## Before-Disconnect Hooks
+-## Disconnect Handling
 
-- Hooks are registered via `CapabilitySessionsClient.addBeforeDisconnectHook(capability:_:)` or `InferenceSessionsClient.addBeforeDisconnectHook(...)`.
-- When a provider disconnect is imminent (e.g. websocket closing), the state registry executes the registered async handlers **before** tearing the session down. During hook execution `CapabilitySessionDisconnectContext` is set, allowing helper code to infer which `connectionId` is affected.
-- Hooks should be idempotent and tolerant of lag: the registry makes a best effort to run them once, but features should guard against repeated invocations if they enqueue their own cleanup tasks.
+- Session teardown is entirely phase-driven. When the registry detects a provider switch or explicit reset it sets `SessionState.phase = .disconnecting`, giving observers a chance to clean up, then clears the provider and returns to `.idle`. The only time the intermediate phase is skipped is when the transport vanished (`reason == .networkLost`); in that case the registry clears state immediately.
 
-### Current Consumers
+Current consumers react purely to those streamed transitions:
 
-- `InferenceContextStore` + `LocalMessageFacet` no longer track `connectionId`;
-  local inference keeps running even if the originating connection drops.
-- `ChatClient` registers per-connection cancellation so server-backed responses are cleaned up on disconnect.
-- `ChatConversationFeature` drives “sending” indications from its own state (`historyPhase`, `isFlushInFlight`, `bufferedMessages`). `Conversation.state` only reflects server-authored phases (`.idle`/`.streaming`/`.error`).
-- Setup flows use hooks to release temporary sessions when the capability UI is dismissed.
-- `HistoryPipelineActor` (see `Valdis/Core/v2/History/HistoryPipeline.swift`) observes `CapabilitySessionsClient.observeHistory(...)`, attaches hooks on the shared LLM connection, and runs sync resets before `selectionChanged` / `explicitReset` disconnects. The actor also gates sync requests on `AppSettingsFeature.State.isLocalRealtimeServerEnabled`: when the local realtime server is enabled, no mode-change events are emitted; once it is disabled, the next provider transition triggers a reset + follow-up hydrate.
+- `HistoryPipelineActor` (`Valdis/Core/v2/History/HistoryPipeline.swift`) watches `CapabilitySessionsClient.observeHistory`, requests a reset whenever `.disconnecting` follows `.connected` (except for `reason == .networkLost`), and gates syncs on the app-settings “local realtime” flag.
+- `ServerBackedMessageFacet` still tracks per-connection submissions, but session transitions now only clear that tracking; actual cancellations are user-driven (e.g., a new message replaces an in-flight response) rather than automatic.
+- `LocalMessageFacet` and `InferenceContextStore` treat leases as self-contained: actor state tracks in-flight inferences, and provider changes surface through retries inside `InferenceRunner` rather than hook callbacks.
+- Setup flows simply observe the latest `SessionState`. When UI dismisses or selection changes, the registry’s `.disconnecting → .idle` transition clears any outstanding provisioning work without extra registration.
 
 ## Using CapabilitySessionsClient
 
 1. **Read state** – call `await capabilitySessions.current(.llm)` for a snapshot, or `for await state in capabilitySessions.observe(.llm)` / `observeHistory()` (which mirrors LLM state) to react to transitions.
 2. **Borrow a live session** – wrap work inside `await capabilitySessions.withLlmSession { session in … }`. The registry automatically selects the active (or disconnecting) session using the task-local context, so callers never pass `connectionId`.
-3. **Handle disconnects** – register hooks early and remember to remove them when no longer needed (`removeBeforeDisconnectHook`). The hook token is `Sendable` and can be stored alongside other per-connection state.
+3. **Handle disconnects** – observe the streamed `SessionState` and respond to `.disconnecting` / provider changes inside your own actor or feature. Explicit hook registration has been removed; cleanup now flows entirely through those transitions.
 
 ### Common Pitfalls
 
 - **Relying solely on `current`** – the value can go stale quickly. Prefer `with…Lease`/`withSession` when you need a live handle; leases already expose the current `SessionState`.
 - **Ignoring `requiresConnection`** – some providers can handle offline submits, others cannot. Always read `SessionState.requiresConnection` before attempting to enqueue work, especially on reconnect.
-- **Forgetting to clear hooks** – when a feature registers a hook per conversation or tab, ensure you call `removeBeforeDisconnectHook` during teardown to avoid leaking closures in long-lived registries.
 
 ## Migration & TODOs
 

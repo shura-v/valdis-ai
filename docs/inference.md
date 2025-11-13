@@ -24,8 +24,10 @@ wire.
   provides leasing (`withActiveSession`), request execution (`runInference`), and
   cancellation APIs with consistent session-state validation.
 - `InferenceContextStore` — tracks the currently running task per conversation
-  so disconnect hooks can cancel in-flight work. Connection identifiers are
-  being phased out now that inference is fire-and-forget.
+  so the facet can cancel/replace work when a new user message supersedes the
+  previous one. It
+  no longer stores any connection identifiers; lifecycle decisions hinge on
+  explicit provider/phase transitions.
 - `CapabilitySessionRegistry` — owns real session state and enforces the lease
   barrier when providers switch. The local pipeline never touches it directly;
   everything funnels through the clients above.
@@ -38,15 +40,13 @@ wire.
 2. `LocalMessageFacet.submit` writes the user messages, records the active task
    in `InferenceContextStore`, and calls `startResponse(request)`.
 3. `startResponse` obtains a lease via
-   `inferenceSessions.withActiveSession(.llm)` which returns a
-   `SessionLease<LlmSession>` containing both the session handle and the
-   validated `SessionState`. The facet prefers the `connectionId` carried by
-   `request.session` (propagated from `CapabilitySessionsClient`), falling back
-   to the websocket id only if no session snapshot was supplied. The state is
-   revalidated before handing it to the runner.
-4. `InferenceRunner.run` cancels any previous inference for the conversation,
-   records the new inference metadata in `InferenceContextStore`, and dispatches
-   the request through `runInference`.
+   `inferenceSessions.withActiveSession(.llm)` which now yields both the
+   `LlmSession` handle and the validated `SessionState`. The pair always reflects
+   the currently-selected provider; no connection identifiers are threaded through
+   feature code.
+4. `InferenceRunner.run` replaces any previous inference for the conversation
+   (only when a new user request arrives), records the new metadata in
+   `InferenceContextStore`, and dispatches the request through `runInference`.
 5. `InferenceSessionsClient.runInference` issues `session.createResponse` and
    returns a single `LlmResponseResult`. The runner persists terminal messages,
    updates conversation state, and clears the inference context before
@@ -59,30 +59,28 @@ irrecoverable we return an error and leave the conversation in `.error`.
 ## Cancellation & Disconnect
 
 - `InferenceContextStore.cancel(conversationId:)` stops the outstanding task and
-  removes the entry from its indices. The runner also clears the store whenever
-  the task finishes or is cancelled.
-- `LocalMessageFacet.cancelActiveForConnection` now remains only for API parity.
-  Local inference does not register before-disconnect hooks; requests keep
-  running even if the websocket drops.
+  removes the entry from its indices. Today that path is only invoked when a new
+  user message arrives for the same conversation; there are no implicit cancels
+  on disconnect or provider switch.
+- Local inference ignores websocket drops; there is no connection-scoped cancel
+  path anymore. Reconnecting clients fetch final responses during history sync.
 - Provider switches initiated from realtime selection do not cancel the
   in-flight local inference. The runner continues with the lease it already
   holds; if the registry rotates the provider mid-flight we retry with the
   current snapshot and surface an error only if the handover fails repeatedly.
 
-## Reconnections & `connectionId`
+## Reconnections & session phases
 
-We explicitly decided not to tie inference execution to websocket `connectionId`
-anymore. Requests are “send and forget”: once the conversation is marked
-`.streaming`, the server finishes the inference and persists the result even if
-the client reconnects. When the client comes back it performs a history sync and
-retrieves the finished assistant message. This drastically simplifies the
-pipeline:
+Requests are “send and forget”: once the conversation is marked `.streaming`,
+the server finishes the inference and persists the result even if the client
+reconnects. When the client comes back it performs a history sync and retrieves
+the finished assistant message. Session transitions alone drive retries:
 
-- No connection→conversation map is needed inside `InferenceContextStore`.
-- Lease acquisition always uses the current provider snapshot; we do not try to
-  “chase” the disconnecting connection.
+- `InferenceContextStore` no longer keeps connection→conversation maps. If the
+  registry rotates the provider, the lease revalidation in `InferenceRunner`
+  observes the new `SessionState` and either retries or surfaces an error.
 - Reconnects behave like cold starts — history replay brings the client back to
-  the latest state.
+  the latest state without needing `connectionId` comparisons.
 
 Any future change to reinstating streaming would have to revisit this decision,
 but for the single-user scope it keeps the system predictable.

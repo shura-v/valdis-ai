@@ -97,10 +97,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: support.supportedModels.map {
                 CapabilityInventoryItem.sttModel(
@@ -204,10 +202,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: inventory
         )
@@ -257,10 +253,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: inventory
         )
@@ -350,10 +344,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         )
         let sessionState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(timeIntervalSince1970: 0),
             failure: nil
         )
 
@@ -406,10 +398,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         )
         let sessionState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .failed,
-            lastTransitionAt: Date(),
             failure: failure
         )
 
@@ -482,10 +472,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         let connectingState = SessionState(
             capability: .stt,
-            connectionId: nil,
             provider: provider,
             phase: .connecting,
-            lastTransitionAt: Date(),
             failure: nil
         )
 
@@ -559,10 +547,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
 
         let connectedState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil
         )
 

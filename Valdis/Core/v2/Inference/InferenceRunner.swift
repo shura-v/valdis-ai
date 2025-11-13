@@ -221,8 +221,8 @@ private extension InferenceRunner {
     ) async throws -> SessionState? {
         guard error.isRecoverableForLease else { return nil }
         do {
-            let recovered = try await inferenceSessions.withActiveSession(capability: .llm) { lease in
-                lease.state
+            let recovered = try await inferenceSessions.withActiveSession(capability: .llm) { state in
+                state
             }
             guard recovered != attemptedState else { return nil }
             return recovered
