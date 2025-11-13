@@ -8,6 +8,11 @@
 import ComposableArchitecture
 import SwiftUI
 
+private struct SessionTaskKey: Equatable {
+    var providerID: UUID?
+    var phase: SessionPhase
+}
+
 struct OllamaModelSetupView: View {
     private var store: StoreOf<LLMSelectionFeature>
     @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
@@ -20,7 +25,10 @@ struct OllamaModelSetupView: View {
     var body: some View {
         let capabilityEntry = capabilityStore.withState { $0.entry(for: .llm) }
         let sessionState = sessionStateStore.withState { $0.sessionState(for: .llm) }
-        let sessionTaskID = sessionState?.lastTransitionAt ?? .distantPast
+        let sessionTaskID = SessionTaskKey(
+            providerID: sessionState?.provider?.id,
+            phase: sessionState?.phase ?? .idle
+        )
 
         return content
             .task {

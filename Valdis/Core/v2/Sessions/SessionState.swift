@@ -2,10 +2,8 @@ import Foundation
 
 struct SessionState: Equatable, Sendable {
     var capability: Capability
-    var connectionId: UUID?
     var provider: ProviderSnapshot?
     var phase: SessionPhase
-    var lastTransitionAt: Date
     var failure: SessionFailure?
     var inventory: [CapabilityInventoryItem] = []
 
@@ -15,7 +13,7 @@ struct SessionState: Equatable, Sendable {
     var conversationAuthority: ConversationAuthority? { provider?.conversationAuthority }
 }
 
-enum SessionPhase: String, Equatable, Sendable {
+enum SessionPhase: String, Equatable, Sendable, Hashable {
     case idle
     case connecting
     case connected

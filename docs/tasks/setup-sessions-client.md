@@ -22,8 +22,6 @@ injected `CapabilitySessionsClient` plus lightweight helpers.
 - `func runProbeLLM() async throws`
 - `func runProbeSTT() async throws`
 - `func runProbeTTS() async throws`
-- `func addBeforeDisconnectHook(_ capability: Capability, action: @escaping () async -> Void) async -> DisconnectHookToken?`
-- `func removeBeforeDisconnectHook(_ token: DisconnectHookToken) async`
 
 Implementation notes:
 - All command helpers call through `capabilitySessions.with*Session`, resolve the current provider via `capabilitySessions.current`, and never construct `ProviderDescriptor`.
@@ -57,7 +55,7 @@ Implementation notes:
 - Extend existing reducer tests (`LLMSelectionFeatureTests`, `TTSSelectionFeatureTests`,
   `WhisperSelectionFeatureTests`) to validate behaviours when `SessionState` changes.
 - Add integration-style test covering selection change → session reconnect →
-  setup command execution to ensure hooks and state propagation stay in sync.
+  setup command execution to ensure state propagation stays in sync.
 
 ## Open questions
 - Do we need throttling for repeated `runListModels`/`runDownload`? Probably not;

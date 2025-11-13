@@ -2,23 +2,23 @@
 
 This document captures the current shape of Valdis’s inference pipeline after the Stage D5 refactors (November 2025). It complements the forward-looking checklist in `../tasks/migration.md` and the design notes in `../tasks/inference-pipeline.md` by describing what already works today, how the moving parts interact, and which gaps remain before Stage D is complete.
 
-> **Scope.** Covers both local (on-device) and server-backed inference flows, session/context management, realtime hooks, and recovery behaviour. Anything called out as “TODO” is still open on the migration checklist.
+> **Scope.** Covers both local (on-device) and server-backed inference flows, session/context management, realtime lifecycle, and recovery behaviour. Anything called out as “TODO” is still open on the migration checklist.
 
 ## Top-Level Components
 
 - **CapabilitySessionsClient** – the authoritative façade over `CapabilitySessionRegistry`. It exposes `current`, `observe`, and `withLlmSession` and is now injected into every consumer that needs live LLM handles.
-- **InferenceSessionsClient** – the Stage D3 façade layered on top of `CapabilitySessionsClient`. It provides session access helpers plus convenience APIs for `runInference`, cancellation, and before-disconnect hooks. Local + realtime paths still lean on it only partially (see TODOs below).
-- **InferenceContextStore** – tracks active local inferences by `conversationId`. Connection identifiers are being phased out; disconnect hooks now cancel by conversation only because inference is treated as fire-and-forget.
+- **InferenceSessionsClient** – the Stage D3 façade layered on top of `CapabilitySessionsClient`. It provides session access helpers plus convenience APIs for `runInference` and cancellation. Local + realtime paths still lean on it only partially (see TODOs below).
+- **InferenceContextStore** – tracks active local inferences by `conversationId`. Connection identifiers are gone; session lifecycle decisions hinge on explicit provider/phase transitions.
 - **LocalMessageFacet** – entry point for local inference submissions. It normalises messages, updates conversation state to `.streaming`, and delegates execution to `InferenceRunner`.
 - **InferenceRunner** – orchestrates the local LLM pipeline. It leases the active session via `CapabilitySessionsClient.withLlmSession`, issues requests through `InferenceSessionsClient.runInference`, and retries whenever the active LLM session rolls over mid-flight.
 - **ServerBackedMessageFacet** – queues, deduplicates, and submits messages to the server-backed providers. It now works on `ProviderSnapshot`/`SessionState`, keeps per-connection temp history, and relies on `ChatClient` for transport.
 - **ChatClient** – unified client for server-backed inferences. After the Stage D5 rewrite it caches conversation context, uses `CapabilitySessionsClient.withLlmSession`, and translates coordinator/inference errors into `ChatClientError` so features can decide whether to retry, keep their buffered flags active, or surface failures.
-- **Realtime layer (`RealtimeRoutes`, `LocalMessageFacet.cancelActiveForConnection`, etc.)** – wires websocket disconnects into before-disconnect hooks and facet cancellations. Routing still uses a mix of new/legacy helpers, but cancel-on-disconnect now propagates correctly for both local and server-backed flows.
+- **Realtime layer (`RealtimeRoutes`, chat facets, transports)** – observes session state plus websocket disconnects and simply surfaces transport errors back to the UI. Cleanup happens when `.llm` transitions through `.disconnecting`, so there is no separate hook registry or cancellation fan-out anymore.
 
 ## Local Inference Flow (current state)
 
 1. `ChatConversationFeature` builds a `LocalMessageRequest` with conversation metadata and optional cached `SessionState`; provider details now come exclusively from the leased session.
-2. `LocalMessageFacet.submit` ingests the messages, records the active task in `InferenceContextStore`, flips the conversation to `.streaming`, and calls `startResponse`.
+2. `LocalMessageFacet.submit` ingests the messages, records the active task in `InferenceContextStore`, flips the conversation to `.streaming`, and calls `startResponse`. If a new user message arrives while an inference is still running, ingest cancels the previous run (via `InferenceSessionsClient.cancelInference`) so the latest user intent wins; there are no other implicit cancellation triggers (disconnects just surface an error).
 3. `startResponse` acquires a lease via `InferenceSessionsClient.withActiveSession`, validating the returned `SessionState` against the provider before launching inference.
 4. The facet passes the leased `SessionState` into `InferenceRunner`.
 5. `InferenceRunner` trims and validates the prompt, runs the request via `CapabilitySessionsClient.withLlmSession` ↔ `InferenceSessionsClient.runInference`, and receives a single `LlmResponseResult`. If the underlying session has already transitioned, it reacquires the latest `SessionState` and transparently retries.
@@ -26,22 +26,24 @@ This document captures the current shape of Valdis’s inference pipeline after 
 
 ### Local Disconnect Handling
 
-- Local inference no longer registers before-disconnect hooks. Requests continue
-  running even if the realtime connection drops; reconnecting clients fetch the
-  final response during history sync.
+Local inference ignores realtime disconnects. Requests continue running even if
+the websocket drops; reconnecting clients fetch the final response during the
+next history sync. Provider switches triggered by selection changes surface
+through `SessionState.phase = .disconnecting`, and the runner retries with the
+new lease before surfacing an error.
 ## Server-Backed Inference Flow (current state)
 
 1. `ChatConversationFeature` asks `ServerBackedMessageFacet` to `submit`. The facet already keeps conversation context (provider snapshot, last known session, connection id) and temp history keyed by `(conversation, connection)`.
-2. Before queueing a new request the facet checks for active responses and cancels duplicates without double-cancelling (Stage D5 queue rewrite).
+2. Before queueing a new request the facet checks for active responses and cancels the previous stream only in that scenario (the latest user message always wins).
 3. The facet uses the new `ChatClient.setConversationContext` API to cache `ProviderSnapshot` + `SessionState` for the conversation. Missing context defaults `requiresConnection` to `true`, preventing offline submits.
 4. `ChatClient.submit` leases the active session via `InferenceSessionsClient.withActiveSession`, validates provider/connection metadata, cancels previous active responses if needed, and calls `session.createResponse`.
-5. Active responses are tracked per conversation and per connection so reconnect/disconnect hooks (`cancelAllForConnection`) can cooperate with realtime.
+5. Active responses are tracked per conversation and per connection so we can drop bookkeeping when the provider session changes, but cancellation RPCs only run when a new user request supersedes the in-flight one.
 6. `ChatClient` now normalises coordinator and inference session failures into `ChatClientError`. Transient session states (`sessionUnavailable`, `sessionNotConnected`) keep the reducer’s buffered flags (`historyPhase`, `isFlushInFlight`, `bufferedMessages`) active so the feature can retry once the connection recovers; fatal errors still surface through `.error`.
 7. Conversation state is now treated as server-authoritative: the facet no longer mutates `Conversation.state` directly and instead watches `conversation.updated` events to reflect streaming/error/idle transitions in storage.
 
 ### Server-Backed Disconnect & Recovery
 
-- When a websocket connection drops, realtime invokes `cancelAllForConnection`. The chat client marks responses as cancelling, listens for terminal events, and clears state even if the event stream ends abruptly.
+- When a websocket connection drops mid-flight we simply surface the transport error back to the UI. Session transitions to `.disconnecting` clear per-connection tracking but do not issue cancellation calls; only the next user submission can supersede the previous stream.
 - `ChatConversationFeature` differentiates between transient errors (`sessionUnavailable` / `sessionNotConnected`) and fatal ones. Transient cases keep local buffered messages + `isFlushInFlight` active and rely on the toolbar reconnect indicator for user feedback; fatal ones clear the backlog and surface `.error`.
 
 ### Ordering & Pending Flush Guard Rails
@@ -65,13 +67,13 @@ The following checklist items are still open and will change the pipeline once i
 
 - **D3.R2** – ✅ Legacy `ProviderDescriptor` references removed; capability factories operate on `ProviderSnapshot`/`SessionState`.
 - **D6** – ✅ Realtime routes now operate directly on `CapabilitySessionsClient` leases, threading provider/session metadata through websocket handlers and keeping `ChatConversationFeature` aligned with the new clients.
-- **Testing (D7)** – Add integration coverage for cancel-on-disconnect, reconnect retries, and end-to-end realtime inference once the above migrations land.
+- **Testing (D7)** – Add integration coverage for user-driven cancellation (new message superseding an in-flight one), reconnect retries, and end-to-end realtime inference once the above migrations land.
 
 ## Usage Tips
 
 - When calling into the server-backed facet or chat client, always supply the latest `SessionState` if available. The clients will sanity-check that the provider still matches before using it.
 - For local inference, fetch a lease via `InferenceSessionsClient` and pass it into `LocalMessageRequest.session` so the facet can avoid additional `current` lookups and stick to the guarded `SessionState`.
-- Disconnect hooks should route through `InferenceContextStore` / `ChatClient.cancelAllForConnection` instead of touching repositories directly—the stores already guard against reentrancy.
+- Cleanup now hinges on the streamed `SessionState`: watch for `.disconnecting` to reset pipeline bookkeeping (history, server-backed submissions). Websocket drops simply surface an error; cancellation happens only when a new user message arrives for that conversation.
 
 ## Updating This Document
 

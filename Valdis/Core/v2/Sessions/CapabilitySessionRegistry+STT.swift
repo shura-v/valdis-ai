@@ -1,14 +1,7 @@
 import Foundation
 
 extension CapabilitySessionRegistry {
-    func sessionForStt(connectionId: UUID?) async -> SttSession? {
-        if let connectionId {
-            if let entry = disconnectingSttConnections[connectionId] {
-                return await resolveSession(from: entry)
-            }
-            guard let entry = sttConnection, entry.connectionId == connectionId else { return nil }
-            return await resolveSession(from: entry)
-        }
+    func sessionForStt() async -> SttSession? {
         guard let entry = sttConnection else { return nil }
         return await resolveSession(from: entry)
     }
@@ -20,8 +13,10 @@ extension CapabilitySessionRegistry {
                     let connectionId = current.connectionId
                     current.snapshot = snapshot
                     sttConnection = current
-                    await sessionStateRegistry.updateState(for: Capability.stt) { state in
-                        guard state.connectionId == connectionId else { return }
+                    await sessionStateRegistry.updateState(
+                        for: Capability.stt,
+                        expectConnectionId: connectionId
+                    ) { state in
                         state.provider = snapshot
                     }
                 }
@@ -37,8 +32,8 @@ extension CapabilitySessionRegistry {
     func startSttConnection(snapshot: ProviderSnapshot) async {
         let connectionId = UUID()
         emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.stt, provider: snapshot))
+        await sessionStateRegistry.setConnectionKey(connectionId, for: .stt)
         await sessionStateRegistry.updateState(for: Capability.stt) { state in
-            state.connectionId = connectionId
             state.provider = snapshot
             state.phase = SessionPhase.connecting
             state.failure = nil
@@ -89,8 +84,7 @@ extension CapabilitySessionRegistry {
                     isDefault: $0 == support.defaultModel
                 )
             }
-            await sessionStateRegistry.updateState(for: .stt) { state in
-                guard state.connectionId == connectionId else { return }
+            await sessionStateRegistry.updateState(for: .stt, expectConnectionId: connectionId) { state in
                 state.inventory = inventory
             }
             guard let current = sttConnection, current.connectionId == connectionId else { return }
@@ -135,8 +129,7 @@ extension CapabilitySessionRegistry {
     func finishSttConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
         guard sttConnection?.connectionId == connectionId else { return }
         sttConnection = nil
-        await sessionStateRegistry.updateState(for: Capability.stt) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.failed
             state.failure = SessionFailure(
                 reason: nil,
@@ -149,6 +142,7 @@ extension CapabilitySessionRegistry {
         logger.error("Failed to start STT session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
+        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
     }
 
     func handleSttHandshakeFailure(
@@ -163,8 +157,7 @@ extension CapabilitySessionRegistry {
         }
         sttConnection = nil
         await session.teardown()
-        await sessionStateRegistry.updateState(for: Capability.stt) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.failed
             state.failure = SessionFailure(
                 reason: .networkLost,
@@ -176,6 +169,7 @@ extension CapabilitySessionRegistry {
         logger.error("Failed to establish STT session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
+        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
     }
 
     func teardownSttConnection(
@@ -183,33 +177,21 @@ extension CapabilitySessionRegistry {
         transitioningToNewProvider: Bool = false
     ) async {
         guard let entry = sttConnection else { return }
-        await self.awaitLeaseBarrier(capability: Capability.stt, connectionId: entry.connectionId)
         sttConnection = nil
         let connectionId = entry.connectionId
-        let shouldAwaitHooks = reason != .networkLost
-        if shouldAwaitHooks {
-            disconnectingSttConnections[connectionId] = entry
-        }
         if reason == .networkLost {
             await self.schedulePeriodicProbe(for: Capability.stt, immediate: false)
         } else if transitioningToNewProvider == false {
             periodicProbeTasks[Capability.stt]?.cancel()
             periodicProbeTasks.removeValue(forKey: Capability.stt)
         }
-        await sessionStateRegistry.updateState(for: Capability.stt) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.disconnecting
-            state.failure = nil
-        }
-        if shouldAwaitHooks {
-            await sessionStateRegistry.runBeforeDisconnectHooks(
-                capability: Capability.stt,
-                connectionId: connectionId,
-                reason: reason
+            state.failure = SessionFailure(
+                reason: reason,
+                message: nil,
+                occurredAt: .now
             )
-            disconnectingSttConnections.removeValue(forKey: connectionId)
-        } else {
-            await sessionStateRegistry.clearDisconnectHooks(capability: Capability.stt, connectionId: connectionId)
         }
         emitEvent(CapabilitySessionRegistryEvent.willDisconnect(
             capability: Capability.stt,
@@ -223,15 +205,14 @@ extension CapabilitySessionRegistry {
             await session.teardown()
         }
         if transitioningToNewProvider == false {
-            await sessionStateRegistry.updateState(for: Capability.stt) { state in
-                guard state.connectionId == connectionId else { return }
+            await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
                 state.phase = SessionPhase.idle
-                state.connectionId = nil
                 state.provider = nil
                 state.failure = nil
             }
             emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.stt, provider: nil))
         }
+        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
     }
 }
 

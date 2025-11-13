@@ -39,7 +39,7 @@ extension SetupSessionsClientImplementation {
         _ body: @escaping @Sendable (TtsSession) async throws -> R
     ) async throws -> R {
         let box = SessionResultBox<R>()
-        await capabilitySessions.withTtsSession(nil) { session in
+        try await capabilitySessions.withTtsSession { session, _ in
             await box.run {
                 try await body(session)
             }

@@ -56,10 +56,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: inventory
         )
@@ -208,10 +206,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
         )
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(timeIntervalSince1970: 0),
             failure: nil
         )
 
@@ -285,10 +281,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: inventory
         )
@@ -337,10 +331,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil,
             inventory: inventory
         )
@@ -430,10 +422,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
         )
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .failed,
-            lastTransitionAt: Date(),
             failure: failure
         )
 
@@ -511,10 +501,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
 
         let connectingState = SessionState(
             capability: .llm,
-            connectionId: nil,
             provider: provider,
             phase: .connecting,
-            lastTransitionAt: Date(),
             failure: nil
         )
         await store.send(.sessionStateUpdated(connectingState)) { state in
@@ -588,10 +576,8 @@ final class LLMSelectionFeatureTests: XCTestCase {
 
         let connectedState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil
         )
 

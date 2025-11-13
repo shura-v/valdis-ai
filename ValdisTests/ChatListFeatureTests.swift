@@ -144,10 +144,8 @@ final class ChatListFeatureTests: XCTestCase {
         )
         let connectedState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 

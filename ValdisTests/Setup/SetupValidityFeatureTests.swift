@@ -80,10 +80,8 @@ final class SetupValidityFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connecting,
-            lastTransitionAt: .init(),
             failure: nil
         )
 
@@ -132,10 +130,8 @@ final class SetupValidityFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 
@@ -184,10 +180,8 @@ final class SetupValidityFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 
@@ -237,10 +231,8 @@ final class SetupValidityFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 
@@ -291,10 +283,8 @@ final class SetupValidityFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 
@@ -356,10 +346,8 @@ final class SetupValidityFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .init(),
             failure: nil
         )
 

@@ -195,8 +195,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let provider = makeServerBackedSnapshot()
 
-        let firstSession = makeSessionState(provider: provider, connectionId: UUID())
-        let secondSession = makeSessionState(provider: provider, connectionId: UUID())
+        let firstSession = makeSessionState(provider: provider)
+        let secondSession = makeSessionState(provider: provider)
         let leaseQueue = SessionLeaseQueue(states: [firstSession, secondSession])
         let contextRecorder = SessionContextRecorder()
 
@@ -222,7 +222,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 }
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -232,22 +231,20 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             observeStream: { _, _ in AsyncStream { $0.finish() } },
             withSession: { capability, body in
                 guard capability == .llm else { return }
-                let lease = try await leaseQueue.nextLease()
-                try await body(lease)
+                let (session, state) = try await leaseQueue.nextSession()
+                try await body(session, state)
             },
-            runInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
-                    )
+        runInference: { command in
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID,
+                    updatedAt: Date()
                 )
-            },
-            cancelInference: { _ in },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in }
-        )
+            )
+        },
+        cancelInference: { _ in }
+    )
 
         let facet = ServerBackedMessageFacet(
             conversations: conversationsClient,
@@ -275,7 +272,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let stagedSessions = await contextRecorder.sessions(for: conversationID)
         XCTAssertEqual(stagedSessions.count, 1)
-        XCTAssertEqual(stagedSessions.first??.connectionId, firstSession.connectionId)
+        XCTAssertEqual(stagedSessions.first??.provider?.id, firstSession.provider?.id)
 
         let requestID = UUID()
         let responseID = UUID()
@@ -293,7 +290,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let recordedSessions = await contextRecorder.sessions(for: conversationID)
         XCTAssertEqual(recordedSessions.count, 2)
-        XCTAssertEqual(recordedSessions.last??.connectionId, secondSession.connectionId)
+        XCTAssertEqual(recordedSessions.last??.provider?.id, secondSession.provider?.id)
     }
 
     func testHandleMessageCreatedPromotesRecords() async throws {
@@ -479,7 +476,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 }
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -517,7 +513,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 items: [.init(text: "Hello", id: messageID)],
                 model: "gpt",
                 params: nil,
-                currentConnectionID: connectionId
             )
         )
 
@@ -545,7 +540,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             setConversationContext: { _, _, _ in },
             submit: { _, _, _ in throw CancellationError() },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -596,282 +590,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(snapshot?.state, .idle)
     }
 
-    func testDisconnectHookCancelsActiveResponses() async throws {
-        let storage = try Storage.makeInMemoryTestStorage()
-        let storageClient = StorageClient.live(storage: storage)
-        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let provider = makeServerBackedSnapshot()
-
-        let cancellationRecorder = CancellationTraceRecorder()
-        let handlerBox = DisconnectHandlerBox()
-        let tokenRecorder = TokenRecorder()
-        let connectionID = UUID()
-
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent, _ in
-                Task {
-                    _ = itemsEvent
-                    _ = responseEvent
-                    try await Task.sleep(nanoseconds: 1_000_000_000_000)
-                    return .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: itemsEvent.conversation_id,
-                            responseID: responseEvent.response_id,
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { conversationID, connectionID in
-                await cancellationRecorder.record(
-                    conversationId: conversationID,
-                    connectionId: connectionID
-                )
-            },
-            cancelAllForConnection: { _ in },
-            requiresConnection: { _ in false },
-            reset: {}
-        )
-        let inferenceSessions = InferenceSessionsClient(
-            current: { _ in nil },
-            observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
-            withSession: { _, _ in },
-            runInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
-                    )
-                )
-            },
-            cancelInference: { _ in },
-            addBeforeDisconnectHook: { capability, handler in
-                XCTAssertEqual(capability, .llm)
-                await handlerBox.store(handler)
-                return DisconnectHookToken(
-                    capability: capability,
-                    connectionId: connectionID,
-                    hookId: UUID()
-                )
-            },
-            removeBeforeDisconnectHook: { token in
-                await tokenRecorder.append(token)
-            }
-        )
-
-        let facet = ServerBackedMessageFacet(
-            conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
-            eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_900) }),
-            capabilitySessions: .noop,
-            inferenceSessions: inferenceSessions
-        )
-
-        let conversationID = UUID()
-        let messageID = UUID()
-
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                provider: provider,
-                conversationID: conversationID,
-                messageID: messageID,
-                text: "Hello",
-                createdAt: Date(),
-                isNewConversation: true
-            )
-        )
-
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
-                provider: provider,
-                conversationID: conversationID,
-                requestID: UUID(),
-                responseID: UUID(),
-                items: [.init(text: "Hello", id: messageID)],
-                model: "gpt",
-                params: nil,
-                currentConnectionID: connectionID
-            )
-        )
-
-        let maybeHandler = await handlerBox.current()
-        guard let handler = maybeHandler else {
-            XCTFail("Expected disconnect handler")
-            return
-        }
-        await handler()
-
-        let cancellations = await cancellationRecorder.snapshot()
-        XCTAssertFalse(cancellations.isEmpty)
-        XCTAssertTrue(
-            cancellations.allSatisfy { tuple in
-                tuple.conversationId == nil && tuple.connectionId == connectionID
-            }
-        )
-
-        let snapshot = try await storage.conversations.snapshot(conversationID)
-        XCTAssertEqual(snapshot?.state, .idle)
-
-        let removedTokens = await tokenRecorder.snapshot()
-        XCTAssertFalse(removedTokens.isEmpty)
-        XCTAssertEqual(removedTokens.last?.connectionId, connectionID)
-    }
-
-    func testDisconnectHookCancelsAllConversationsForConnection() async throws {
-        let storage = try Storage.makeInMemoryTestStorage()
-        let storageClient = StorageClient.live(storage: storage)
-        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
-        let provider = makeServerBackedSnapshot()
-
-        let cancellationRecorder = CancellationTraceRecorder()
-        let handlerBox = DisconnectHandlerBox()
-        let tokenRecorder = TokenRecorder()
-        let connectionID = UUID()
-
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent, _ in
-                Task {
-                    .cancelled(
-                        ConversationResponseCancelledEvent(
-                            conversationID: itemsEvent.conversation_id,
-                            responseID: responseEvent.response_id,
-                            updatedAt: Date()
-                        )
-                    )
-                }
-            },
-            cancelActive: { conversationID, connectionID in
-                await cancellationRecorder.record(
-                    conversationId: conversationID,
-                    connectionId: connectionID
-                )
-            },
-            cancelAllForConnection: { _ in },
-            requiresConnection: { _ in false },
-            reset: {}
-        )
-
-        let inferenceSessions = InferenceSessionsClient(
-            current: { _ in nil },
-            observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
-            withSession: { _, _ in },
-            runInference: { command in
-                .cancelled(
-                    ConversationResponseCancelledEvent(
-                        conversationID: command.request.conversationID,
-                        responseID: command.request.responseID,
-                        updatedAt: Date()
-                    )
-                )
-            },
-            cancelInference: { _ in },
-            addBeforeDisconnectHook: { capability, handler in
-                XCTAssertEqual(capability, .llm)
-                await handlerBox.store(handler)
-                return DisconnectHookToken(
-                    capability: capability,
-                    connectionId: connectionID,
-                    hookId: UUID()
-                )
-            },
-            removeBeforeDisconnectHook: { token in
-                await tokenRecorder.append(token)
-            }
-        )
-
-        let facet = ServerBackedMessageFacet(
-            conversations: conversationsClient,
-            tempHistory: storageClient.tempHistory,
-            chatClient: chatClient,
-            eventEmitter: NoopEventEmitter(),
-            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_900) }),
-            capabilitySessions: .noop,
-            inferenceSessions: inferenceSessions
-        )
-
-        let firstConversation = UUID()
-        let secondConversation = UUID()
-
-        let firstMessageID = UUID()
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                provider: provider,
-                conversationID: firstConversation,
-                messageID: firstMessageID,
-                text: "Hello",
-                createdAt: Date(),
-                isNewConversation: true
-            )
-        )
-
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
-                provider: provider,
-                conversationID: firstConversation,
-                requestID: UUID(),
-                responseID: UUID(),
-                items: [.init(text: "Hello", id: firstMessageID)],
-                model: "gpt",
-                params: nil,
-                currentConnectionID: connectionID
-            )
-        )
-
-        let secondMessageID = UUID()
-        try await facet.stage(
-            ServerBackedMessageStageRequest(
-                provider: provider,
-                conversationID: secondConversation,
-                messageID: secondMessageID,
-                text: "Hi again",
-                createdAt: Date(),
-                isNewConversation: true
-            )
-        )
-
-        _ = try await facet.submit(
-            ServerBackedMessageSubmitRequest(
-                provider: provider,
-                conversationID: secondConversation,
-                requestID: UUID(),
-                responseID: UUID(),
-                items: [.init(text: "Hi again", id: secondMessageID)],
-                model: "gpt",
-                params: nil,
-                currentConnectionID: connectionID
-            )
-        )
-
-        let maybeHandler = await handlerBox.current()
-        guard let handler = maybeHandler else {
-            XCTFail("Expected disconnect handler")
-            return
-        }
-        await handler()
-
-        let cancellations = await cancellationRecorder.snapshot()
-        XCTAssertFalse(cancellations.isEmpty)
-        XCTAssertTrue(
-            cancellations.allSatisfy { tuple in
-                tuple.conversationId == nil && tuple.connectionId == connectionID
-            }
-        )
-
-        let firstSnapshot = try await storage.conversations.snapshot(firstConversation)
-        XCTAssertEqual(firstSnapshot?.state, .idle)
-        let secondSnapshot = try await storage.conversations.snapshot(secondConversation)
-        XCTAssertEqual(secondSnapshot?.state, .idle)
-
-        let removedTokens = await tokenRecorder.snapshot()
-        XCTAssertFalse(removedTokens.isEmpty)
-        XCTAssertEqual(removedTokens.last?.connectionId, connectionID)
-    }
-
     func testSubmitSessionUnavailableLeavesConversationStateUntouched() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let storageClient = StorageClient.live(storage: storage)
@@ -884,7 +602,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 throw ChatClientError.sessionUnavailable(conversationID: itemsEvent.conversation_id)
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -946,7 +663,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 throw ChatClientError.sessionNotConnected(conversationID: itemsEvent.conversation_id)
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1021,15 +737,12 @@ private func makeServerBackedSnapshot(
 }
 
 private func makeSessionState(
-    provider: ProviderSnapshot,
-    connectionId: UUID = UUID()
+    provider: ProviderSnapshot
 ) -> SessionState {
     SessionState(
         capability: .llm,
-        connectionId: connectionId,
         provider: provider,
         phase: .connected,
-        lastTransitionAt: Date(timeIntervalSince1970: 1_700_000_000),
         failure: nil
     )
 }
@@ -1050,17 +763,13 @@ private actor SessionLeaseQueue {
         self.states = states
     }
 
-    func nextLease() throws -> SessionLease<LlmSession> {
+    func nextSession() throws -> (LlmSession, SessionState) {
         guard states.isEmpty == false else {
             throw InferenceSessionsError.sessionUnavailable(.llm)
         }
 
         let state = states.removeFirst()
-        return SessionLease(
-            session: makeTestLlmSession(for: state),
-            state: state,
-            token: SessionLeaseToken(capability: .llm, connectionId: state.connectionId)
-        )
+        return (makeTestLlmSession(for: state), state)
     }
 }
 
@@ -1100,41 +809,8 @@ private struct TestServerFacetLlmCapability: LlmCapability {
     }
 }
 
-private actor CancellationTraceRecorder {
-    private(set) var calls: [(conversationId: UUID?, connectionId: UUID?)] = []
 
-    func record(conversationId: UUID?, connectionId: UUID?) {
-        calls.append((conversationId, connectionId))
-    }
 
-    func snapshot() -> [(conversationId: UUID?, connectionId: UUID?)] {
-        calls
-    }
-}
-
-private actor DisconnectHandlerBox {
-    private var handler: (@Sendable () async -> Void)?
-
-    func store(_ handler: @escaping @Sendable () async -> Void) {
-        self.handler = handler
-    }
-
-    func current() -> (@Sendable () async -> Void)? {
-        handler
-    }
-}
-
-private actor TokenRecorder {
-    private var tokens: [DisconnectHookToken] = []
-
-    func append(_ token: DisconnectHookToken) {
-        tokens.append(token)
-    }
-
-    func snapshot() -> [DisconnectHookToken] {
-        tokens
-    }
-}
 
 private actor RecordingEventEmitter: RealtimeEventEmitting {
     struct MessageRecord: Equatable, Sendable {
@@ -1271,7 +947,6 @@ private actor ChatClientRecorder {
                 }
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )

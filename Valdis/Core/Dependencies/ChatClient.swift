@@ -22,8 +22,6 @@ struct ChatClient: Sendable {
         _ currentConnectionId: UUID?
     ) async -> Void
 
-    var cancelAllForConnection: @Sendable (_ currentConnectionId: UUID) async -> Void
-
     var requiresConnection: @Sendable (_ conversationID: UUID) async -> Bool
 
     var reset: @Sendable () async -> Void
@@ -52,9 +50,6 @@ extension ChatClient {
         cancelActive: { _, _ in
             XCTFail("ChatClient.cancelActive is unimplemented")
         },
-        cancelAllForConnection: { _ in
-            XCTFail("ChatClient.cancelAllForConnection is unimplemented")
-        },
         requiresConnection: { _ in
             XCTFail("ChatClient.requiresConnection is unimplemented")
             return true
@@ -80,7 +75,6 @@ extension ChatClient {
             }
         },
         cancelActive: { _, _ in },
-        cancelAllForConnection: { _ in },
         requiresConnection: { _ in false },
         reset: {}
     )
@@ -122,9 +116,6 @@ extension ChatClient {
                     conversationID: conversationID,
                     currentConnectionId: currentConnectionId
                 )
-            },
-            cancelAllForConnection: { currentConnectionId in
-                await coordinator.cancelAll(currentConnectionId: currentConnectionId)
             },
             requiresConnection: { conversationID in
                 await coordinator.requiresConnection(conversationID: conversationID)
@@ -311,10 +302,6 @@ private actor ChatCoordinator {
             guard let response = responses[responseID] else { continue }
             await cancel(response: response)
         }
-    }
-
-    func cancelAll(currentConnectionId: UUID) async {
-        await cancel(conversationID: nil, currentConnectionId: currentConnectionId)
     }
 
     func requiresConnection(conversationID: UUID) async -> Bool {

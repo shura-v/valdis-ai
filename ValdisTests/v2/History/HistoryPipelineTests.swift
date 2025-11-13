@@ -6,7 +6,7 @@ import XCTest
 
 final class HistoryPipelineTests: XCTestCase {
     @MainActor
-    func testSyncRequestsAndBeforeDisconnectHooks() async throws {
+    func testSyncRequestsFollowStateTransitions() async throws {
         let harness = HistoryPipelineTestHarness()
         let syncState = HistorySyncStateClientSpy()
         let appSettingsStore = Store(initialState: AppSettingsFeature.State()) {
@@ -31,58 +31,145 @@ final class HistoryPipelineTests: XCTestCase {
             label: "History",
             baseURL: "wss://history.example.com"
         )
-        let connectionId = UUID()
-
         harness.send(
             SessionState(
                 capability: .llm,
-                connectionId: connectionId,
                 provider: provider,
                 phase: .connecting,
-                lastTransitionAt: .now,
                 failure: nil
             )
         )
-
-        guard let firstEvent = await iterator.next() else {
-            XCTFail("Expected initial sync event")
-            return
-        }
-        XCTAssertEqual(firstEvent, .syncRequested(resetState: true))
-        let resetsAfterFirst = await syncState.resetCount()
-        XCTAssertEqual(resetsAfterFirst, 1)
 
         harness.send(
             SessionState(
                 capability: .llm,
-                connectionId: connectionId,
                 provider: provider,
                 phase: .connected,
-                lastTransitionAt: .now,
                 failure: nil
             )
         )
 
-        guard let secondEvent = await iterator.next() else {
+        guard let initialConnected = await iterator.next() else {
             XCTFail("Expected connected sync event")
             return
         }
-        XCTAssertEqual(secondEvent, .syncRequested(resetState: false))
-        let resetsAfterSecond = await syncState.resetCount()
-        XCTAssertEqual(resetsAfterSecond, 1)
+        XCTAssertEqual(initialConnected, .syncRequested(resetState: false))
+        let resetsAfterConnected = await syncState.resetCount()
+        XCTAssertEqual(resetsAfterConnected, 0)
 
-        let additions = harness.hookAdditions()
-        XCTAssertEqual(additions, 1)
+        harness.send(
+            SessionState(
+                capability: .llm,
+                provider: nil,
+                phase: .disconnecting,
+                failure: nil
+            )
+        )
 
-        await harness.triggerBeforeDisconnect(reason: .explicitReset)
-
-        guard let hookEvent = await iterator.next() else {
-            XCTFail("Expected before-disconnect sync event")
+        guard let removalEvent = await iterator.next() else {
+            XCTFail("Expected removal-triggered sync event")
             return
         }
-        XCTAssertEqual(hookEvent, .syncRequested(resetState: true))
-        let resetsAfterHook = await syncState.resetCount()
-        XCTAssertEqual(resetsAfterHook, 2)
+        XCTAssertEqual(removalEvent, .syncRequested(resetState: true))
+        let resetsAfterRemoval = await syncState.resetCount()
+        XCTAssertEqual(resetsAfterRemoval, 1)
+        
+        harness.send(
+            SessionState(
+                capability: .llm,
+                provider: provider,
+                phase: .connecting,
+                failure: nil
+            )
+        )
+
+        harness.send(
+            SessionState(
+                capability: .llm,
+                provider: provider,
+                phase: .connected,
+                failure: nil
+            )
+        )
+
+        guard let reconnectEvent = await iterator.next() else {
+            XCTFail("Expected reconnect sync event")
+            return
+        }
+        XCTAssertEqual(reconnectEvent, .syncRequested(resetState: false))
+        let resetsAfterReconnect = await syncState.resetCount()
+        XCTAssertEqual(resetsAfterReconnect, 1)
+
+        harness.finish()
+    }
+
+    @MainActor
+    func testExplicitResetForcesHistoryReset() async throws {
+        let harness = HistoryPipelineTestHarness()
+        let syncState = HistorySyncStateClientSpy()
+        let appSettingsStore = Store(initialState: AppSettingsFeature.State()) {
+            AppSettingsFeature()
+        }
+
+        let client = withDependencies {
+            $0.capabilitySessions = harness.makeClient()
+            $0.historySyncStateClient = syncState
+            $0.appSettings = .live(store: appSettingsStore)
+        } operation: {
+            HistoryPipelineClient.live(logger: Logger(label: "HistoryPipelineTests.Reset"))
+        }
+
+        let events = client.events()
+        var iterator = events.makeAsyncIterator()
+
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "History",
+            baseURL: "wss://history-reset.example.com"
+        )
+
+        harness.send(
+            SessionState(
+                capability: .llm,
+                provider: provider,
+                phase: .connecting,
+                failure: nil
+            )
+        )
+
+        harness.send(
+            SessionState(
+                capability: .llm,
+                provider: provider,
+                phase: .connected,
+                failure: nil
+            )
+        )
+
+        _ = await iterator.next() // initial connected sync
+
+        harness.send(
+            SessionState(
+                capability: .llm,
+                provider: provider,
+                phase: .disconnecting,
+                failure: SessionFailure(
+                    reason: .explicitReset,
+                    message: nil,
+                    occurredAt: .now
+                )
+            )
+        )
+
+        guard let resetEvent = await iterator.next() else {
+            XCTFail("Expected reset event after explicit reset")
+            return
+        }
+        XCTAssertEqual(resetEvent, .syncRequested(resetState: true))
+        let resetsAfter = await syncState.resetCount()
+        XCTAssertEqual(resetsAfter, 1)
 
         harness.finish()
     }
@@ -122,16 +209,20 @@ final class HistoryPipelineTests: XCTestCase {
             label: "History B",
             baseURL: "wss://history-b.example.com"
         )
-        let connectionA = UUID()
-        let connectionB = UUID()
+        harness.send(
+            SessionState(
+                capability: .llm,
+                provider: providerA,
+                phase: .connecting,
+                failure: nil
+            )
+        )
 
         harness.send(
             SessionState(
                 capability: .llm,
-                connectionId: connectionA,
                 provider: providerA,
-                phase: .connecting,
-                lastTransitionAt: .now,
+                phase: .connected,
                 failure: nil
             )
         )
@@ -140,45 +231,30 @@ final class HistoryPipelineTests: XCTestCase {
         let resetsBeforeModeToggle = await syncState.resetCount()
         XCTAssertEqual(resetsBeforeModeToggle, 0)
 
-        harness.send(
-            SessionState(
-                capability: .llm,
-                connectionId: nil,
-                provider: nil,
-                phase: .idle,
-                lastTransitionAt: .now,
-                failure: nil
-            )
-        )
-
         appSettingsStore.send(.setLocalRealtimeServerEnabled(false))
 
         harness.send(
             SessionState(
                 capability: .llm,
-                connectionId: connectionB,
                 provider: providerB,
                 phase: .connecting,
-                lastTransitionAt: .now,
                 failure: nil
             )
         )
 
-        guard let resumedEvent = await iterator.next() else {
-            XCTFail("Expected sync event after disabling local mode")
+        guard let resumeReset = await iterator.next() else {
+            XCTFail("Expected reset after disabling local mode")
             return
         }
-        XCTAssertEqual(resumedEvent, .syncRequested(resetState: true))
+        XCTAssertEqual(resumeReset, .syncRequested(resetState: true))
         let resetsAfterResume = await syncState.resetCount()
         XCTAssertEqual(resetsAfterResume, 1)
 
         harness.send(
             SessionState(
                 capability: .llm,
-                connectionId: connectionB,
                 provider: providerB,
                 phase: .connected,
-                lastTransitionAt: .now,
                 failure: nil
             )
         )
@@ -198,16 +274,8 @@ final class HistoryPipelineTests: XCTestCase {
 // MARK: - Helpers
 
 private final class HistoryPipelineTestHarness: @unchecked Sendable {
-    private struct Hook: Sendable {
-        var token: DisconnectHookToken
-        var action: @Sendable () async -> Void
-    }
-
     private let stateContinuation: AsyncStream<SessionState>.Continuation
     private let stateStream: AsyncStream<SessionState>
-    private let hooks = LockedValue<[UUID: Hook]>([:])
-    private let latestConnectionId = LockedValue<UUID?>(nil)
-    private let hookAdditionsCounter = LockedValue(0)
 
     init() {
         let pair = AsyncStream.makeStream(of: SessionState.self)
@@ -226,27 +294,10 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
             },
             observeHistory: { _ in self.stateStream },
             withLlmSession: { _ in },
-            withLlmLease: { _ in },
-            withSttSession: { _, _ in },
-            withTtsSession: { _, _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
             withHistorySession: { _ in },
             historySessionSnapshot: { nil },
-            addBeforeDisconnectHook: { capability, action in
-            guard capability == .llm,
-                  let connectionId = self.latestConnectionId.get()
-            else { return nil }
-            let token = DisconnectHookToken(capability: .llm, connectionId: connectionId, hookId: UUID())
-            self.hooks.withValue { storage in
-                storage[token.hookId] = Hook(token: token, action: action)
-            }
-            self.hookAdditionsCounter.withValue { $0 += 1 }
-            return token
-        },
-        removeBeforeDisconnectHook: { token in
-            self.hooks.withValue { storage in
-                _ = storage.removeValue(forKey: token.hookId)
-            }
-        },
         reset: { _ in },
         updateInventory: { _, _ in },
         refreshInventory: { _ in }
@@ -254,29 +305,11 @@ private final class HistoryPipelineTestHarness: @unchecked Sendable {
 }
 
     func send(_ state: SessionState) {
-        latestConnectionId.set(state.connectionId)
         stateContinuation.yield(state)
     }
 
     func finish() {
         stateContinuation.finish()
-        hooks.set([:])
-    }
-
-    func hookAdditions() -> Int {
-        hookAdditionsCounter.get()
-    }
-
-    func triggerBeforeDisconnect(reason: SessionDisconnectReason) async {
-        let stored = hooks.get()
-        guard stored.isEmpty == false else { return }
-        for hook in stored.values {
-            let context = DisconnectContext(token: hook.token, reason: reason)
-            await CapabilitySessionDisconnectContext.$current.withValue(context) {
-                await hook.action()
-            }
-        }
-        hooks.set([:])
     }
 }
 

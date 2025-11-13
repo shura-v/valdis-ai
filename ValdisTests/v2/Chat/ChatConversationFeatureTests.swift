@@ -116,10 +116,8 @@ final class ChatConversationFeatureTests: XCTestCase {
         )
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil
         )
         let selection = RoleSelectionSnapshot<LLMParams>(
@@ -159,7 +157,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 }
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -168,7 +165,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             ingest: { _ in },
             startResponse: { _ in },
             submit: { _ in },
-            cancelActiveForConnection: { _ in }
         )
 
         let messagesClient = MessagesClient(
@@ -323,7 +319,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -340,7 +335,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -465,7 +459,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 throw ChatClientError.sessionUnavailable(conversationID: conversationID)
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -475,7 +468,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _ in
                 throw ChatClientError.sessionUnavailable(conversationID: conversationID)
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -565,7 +557,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -575,7 +566,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _ in
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -653,7 +643,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -663,7 +652,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _ in
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -758,7 +746,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -770,7 +757,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submissions.withValue { $0.append(request) }
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -780,10 +766,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: Date(),
             failure: nil
         )
 
@@ -881,7 +865,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -893,7 +876,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submissions.withValue { $0.append(request) }
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -985,7 +967,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1002,7 +983,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1177,7 +1157,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1188,7 +1167,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 XCTFail("submit should not be called when buffered messages already persisted")
                 return ServerBackedMessageSubmitResult(messageIDs: [])
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1299,10 +1277,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .now,
             failure: nil
         )
 
@@ -1363,10 +1339,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let sessionState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connecting,
-            lastTransitionAt: .now,
             failure: nil
         )
 
@@ -1472,7 +1446,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1531,10 +1504,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let connectedState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: .now,
             failure: nil
         )
 
@@ -1662,7 +1633,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1679,7 +1649,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1793,7 +1762,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1810,7 +1778,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -1932,7 +1899,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1949,7 +1915,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -2078,7 +2043,6 @@ final class ChatConversationFeatureTests: XCTestCase {
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
             submit: { _ in throw error },
-            cancelActiveForConnection: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -2101,7 +2065,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 )
             },
             cancelActive: { _, _ in },
-            cancelAllForConnection: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )

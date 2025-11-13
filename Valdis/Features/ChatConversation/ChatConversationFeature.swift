@@ -682,9 +682,8 @@ struct ChatConversationFeature {
         let recovery = startup?.recovery
         return .run { [capabilitySessions] send in
             do {
-                try await capabilitySessions.withLlmLease { lease in
-                    let session = lease.session
-                    if let providerID = lease.state.provider?.id,
+                try await capabilitySessions.withLlmSession { session, state in
+                    if let providerID = state.provider?.id,
                        providerID != provider.id {
                         throw ProviderError.operationFailed("Mismatched provider for lease")
                     }

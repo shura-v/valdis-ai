@@ -30,17 +30,14 @@ final class HistoryClientStateTests: XCTestCase {
             observeStream: { _, _ in AsyncStream { continuation in continuation.finish() } },
             observeHistory: { _ in AsyncStream { continuation in continuation.finish() } },
             withLlmSession: { _ in },
-            withLlmLease: { _ in },
-            withSttSession: { _, _ in },
-            withTtsSession: { _, _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
             withHistorySession: { _ in },
-        historySessionSnapshot: { nil },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
-        reset: { _ in },
-        updateInventory: { _, _ in },
-        refreshInventory: { _ in }
-    )
+            historySessionSnapshot: { nil },
+            reset: { _ in },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
 
         let makeHistoryClient: () -> HistoryClient = {
             withDependencies {
@@ -95,7 +92,6 @@ final class HistoryClientStateTests: XCTestCase {
             baseURL: "https://example.com"
         )
 
-        let connectionID = UUID()
         let sessionHolder = SessionStateHolder()
         let stream = AsyncStream<SessionState>.makeStream()
         let continuation = stream.continuation
@@ -117,19 +113,16 @@ final class HistoryClientStateTests: XCTestCase {
             },
             observeHistory: { _ in stream.stream },
             withLlmSession: { _ in },
-            withLlmLease: { _ in },
-            withSttSession: { _, _ in },
-            withTtsSession: { _, _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
             withHistorySession: { body in
                 await body(historySession)
             },
-        historySessionSnapshot: { historySession },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
-        reset: { _ in },
-        updateInventory: { _, _ in },
-        refreshInventory: { _ in }
-    )
+            historySessionSnapshot: { historySession },
+            reset: { _ in },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
 
         let historyClient = withDependencies {
             $0.historySyncStateClient = historySyncStateClient
@@ -144,10 +137,8 @@ final class HistoryClientStateTests: XCTestCase {
 
         let connectedState = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            lastTransitionAt: now,
             failure: nil
         )
 
@@ -157,10 +148,8 @@ final class HistoryClientStateTests: XCTestCase {
 
         let disconnectingState = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .disconnecting,
-            lastTransitionAt: now.addingTimeInterval(1),
             failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
         )
 
@@ -170,10 +159,8 @@ final class HistoryClientStateTests: XCTestCase {
 
         let reconnectedState = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            lastTransitionAt: now.addingTimeInterval(2),
             failure: nil
         )
 
@@ -236,7 +223,6 @@ final class HistoryClientStateTests: XCTestCase {
             baseURL: "https://example.com"
         )
 
-        let connectionID = UUID()
         let sessionHolder = SessionStateHolder()
         let stream = AsyncStream<SessionState>.makeStream()
         let continuation = stream.continuation
@@ -258,19 +244,16 @@ final class HistoryClientStateTests: XCTestCase {
             },
             observeHistory: { _ in stream.stream },
             withLlmSession: { _ in },
-            withLlmLease: { _ in },
-            withSttSession: { _, _ in },
-            withTtsSession: { _, _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
             withHistorySession: { body in
                 await body(historySession)
             },
-        historySessionSnapshot: { historySession },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
-        reset: { _ in },
-        updateInventory: { _, _ in },
-        refreshInventory: { _ in }
-    )
+            historySessionSnapshot: { historySession },
+            reset: { _ in },
+            updateInventory: { _, _ in },
+            refreshInventory: { _ in }
+        )
 
         let historyClient = withDependencies {
             $0.historySyncStateClient = historySyncStateClient
@@ -285,10 +268,8 @@ final class HistoryClientStateTests: XCTestCase {
 
         let connectedState = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            lastTransitionAt: now,
             failure: nil
         )
 
@@ -298,10 +279,8 @@ final class HistoryClientStateTests: XCTestCase {
 
         let disconnectingState = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .disconnecting,
-            lastTransitionAt: now.addingTimeInterval(1),
             failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
         )
 
@@ -311,10 +290,8 @@ final class HistoryClientStateTests: XCTestCase {
 
         let reconnectedState = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            lastTransitionAt: now.addingTimeInterval(2),
             failure: nil
         )
 
@@ -365,13 +342,10 @@ final class HistoryClientStateTests: XCTestCase {
             baseURL: "wss://example.com"
         )
 
-        let connectionID = UUID()
         let connectedState = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            lastTransitionAt: now,
             failure: nil
         )
 
@@ -391,9 +365,8 @@ final class HistoryClientStateTests: XCTestCase {
             },
             observeHistory: { _ in stream.stream },
             withLlmSession: { _ in },
-            withLlmLease: { _ in },
-            withSttSession: { _, _ in },
-            withTtsSession: { _, _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
             withHistorySession: { body in
                 if let session = await historySessionHolder.get() {
                     await body(session)
@@ -402,8 +375,6 @@ final class HistoryClientStateTests: XCTestCase {
             historySessionSnapshot: {
                 await historySessionHolder.get()
             },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
             reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }
@@ -456,13 +427,10 @@ final class HistoryClientStateTests: XCTestCase {
             baseURL: "wss://example.com"
         )
 
-        let connectionID = UUID()
         let connectedState = SessionState(
             capability: .llm,
-            connectionId: connectionID,
             provider: provider,
             phase: .connected,
-            lastTransitionAt: now,
             failure: nil
         )
 
@@ -482,9 +450,8 @@ final class HistoryClientStateTests: XCTestCase {
             },
             observeHistory: { _ in stream.stream },
             withLlmSession: { _ in },
-            withLlmLease: { _ in },
-            withSttSession: { _, _ in },
-            withTtsSession: { _, _ in },
+            withSttSession: { _ in },
+            withTtsSession: { _ in },
             withHistorySession: { body in
                 if let session = await historySessionHolder.get() {
                     await body(session)
@@ -493,8 +460,6 @@ final class HistoryClientStateTests: XCTestCase {
             historySessionSnapshot: {
                 await historySessionHolder.get()
             },
-            addBeforeDisconnectHook: { _, _ in nil },
-            removeBeforeDisconnectHook: { _ in },
             reset: { _ in },
             updateInventory: { _, _ in },
             refreshInventory: { _ in }
