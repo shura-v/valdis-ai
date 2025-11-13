@@ -526,7 +526,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(createdCount, 1)
         let records = await eventEmitter.createdMessageRecords()
         XCTAssertEqual(records.first?.conversationId, conversationID)
-        XCTAssertEqual(records.first?.initiating, connectionId)
+        XCTAssertNil(records.first?.initiating)
         XCTAssertEqual(records.first?.dto.role, .assistant)
     }
 
