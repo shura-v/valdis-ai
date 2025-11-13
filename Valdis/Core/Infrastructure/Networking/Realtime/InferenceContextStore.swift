@@ -2,8 +2,8 @@ import Foundation
 
 actor InferenceContextStore {
     struct Context {
-        var inferenceId: UUID?
-        var task: Task<Void, Never>?
+        var inferenceId: UUID
+        var cancellation: InferenceCancellation?
     }
 
     private var contexts: [UUID: Context] = [:]
@@ -14,43 +14,35 @@ actor InferenceContextStore {
 
     func setActive(
         conversationId: UUID,
-        inferenceId: UUID
+        inferenceId: UUID,
+        cancellation: InferenceCancellation?
     ) {
-        var context = contexts[conversationId] ?? Context()
-        context.inferenceId = inferenceId
-        context.task = nil
-        contexts[conversationId] = context
-    }
-
-    func attachTask(conversationId: UUID, inferenceId: UUID, task: Task<Void, Never>) {
-        guard var context = contexts[conversationId], context.inferenceId == inferenceId else {
-            task.cancel()
-            return
-        }
-        context.task = task
-        contexts[conversationId] = context
+        contexts[conversationId] = Context(
+            inferenceId: inferenceId,
+            cancellation: cancellation
+        )
     }
 
     func cancel(conversationId: UUID) {
-        guard let context = contexts.removeValue(forKey: conversationId) else { return }
-        context.task?.cancel()
+        contexts.removeValue(forKey: conversationId)
     }
 
     func hasActiveInference(for conversationId: UUID) -> Bool {
-        guard let context = contexts[conversationId] else { return false }
-        return context.inferenceId != nil
+        contexts[conversationId] != nil
     }
 
     func matches(conversationId: UUID, inferenceId: UUID) -> Bool {
-        guard let context = contexts[conversationId] else { return false }
-        return context.inferenceId == inferenceId
+        contexts[conversationId]?.inferenceId == inferenceId
     }
 
     @discardableResult
     func clear(conversationId: UUID, inferenceId: UUID) -> Bool {
         guard let context = contexts[conversationId], context.inferenceId == inferenceId else { return false }
         contexts.removeValue(forKey: conversationId)
-        context.task?.cancel()
         return true
+    }
+
+    func takeContext(conversationId: UUID) -> Context? {
+        contexts.removeValue(forKey: conversationId)
     }
 }
