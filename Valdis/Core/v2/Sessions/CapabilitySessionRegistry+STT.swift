@@ -1,14 +1,7 @@
 import Foundation
 
 extension CapabilitySessionRegistry {
-    func sessionForStt(connectionId: UUID?) async -> SttSession? {
-        if let connectionId {
-            if let entry = disconnectingSttConnections[connectionId] {
-                return await resolveSession(from: entry)
-            }
-            guard let entry = sttConnection, entry.connectionId == connectionId else { return nil }
-            return await resolveSession(from: entry)
-        }
+    func sessionForStt() async -> SttSession? {
         guard let entry = sttConnection else { return nil }
         return await resolveSession(from: entry)
     }
@@ -20,8 +13,10 @@ extension CapabilitySessionRegistry {
                     let connectionId = current.connectionId
                     current.snapshot = snapshot
                     sttConnection = current
-                    await sessionStateRegistry.updateState(for: Capability.stt) { state in
-                        guard state.connectionId == connectionId else { return }
+                    await sessionStateRegistry.updateState(
+                        for: Capability.stt,
+                        expectConnectionId: connectionId
+                    ) { state in
                         state.provider = snapshot
                     }
                 }
@@ -37,8 +32,8 @@ extension CapabilitySessionRegistry {
     func startSttConnection(snapshot: ProviderSnapshot) async {
         let connectionId = UUID()
         emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.stt, provider: snapshot))
+        await sessionStateRegistry.setConnectionKey(connectionId, for: .stt)
         await sessionStateRegistry.updateState(for: Capability.stt) { state in
-            state.connectionId = connectionId
             state.provider = snapshot
             state.phase = SessionPhase.connecting
             state.failure = nil
@@ -73,8 +68,25 @@ extension CapabilitySessionRegistry {
     }
 
     func performSttHandshake(connectionId: UUID, session: SttSession, snapshot: ProviderSnapshot) async {
+        let requestID = UUID()
+        let stream = await session.events()
+        let supportTask = Task<STTModelSupport, Error> {
+            try await self.waitForSttModelSupport(stream: stream, requestID: requestID)
+        }
+        defer { supportTask.cancel() }
+
         do {
-            try await session.listModels(SttModelListRequest(requestID: UUID()))
+            try await session.listModels(SttModelListRequest(requestID: requestID))
+            let support = try await supportTask.value
+            let inventory = support.supportedModels.map {
+                CapabilityInventoryItem.sttModel(
+                    id: $0,
+                    isDefault: $0 == support.defaultModel
+                )
+            }
+            await sessionStateRegistry.updateState(for: .stt, expectConnectionId: connectionId) { state in
+                state.inventory = inventory
+            }
             guard let current = sttConnection, current.connectionId == connectionId else { return }
             await markConnectionReady(capability: Capability.stt, connectionId: connectionId)
         } catch {
@@ -117,8 +129,7 @@ extension CapabilitySessionRegistry {
     func finishSttConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
         guard sttConnection?.connectionId == connectionId else { return }
         sttConnection = nil
-        await sessionStateRegistry.updateState(for: Capability.stt) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.failed
             state.failure = SessionFailure(
                 reason: nil,
@@ -131,6 +142,7 @@ extension CapabilitySessionRegistry {
         logger.error("Failed to start STT session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
+        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
     }
 
     func handleSttHandshakeFailure(
@@ -145,8 +157,7 @@ extension CapabilitySessionRegistry {
         }
         sttConnection = nil
         await session.teardown()
-        await sessionStateRegistry.updateState(for: Capability.stt) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.failed
             state.failure = SessionFailure(
                 reason: .networkLost,
@@ -158,6 +169,7 @@ extension CapabilitySessionRegistry {
         logger.error("Failed to establish STT session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
+        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
     }
 
     func teardownSttConnection(
@@ -165,33 +177,21 @@ extension CapabilitySessionRegistry {
         transitioningToNewProvider: Bool = false
     ) async {
         guard let entry = sttConnection else { return }
-        await self.awaitLeaseBarrier(capability: Capability.stt, connectionId: entry.connectionId)
         sttConnection = nil
         let connectionId = entry.connectionId
-        let shouldAwaitHooks = reason != .networkLost
-        if shouldAwaitHooks {
-            disconnectingSttConnections[connectionId] = entry
-        }
         if reason == .networkLost {
             await self.schedulePeriodicProbe(for: Capability.stt, immediate: false)
         } else if transitioningToNewProvider == false {
             periodicProbeTasks[Capability.stt]?.cancel()
             periodicProbeTasks.removeValue(forKey: Capability.stt)
         }
-        await sessionStateRegistry.updateState(for: Capability.stt) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.disconnecting
-            state.failure = nil
-        }
-        if shouldAwaitHooks {
-            await sessionStateRegistry.runBeforeDisconnectHooks(
-                capability: Capability.stt,
-                connectionId: connectionId,
-                reason: reason
+            state.failure = SessionFailure(
+                reason: reason,
+                message: nil,
+                occurredAt: .now
             )
-            disconnectingSttConnections.removeValue(forKey: connectionId)
-        } else {
-            await sessionStateRegistry.clearDisconnectHooks(capability: Capability.stt, connectionId: connectionId)
         }
         emitEvent(CapabilitySessionRegistryEvent.willDisconnect(
             capability: Capability.stt,
@@ -205,14 +205,43 @@ extension CapabilitySessionRegistry {
             await session.teardown()
         }
         if transitioningToNewProvider == false {
-            await sessionStateRegistry.updateState(for: Capability.stt) { state in
-                guard state.connectionId == connectionId else { return }
+            await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
                 state.phase = SessionPhase.idle
-                state.connectionId = nil
                 state.provider = nil
                 state.failure = nil
             }
             emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.stt, provider: nil))
         }
+        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
+    }
+}
+
+private extension CapabilitySessionRegistry {
+    func waitForSttModelSupport(
+        stream: AsyncStream<SttSessionEvent>,
+        requestID: UUID
+    ) async throws -> STTModelSupport {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case let .modelSupportResponse(response):
+                guard response.requestID == requestID else { continue }
+                return response.support
+
+            case let .error(error):
+                throw ProviderError.operationFailed(error.message)
+
+            case let .disconnected(disconnection):
+                if disconnection.willRetry { continue }
+                throw ProviderError.operationFailed(
+                    disconnection.reason ?? "STT capability disconnected"
+                )
+
+            case .connected:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("STT model support response missing")
     }
 }

@@ -10,6 +10,20 @@ import SwiftData
 
 @ModelActor
 actor MessageRepo {
+    private static let timelineSortDescriptors: [SortDescriptor<Message>] = [
+        SortDescriptor(\.updatedAt, order: .forward),
+        SortDescriptor(\.createdAt, order: .forward),
+        SortDescriptor(\.seq, order: .forward),
+        SortDescriptor(\.id, order: .forward)
+    ]
+
+    private static let reverseTimelineSortDescriptors: [SortDescriptor<Message>] = [
+        SortDescriptor(\.updatedAt, order: .reverse),
+        SortDescriptor(\.createdAt, order: .reverse),
+        SortDescriptor(\.seq, order: .reverse),
+        SortDescriptor(\.id, order: .reverse)
+    ]
+
     public func importMessage(_ dto: MessageDTO) async throws {
         try modelContext.transaction {
             _ = try Self.apply(dto: dto, in: modelContext)
@@ -33,17 +47,11 @@ actor MessageRepo {
 
     func getSnapshot(_ id: UUID) throws -> MessageSnapshot? {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.id == id })
-        guard let message = try modelContext.fetch(fetch).first else { return nil }
-        if message.seq == 0 {
-            let updated = try assignSequences(conversationId: message.conversationId)
-            return updated.first(where: { $0.id == id })?.toSnapshot()
-        }
-        return message.toSnapshot()
+        return try modelContext.fetch(fetch).first?.toSnapshot()
     }
     
     func insert(_ value: MessageSnapshot) async throws {
         let model = value.toModel()
-        try assignSequenceIfNeeded(model)
         modelContext.insert(model)
         try modelContext.save()
     }
@@ -58,12 +66,8 @@ actor MessageRepo {
             existing.updatedAt = value.updatedAt
             existing.conversationId = value.conversationId
             existing.isDeleted = value.isDeleted
-            if existing.seq == 0 {
-                try assignSequenceIfNeeded(existing)
-            }
         } else {
             let model = value.toModel()
-            try assignSequenceIfNeeded(model)
             modelContext.insert(model)
         }
         try modelContext.save()
@@ -84,12 +88,8 @@ actor MessageRepo {
                 existing.seq = durable.seq
                 existing.createdAt = durable.createdAt
                 existing.updatedAt = durable.updatedAt
-                if existing.seq == 0 {
-                    try assignSequenceIfNeeded(existing)
-                }
             } else {
                 let model = durable.toModel()
-                try assignSequenceIfNeeded(model)
                 modelContext.insert(model)
             }
 
@@ -107,89 +107,34 @@ actor MessageRepo {
 
     func orderedMessages(conversationId: UUID) async throws -> [MessageSnapshot] {
         let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false }
+            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
+            sortBy: Self.timelineSortDescriptors
         )
-        var records = try modelContext.fetch(fetch)
-        if records.contains(where: { $0.seq == 0 }) {
-            records = try assignSequences(conversationId: conversationId)
-        }
-        records.sort(by: Self.compareBySequence)
-        return records.map { $0.toSnapshot() }
-    }
-
-    func messages(since seq: Int?, conversationId: UUID) async throws -> [MessageSnapshot] {
-        let all = try await orderedMessages(conversationId: conversationId)
-        guard let seq else { return all }
-        return all.filter { $0.seq > seq }
+        return try modelContext.fetch(fetch).map { $0.toSnapshot() }
     }
 
     func latestMessages(conversationId: UUID, limit: Int) async throws -> [MessageSnapshot] {
         var fetch = FetchDescriptor<Message>(
             predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
-            sortBy: [
-                SortDescriptor(\.seq, order: .reverse),
-                SortDescriptor(\.id, order: .reverse)
-            ]
+            sortBy: Self.reverseTimelineSortDescriptors
         )
         fetch.fetchLimit = limit
-        var records = try modelContext.fetch(fetch)
-        if records.contains(where: { $0.seq == 0 }) {
-            records = try assignSequences(conversationId: conversationId)
-            records.sort(by: Self.compareBySequence)
-            return Array(records.suffix(limit)).map { $0.toSnapshot() }
-        }
-        records.sort(by: Self.compareBySequence)
-        return Array(records.suffix(limit)).map { $0.toSnapshot() }
+        let records = try modelContext.fetch(fetch)
+        return records.reversed().map { $0.toSnapshot() }
     }
 
     func latestAssistant(conversationId: UUID) async throws -> MessageSnapshot? {
         let assistantRaw = MessageRole.assistant.rawValue
-        let fetch = FetchDescriptor<Message>(
+        var fetch = FetchDescriptor<Message>(
             predicate: #Predicate {
                 $0.conversationId == conversationId &&
                     $0.roleRaw == assistantRaw &&
                     $0.isDeleted == false
             },
-            sortBy: [
-                SortDescriptor(\.seq, order: .reverse),
-                SortDescriptor(\.id, order: .reverse)
-            ]
+            sortBy: Self.reverseTimelineSortDescriptors
         )
-        var descriptor = fetch
-        descriptor.fetchLimit = 1
-        if let message = try modelContext.fetch(descriptor).first {
-            if message.seq == 0 {
-                _ = try assignSequences(conversationId: conversationId)
-                return try modelContext.fetch(descriptor).first?.toSnapshot()
-            }
-            return message.toSnapshot()
-        }
-        return nil
-    }
-
-    func highestAcknowledgedSequence(
-        conversationId: UUID,
-        excluding pendingMessageIds: Set<UUID>
-    ) async throws -> Int? {
-        let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
-            sortBy: [
-                SortDescriptor(\.seq, order: .reverse),
-                SortDescriptor(\.createdAt, order: .reverse),
-                SortDescriptor(\.id, order: .reverse)
-            ]
-        )
-        var records = try modelContext.fetch(fetch)
-        if records.contains(where: { $0.seq == 0 }) {
-            records = try assignSequences(conversationId: conversationId)
-        }
-        records.sort(by: Self.compareBySequence)
-        for message in records.reversed() {
-            if pendingMessageIds.contains(message.id) == false {
-                return message.seq
-            }
-        }
-        return nil
+        fetch.fetchLimit = 1
+        return try modelContext.fetch(fetch).first?.toSnapshot()
     }
 
     func deleteConversation(_ id: UUID) async throws {
@@ -211,57 +156,14 @@ actor MessageRepo {
 
     func historySnapshots(conversationId: UUID) async throws -> [MessageSnapshot] {
         let fetch = FetchDescriptor<Message>(predicate: #Predicate { $0.conversationId == conversationId })
-        var records = try modelContext.fetch(fetch)
-        if records.contains(where: { $0.seq == 0 }) {
-            records = try assignSequences(conversationId: conversationId)
-        }
-        records.sort { lhs, rhs in
+        let records = try modelContext.fetch(fetch)
+        let ordered = records.sorted { lhs, rhs in
             if lhs.updatedAt != rhs.updatedAt {
                 return lhs.updatedAt < rhs.updatedAt
             }
             return lhs.id.uuidString.lowercased() < rhs.id.uuidString.lowercased()
         }
-        return records.map { $0.toSnapshot() }
-    }
-
-    private func assignSequenceIfNeeded(_ message: Message) throws {
-        guard message.seq <= 0 else { return }
-        message.seq = try Self.normalizedSequence(
-            candidate: message.seq,
-            conversationId: message.conversationId,
-            in: modelContext
-        )
-    }
-
-    private static func compareBySequence(_ lhs: Message, _ rhs: Message) -> Bool {
-        if lhs.seq == rhs.seq {
-            return lhs.id.uuidString < rhs.id.uuidString
-        }
-        return lhs.seq < rhs.seq
-    }
-
-    private func assignSequences(conversationId: UUID) throws -> [Message] {
-        let fetch = FetchDescriptor<Message>(
-            predicate: #Predicate { $0.conversationId == conversationId && $0.isDeleted == false },
-            sortBy: [
-                SortDescriptor(\.createdAt, order: .forward),
-                SortDescriptor(\.id, order: .forward)
-            ]
-        )
-        let records = try modelContext.fetch(fetch)
-        var nextSeq = 1
-        var didUpdate = false
-        for index in records.indices {
-            if records[index].seq != nextSeq {
-                records[index].seq = nextSeq
-                didUpdate = true
-            }
-            nextSeq += 1
-        }
-        if didUpdate {
-            try modelContext.save()
-        }
-        return records
+        return ordered.map { $0.toSnapshot() }
     }
 
     private static func apply(dto: MessageDTO, in context: ModelContext) throws -> Message {
@@ -270,28 +172,10 @@ actor MessageRepo {
             return byId
         }
 
-        if let bySeq = try context.fetch(
-            FetchDescriptor<Message>(
-                predicate: #Predicate { $0.conversationId == dto.conversation_id && $0.seq == dto.seq }
-            )
-        ).first, bySeq.role == dto.role {
-            if bySeq.id != dto.id {
-                bySeq.id = dto.id
-            }
-            try update(bySeq, with: dto, in: context)
-            return bySeq
-        }
-
-        let normalizedSeq = try normalizedSequence(
-            candidate: dto.seq,
-            conversationId: dto.conversation_id,
-            in: context
-        )
-
         let message = Message(
             id: dto.id,
             conversationId: dto.conversation_id,
-            seq: normalizedSeq,
+            seq: dto.seq,
             isDeleted: dto.is_deleted,
             role: dto.role,
             text: dto.text,
@@ -313,13 +197,6 @@ actor MessageRepo {
         if message.seq != dto.seq {
             message.seq = dto.seq
         }
-        if message.seq <= 0 {
-            message.seq = try normalizedSequence(
-                candidate: message.seq,
-                conversationId: message.conversationId,
-                in: context
-            )
-        }
         if message.role != dto.role {
             message.role = dto.role
         }
@@ -337,33 +214,4 @@ actor MessageRepo {
         }
     }
 
-    private static func normalizedSequence(
-        candidate: Int,
-        conversationId: UUID,
-        in context: ModelContext
-    ) throws -> Int {
-        let highest = try highestSequence(
-            for: conversationId,
-            in: context
-        )
-        if candidate > highest {
-            return candidate
-        }
-        return highest + 1
-    }
-
-    private static func highestSequence(
-        for conversationId: UUID,
-        in context: ModelContext
-    ) throws -> Int {
-        var fetch = FetchDescriptor<Message>(
-            predicate: #Predicate {
-                $0.conversationId == conversationId &&
-                    $0.isDeleted == false
-            },
-            sortBy: [SortDescriptor(\.seq, order: .reverse)]
-        )
-        fetch.fetchLimit = 1
-        return try context.fetch(fetch).first?.seq ?? 0
-    }
 }

@@ -30,7 +30,6 @@ struct SetupHealthCard: View {
                 )
 
             Button(action: {
-                store.send(.cancel)
                 onClose()
             }) {
                 Image(systemName: "xmark.octagon.fill")
@@ -43,10 +42,10 @@ struct SetupHealthCard: View {
         }
         .onAppear {
             didFireSuccess = false
-            store.send(.start)
-        }
-        .onDisappear {
-            store.send(.cancel)
+            if store.isSuccessful {
+                didFireSuccess = true
+                onClose()
+            }
         }
         .onChange(of: store.isSuccessful) {
             guard store.isSuccessful, didFireSuccess == false else { return }

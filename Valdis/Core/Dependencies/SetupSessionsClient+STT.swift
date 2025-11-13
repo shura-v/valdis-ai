@@ -1,9 +1,9 @@
 import Foundation
 
 extension SetupSessionsClientImplementation {
-    func loadModelSupport(provider: ProviderSnapshot) async throws -> STTModelSupport {
-        try await ensureCapability(provider: provider, expected: .stt)
-        return try await withSttSession(provider: provider) { session in
+    func loadModelSupport() async throws -> STTModelSupport {
+        let provider = try await requireProvider(for: .stt)
+        return try await withSttSession { session in
             let requestID = UUID()
             let stream = await session.events()
             let waiter = Task<STTModelSupport, Error> {
@@ -17,6 +17,13 @@ extension SetupSessionsClientImplementation {
                     "STT model support completed",
                     metadata: metadata(provider: provider, requestID: requestID)
                 )
+                let inventory = support.supportedModels.map {
+                    CapabilityInventoryItem.sttModel(
+                        id: $0,
+                        isDefault: $0 == support.defaultModel
+                    )
+                }
+                await capabilitySessions.updateInventory(.stt, inventory)
                 return support
             } catch {
                 waiter.cancel()
@@ -30,13 +37,12 @@ extension SetupSessionsClientImplementation {
     }
 
     func downloadModel(
-        provider: ProviderSnapshot,
         modelID: String,
         useBackgroundSession: Bool,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
-        try await ensureCapability(provider: provider, expected: .stt)
-        return try await withSttSession(provider: provider) { session in
+        let provider = try await requireProvider(for: .stt)
+        return try await withSttSession { session in
             guard let provisioning = await session.modelProvisioning() else {
                 throw ProviderError.capabilityUnavailable("STT capability does not support provisioning")
             }
@@ -85,11 +91,10 @@ extension SetupSessionsClientImplementation {
     }
 
     func withSttSession<R: Sendable>(
-        provider: ProviderSnapshot,
         _ body: @escaping @Sendable (SttSession) async throws -> R
     ) async throws -> R {
         let box = SessionResultBox<R>()
-        await capabilitySessions.withSttSession(nil) { session in
+        try await capabilitySessions.withSttSession { session, _ in
             await box.run {
                 try await body(session)
             }

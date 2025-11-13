@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class MessageRepoTests: XCTestCase {
-    func testImportAssignsSequenceWhenMissing() async throws {
+    func testImportPreservesSequenceFlags() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let conversationID = UUID()
         let now = Date()
@@ -34,7 +34,7 @@ final class MessageRepoTests: XCTestCase {
         let assistantDTO = MessageDTO(
             id: assistantID,
             conversation_id: conversationID,
-            seq: 0,
+            seq: 1,
             role: .assistant,
             text: "Hi there",
             created_at: now.addingTimeInterval(1),
@@ -46,11 +46,11 @@ final class MessageRepoTests: XCTestCase {
         let snapshots = try await storage.messages.orderedMessages(conversationId: conversationID)
         XCTAssertEqual(snapshots.count, 2)
         XCTAssertEqual(snapshots.map(\.role), [.user, .assistant])
-        XCTAssertEqual(snapshots.map(\.seq), [1, 2])
+        XCTAssertEqual(snapshots.map(\.seq), [0, 1])
         XCTAssertEqual(snapshots.last?.id, assistantID)
     }
 
-    func testImportSequenceCollisionAppendsWhenRolesDiffer() async throws {
+    func testOrderingUsesUpdatedAtWhenSequenceFlagsMatch() async throws {
         let storage = try Storage.makeInMemoryTestStorage()
         let conversationID = UUID()
         let now = Date()
@@ -75,14 +75,15 @@ final class MessageRepoTests: XCTestCase {
 
         try await storage.messages.upsert(userSnapshot)
 
+        let firstAssistantId = UUID()
         let firstAssistant = MessageDTO(
-            id: UUID(),
+            id: firstAssistantId,
             conversation_id: conversationID,
-            seq: 0,
+            seq: 1,
             role: .assistant,
             text: "Response",
             created_at: now.addingTimeInterval(1),
-            updated_at: now.addingTimeInterval(1)
+            updated_at: now.addingTimeInterval(10)
         )
         try await storage.messages.importMessages([firstAssistant])
 
@@ -94,15 +95,16 @@ final class MessageRepoTests: XCTestCase {
             role: .assistant,
             text: "Follow-up",
             created_at: now.addingTimeInterval(2),
-            updated_at: now.addingTimeInterval(2)
+            updated_at: now.addingTimeInterval(5)
         )
         try await storage.messages.importMessages([followup])
 
         let snapshots = try await storage.messages.orderedMessages(conversationId: conversationID)
         XCTAssertEqual(snapshots.count, 3)
         XCTAssertEqual(snapshots.map(\.role), [.user, .assistant, .assistant])
-        XCTAssertEqual(snapshots.map(\.seq), [1, 2, 3])
+        XCTAssertEqual(snapshots.map(\.seq), [0, 1, 1])
         XCTAssertEqual(snapshots.first?.text, "First")
-        XCTAssertEqual(snapshots.last?.id, followupID)
+        XCTAssertEqual(snapshots[1].id, followupID)
+        XCTAssertEqual(snapshots.last?.id, firstAssistantId)
     }
 }

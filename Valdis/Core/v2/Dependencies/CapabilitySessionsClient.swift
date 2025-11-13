@@ -5,27 +5,18 @@ import XCTestDynamicOverlay
 struct CapabilitySessionsClient: Sendable {
     var current: @Sendable (_ capability: Capability) async -> SessionState?
     var observeStream: @Sendable (_ capability: Capability, _ replayCurrent: Bool) -> AsyncStream<SessionState>
+    var observeHistory: @Sendable (_ replayCurrent: Bool) -> AsyncStream<SessionState>
     var withLlmSession:
-        @Sendable (_ connectionId: UUID?, _ body: @Sendable (LlmSession) async -> Void) async -> Void
-    var withLlmLease:
-        @Sendable (
-            _ connectionId: UUID?,
-            _ body: @Sendable (SessionLease<LlmSession>) async throws -> Void
-        ) async throws -> Void
+        @Sendable (_ body: @Sendable (LlmSession, SessionState) async throws -> Void) async throws -> Void
     var withSttSession:
-        @Sendable (_ connectionId: UUID?, _ body: @Sendable (SttSession) async -> Void) async -> Void
+        @Sendable (_ body: @Sendable (SttSession, SessionState) async throws -> Void) async throws -> Void
     var withTtsSession:
-        @Sendable (_ connectionId: UUID?, _ body: @Sendable (TtsSession) async -> Void) async -> Void
-    var withHistorySession:
-        @Sendable (_ connectionId: UUID?, _ body: @Sendable (HistorySession) async -> Void) async -> Void
-    var addBeforeDisconnectHook:
-        @Sendable (
-            _ capability: Capability,
-            _ action: @Sendable @escaping () async -> Void
-        ) async -> DisconnectHookToken?
-    var removeBeforeDisconnectHook: @Sendable (_ token: DisconnectHookToken) async -> Void
-    var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
+        @Sendable (_ body: @Sendable (TtsSession, SessionState) async throws -> Void) async throws -> Void
+    var withHistorySession: @Sendable (_ body: @Sendable (HistorySession) async -> Void) async -> Void
+    var historySessionSnapshot: @Sendable () async -> HistorySession?
     var reset: @Sendable (Capability) async -> Void
+    var updateInventory: @Sendable (_ capability: Capability, _ inventory: [CapabilityInventoryItem]) async -> Void
+    var refreshInventory: @Sendable (_ capability: Capability) async -> Void
 }
 
 extension CapabilitySessionsClient {
@@ -38,15 +29,15 @@ extension CapabilitySessionsClient {
     static let noop = Self(
         current: { _ in nil },
         observeStream: { _, _ in AsyncStream { $0.finish() } },
-        withLlmSession: { _, _ in },
-        withLlmLease: { _, _ in },
-        withSttSession: { _, _ in },
-        withTtsSession: { _, _ in },
-        withHistorySession: { _, _ in },
-        addBeforeDisconnectHook: { _, _ in nil },
-        removeBeforeDisconnectHook: { _ in },
-        updateSelection: { _ in },
-        reset: { _ in }
+        observeHistory: { _ in AsyncStream { $0.finish() } },
+        withLlmSession: { _ in },
+        withSttSession: { _ in },
+        withTtsSession: { _ in },
+        withHistorySession: { _ in },
+        historySessionSnapshot: { nil },
+        reset: { _ in },
+        updateInventory: { _, _ in },
+        refreshInventory: { _ in }
     )
 
     static let unimplemented = Self(
@@ -60,33 +51,39 @@ extension CapabilitySessionsClient {
                 continuation.finish()
             }
         },
-        withLlmSession: { _, _ in
+        observeHistory: { _ in
+            XCTFail("CapabilitySessionsClient.observeHistory is unimplemented")
+            return AsyncStream { continuation in
+                continuation.finish()
+            }
+        },
+        withLlmSession: { _ in
             XCTFail("CapabilitySessionsClient.withLlmSession is unimplemented")
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         },
-        withLlmLease: { _, _ in
-            XCTFail("CapabilitySessionsClient.withLlmLease is unimplemented")
-        },
-        withSttSession: { _, _ in
+        withSttSession: { _ in
             XCTFail("CapabilitySessionsClient.withSttSession is unimplemented")
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
         },
-        withTtsSession: { _, _ in
+        withTtsSession: { _ in
             XCTFail("CapabilitySessionsClient.withTtsSession is unimplemented")
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
         },
-        withHistorySession: { _, _ in
+        withHistorySession: { _ in
             XCTFail("CapabilitySessionsClient.withHistorySession is unimplemented")
         },
-        addBeforeDisconnectHook: { capability, _ in
-            XCTFail("CapabilitySessionsClient.addBeforeDisconnectHook(\(capability)) is unimplemented")
+        historySessionSnapshot: {
+            XCTFail("CapabilitySessionsClient.historySessionSnapshot is unimplemented")
             return nil
-        },
-        removeBeforeDisconnectHook: { _ in
-            XCTFail("CapabilitySessionsClient.removeBeforeDisconnectHook is unimplemented")
-        },
-        updateSelection: { _ in
-            XCTFail("CapabilitySessionsClient.updateSelection is unimplemented")
         },
         reset: { capability in
             XCTFail("CapabilitySessionsClient.reset(\(capability)) is unimplemented")
+        },
+        updateInventory: { capability, _ in
+            XCTFail("CapabilitySessionsClient.updateInventory(\(capability)) is unimplemented")
+        },
+        refreshInventory: { capability in
+            XCTFail("CapabilitySessionsClient.refreshInventory(\(capability)) is unimplemented")
         }
     )
 
@@ -101,52 +98,34 @@ extension CapabilitySessionsClient {
             observeStream: { capability, replay in
                 makeStateStream(for: capability, stateRegistry: stateRegistry, replayCurrent: replay)
             },
-            withLlmSession: { connectionId, body in
-                let contextualConnectionId = connectionIdFromContext(for: .llm)
-                await registry.withLlmSession(
-                    connectionId: connectionId ?? contextualConnectionId,
-                    body
-                )
+            observeHistory: { replay in
+                makeStateStream(for: .llm, stateRegistry: stateRegistry, replayCurrent: replay)
             },
-            withLlmLease: { connectionId, body in
-                let contextualConnectionId = connectionIdFromContext(for: .llm)
-                try await registry.withLlmLease(
-                    connectionId: connectionId ?? contextualConnectionId,
-                    body
-                )
+            withLlmSession: { body in
+                try await registry.withLlmSession(body)
             },
-            withSttSession: { connectionId, body in
-                let contextualConnectionId = connectionIdFromContext(for: .stt)
-                await registry.withSttSession(
-                    connectionId: connectionId ?? contextualConnectionId,
-                    body
-                )
+            withSttSession: { body in
+                try await registry.withSttSession(body)
             },
-            withTtsSession: { connectionId, body in
-                let contextualConnectionId = connectionIdFromContext(for: .tts)
-                await registry.withTtsSession(
-                    connectionId: connectionId ?? contextualConnectionId,
-                    body
-                )
+            withTtsSession: { body in
+                try await registry.withTtsSession(body)
             },
-            withHistorySession: { connectionId, body in
-                let contextualConnectionId = connectionIdFromContext(for: .history)
-                await registry.withHistorySession(
-                    connectionId: connectionId ?? contextualConnectionId,
-                    body
-                )
+            withHistorySession: { body in
+                await registry.withHistorySession(body)
             },
-            addBeforeDisconnectHook: { capability, action in
-                await stateRegistry.addBeforeDisconnectHook(capability: capability, action: action)
-            },
-            removeBeforeDisconnectHook: { token in
-                await stateRegistry.removeBeforeDisconnectHook(token)
-            },
-            updateSelection: { selection in
-                try await registry.updateSelection(selection)
+            historySessionSnapshot: {
+                await registry.sessionForHistory()
             },
             reset: { capability in
                 await registry.reset(capability: capability)
+            },
+            updateInventory: { capability, inventory in
+                await stateRegistry.updateState(for: capability) { state in
+                    state.inventory = inventory
+                }
+            },
+            refreshInventory: { capability in
+                await registry.refreshInventory(capability: capability)
             }
         )
     }
@@ -166,12 +145,6 @@ extension DependencyValues {
 }
 
 private extension CapabilitySessionsClient {
-    static func connectionIdFromContext(for capability: Capability) -> UUID? {
-        guard let context = CapabilitySessionDisconnectContext.current else { return nil }
-        guard context.token.capability == capability else { return nil }
-        return context.token.connectionId
-    }
-
     static func makeStateStream(
         for capability: Capability,
         stateRegistry: CapabilitySessionStateRegistry,

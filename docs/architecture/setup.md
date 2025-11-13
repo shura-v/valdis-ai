@@ -14,24 +14,24 @@ This document captures the current state of the setup flow (November 2025) aft
 - **CapabilitySetupFeature** – per-capability reducer that lists provider instances, handles selection, hydrates provider-specific steps (Ollama, server-backed, Apple, Whisper), and observes `SessionState` for the chosen instance.
 - **SetupSessionsClient** – thin façade over `CapabilitySessionsClient` plus setup-only operations (model listing, probes, voice enumerations). It delivers `AsyncStream<SessionState>` for setup UIs and exposes command helpers (`runProbeLLM`, `runDownloadModel`, etc.).
 - **ModelProvisioningRouter** – orchestrates install/provision tasks and progress events used by the per-provider sub-features. Selection flows never talk directly to capability factories.
-- **SelectionFeature / SelectionClient / StorageSelectionClient** – `StorageSelectionClient` remains the single writer for SwiftData selections; `SelectionClient` observes those records, resolves provider snapshots, and applies them to `CapabilitySessionsClient` (resetting chat + keep-alive when the LLM changes). `SelectionFeature` boots the client as part of the app shell so setup screens can assume selections are immediately reflected in session state.
+- **SelectionFeature / StorageSelectionClient / CapabilitySessionRegistry** – `StorageSelectionClient` remains the single writer for SwiftData selections, but the registry now observes each capability’s stream directly (bootstrapped by `SelectionFeature`) and resolves provider snapshots via `StorageProviderInstancesClient`. All resets/reconnects happen inside the registry—no aggregation layer or extra dedupe logic sits between storage and capability sessions.
 - **SetupHealthCheckFeature** – read-only dashboard that observes `SessionState` for all capabilities and summarizes health (connected, connecting, failed) for quick diagnostics.
 - **InitialSetupFeature** – top-level coordinator used during onboarding. It composes multiple `CapabilitySetupFeature` stores and gates navigation on their validity.
 
 ## Provider Selection Flow
 
-1. **Hydration** – When a setup screen appears it dispatches `CapabilitySetupFeature.Action.task` with the `ProviderHydration` payload supplied by the parent (usually `InitialSetupFeature` or Settings). The reducer stores `currentProviderId`, clears pending selections, and kicks off two effects:
-   - Load provider snapshots from storage (`StorageProviderInstancesClient.list`) and sort them for display.
-   - Trigger provider-specific hydration (`.hydrate`), which instantiates the appropriate nested reducer (`OllamaSetupFeature`, `ServerBackedSetupFeature`, etc.) with saved configuration.
+1. **Hydration** – When a setup screen appears it sends `CapabilitySetupFeature.Action.task`, which now starts an observation on `SetupSessionsClient.observe(capability)`. Every `SessionState` update feeds back into the reducer, which derives the `ProviderHydration` payload (based on the provider embedded in the session), stores `currentProviderId`, clears pending selections, and then kicks off:
+   - Loading provider snapshots from storage (`StorageProviderInstancesClient.list`) and sorting them for display.
+   - Triggering provider-specific hydration (`.hydrate`), which instantiates the appropriate nested reducer (`OllamaSetupFeature`, `ServerBackedSetupFeature`, etc.) with session-derived configuration instead of SwiftUI-managed payloads.
 
-2. **Selection** – Choosing a provider updates `pendingProviderId` and immediately writes the selection via `StorageSelectionClient.apply`. Because storage is the single writer, the background `SelectionClient` picks up the change, resets the LLM stack if needed, and reapplies the aggregated `CapabilitySessionSelection` so chat/history/state registries stay in sync.
+2. **Selection** – Choosing a provider updates `pendingProviderId` and immediately writes the selection via `StorageSelectionClient.apply`. `CapabilitySessionRegistry` observes that write per capability, resolves the new provider snapshot, and resets only the affected capability (LLM/STT/TTS) before reopening the session state streams.
 
 3. **Provisioning** – The nested provider reducer drives any additional configuration (e.g. entering a base URL, downloading models). All long-running actions operate through `ModelProvisioningRouter` or `SetupSessionsClient` helpers, keeping IO outside SwiftUI.
 
 4. **Session observation** – Each provider reducer subscribes to `SetupSessionsClient.observe(.capability)` and filters events to the selected instance. For example, `ServerBackedSetupFeature` listens for `SessionState` where `provider.id == instanceId` and maps `phase` into UI status:
    - `.connecting` / `.disconnecting` → “checking” spinner.
    - `.connected` → success state, validation passes.
-   - `.failed` → error message sourced from `SessionState.failure?.message`.
+   - `.failed` → error message sourced from `SessionState.failure?.displayMessage`.
    - `.idle` / `.noop` → neutral state (no active connection).
 
    Ollama and Whisper follow the same pattern, using session observation to invalidate stale credentials automatically.
@@ -42,7 +42,7 @@ This document captures the current state of the setup flow (November 2025) aft
 
 - The setup UI never constructs status strings manually; it relies on mapped values from `SessionState` (phase, failure). `SetupHealthCheckFeature.deriveStatus` centralizes the conversion into human-readable labels (`Connected`, `Connecting`, `Failed: …`).
 - When a provider loses connectivity (e.g. websocket drops), the observed `SessionState.phase` transitions away from `.connected`, instantly reflecting the degraded state in both the setup view and the health check dashboard. No explicit polling is required.
-- Before-disconnect hooks can be registered through `SetupSessionsClient.addBeforeDisconnectHook` when a provider requires cleanup, but current setup flows rely on capability sessions to tear down automatically once selections change.
+- Setup flows rely solely on the streamed `SessionState`. When a provider or selection changes, the registry emits `.disconnecting` followed by `.idle`, and the UI reflects the change without registering additional cleanup callbacks.
 
 ## Provider-Specific Notes
 

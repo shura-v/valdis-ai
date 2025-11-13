@@ -1,9 +1,11 @@
 import Foundation
 
 struct LlmCapabilityFactory: Sendable {
-    var make: @Sendable (_ snapshot: ProviderSnapshot) async throws -> LlmCapability
+    var make: @Sendable (_ snapshot: ProviderSnapshot) async throws -> (capability: LlmCapability, transport: (any TransportConnection)?)
 
-    init(make: @escaping @Sendable (_ snapshot: ProviderSnapshot) async throws -> LlmCapability) {
+    init(
+        make: @escaping @Sendable (_ snapshot: ProviderSnapshot) async throws -> (capability: LlmCapability, transport: (any TransportConnection)?)
+    ) {
         self.make = make
     }
 }
@@ -28,13 +30,14 @@ extension LlmCapabilityFactory {
                 )
             }
 
-            return OllamaLlmCapability(
+            let capability = OllamaLlmCapability(
                 snapshot: snapshot,
                 keychain: keychain,
                 networkClient: networkClient,
                 dateProvider: dateProvider,
                 uuidProvider: uuidProvider
             )
+            return (capability, nil)
         }
     }
 
@@ -66,17 +69,19 @@ extension LlmCapabilityFactory {
                 }
             case .serverBacked:
                 do {
-                    let transport = try transportFactory.makeTransport(
+                    let rawTransport = try transportFactory.makeTransport(
                         snapshot: snapshot,
                         connectionType: snapshot.connectionType
                     )
-                    return try ServerBackedLlmCapability(
+                    let transport = BroadcastingTransportConnection(base: rawTransport)
+                    let capability = try ServerBackedLlmCapability(
                         snapshot: snapshot,
                         transport: transport,
                         policy: policy,
                         dateProvider: dateProvider,
                         uuidProvider: uuidProvider
                     )
+                    return (capability, transport)
                 } catch {
                     throw ProviderError.capabilityUnavailable(
                         "Failed to create server-backed LLM capability for kind \(snapshot.kind.rawValue): \(error)"

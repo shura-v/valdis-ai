@@ -65,7 +65,7 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(completion.responseID, responseID)
 
         let commands = await transport.recordedCommands()
-        XCTAssertEqual(commands.count, 2)
+        XCTAssertEqual(commands.count, 1)
 
         guard case let .realtime(itemsEnvelope) = commands[0].payload else {
             XCTFail("Expected realtime payload")
@@ -76,18 +76,10 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(itemsPayload.conversation_id, request.conversationID)
         XCTAssertEqual(itemsPayload.items, request.items)
         XCTAssertEqual(itemsPayload.request_id, request.requestID)
-
-        guard case let .realtime(responseEnvelope) = commands[1].payload else {
-            XCTFail("Expected realtime payload")
-            return
-        }
-        XCTAssertEqual(responseEnvelope.type, .conversationResponseCreate)
-        let responsePayload = try XCTUnwrap(responseEnvelope.decode(ConversationResponseCreateEvent.self))
-        XCTAssertEqual(responsePayload.conversation_id, request.conversationID)
-        XCTAssertEqual(responsePayload.reply_to, request.replyToMessageID)
-        XCTAssertEqual(responsePayload.response_id, request.responseID)
-        XCTAssertEqual(responsePayload.model, request.modelID)
-        XCTAssertEqual(responsePayload.request_id, request.requestID)
+        let responseEnvelope = try XCTUnwrap(itemsPayload.create_response)
+        XCTAssertEqual(responseEnvelope.reply_to, request.replyToMessageID)
+        XCTAssertEqual(responseEnvelope.response_id, request.responseID)
+        XCTAssertEqual(responseEnvelope.model, request.modelID)
     }
 
     func testCreateResponseReturnsFailedResult() async throws {
@@ -359,6 +351,11 @@ private final class TestWebSocketTransport: WebSocketConnection {
 
     func cancel(id: TransportCancellation) {
         Task { await state.appendCancellation(id) }
+    }
+
+    func shutdown() async {
+        eventContinuation.finish()
+        provisioningContinuation.finish()
     }
 
     func yield(_ event: RealtimeSessionEvent) async {

@@ -4,8 +4,9 @@ import XCTest
 
 @MainActor
 final class ChatConversationFeatureTests: XCTestCase {
-    func testConversationItemAddedCancelsActiveOnServer() async {
+    func testIsSendingClearsAfterConversationItemAdded() async {
         let conversationID = UUID()
+        let messageID = UUID()
         let provider = ProviderSnapshot(
             id: UUID(),
             capability: .llm,
@@ -13,56 +14,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             label: "Server",
             baseURL: "https://example.com"
         )
-
-        actor CancellationProbe {
-            private(set) var wasCalled = false
-            func mark() { wasCalled = true }
-            func check() -> Bool { wasCalled }
-        }
-
-        actor FacetProbe {
-            private let cancellationProbe: CancellationProbe
-            init(cancellationProbe: CancellationProbe) {
-                self.cancellationProbe = cancellationProbe
-            }
-
-            func handle(event: ConversationItemAddedEvent) async {
-                let cancelled = await cancellationProbe.check()
-                XCTAssertTrue(cancelled)
-            }
-        }
-
-        let cancellationProbe = CancellationProbe()
-        let facetProbe = FacetProbe(cancellationProbe: cancellationProbe)
-
-        let chatClient = ChatClient(
-            setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent, _ in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
-            },
-            cancelActive: { _ in
-                await cancellationProbe.mark()
-            },
-            requiresConnection: { _ in true },
-            reset: {}
-        )
-
-        let serverFacet = ServerBackedMessageFacetClient(
-            stage: { _ in },
-            submit: { request in
-                ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
-            },
-            handleMessageCreated: { event in
-                await facetProbe.handle(event: event)
-            },
-            handleConversationCreated: { _ in },
-            handleConversationUpdated: { _ in },
-            handleConversationDeleted: { _ in }
-        )
-
         let selectionClient = ChatSelectionClient(
             llmSelection: { nil },
             llmProvider: { provider },
@@ -70,41 +21,59 @@ final class ChatConversationFeatureTests: XCTestCase {
                 LlmSelectionContext(selection: nil, provider: provider)
             }
         )
+        let uuidValues = LockIsolated([messageID, UUID()])
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
-        let initialState = ChatConversationFeature.State(
-            mode: .idle,
-            activeConversationId: conversationID,
-            activeProvider: provider,
-            bufferedMessages: [:],
-            nextBufferedOrder: 0,
-            isSessionConnected: true,
-            hasRequestedPrimarySync: true,
-            isFlushInFlight: false
-        )
-
-        let store = TestStore(initialState: initialState) {
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                historyPhase: .syncing
+            )
+        ) {
             ChatConversationFeature()
         } withDependencies: {
-            $0.conversations = .testValue
-            $0.chatSettings = .testValue
             $0.chatSelection = selectionClient
-            $0.chat = chatClient
-            $0.serverBackedMessageFacet = serverFacet
+            $0.chat = .testValue
+            $0.serverBackedMessageFacet = .testValue
             $0.localMessageFacet = .testValue
+            $0.chatSettings = .testValue
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+            $0.date = DateGenerator { fixedDate }
+        }
+
+        await store.send(.sendText("Hello")) {
+            $0.nextBufferedOrder = 1
+            $0.bufferedMessages[messageID] = .init(
+                id: messageID,
+                conversationId: conversationID,
+                payload: .init(text: "Hello", id: messageID),
+                order: 1,
+                createdAt: fixedDate
+            )
+            $0.isSending = true
+            $0.lastSentMessageId = messageID
         }
 
         let event = ConversationItemAddedEvent(
             conversationID: conversationID,
-            messageID: UUID(),
+            messageID: messageID,
             seq: 1,
             role: .user,
             text: "Hello",
-            createdAt: Date(),
-            updatedAt: Date(),
+            createdAt: fixedDate,
+            updatedAt: fixedDate,
             isDeleted: false
         )
 
-        await store.send(.sessionEvent(.conversationItemAdded(event)))
+        await store.send(.sessionEvent(.conversationItemAdded(event))) {
+            $0.bufferedMessages = [:]
+            $0.isSending = false
+            $0.lastSentMessageId = nil
+        }
 
         await store.finish()
     }
@@ -113,7 +82,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let conversationID = UUID()
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .loading,
+                
                 activeConversationId: conversationID,
                 historyPhase: .syncing
             )
@@ -129,8 +98,118 @@ final class ChatConversationFeatureTests: XCTestCase {
         }
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
-            state.mode = .idle
+            state.presentedError = nil
             state.historyPhase = .idle
+        }
+
+        await store.finish()
+    }
+
+    func testLocalFlushKeepsModeIdleWhenConnected() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: "http://localhost"
+        )
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "llama",
+            params: nil,
+            updatedAt: Date()
+        )
+        let bufferedMessageId = UUID()
+        let buffered = ChatConversationFeature.State.BufferedMessage(
+            id: bufferedMessageId,
+            conversationId: conversationID,
+            payload: .init(text: "Hello", id: bufferedMessageId),
+            order: 0,
+            createdAt: Date()
+        )
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selection, provider: provider)
+            }
+        )
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { _, _, _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
+            cancelActive: { _, _ in },
+            requiresConnection: { _ in false },
+            reset: {}
+        )
+
+        let localFacet = LocalMessageFacetClient(
+            ingest: { _ in },
+            startResponse: { _ in },
+            submit: { _ in },
+        )
+
+        let messagesClient = MessagesClient(
+            importMessage: { _ in },
+            importMessages: { _ in },
+            upsert: { _ in },
+            orderedMessages: { _ in [] },
+            latestMessages: { _, _ in [] },
+            deleteConversation: { _ in },
+            delete: { _ in }
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                bufferedMessages: [bufferedMessageId: buffered],
+                nextBufferedOrder: 1,
+                isSessionConnected: true,
+                hasRequestedPrimarySync: true,
+                isFlushInFlight: false,
+                sessionState: sessionState
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = .noop
+            $0.chatSettings = .testValue
+            $0.chatSelection = selectionClient
+            $0.chat = chatClient
+            $0.localMessageFacet = localFacet
+            $0.serverBackedMessageFacet = .testValue
+            $0.messages = messagesClient
+        }
+
+        await store.send(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+            state.presentedError = nil
+        }
+
+        await store.receive(._localSubmissionFinished(conversationID, [bufferedMessageId])) { state in
+            state.isFlushInFlight = false
+            state.bufferedMessages = [:]
+            state.presentedError = nil
         }
 
         await store.finish()
@@ -150,7 +229,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let userTrailing = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 3,
+            seq: 0,
             role: .user,
             text: "Pending question",
             createdAt: now,
@@ -160,7 +239,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let assistantMessage = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 2,
+            seq: 1,
             role: .assistant,
             text: "Previous answer",
             createdAt: now.addingTimeInterval(-10),
@@ -170,7 +249,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let initialUser = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 1,
+            seq: 0,
             role: .user,
             text: "Hello",
             createdAt: now.addingTimeInterval(-20),
@@ -186,7 +265,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return [initialUser, assistantMessage, userTrailing]
             },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -242,6 +320,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
@@ -255,14 +334,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
 
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .idle,
+                
                 activeConversationId: conversationID,
                 activeProvider: provider,
                 isSessionConnected: true,
@@ -324,7 +403,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return [userMessage]
             },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -380,7 +458,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _, _, _ in
                 throw ChatClientError.sessionUnavailable(conversationID: conversationID)
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -391,6 +469,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 throw ChatClientError.sessionUnavailable(conversationID: conversationID)
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
@@ -398,7 +477,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .idle,
+                
                 activeConversationId: conversationID,
                 activeProvider: provider,
                 isSessionConnected: true,
@@ -418,7 +497,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await store.send(._historySyncFinished(conversationID, .success)) { state in
             state.historyPhase = .idle
-            state.mode = .idle
+            state.presentedError = nil
         }
 
         await store.finish()
@@ -453,7 +532,6 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return [userMessage]
             },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -478,7 +556,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _, _, _ in
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -489,6 +567,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
@@ -496,7 +575,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .idle,
+                
                 activeConversationId: conversationID,
                 activeProvider: provider,
                 isSessionConnected: true,
@@ -563,7 +642,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -574,13 +653,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
         )
 
         let initialState = ChatConversationFeature.State(
-            mode: .idle,
+            
             activeConversationId: conversationID,
             activeProvider: provider,
             bufferedMessages: [bufferedMessage.id: bufferedMessage],
@@ -603,17 +683,18 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await store.send(.flushBufferedMessages) { state in
             state.isFlushInFlight = true
+            state.presentedError = nil
         }
 
         await store.receive(._flushDeferred(conversationID)) { state in
             state.isFlushInFlight = false
-            state.mode = .idle
+            state.presentedError = nil
         }
 
         await store.finish()
     }
 
-    func testFlushSkipsWhenConversationAlreadyStreaming() async {
+    func testFlushUsesSessionStateWhenLocalFlagStale() async {
         let conversationID = UUID()
         let messageID = UUID()
 
@@ -625,28 +706,121 @@ final class ChatConversationFeatureTests: XCTestCase {
             createdAt: Date()
         )
 
-        let conversationsClient = ConversationsClient(
-            importConversation: { _ in },
-            importConversations: { _ in },
-            create: { _, _, _ in UUID() },
-            createWithId: { _, _, _, _ in },
-            upsert: { _ in },
-            rename: { _, _ in nil },
-            delete: { _ in nil },
-            markActivity: { _, _ in },
-            updateState: { _, _ in },
-            setDeletionState: { _, _ in },
-            deletionState: { _ in nil },
-            snapshot: { _ in
-                ConversationSnapshot(
-                    id: conversationID,
-                    title: nil,
-                    createdAt: Date(),
-                    lastActivityAt: Date(),
-                    state: .streaming
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: {
+                RoleSelectionSnapshot(
+                    instanceId: UUID(),
+                    resourceID: "gpt",
+                    params: nil,
+                    updatedAt: Date()
                 )
             },
-            listOrderedByActivity: { [] }
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(
+                    selection: RoleSelectionSnapshot(
+                        instanceId: UUID(),
+                        resourceID: "gpt",
+                        params: nil,
+                        updatedAt: Date()
+                    ),
+                    provider: provider
+                )
+            }
+        )
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
+            cancelActive: { _, _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
+        let facetClient = ServerBackedMessageFacetClient(
+            stage: { _ in },
+            submit: { request in
+                submissions.withValue { $0.append(request) }
+                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
+            },
+            handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
+            handleConversationCreated: { _ in },
+            handleConversationUpdated: { _ in },
+            handleConversationDeleted: { _ in }
+        )
+
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let initialState = ChatConversationFeature.State(
+            
+            activeConversationId: conversationID,
+            activeProvider: provider,
+            bufferedMessages: [bufferedMessage.id: bufferedMessage],
+            nextBufferedOrder: 1,
+            isSessionConnected: false,
+            hasRequestedPrimarySync: true,
+            connectionState: .failed,
+            sessionState: sessionState
+        )
+
+        let store = TestStore(initialState: initialState) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chat = chatClient
+            $0.serverBackedMessageFacet = facetClient
+            $0.localMessageFacet = .testValue
+            $0.messages = .testValue
+            $0.conversations = .testValue
+            $0.chatSettings = .testValue
+        }
+
+        await store.send(.flushBufferedMessages) { state in
+            state.isFlushInFlight = true
+            state.presentedError = nil
+        }
+
+        await store.receive(._serverSubmissionFinished(conversationID, [messageID])) { state in
+            state.isFlushInFlight = false
+            state.presentedError = nil
+            state.bufferedMessages.removeValue(forKey: messageID)
+        }
+
+        XCTAssertEqual(submissions.value.count, 1)
+        XCTAssertEqual(submissions.value.first?.items.map(\.id), [messageID])
+        await store.finish()
+    }
+
+    func testFlushSubmitsEvenWhenConversationMarkedStreaming() async {
+        let conversationID = UUID()
+        let messageID = UUID()
+
+        let bufferedMessage = ChatConversationFeature.State.BufferedMessage(
+            id: messageID,
+            conversationId: conversationID,
+            payload: ConversationItemsCreateEvent.Item(text: "Hi", id: messageID),
+            order: 0,
+            createdAt: Date()
         )
 
         let provider = ProviderSnapshot(
@@ -690,25 +864,27 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
 
+        let submissions = LockIsolated<[ServerBackedMessageSubmitRequest]>([])
         let facetClient = ServerBackedMessageFacetClient(
             stage: { _ in },
-            submit: { _ in
-                XCTFail("submit should not be called while conversation is streaming")
-                return ServerBackedMessageSubmitResult(messageIDs: [])
+            submit: { request in
+                submissions.withValue { $0.append(request) }
+                return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
         )
 
         let initialState = ChatConversationFeature.State(
-            mode: .idle,
+            
             activeConversationId: conversationID,
             activeProvider: provider,
             bufferedMessages: [bufferedMessage.id: bufferedMessage],
@@ -725,20 +901,23 @@ final class ChatConversationFeatureTests: XCTestCase {
             $0.serverBackedMessageFacet = facetClient
             $0.localMessageFacet = .testValue
             $0.messages = .testValue
-            $0.conversations = conversationsClient
+            $0.conversations = .testValue
             $0.chatSettings = .testValue
         }
 
         await store.send(.flushBufferedMessages) { state in
             state.isFlushInFlight = true
+            state.presentedError = nil
         }
 
-        await store.receive(._flushDeferred(conversationID)) { state in
+        await store.receive(._serverSubmissionFinished(conversationID, [messageID])) { state in
             state.isFlushInFlight = false
-            state.mode = .idle
+            state.presentedError = nil
+            state.bufferedMessages.removeValue(forKey: messageID)
         }
 
-        XCTAssertFalse(submitCalled.value)
+        XCTAssertEqual(submissions.value.count, 1)
+        XCTAssertEqual(submissions.value.first?.items.map(\.id), [messageID])
         await store.finish()
     }
 
@@ -789,6 +968,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
@@ -802,7 +982,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -814,7 +994,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .idle,
+                
                 activeConversationId: conversationID,
                 activeProvider: provider,
                 bufferedMessages: [messageID: bufferedMessage],
@@ -839,17 +1019,18 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await store.send(.flushBufferedMessages) { state in
             state.isFlushInFlight = true
+            state.presentedError = nil
         }
 
         await store.receive(._flushDeferred(conversationID)) { state in
             state.isFlushInFlight = false
-            state.mode = .idle
+            state.presentedError = nil
         }
 
         await store.send(.sessionEvent(.connected)) { state in
             state.isSessionConnected = true
             state.connectionState = .connected
-            state.mode = .idle
+            state.presentedError = nil
             state.hasRequestedPrimarySync = true
             state.historyPhase = .syncing
         }
@@ -859,13 +1040,14 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.receive(._historySyncFinished(conversationID, .success)) { state in
             state.historyPhase = .idle
             state.isFlushInFlight = true
+            state.presentedError = nil
         }
 
         await fulfillment(of: [submitExpectation], timeout: 1.0)
 
         await store.receive(._serverSubmissionFinished(conversationID, [messageID])) { state in
             state.isFlushInFlight = false
-            state.mode = .idle
+            state.presentedError = nil
             state.bufferedMessages.removeValue(forKey: messageID)
         }
 
@@ -905,7 +1087,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [storedSnapshot] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -975,7 +1156,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -987,13 +1168,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return ServerBackedMessageSubmitResult(messageIDs: [])
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
         )
 
         let initialState = ChatConversationFeature.State(
-            mode: .idle,
+            
             activeConversationId: conversationID,
             activeProvider: provider,
             bufferedMessages: [bufferedMessage.id: bufferedMessage],
@@ -1016,6 +1198,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await store.send(.flushBufferedMessages) { state in
             state.isFlushInFlight = true
+            state.presentedError = nil
         }
 
         await store.receive(._pruneBuffered(conversationID, [messageID])) { state in
@@ -1024,13 +1207,342 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await store.receive(._flushResolved(conversationID)) { state in
             state.isFlushInFlight = false
-            state.mode = .idle
+            state.presentedError = nil
         }
 
         XCTAssertFalse(submitCalled.value)
         await store.finish()
     }
 
+    func testSessionConnectedDoesNotTriggerDuplicateHistorySync() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+
+        let historySyncCount = LockIsolated(0)
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                isSessionConnected: false,
+                hasRequestedPrimarySync: true,
+                connectionState: .connecting,
+                historyPhase: .syncing
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSettings = .testValue
+            $0.chatSelection = .testValue
+            $0.chat = .testValue
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = .testValue
+            $0.messages = .testValue
+            $0.conversations = .testValue
+            $0.history = HistoryClient(
+                syncConversation: { _ in
+                    historySyncCount.withValue { $0 += 1 }
+                    return .success
+                },
+                state: { _ in .initial }
+            )
+        }
+
+        await store.send(.sessionEvent(.connected)) {
+            $0.isSessionConnected = true
+            $0.connectionState = .connected
+            $0.presentedError = nil
+        }
+
+        XCTAssertEqual(historySyncCount.value, 0)
+        await store.finish()
+    }
+
+    func testSessionConnectivityChangedEmitsConnectedEvent() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                connectionState: .connecting,
+                historyPhase: .idle
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = HistoryClient(
+                syncConversation: { _ in .success },
+                state: { _ in .initial }
+            )
+            $0.chatSelection = .testValue
+            $0.chatSettings = .testValue
+            $0.chat = .testValue
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = .testValue
+            $0.messages = .testValue
+            $0.conversations = .testValue
+        }
+
+        await store.send(.sessionConnectivityChanged(sessionState)) {
+            $0.sessionState = sessionState
+            $0.isSessionConnected = true
+        }
+
+        await store.receive(.sessionEvent(.connected)) {
+            $0.isSessionConnected = true
+            $0.connectionState = .connected
+            $0.presentedError = nil
+            $0.historyPhase = .syncing
+            $0.hasRequestedPrimarySync = true
+        }
+
+        await store.receive(.delegate(.requestPrimarySync))
+
+        await store.receive(._historySyncFinished(conversationID, .success)) {
+            $0.historyPhase = .idle
+            $0.isFlushInFlight = false
+        }
+    }
+
+    func testSessionConnectivityChangedEmitsDisconnectedEvent() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server",
+            baseURL: "https://example.com"
+        )
+
+        let sessionState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connecting,
+            failure: nil
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                isSessionConnected: true,
+                hasRequestedPrimarySync: true,
+                connectionState: .connected
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.history = .noop
+            $0.chatSelection = .testValue
+            $0.chatSettings = .testValue
+            $0.chat = .testValue
+            $0.serverBackedMessageFacet = .testValue
+            $0.localMessageFacet = .testValue
+            $0.messages = .testValue
+            $0.conversations = .testValue
+        }
+
+        await store.send(.sessionConnectivityChanged(sessionState)) {
+            $0.sessionState = sessionState
+            $0.isSessionConnected = false
+        }
+
+        await store.receive(
+            .sessionEvent(
+                .disconnected(
+                    RealtimeSessionDisconnection(reason: nil, willRetry: true)
+                )
+            )
+        ) {
+            $0.isSessionConnected = false
+            $0.hasRequestedPrimarySync = false
+            $0.connectionState = .connecting
+            $0.isFlushInFlight = false
+            $0.presentedError = nil
+        }
+    }
+
+    func testReconnectFlushesTempMessagesAndPromotesDurable() async {
+        let conversationID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+        let selectionSnapshot = RoleSelectionSnapshot<LLMParams>(
+            instanceId: UUID(),
+            resourceID: "model-x",
+            params: .init(maxContextMessages: 16),
+            updatedAt: Date()
+        )
+
+        let messageID = UUID(uuidString: "00000000-0000-0000-0000-000000000111")!
+        let firstResponseID = UUID(uuidString: "00000000-0000-0000-0000-000000000222")!
+        let secondResponseID = UUID(uuidString: "00000000-0000-0000-0000-000000000333")!
+        let uuidValues = LockIsolated([messageID, firstResponseID, secondResponseID])
+
+        let historySyncCount = LockIsolated(0)
+        let submitCount = LockIsolated(0)
+
+        var messagesClient = MessagesClient.testValue
+        messagesClient.orderedMessages = { _ in [] }
+
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selectionSnapshot },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selectionSnapshot, provider: provider)
+            }
+        )
+
+        var serverFacet = ServerBackedMessageFacetClient.testValue
+        serverFacet.submit = { request in
+            submitCount.withValue { $0 += 1 }
+            XCTAssertEqual(request.items.map(\.id), [messageID])
+            return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
+        }
+
+        let historyClient = HistoryClient(
+            syncConversation: { id in
+                XCTAssertEqual(id, conversationID)
+                historySyncCount.withValue { $0 += 1 }
+                return .success
+            },
+            state: { _ in .initial }
+        )
+
+        let chatClient = ChatClient(
+            setConversationContext: { _, _, _ in },
+            submit: { itemsEvent, responseEvent, _ in
+                cancelledInferenceTask(
+                    itemsEvent: itemsEvent,
+                    responseEvent: responseEvent
+                )
+            },
+            cancelActive: { _, _ in },
+            requiresConnection: { _ in true },
+            reset: {}
+        )
+
+        var initialState = ChatConversationFeature.State()
+        initialState.activeConversationId = conversationID
+        initialState.activeProvider = provider
+        initialState.historyPhase = .idle
+        initialState.connectionState = .connecting
+        initialState.isSessionConnected = false
+        initialState.hasRequestedPrimarySync = false
+
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let store = TestStore(
+            initialState: initialState
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chat = chatClient
+            $0.history = historyClient
+            $0.serverBackedMessageFacet = serverFacet
+            $0.localMessageFacet = .testValue
+            $0.messages = messagesClient
+            $0.conversations = .testValue
+            $0.chatSettings = .testValue
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+            $0.date = DateGenerator { fixedDate }
+        }
+
+        await store.send(.sendText("Hello temp")) {
+            $0.nextBufferedOrder = 1
+            $0.bufferedMessages[messageID] = .init(
+                id: messageID,
+                conversationId: conversationID,
+                payload: .init(text: "Hello temp", id: messageID),
+                order: 1,
+                createdAt: fixedDate
+            )
+            $0.isSending = true
+            $0.lastSentMessageId = messageID
+        }
+
+        await store.receive(.flushBufferedMessages) {
+            $0.isFlushInFlight = true
+            $0.presentedError = nil
+        }
+
+        await store.receive(._flushDeferred(conversationID)) {
+            $0.presentedError = nil
+            $0.isFlushInFlight = false
+        }
+
+        let connectedState = SessionState(
+            capability: .llm,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await store.send(.sessionConnectivityChanged(connectedState)) {
+            $0.sessionState = connectedState
+            $0.isSessionConnected = true
+        }
+
+        await store.receive(.sessionEvent(.connected)) {
+            $0.isSessionConnected = true
+            $0.connectionState = .connected
+            $0.presentedError = nil
+            $0.historyPhase = .syncing
+            $0.hasRequestedPrimarySync = true
+        }
+
+        await store.receive(.delegate(.requestPrimarySync))
+
+        await store.receive(._historySyncFinished(conversationID, .success)) {
+            $0.historyPhase = .idle
+            $0.presentedError = nil
+            $0.isFlushInFlight = true
+            $0.isSending = false
+            $0.lastSentMessageId = nil
+        }
+
+        await store.receive(._serverSubmissionFinished(conversationID, [messageID])) {
+            $0.isFlushInFlight = false
+            $0.presentedError = nil
+            $0.bufferedMessages = [:]
+            $0.isSending = false
+            $0.lastSentMessageId = nil
+        }
+
+        XCTAssertEqual(historySyncCount.value, 1)
+        XCTAssertEqual(submitCount.value, 1)
+    }
     func testHistorySyncDoesNotStartResponseWhenLastMessageIsAssistant() async {
         let conversationID = UUID()
         let provider = ProviderSnapshot(
@@ -1046,7 +1558,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let assistantTrailing = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 2,
+            seq: 1,
             role: .assistant,
             text: "Already answered",
             createdAt: now,
@@ -1056,7 +1568,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let userMessage = MessageSnapshot(
             id: UUID(),
             conversationId: conversationID,
-            seq: 1,
+            seq: 0,
             role: .user,
             text: "Question",
             createdAt: now.addingTimeInterval(-10),
@@ -1069,7 +1581,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [userMessage, assistantTrailing] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -1123,6 +1634,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
@@ -1136,14 +1648,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
 
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .idle,
+                
                 activeConversationId: conversationID,
                 activeProvider: provider,
                 isSessionConnected: true,
@@ -1198,7 +1710,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [pendingUser] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -1252,6 +1763,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
@@ -1265,14 +1777,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
 
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .idle,
+                
                 activeConversationId: conversationID,
                 activeProvider: provider,
                 isSessionConnected: false,
@@ -1327,7 +1839,6 @@ final class ChatConversationFeatureTests: XCTestCase {
             upsert: { _ in },
             orderedMessages: { _ in [pendingUser] },
             latestMessages: { _, _ in [] },
-            highestAcknowledgedSequence: { _, _ in nil },
             deleteConversation: { _ in },
             delete: { _ in }
         )
@@ -1389,6 +1900,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
@@ -1402,14 +1914,14 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
 
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .idle,
+                
                 activeConversationId: conversationID,
                 activeProvider: provider,
                 isSessionConnected: true,
@@ -1441,7 +1953,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let conversationID = UUID()
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .loading,
+                
                 activeConversationId: conversationID
             )
         ) {
@@ -1458,7 +1970,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let error = HistorySyncError(message: "history sync failed")
 
         await store.send(._historySyncFinished(conversationID, .failed(error))) { state in
-            state.mode = .error("history sync failed")
+            state.presentedError = "history sync failed"
             state.historyPhase = .failed("history sync failed")
         }
 
@@ -1470,7 +1982,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let store = TestStore(
             initialState: ChatConversationFeature.State(
-                mode: .loading,
+                
                 activeConversationId: conversationID,
                 isSessionConnected: false,
                 hasRequestedPrimarySync: false,
@@ -1488,14 +2000,16 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         await store.send(.sessionEvent(.connected)) { state in
             state.isSessionConnected = true
-            state.mode = .idle
+            state.presentedError = nil
             state.hasRequestedPrimarySync = true
             state.connectionState = .connected
             state.historyPhase = .syncing
         }
 
         await store.receive(.delegate(.requestPrimarySync))
-        await store.receive(._historySyncFinished(conversationID, .skipped))
+        await store.receive(._historySyncFinished(conversationID, .skipped)) { state in
+            state.historyPhase = .idle
+        }
 
         await store.finish()
     }
@@ -1530,6 +2044,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             stage: { _ in },
             submit: { _ in throw error },
             handleMessageCreated: { _ in },
+            handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
             handleConversationUpdated: { _ in },
             handleConversationDeleted: { _ in }
@@ -1549,13 +2064,13 @@ final class ChatConversationFeatureTests: XCTestCase {
                     responseEvent: responseEvent
                 )
             },
-            cancelActive: { _ in },
+            cancelActive: { _, _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
 
         let initialState = ChatConversationFeature.State(
-            mode: .loading,
+            
             activeConversationId: conversationID,
             activeProvider: provider,
             bufferedMessages: [messageID: buffered],
@@ -1590,7 +2105,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             state.isSessionConnected = false
             state.hasRequestedPrimarySync = false
             state.isFlushInFlight = false
-            state.mode = .error(expectedMessage)
+            state.presentedError = expectedMessage
             state.connectionState = .failed
         }
 

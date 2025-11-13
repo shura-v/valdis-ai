@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct WhisperSelectionFeature {
@@ -14,6 +15,7 @@ struct WhisperSelectionFeature {
     struct State: Equatable {
         var instanceId: UUID?
         var provider: ProviderSnapshot?
+        var sessionState: SessionState?
         var modelSupport: STTModelSupport = .empty
         var selectedModel: String?
         var installedSize: Int64 = 0
@@ -40,7 +42,9 @@ struct WhisperSelectionFeature {
     }
 
     enum Action: Equatable {
-        case loadInitial(InitialPayload)
+        case task
+        case sessionStateUpdated(SessionState)
+        case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModelSupport
         case selectModel(String?)
         case applySelection
@@ -51,14 +55,10 @@ struct WhisperSelectionFeature {
         case response(Response)
     }
 
-    struct InitialPayload: Equatable {
-        var instanceId: UUID?
-        var provider: ProviderSnapshot?
-        var snapshot: RoleSelectionSnapshot<STTParams>?
-    }
-
     @Dependency(\.setupSessions) var setupSessions
+    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.storageClient) var storageClient
+    private let logger = Logger(label: "Setup.WhisperSelectionFeature")
 
     enum CancelID: Hashable {
         case sttProbe(UUID)
@@ -67,12 +67,64 @@ struct WhisperSelectionFeature {
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        case .loadInitial(let payload):
-            let previousInstance = state.instanceId
+        case .task:
+            return .none
 
-            state.instanceId = payload.instanceId
-            state.provider = payload.provider
-            state.selectedModel = payload.snapshot?.resourceID.nonEmpty
+        case let .sessionStateUpdated(sessionState):
+            state.sessionState = sessionState
+            var effects: [Effect<Action>] = []
+            let supportFromInventory = Self.support(from: sessionState.inventory)
+            let providerMatches = state.provider?.id == sessionState.provider?.id
+
+            if
+                providerMatches,
+                sessionState.phase == .failed,
+                let instanceId = state.instanceId
+            {
+                let message = sessionState.failure?.displayMessage ?? "Failed to load Whisper models"
+                effects.append(
+                    .send(
+                        .response(
+                            .failed(
+                                instanceId,
+                                .init(message: message)
+                            )
+                        )
+                    )
+                )
+            } else if providerMatches, sessionState.phase == .connected {
+                state.errorMessage = nil
+            }
+
+            if
+                sessionState.phase == .connected,
+                let supportFromInventory,
+                providerMatches,
+                let instanceId = state.instanceId,
+                supportFromInventory != state.modelSupport
+            {
+                effects.append(
+                    .send(
+                        .response(
+                            .supportLoaded(
+                                instanceId,
+                                .init(value: supportFromInventory)
+                            )
+                        )
+                    )
+                )
+            }
+
+            return effects.isEmpty ? .none : .merge(effects)
+
+        case let .capabilityEntryUpdated(entry):
+            let previousInstance = state.instanceId
+            let selection = entry.selection
+            let nextInstance = selection?.instanceId
+
+            state.instanceId = nextInstance
+            state.provider = entry.provider
+            state.selectedModel = selection?.resourceID.nonEmpty
             state.installedSize = 0
             state.isSelectionValid = false
             state.errorMessage = nil
@@ -80,39 +132,37 @@ struct WhisperSelectionFeature {
             state.downloadFraction = nil
             state.isDownloading = false
             state.showDeleteConfirmation = false
-            state.pendingAutoApplyDefault = (payload.snapshot?.resourceID.nonEmpty == nil)
+            state.pendingAutoApplyDefault = (selection?.resourceID.nonEmpty == nil)
 
-            if previousInstance != payload.instanceId {
+            if previousInstance != nextInstance {
                 state.modelSupport = .empty
             }
 
-            guard let instanceId = payload.instanceId, let provider = payload.provider else {
+            guard let nextInstance else {
                 state.isLoadingSupport = false
                 return .none
             }
 
-            let shouldReload = previousInstance != payload.instanceId || state.supportedModels.isEmpty
-            if shouldReload {
-                state.isLoadingSupport = true
-            }
+            state.isLoadingSupport = state.modelSupport.supportedModels.isEmpty
 
             var effect: Effect<Action> = .send(.validateSelection)
 
-            if shouldReload {
-                effect = .merge(runLoadModelSupport(instanceId: instanceId, provider: provider), effect)
+            if let previousInstance, previousInstance != nextInstance {
+                effect = .merge(.cancel(id: CancelID.sttProbe(previousInstance)), effect)
             }
 
-            if let previousInstance, previousInstance != payload.instanceId {
-                effect = .merge(.cancel(id: CancelID.sttProbe(previousInstance)), effect)
+            if let replayEffect = replayModelSupportIfAvailable(state: &state) {
+                effect = .merge(effect, replayEffect)
             }
 
             return effect
 
         case .refreshModelSupport:
-            guard let instanceId = state.instanceId, let provider = state.provider else { return .none }
-            state.isLoadingSupport = true
+            guard let instanceId = state.instanceId else { return .none }
             state.errorMessage = nil
-            return runLoadModelSupport(instanceId: instanceId, provider: provider)
+            state.isLoadingSupport = true
+            let phase = state.sessionState?.phase
+            return requestModelSupportRefresh(instanceId: instanceId, sessionPhase: phase)
 
         case .selectModel(let modelId):
             state.selectedModel = modelId?.nonEmpty
@@ -265,26 +315,51 @@ struct WhisperSelectionFeature {
         }
     }
 
-    private func runLoadModelSupport(instanceId: UUID, provider: ProviderSnapshot) -> Effect<Action> {
-        .run { [instanceId] send in
+    private func requestModelSupportRefresh(instanceId: UUID, sessionPhase: SessionPhase?) -> Effect<Action> {
+        .run { [instanceId, capabilitySessions] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
-            do {
-                let support = try await setupSessions.runLoadModelSupport(provider)
-
-                await send(.response(.supportLoaded(instanceId, .init(value: support))))
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            } catch is CancellationError {
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            } catch {
-                await send(.response(.failed(instanceId, .init(message: error.localizedDescription))))
+            await capabilitySessions.refreshInventory(.stt)
+            if sessionPhase == .connecting || sessionPhase == .disconnecting {
                 await send(.response(.progress(instanceId, .init(isActive: false))))
             }
         }
         .cancellable(id: CancelID.sttProbe(instanceId), cancelInFlight: true)
     }
 
+    private func replayModelSupportIfAvailable(state: inout State) -> Effect<Action>? {
+        guard
+            let sessionState = state.sessionState,
+            let sessionProviderId = sessionState.provider?.id,
+            let entryProviderId = state.provider?.id,
+            sessionProviderId == entryProviderId,
+            let instanceId = state.instanceId,
+            let support = Self.support(from: sessionState.inventory),
+            support != state.modelSupport
+        else {
+            return nil
+        }
+
+        state.isLoadingSupport = false
+        return .send(
+            .response(
+                .supportLoaded(
+                    instanceId,
+                    .init(value: support)
+                )
+            )
+        )
+    }
+
     private func runApplySelection(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
-        .run { _ in
+        .run { [logger, storageClient] _ in
+            logger.info(
+                "selection_apply_requested",
+                metadata: [
+                    "capability": .string("stt"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(modelId)
+                ]
+            )
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .stt,
@@ -294,6 +369,14 @@ struct WhisperSelectionFeature {
                     params: .none,
                     clearParams: true
                 )
+            )
+            logger.info(
+                "selection_apply_persisted",
+                metadata: [
+                    "capability": .string("stt"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(modelId)
+                ]
             )
         }
     }
@@ -345,11 +428,10 @@ struct WhisperSelectionFeature {
     }
 
     private func runDownload(instanceId: UUID, provider: ProviderSnapshot, modelId: String) -> Effect<Action> {
-        .run { [instanceId] send in
+        .run { [instanceId, provider, setupSessions, storageClient] send in
             await send(.response(.downloadStarted(instanceId, .init())))
             do {
                 let localURL = try await setupSessions.runDownloadModel(
-                    provider,
                     modelId,
                     false,
                     { fraction in
@@ -399,7 +481,7 @@ struct WhisperSelectionFeature {
     }
 
     private func runDelete(instanceId: UUID, providerKind: ProviderKind, modelId: String) -> Effect<Action> {
-        .run { [instanceId] send in
+        .run { [instanceId, providerKind, modelId, storageClient] send in
             let removed = await storageClient.installables.delete(
                 StorageInstallableDelete(
                     capability: .stt,
@@ -424,6 +506,19 @@ struct WhisperSelectionFeature {
                 )
             )
         }
+    }
+}
+
+private extension WhisperSelectionFeature {
+    static func support(from inventory: [CapabilityInventoryItem]) -> STTModelSupport? {
+        let sttItems: [(id: String, isDefault: Bool)] = inventory.compactMap { item in
+            guard item.capability == .stt, let metadata = item.sttModelMetadata else { return nil }
+            return (item.id, metadata.isDefault)
+        }
+        guard sttItems.isEmpty == false else { return nil }
+        let supported = sttItems.map(\.id)
+        let defaultModel = sttItems.first(where: { $0.isDefault })?.id ?? supported.first ?? ""
+        return STTModelSupport(defaultModel: defaultModel, supportedModels: supported)
     }
 }
 

@@ -2,38 +2,6 @@ import Foundation
 import Logging
 import XCTestDynamicOverlay
 
-struct CapabilitySessionSelection: Equatable, Sendable {
-    var llm: ProviderSnapshot?
-    var stt: ProviderSnapshot?
-    var tts: ProviderSnapshot?
-    var history: ProviderSnapshot?
-
-    init(
-        llm: ProviderSnapshot? = nil,
-        stt: ProviderSnapshot? = nil,
-        tts: ProviderSnapshot? = nil,
-        history: ProviderSnapshot? = nil
-    ) {
-        self.llm = llm
-        self.stt = stt
-        self.tts = tts
-        self.history = history
-    }
-
-    func snapshot(for capability: Capability) -> ProviderSnapshot? {
-        switch capability {
-        case .llm:
-            return llm
-        case .stt:
-            return stt
-        case .tts:
-            return tts
-        case .history:
-            return history
-        }
-    }
-}
-
 enum CapabilitySessionRegistryError: Error, Equatable {
     case capabilityNotConfigured(Capability)
 }
@@ -48,7 +16,6 @@ enum CapabilitySessionRegistryEvent: Equatable, Sendable {
 }
 
 struct CapabilitySessionRegistryClient: Sendable {
-    var updateSelection: @Sendable (CapabilitySessionSelection) async throws -> Void
     var events: @Sendable () async -> AsyncStream<CapabilitySessionRegistryEvent>
     var sessionEvents: @Sendable () async -> AsyncStream<SessionEvent>
     var reset: @Sendable (Capability) async -> Void
@@ -56,9 +23,6 @@ struct CapabilitySessionRegistryClient: Sendable {
 
 extension CapabilitySessionRegistryClient {
     static let unimplemented = Self(
-        updateSelection: { _ in
-            XCTFail("CapabilitySessionRegistryClient.updateSelection is unimplemented")
-        },
         events: {
             XCTFail("CapabilitySessionRegistryClient.events is unimplemented")
             return AsyncStream<CapabilitySessionRegistryEvent> { continuation in
@@ -78,9 +42,6 @@ extension CapabilitySessionRegistryClient {
 
     static func live(registry: CapabilitySessionRegistry) -> Self {
         Self(
-            updateSelection: { selection in
-                try await registry.updateSelection(selection)
-            },
             events: {
                 await registry.events()
             },
@@ -102,88 +63,76 @@ actor CapabilitySessionRegistry {
         var session: Session?
     }
 
-    struct HistoryConfiguration {
-        var snapshot: ProviderSnapshot
-        var shareWithLlm: Bool
-        var isNoop: Bool
-    }
-
-    struct HistoryConnectionPlan {
-        var snapshot: ProviderSnapshot
-        var connectionId: UUID
-        var stateConnectionId: UUID?
-        var usesSharedConnection: Bool
-        var requiresConnection: Bool
-    }
-
-    struct LeaseWaiter {
-        var connectionId: UUID?
-        var continuation: CheckedContinuation<Void, Never>
-    }
-
-    struct HistoryConnectionEntry: Sendable {
-        var snapshot: ProviderSnapshot
-        var connectionId: UUID
-        var requiresConnection: Bool
-        var sessionTask: Task<HistorySession, Error>
-        var session: HistorySession?
-    }
-
     let llmFactory: LlmCapabilityFactory
     let sttFactory: SttCapabilityFactory
     let ttsFactory: TtsCapabilityFactory
-    let historyFactory: HistoryCapabilityFactory
     let policy: SessionPolicy
     let logger: Logger
+    let providerInstances: StorageProviderInstancesClient
+    let storageSelections: StorageSelectionClient
+    private let observeStorage: Bool
+    nonisolated(unsafe) private var bootstrapTask: Task<Void, Never>?
 
-    var selection = CapabilitySessionSelection()
+    var selectedLlmProvider: ProviderSnapshot?
+    var selectedSttProvider: ProviderSnapshot?
+    var selectedTtsProvider: ProviderSnapshot?
+    var selectionRecords: [Capability: RoleSelectionRecord?] = [:]
+    var providerInventories: [Capability: [ProviderSnapshot]] = [:]
     var observers: [UUID: AsyncStream<CapabilitySessionRegistryEvent>.Continuation] = [:]
     let sessionStateRegistry: CapabilitySessionStateRegistry
     var llmConnection: ConnectionEntry<LlmSession>?
     var sttConnection: ConnectionEntry<SttSession>?
     var ttsConnection: ConnectionEntry<TtsSession>?
-    var historyConnection: HistoryConnectionEntry?
-    var disconnectingLlmConnections: [UUID: ConnectionEntry<LlmSession>] = [:]
-    var disconnectingSttConnections: [UUID: ConnectionEntry<SttSession>] = [:]
-    var disconnectingTtsConnections: [UUID: ConnectionEntry<TtsSession>] = [:]
-    var disconnectingHistoryConnections: [UUID: HistoryConnectionEntry] = [:]
-    var historySelectionSnapshot: ProviderSnapshot?
+    var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
+    var pendingLlmRehandshakeConnectionId: UUID? = nil
+    var llmHandshakeRetryTasks: [UUID: Task<Void, Never>] = [:]
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
-    var leaseWaiters: [Capability: [LeaseWaiter]] = [:]
-    var leaseBarrierCounts: [Capability: Int] = [:]
-    var activeLeases: [Capability: [UUID: SessionLeaseToken]] = [:]
+    var selectionObservationTasks: [Capability: Task<Void, Never>] = [:]
+    var providerObservationTasks: [Capability: Task<Void, Never>] = [:]
+    var selectionObserverReady: Set<Capability> = []
+    var providerObserverReady: Set<Capability> = []
+    var bootstrapContinuations: [CheckedContinuation<Void, Never>] = []
 
     init(
         sessionRegistry: CapabilitySessionStateRegistry = CapabilitySessionStateRegistry(),
         llmFactory: LlmCapabilityFactory,
         sttFactory: SttCapabilityFactory,
         ttsFactory: TtsCapabilityFactory,
-        historyFactory: HistoryCapabilityFactory,
         policy: SessionPolicy,
-        logger: Logger = Logger(label: "CapabilitySessions")
+        providerInstances: StorageProviderInstancesClient = .noop,
+        storageSelections: StorageSelectionClient = .noop,
+        logger: Logger = Logger(label: "CapabilitySessions"),
+        observeStorage: Bool = true
     ) {
         self.llmFactory = llmFactory
         self.sttFactory = sttFactory
         self.ttsFactory = ttsFactory
-        self.historyFactory = historyFactory
         self.policy = policy
         self.sessionStateRegistry = sessionRegistry
         self.logger = logger
+        self.storageSelections = storageSelections
+        self.providerInstances = providerInstances
+        self.observeStorage = observeStorage
+        self.bootstrapTask = nil
+
+        if observeStorage {
+            bootstrapTask = Task { [weak self] in
+                guard let self else { return }
+                await self.bootstrapSelectionObservers()
+            }
+        }
     }
 
     deinit {
+        bootstrapTask?.cancel()
         observers.values.forEach { $0.finish() }
         observers.removeAll()
         periodicProbeTasks.values.forEach { $0.cancel() }
         periodicProbeTasks.removeAll()
-    }
-
-    func updateSelection(_ selection: CapabilitySessionSelection) async throws {
-        self.selection = selection
-        try await ensureSession(for: .llm)
-        try await ensureSession(for: .stt)
-        try await ensureSession(for: .tts)
-        try await ensureSession(for: .history)
+        selectionObservationTasks.values.forEach { $0.cancel() }
+        selectionObservationTasks.removeAll()
+        providerObservationTasks.values.forEach { $0.cancel() }
+        providerObservationTasks.removeAll()
     }
 
     func events() -> AsyncStream<CapabilitySessionRegistryEvent> {
@@ -191,6 +140,87 @@ actor CapabilitySessionRegistry {
             let id = UUID()
             Task { self.addObserver(id: id, continuation: continuation) }
         }
+    }
+
+    func _testAwaitBootstrap() async {
+        guard observeStorage, let bootstrapTask else { return }
+        await bootstrapTask.value
+        await bootstrapReady()
+    }
+
+    private func bootstrapReady() async {
+        if selectionObserverReady.count == Capability.allCases.count &&
+            providerObserverReady.count == Capability.allCases.count {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            bootstrapContinuations.append(continuation)
+        }
+    }
+
+    func markSelectionObserverReady(_ capability: Capability) {
+        selectionObserverReady.insert(capability)
+        notifyBootstrapContinuationsIfNeeded()
+    }
+
+    func markProviderObserverReady(_ capability: Capability) {
+        providerObserverReady.insert(capability)
+        notifyBootstrapContinuationsIfNeeded()
+    }
+
+    private func notifyBootstrapContinuationsIfNeeded() {
+        guard selectionObserverReady.count == Capability.allCases.count,
+              providerObserverReady.count == Capability.allCases.count else { return }
+        let waiters = bootstrapContinuations
+        bootstrapContinuations.removeAll()
+        for continuation in waiters {
+            continuation.resume()
+        }
+    }
+
+    func selectedProvider(for capability: Capability) -> ProviderSnapshot? {
+        switch capability {
+        case .llm:
+            return selectedLlmProvider
+        case .stt:
+            return selectedSttProvider
+        case .tts:
+            return selectedTtsProvider
+        }
+    }
+
+    func setSelectedProvider(_ provider: ProviderSnapshot?, capability: Capability) {
+        switch capability {
+        case .llm:
+            selectedLlmProvider = provider
+        case .stt:
+            selectedSttProvider = provider
+        case .tts:
+            selectedTtsProvider = provider
+        }
+    }
+
+    func applySelectionRecord(_ record: RoleSelectionRecord?, capability: Capability) async throws {
+        selectionRecords[capability] = record
+        logger.info(
+            "registry_selection_received",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "instanceId": .string(record?.instanceId.uuidString ?? "nil"),
+                "resourceId": .string(record?.resourceID ?? "nil")
+            ]
+        )
+        let provider = await resolveProvider(from: record)
+        setSelectedProvider(provider, capability: capability)
+
+        try await ensureSession(for: capability)
+
+        let snapshots = providerInventories[capability] ?? []
+        await refreshSelectionFromInventory(
+            capability: capability,
+            snapshots: snapshots,
+            forceNilOnMissing: false
+        )
     }
 
     func reset(capability: Capability) async {
@@ -201,122 +231,67 @@ actor CapabilitySessionRegistry {
             await teardownSttConnection(reason: .explicitReset)
         case .tts:
             await teardownTtsConnection(reason: .explicitReset)
-        case .history:
-            await teardownHistoryConnection(reason: .explicitReset)
         }
     }
 
-    func withLlmSession(connectionId: UUID?, _ body: @Sendable (LlmSession) async -> Void) async {
-        guard let session = await sessionForLlm(connectionId: connectionId) else { return }
-        await body(session)
-    }
-
-    func withLlmLease<R>(
-        connectionId: UUID?,
-        _ body: @Sendable (SessionLease<LlmSession>) async throws -> R
+    func withLlmSession<R>(
+        _ body: @Sendable (LlmSession, SessionState) async throws -> R
     ) async throws -> R {
-        guard let lease = await makeLlmLease(connectionId: connectionId) else {
+        guard let entry = llmConnection else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         }
-
-        do {
-            let result = try await body(lease)
-            removeLease(lease.token)
-            return result
-        } catch {
-            removeLease(lease.token)
-            throw error
+        let expectedConnection = entry.connectionId
+        guard let session = await resolveSession(from: entry) else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         }
+        let state = await sessionStateRegistry.currentState(for: .llm)
+        guard await sessionStateRegistry.connectionKey(for: .llm) == expectedConnection else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
+        }
+        return try await body(session, state)
     }
 
-    func withSttSession(connectionId: UUID?, _ body: @Sendable (SttSession) async -> Void) async {
-        guard let session = await sessionForStt(connectionId: connectionId) else { return }
-        await body(session)
+    func withSttSession<R>(
+        _ body: @Sendable (SttSession, SessionState) async throws -> R
+    ) async throws -> R {
+        guard let entry = sttConnection else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+        }
+        let expectedConnection = entry.connectionId
+        guard let session = await resolveSession(from: entry) else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+        }
+        let state = await sessionStateRegistry.currentState(for: .stt)
+        guard await sessionStateRegistry.connectionKey(for: .stt) == expectedConnection else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
+        }
+        return try await body(session, state)
     }
 
-    func withTtsSession(connectionId: UUID?, _ body: @Sendable (TtsSession) async -> Void) async {
-        guard let session = await sessionForTts(connectionId: connectionId) else { return }
-        await body(session)
+    func withTtsSession<R>(
+        _ body: @Sendable (TtsSession, SessionState) async throws -> R
+    ) async throws -> R {
+        guard let entry = ttsConnection else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+        }
+        let expectedConnection = entry.connectionId
+        guard let session = await resolveSession(from: entry) else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+        }
+        let state = await sessionStateRegistry.currentState(for: .tts)
+        guard await sessionStateRegistry.connectionKey(for: .tts) == expectedConnection else {
+            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
+        }
+        return try await body(session, state)
     }
 
-    func withHistorySession(connectionId: UUID?, _ body: @Sendable (HistorySession) async -> Void) async {
-        guard let session = await sessionForHistory(connectionId: connectionId) else { return }
+    func withHistorySession(_ body: @Sendable (HistorySession) async -> Void) async {
+        guard let session = await sessionForHistory() else { return }
         await body(session)
     }
 }
 
 extension CapabilitySessionRegistry {
-    func hasActiveLease(capability: Capability, connectionId: UUID?) -> Bool {
-        guard let tokens = activeLeases[capability] else { return false }
-        if let connectionId {
-            return tokens.values.contains { $0.connectionId == connectionId }
-        }
-        return tokens.isEmpty == false
-    }
-
-    func notifyLeaseWaiters(for capability: Capability) {
-        guard let waiters = leaseWaiters[capability], waiters.isEmpty == false else { return }
-        var remaining: [LeaseWaiter] = []
-        for waiter in waiters {
-            if hasActiveLease(capability: capability, connectionId: waiter.connectionId) == false {
-                waiter.continuation.resume()
-            } else {
-                remaining.append(waiter)
-            }
-        }
-        if remaining.isEmpty {
-            leaseWaiters.removeValue(forKey: capability)
-        } else {
-            leaseWaiters[capability] = remaining
-        }
-    }
-
-    func incrementLeaseBarrier(for capability: Capability) {
-        leaseBarrierCounts[capability, default: 0] += 1
-    }
-
-    func decrementLeaseBarrier(for capability: Capability) {
-        guard let current = leaseBarrierCounts[capability] else { return }
-        if current <= 1 {
-            leaseBarrierCounts.removeValue(forKey: capability)
-        } else {
-            leaseBarrierCounts[capability] = current - 1
-        }
-    }
-
-    func registerLease(_ token: SessionLeaseToken) {
-        var capabilityLeases = activeLeases[token.capability] ?? [:]
-        capabilityLeases[token.leaseId] = token
-        activeLeases[token.capability] = capabilityLeases
-    }
-
-    func removeLease(_ token: SessionLeaseToken) {
-        guard var capabilityLeases = activeLeases[token.capability] else { return }
-        capabilityLeases.removeValue(forKey: token.leaseId)
-        if capabilityLeases.isEmpty {
-            activeLeases.removeValue(forKey: token.capability)
-        } else {
-            activeLeases[token.capability] = capabilityLeases
-        }
-        notifyLeaseWaiters(for: token.capability)
-    }
-
-    func awaitLeaseBarrier(capability: Capability, connectionId: UUID?) async {
-        incrementLeaseBarrier(for: capability)
-        defer { decrementLeaseBarrier(for: capability) }
-
-        guard hasActiveLease(capability: capability, connectionId: connectionId) else {
-            return
-        }
-
-        await withCheckedContinuation { continuation in
-            let waiter = LeaseWaiter(connectionId: connectionId, continuation: continuation)
-            var waiters = leaseWaiters[capability] ?? []
-            waiters.append(waiter)
-            leaseWaiters[capability] = waiters
-        }
-    }
-
     func addObserver(
         id: UUID,
         continuation: AsyncStream<CapabilitySessionRegistryEvent>.Continuation
@@ -328,7 +303,7 @@ extension CapabilitySessionRegistry {
         observers[id] = continuation
 
         for capability in Capability.allCases {
-            let provider = selection.snapshot(for: capability)
+            let provider = selectedProvider(for: capability)
             continuation.yield(.activeProviderChanged(capability: capability, provider: provider))
         }
     }
@@ -342,16 +317,45 @@ extension CapabilitySessionRegistry {
     }
 
     func markConnectionReady(capability: Capability, connectionId: UUID) async {
-        await updateState(for: capability) { state in
-            guard state.connectionId == connectionId else { return }
+        if capability == .llm {
+            cancelLlmHandshakeRetry(connectionId: connectionId)
+        }
+        await updateState(for: capability, connectionId: connectionId) { state in
             state.phase = .connected
             state.failure = nil
         }
         await schedulePeriodicProbe(for: capability, immediate: false)
     }
 
+    func cancelLlmHandshakeRetry(connectionId: UUID) {
+        if let task = llmHandshakeRetryTasks.removeValue(forKey: connectionId) {
+            task.cancel()
+        }
+    }
+
+    func scheduleLlmHandshakeRetry(connectionId: UUID) {
+        llmHandshakeRetryTasks[connectionId]?.cancel()
+        let delay = policy.retryPolicy.delay
+        llmHandshakeRetryTasks[connectionId] = Task { [weak self] in
+            guard let self else { return }
+            if delay > .zero {
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    return
+                }
+            }
+            await self.runLlmHandshakeRetry(connectionId: connectionId)
+        }
+    }
+
+    func runLlmHandshakeRetry(connectionId: UUID) async {
+        defer { llmHandshakeRetryTasks.removeValue(forKey: connectionId) }
+        guard let entry = llmConnection, entry.connectionId == connectionId else { return }
+        await rehandshakeLlmConnection(connectionId: connectionId)
+    }
+
     func schedulePeriodicProbe(for capability: Capability, immediate: Bool) async {
-        guard capability != .history else { return }
         guard let interval = policy.periodicProbeInterval, interval > .zero else {
             cancelPeriodicProbe(for: capability)
             return
@@ -386,15 +390,16 @@ extension CapabilitySessionRegistry {
         periodicProbeTasks.removeValue(forKey: capability)
     }
 
+
     func performPeriodicProbe(for capability: Capability) async {
         switch capability {
         case .llm:
-            guard selection.llm != nil else {
+            guard selectedLlmProvider != nil else {
                 cancelPeriodicProbe(for: .llm)
                 return
             }
             if let entry = llmConnection,
-                let session = await sessionForLlm(connectionId: entry.connectionId)
+                let session = await resolveSession(from: entry)
             {
                 do {
                     _ = try await session.listModels(LlmModelListRequest(requestID: UUID()))
@@ -411,12 +416,12 @@ extension CapabilitySessionRegistry {
             }
 
         case .stt:
-            guard selection.stt != nil else {
+            guard selectedSttProvider != nil else {
                 cancelPeriodicProbe(for: .stt)
                 return
             }
             if let entry = sttConnection,
-                let session = await sessionForStt(connectionId: entry.connectionId)
+                let session = await resolveSession(from: entry)
             {
                 do {
                     try await session.listModels(SttModelListRequest(requestID: UUID()))
@@ -433,12 +438,12 @@ extension CapabilitySessionRegistry {
             }
 
         case .tts:
-            guard selection.tts != nil else {
+            guard selectedTtsProvider != nil else {
                 cancelPeriodicProbe(for: .tts)
                 return
             }
             if let entry = ttsConnection,
-                let session = await sessionForTts(connectionId: entry.connectionId)
+                let session = await resolveSession(from: entry)
             {
                 do {
                     try await session.listModels(TtsModelListRequest(requestID: UUID()))
@@ -454,22 +459,28 @@ extension CapabilitySessionRegistry {
                 _ = try? await ensureSession(for: .tts)
             }
 
-        case .history:
-            return
         }
     }
 
     func ensureSession(for capability: Capability) async throws {
         switch capability {
         case .llm:
-            try await ensureLlmConnection(snapshot: selection.llm)
+            try await ensureLlmConnection(snapshot: selectedLlmProvider)
         case .stt:
-            try await ensureSttConnection(snapshot: selection.stt)
+            try await ensureSttConnection(snapshot: selectedSttProvider)
         case .tts:
-            try await ensureTtsConnection(snapshot: selection.tts)
-        case .history:
-            await ensureHistoryConnection(selection.history)
+            try await ensureTtsConnection(snapshot: selectedTtsProvider)
         }
+    }
+
+    private func resolveProvider(from record: RoleSelectionRecord?) async -> ProviderSnapshot? {
+        guard
+            let record,
+            record.instanceId != IdGenerator.null
+        else {
+            return nil
+        }
+        return await providerInstances.snapshot(record.instanceId)
     }
 
     func resolveSession<Session>(from entry: ConnectionEntry<Session>) async -> Session? {
@@ -479,18 +490,271 @@ extension CapabilitySessionRegistry {
         return try? await entry.sessionTask.value
     }
 
-    func resolveHistorySession(from entry: HistoryConnectionEntry) async -> HistorySession? {
-        if let session = entry.session {
-            return session
-        }
-        return try? await entry.sessionTask.value
+    @discardableResult
+    func updateState(
+        for capability: Capability,
+        connectionId: UUID? = nil,
+        _ mutation: @Sendable (inout SessionState) -> Void
+    ) async -> SessionState {
+        await sessionStateRegistry.updateState(
+            for: capability,
+            expectConnectionId: connectionId,
+            mutation: mutation
+        )
     }
 
-    @discardableResult
-    func updateState(for capability: Capability, _ mutation: @Sendable (inout SessionState) -> Void) async
-        -> SessionState
-    {
-        await sessionStateRegistry.updateState(for: capability, mutation: mutation)
+    func startTransportObserver(
+        capability: Capability,
+        connectionId: UUID,
+        transport: any TransportConnection
+    ) {
+        stopTransportObserver(for: capability)
+        transportMonitorTasks[capability] = Task { [weak self] in
+            guard let self else { return }
+            let events = transport.events()
+            for await event in events {
+                guard Task.isCancelled == false else { break }
+                await self.handleTransportEvent(
+                    capability: capability,
+                    connectionId: connectionId,
+                    event: event
+                )
+            }
+        }
+    }
+
+    func stopTransportObserver(for capability: Capability) {
+        guard let task = transportMonitorTasks.removeValue(forKey: capability) else { return }
+        task.cancel()
+        logger.debug(
+            "transport_monitor_stopped",
+            metadata: ["capability": .string(capability.rawValue)]
+        )
+    }
+
+    func handleTransportEvent(
+        capability: Capability,
+        connectionId: UUID,
+        event: RealtimeSessionEvent
+    ) async {
+        if case .message = event {
+            return
+        }
+
+        await updateState(for: capability, connectionId: connectionId) { state in
+            switch event {
+            case .connected:
+                state.phase = .connecting
+                state.failure = nil
+
+            case let .disconnected(disconnection):
+                state.phase = disconnection.willRetry ? .connecting : .failed
+                state.failure = SessionFailure(
+                    reason: .networkLost,
+                    message: disconnection.reason,
+                    occurredAt: .now
+                )
+
+            case let .failure(failure):
+                state.phase = .failed
+                state.failure = SessionFailure(
+                    reason: .networkLost,
+                    message: failure.error.message,
+                    occurredAt: .now
+                )
+            case .message:
+                break
+            }
+        }
+
+        var shouldRehandshake = false
+        switch event {
+        case .connected:
+            if capability == .llm,
+               pendingLlmRehandshakeConnectionId == connectionId {
+                pendingLlmRehandshakeConnectionId = nil
+                shouldRehandshake = true
+            }
+        case .disconnected:
+            if capability == .llm {
+                pendingLlmRehandshakeConnectionId = connectionId
+            }
+        case .failure:
+            if capability == .llm {
+                pendingLlmRehandshakeConnectionId = connectionId
+            }
+        case .message:
+            break
+        }
+
+        if shouldRehandshake {
+            await rehandshakeLlmConnection(connectionId: connectionId)
+        }
+    }
+
+    func emitSyntheticDisconnection(
+        capability: Capability,
+        connectionId: UUID,
+        reason: String?,
+        willRetry: Bool
+    ) async {
+        let disconnection = RealtimeSessionDisconnection(reason: reason, willRetry: willRetry)
+        await handleTransportEvent(
+            capability: capability,
+            connectionId: connectionId,
+            event: .disconnected(disconnection)
+        )
+    }
+
+    func emitSyntheticFailure(
+        capability: Capability,
+        connectionId: UUID,
+        message: String,
+        details: [String: String] = [:]
+    ) async {
+        let payload = RealtimeErrorPayload(message: message, details: details)
+        let failure = RealtimeSessionFailure(error: payload)
+        await handleTransportEvent(
+            capability: capability,
+            connectionId: connectionId,
+            event: .failure(failure)
+        )
+    }
+
+    func refreshInventory(capability: Capability) async {
+        let state = await sessionStateRegistry.currentState(for: capability)
+
+        switch state.phase {
+        case .connecting:
+            logger.debug(
+                "refresh_inventory_skip_connecting",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "phase": .string(state.phase.rawValue)
+                ]
+            )
+            return
+
+        case .disconnecting:
+            logger.debug(
+                "refresh_inventory_skip_disconnecting",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "phase": .string(state.phase.rawValue)
+                ]
+            )
+            return
+
+        case .connected:
+            await performConnectedInventoryRefresh(capability: capability)
+
+        case .failed, .idle, .noop:
+            await restartSessionForInventory(capability: capability, phase: state.phase)
+        }
+    }
+
+    private func performConnectedInventoryRefresh(capability: Capability) async {
+        switch capability {
+        case .llm:
+            guard let entry = llmConnection else {
+                logger.debug(
+                    "refresh_inventory_missing_connection",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            guard let session = await resolveSession(from: entry) else {
+                logger.warning(
+                    "refresh_inventory_missing_session",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            await performLlmHandshake(
+                connectionId: entry.connectionId,
+                session: session,
+                snapshot: entry.snapshot
+            )
+
+        case .stt:
+            guard let entry = sttConnection else {
+                logger.debug(
+                    "refresh_inventory_missing_connection",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            guard let session = await resolveSession(from: entry) else {
+                logger.warning(
+                    "refresh_inventory_missing_session",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            await performSttHandshake(
+                connectionId: entry.connectionId,
+                session: session,
+                snapshot: entry.snapshot
+            )
+
+        case .tts:
+            guard let entry = ttsConnection else {
+                logger.debug(
+                    "refresh_inventory_missing_connection",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            guard let session = await resolveSession(from: entry) else {
+                logger.warning(
+                    "refresh_inventory_missing_session",
+                    metadata: ["capability": .string(capability.rawValue)]
+                )
+                return
+            }
+            await performTtsHandshake(
+                connectionId: entry.connectionId,
+                session: session,
+                snapshot: entry.snapshot
+            )
+        }
+    }
+
+    private func restartSessionForInventory(capability: Capability, phase: SessionPhase) async {
+        logger.info(
+            "refresh_inventory_restart",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "phase": .string(phase.rawValue)
+            ]
+        )
+        do {
+            try await ensureSession(for: capability)
+        } catch {
+            logger.error(
+                "refresh_inventory_restart_failed",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "phase": .string(phase.rawValue),
+                    "error": .string(String(describing: error))
+                ]
+            )
+        }
     }
 
 }
+
+#if DEBUG
+extension CapabilitySessionRegistry {
+    func _testConnectionId(for capability: Capability) -> UUID? {
+        switch capability {
+        case .llm:
+            return llmConnection?.connectionId
+        case .stt:
+            return sttConnection?.connectionId
+        case .tts:
+            return ttsConnection?.connectionId
+        }
+    }
+}
+#endif

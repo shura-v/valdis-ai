@@ -311,7 +311,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             transportFactory: TransportFactory(http: { _ in StubRestConnection() })
         )
 
-        let capability = try await factory.make(snapshot)
+        let (capability, _) = try await factory.make(snapshot)
         XCTAssertTrue(capability is OllamaLlmCapability)
     }
 
@@ -328,7 +328,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             transportFactory: TransportFactory(serverBackedRemote: { _ in StubWebSocketConnection() })
         )
 
-        let capability = try await factory.make(snapshot)
+        let (capability, _) = try await factory.make(snapshot)
         XCTAssertTrue(capability is ServerBackedLlmCapability)
     }
 }
@@ -364,6 +364,8 @@ private struct StubRestConnection: RestConnection {
         _ = command
         return nil
     }
+
+    func shutdown() async {}
 }
 
 private struct StubWebSocketConnection: WebSocketConnection {
@@ -392,4 +394,6 @@ private struct StubWebSocketConnection: WebSocketConnection {
     func cancel(id: TransportCancellation) {
         _ = id
     }
+
+    func shutdown() async {}
 }

@@ -1,14 +1,7 @@
 import Foundation
 
 extension CapabilitySessionRegistry {
-    func sessionForTts(connectionId: UUID?) async -> TtsSession? {
-        if let connectionId {
-            if let entry = disconnectingTtsConnections[connectionId] {
-                return await resolveSession(from: entry)
-            }
-            guard let entry = ttsConnection, entry.connectionId == connectionId else { return nil }
-            return await resolveSession(from: entry)
-        }
+    func sessionForTts() async -> TtsSession? {
         guard let entry = ttsConnection else { return nil }
         return await resolveSession(from: entry)
     }
@@ -20,8 +13,10 @@ extension CapabilitySessionRegistry {
                     let connectionId = current.connectionId
                     current.snapshot = snapshot
                     ttsConnection = current
-                    await sessionStateRegistry.updateState(for: Capability.tts) { state in
-                        guard state.connectionId == connectionId else { return }
+                    await sessionStateRegistry.updateState(
+                        for: Capability.tts,
+                        expectConnectionId: connectionId
+                    ) { state in
                         state.provider = snapshot
                     }
                 }
@@ -42,8 +37,8 @@ extension CapabilitySessionRegistry {
     func startTtsConnection(snapshot: ProviderSnapshot) async {
         let connectionId = UUID()
         emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.tts, provider: snapshot))
+        await sessionStateRegistry.setConnectionKey(connectionId, for: .tts)
         await sessionStateRegistry.updateState(for: Capability.tts) { state in
-            state.connectionId = connectionId
             state.provider = snapshot
             state.phase = SessionPhase.connecting
             state.failure = nil
@@ -87,14 +82,25 @@ extension CapabilitySessionRegistry {
     }
 
     func performTtsHandshake(connectionId: UUID, session: TtsSession, snapshot: ProviderSnapshot) async {
+        let requestID = UUID()
+        let stream = await session.events()
+        let voicesTask = Task<[TTSVoice], Error> {
+            try await self.waitForTtsVoiceList(stream: stream, requestID: requestID)
+        }
+        defer { voicesTask.cancel() }
+
         do {
-            let requestID = UUID()
             logger.debug("TTS handshake listModels", metadata: [
                 "provider": .string(snapshot.id.uuidString),
                 "connection": .string(connectionId.uuidString),
                 "requestID": .string(requestID.uuidString)
             ])
             try await session.listModels(TtsModelListRequest(requestID: requestID))
+            let voices = try await voicesTask.value
+            let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+            await sessionStateRegistry.updateState(for: .tts, expectConnectionId: connectionId) { state in
+                state.inventory = inventory
+            }
             guard let current = ttsConnection, current.connectionId == connectionId else { return }
             logger.debug("TTS handshake succeeded", metadata: [
                 "provider": .string(snapshot.id.uuidString),
@@ -146,8 +152,7 @@ extension CapabilitySessionRegistry {
     func finishTtsConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
         guard ttsConnection?.connectionId == connectionId else { return }
         ttsConnection = nil
-        await sessionStateRegistry.updateState(for: Capability.tts) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.tts, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.failed
             state.failure = SessionFailure(
                 reason: nil,
@@ -160,6 +165,7 @@ extension CapabilitySessionRegistry {
         logger.error("Failed to start TTS session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
+        await sessionStateRegistry.setConnectionKey(nil, for: .tts)
     }
 
     func handleTtsHandshakeFailure(
@@ -174,8 +180,7 @@ extension CapabilitySessionRegistry {
         }
         ttsConnection = nil
         await session.teardown()
-        await sessionStateRegistry.updateState(for: Capability.tts) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.tts, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.failed
             state.failure = SessionFailure(
                 reason: .networkLost,
@@ -187,6 +192,7 @@ extension CapabilitySessionRegistry {
         logger.error("Failed to establish TTS session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
+        await sessionStateRegistry.setConnectionKey(nil, for: .tts)
     }
 
     func teardownTtsConnection(
@@ -194,33 +200,21 @@ extension CapabilitySessionRegistry {
         transitioningToNewProvider: Bool = false
     ) async {
         guard let entry = ttsConnection else { return }
-        await self.awaitLeaseBarrier(capability: Capability.tts, connectionId: entry.connectionId)
         ttsConnection = nil
         let connectionId = entry.connectionId
-        let shouldAwaitHooks = reason != .networkLost
-        if shouldAwaitHooks {
-            disconnectingTtsConnections[connectionId] = entry
-        }
         if reason == .networkLost {
             await self.schedulePeriodicProbe(for: Capability.tts, immediate: false)
         } else if transitioningToNewProvider == false {
             periodicProbeTasks[Capability.tts]?.cancel()
             periodicProbeTasks.removeValue(forKey: Capability.tts)
         }
-        await sessionStateRegistry.updateState(for: Capability.tts) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.tts, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.disconnecting
-            state.failure = nil
-        }
-        if shouldAwaitHooks {
-            await sessionStateRegistry.runBeforeDisconnectHooks(
-                capability: Capability.tts,
-                connectionId: connectionId,
-                reason: reason
+            state.failure = SessionFailure(
+                reason: reason,
+                message: nil,
+                occurredAt: .now
             )
-            disconnectingTtsConnections.removeValue(forKey: connectionId)
-        } else {
-            await sessionStateRegistry.clearDisconnectHooks(capability: Capability.tts, connectionId: connectionId)
         }
         emitEvent(CapabilitySessionRegistryEvent.willDisconnect(
             capability: Capability.tts,
@@ -234,14 +228,43 @@ extension CapabilitySessionRegistry {
             await session.teardown()
         }
         if transitioningToNewProvider == false {
-            await sessionStateRegistry.updateState(for: Capability.tts) { state in
-                guard state.connectionId == connectionId else { return }
+            await sessionStateRegistry.updateState(for: Capability.tts, expectConnectionId: connectionId) { state in
                 state.phase = SessionPhase.idle
-                state.connectionId = nil
                 state.provider = nil
                 state.failure = nil
             }
             emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.tts, provider: nil))
         }
+        await sessionStateRegistry.setConnectionKey(nil, for: .tts)
+    }
+}
+
+private extension CapabilitySessionRegistry {
+    func waitForTtsVoiceList(
+        stream: AsyncStream<TtsSessionEvent>,
+        requestID: UUID
+    ) async throws -> [TTSVoice] {
+        var iterator = stream.makeAsyncIterator()
+        while let event = await iterator.next() {
+            try Task.checkCancellation()
+            switch event {
+            case let .voiceListResponse(response):
+                guard response.requestID == requestID else { continue }
+                return response.voices
+
+            case let .error(error):
+                throw ProviderError.operationFailed(error.message)
+
+            case let .disconnected(disconnection):
+                if disconnection.willRetry { continue }
+                throw ProviderError.operationFailed(
+                    disconnection.reason ?? "TTS capability disconnected"
+                )
+
+            case .connected:
+                continue
+            }
+        }
+        throw ProviderError.operationFailed("Voice list response missing")
     }
 }

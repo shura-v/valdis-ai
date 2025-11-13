@@ -13,6 +13,7 @@ protocol TransportConnection: Sendable {
     func events() -> AsyncStream<RealtimeSessionEvent>
     func provisioningEvents() -> AsyncStream<ProvisionEvent>
     func cancel(id: TransportCancellation)
+    func shutdown() async
 }
 
 protocol WebSocketConnection: TransportConnection {}

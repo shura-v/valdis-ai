@@ -10,37 +10,32 @@ import SwiftUI
 
 struct CapabilitySetupView: View {
     private let store: StoreOf<CapabilitySetupFeature>
-    private let sessionObserver: StoreOf<CapabilitySetupViewFeature>
-    @Binding private var isValid: Bool
 
     @EnvironmentObject private var appSettingsStore: StoreOf<AppSettingsFeature>
+    @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
     @EnvironmentObject private var capabilitySelectionStore: StoreOf<CapabilitySelectionFeature>
-    @State private var resourceIsValid: Bool = false
-    @State private var sessionStateTask: Task<Void, Never>?
-    @State private var providerTask: Task<Void, Never>?
+    @EnvironmentObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
 
-    init(
-        store: StoreOf<CapabilitySetupFeature>,
-        sessionObserver: StoreOf<CapabilitySetupViewFeature>,
-        isValid: Binding<Bool> = .constant(true)
-    ) {
+    init(store: StoreOf<CapabilitySetupFeature>) {
         self.store = store
-        self.sessionObserver = sessionObserver
-        self._isValid = isValid
     }
 
     var body: some View {
-        SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
+        let capabilityEntry = capabilityStore.withState { $0.entry(for: store.capability) }
+        let sessionState = activeSessionState()
+        let providerConfigured = store.withState { $0.isProviderConfigured(sessionState: sessionState) }
+
+        return SetupContainerView(title: title(for: store.capability, providerKind: store.providerKind)) {
             Form {
                 Section {
-                    providerSelectionSection
+                    providerSelectionSection(providerSnapshots: capabilityEntry.providers)
                 }
 
                 Section(header: Text("Configuration")) {
-                    providerSetupSection
+                    providerSetupSection(sessionState: sessionState)
                 }
 
-                if store.isProviderValid {
+                if providerConfigured {
                     Section(header: Text(resourceHeader(for: store.capability, providerKind: store.providerKind))) {
                         resourceSection()
                     }
@@ -50,24 +45,13 @@ struct CapabilitySetupView: View {
             .styledForm()
             footer(for: store.capability, providerKind: store.providerKind)
         }
-        .onAppear {
-            syncValidity(providerValid: store.isProviderValid, resourceValid: resourceIsValid)
-        }
-        .onChange(of: store.isProviderValid) { _, newValue in
-            syncValidity(providerValid: newValue, resourceValid: resourceIsValid)
-        }
         .task {
-            await sessionObserver.send(.task).finish()
+            await store.send(.task).finish()
         }
-        .onChange(of: sessionObserver.latestSessionState) { _, newValue in
-            sessionStateTask?.cancel()
-            sessionStateTask = Task {
-                await handleTask(for: store.capability, sessionState: newValue)
-            }
+        .task(id: capabilityEntry) {
+            await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
         }
         .onDisappear {
-            sessionStateTask?.cancel()
-            providerTask?.cancel()
         }
     }
 }
@@ -76,24 +60,24 @@ struct CapabilitySetupView: View {
 
 extension CapabilitySetupView {
     @ViewBuilder
-    fileprivate var providerSelectionSection: some View {
-        if store.providerSnapshots.isEmpty {
+    fileprivate func providerSelectionSection(providerSnapshots: [ProviderSnapshot]) -> some View {
+        if providerSnapshots.isEmpty {
             Text("No providers configured")
                 .foregroundStyle(.secondary)
         } else {
             Picker("Provider", selection: providerBinding()) {
-                ForEach(store.providerSnapshots) { snapshot in
+                ForEach(providerSnapshots) { snapshot in
                     Text(snapshot.displayName)
                         .tag(Optional(snapshot.id))
                 }
             }
             .pickerStyle(.menu)
 
-//            if let current = store.providerSnapshots.first(where: { $0.id == store.selectedProviderId }) {
-//                providerSummary(snapshot: current)
-//            }
-
-            if let conflictMessage = providerConflictMessage {
+            if let conflictMessage = providerConflictMessage(
+                capability: store.capability,
+                selectedProviderId: store.selectedProviderId,
+                providerSnapshots: providerSnapshots
+            ) {
                 Label(conflictMessage, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
             }
@@ -123,7 +107,7 @@ extension CapabilitySetupView {
 // MARK: - Provider setup
 extension CapabilitySetupView {
     @ViewBuilder
-    var providerSetupSection: some View {
+    func providerSetupSection(sessionState: SessionState?) -> some View {
         let modeStore = store.scope(state: \.mode, action: \.mode)
 
         switch modeStore.state {
@@ -135,12 +119,12 @@ extension CapabilitySetupView {
 
         case .ollama:
             if let providerStore = modeStore.scope(state: \.ollama, action: \.ollama) {
-                OllamaSetupView(store: providerStore)
+                OllamaSetupView(store: providerStore, sessionState: sessionState)
             }
 
         case .serverBacked:
             if let providerStore = modeStore.scope(state: \.serverBacked, action: \.serverBacked) {
-                ServerBackedSetupView(store: providerStore)
+                ServerBackedSetupView(store: providerStore, sessionState: sessionState)
             }
 
         case .apple:
@@ -166,12 +150,6 @@ extension CapabilitySetupView {
                 action: \.llm
             )
             OllamaModelSetupView(store: resourceStore)
-                .resourceValiditySync(
-                    providerStore: store,
-                    resourceStore: resourceStore,
-                    resourceValidity: \.isSelectionValid,
-                    sync: syncValidity
-                )
 
         case .stt:
             let resourceStore = capabilitySelectionStore.scope(
@@ -179,12 +157,6 @@ extension CapabilitySetupView {
                 action: \.stt
             )
             WhisperSetupView(store: resourceStore)
-                .resourceValiditySync(
-                    providerStore: store,
-                    resourceStore: resourceStore,
-                    resourceValidity: \.isSelectionValid,
-                    sync: syncValidity
-                )
 
         case .tts:
             let resourceStore = capabilitySelectionStore.scope(
@@ -192,14 +164,6 @@ extension CapabilitySetupView {
                 action: \.tts
             )
             AppleTTSSetupView(store: resourceStore)
-                .resourceValiditySync(
-                    providerStore: store,
-                    resourceStore: resourceStore,
-                    resourceValidity: \.isSelectionValid,
-                    sync: syncValidity
-                )
-        case .history:
-            EmptyView()
         }
     }
 }
@@ -207,16 +171,24 @@ extension CapabilitySetupView {
 // MARK: - Helpers
 
 extension CapabilitySetupView {
-    private var providerConflictMessage: String? {
-        guard store.capability == .llm else { return nil }
+    private func providerConflictMessage(
+        capability: Capability,
+        selectedProviderId: UUID?,
+        providerSnapshots: [ProviderSnapshot]
+    ) -> String? {
+        guard capability == .llm else { return nil }
         guard appSettingsStore.isLocalRealtimeServerEnabled else { return nil }
-        guard let selectedId = store.selectedProviderId,
-              let snapshot = store.providerSnapshots.first(where: { $0.id == selectedId }),
+        guard let selectedId = selectedProviderId,
+              let snapshot = providerSnapshots.first(where: { $0.id == selectedId }),
               snapshot.kind == .serverBacked
         else {
             return nil
         }
         return CapabilitySetupFeature.State.serverBackedConflictMessage
+    }
+
+    private func activeSessionState() -> SessionState? {
+        sessionStateFeatureStore.withState { $0.sessionState(for: store.capability) }
     }
 
     fileprivate func title(for capability: Capability, providerKind: ProviderKind?) -> String {
@@ -231,16 +203,6 @@ extension CapabilitySetupView {
             return "Teach it to listen"
         case (.tts, _):
             return "Give it a voice"
-        case (.history, _):
-            return "Conversation history"
-        }
-    }
-
-    fileprivate func syncValidity(providerValid: Bool, resourceValid: Bool) {
-        resourceIsValid = resourceValid
-        let overall = providerValid && resourceValid
-        if isValid != overall {
-            isValid = overall
         }
     }
 
@@ -255,8 +217,6 @@ extension CapabilitySetupView {
             whisperFooter
         case (.tts, _):
             appleFooter
-        case (.history, _):
-            EmptyView()
         default:
             EmptyView()
         }
@@ -285,75 +245,6 @@ extension CapabilitySetupView {
             default:
                 return ""
             }
-        case .history:
-            return ""
-        }
-    }
-
-    fileprivate func providerHydration(
-        for capability: Capability,
-        sessionState: SessionState?
-    ) async -> CapabilitySetupFeature.ProviderHydration {
-        switch capability {
-        case .llm:
-            guard let provider = sessionState?.provider else { return .none }
-            switch provider.kind {
-            case .ollama:
-                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
-                return .ollama(
-                    .init(
-                        instanceId: provider.id,
-                        providerKind: provider.kind,
-                        baseURL: provider.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL,
-                        keychainRef: provider.keychainRef,
-                        hasStoredSecret: hasSecret,
-                        authKind: provider.authKind
-                    )
-                )
-
-            case .serverBacked:
-                return .serverBacked(
-                    .init(
-                        instanceId: provider.id,
-                        baseURL: provider.baseURL,
-                        isPersisted: provider.baseURL.nonEmpty != nil
-                    )
-                )
-
-            default:
-                return .none
-            }
-
-        case .stt:
-            return .whisper(sessionState?.provider?.id)
-
-        case .tts:
-            return .apple(sessionState?.provider?.id)
-        case .history:
-            return .none
-        }
-    }
-
-    fileprivate func hasStoredSecret(keychainRef: String) -> Bool {
-        guard keychainRef.isEmpty == false else { return false }
-        let stored = try? SecretRepo.shared.get(for: keychainRef)
-        return stored?.isEmpty == false
-    }
-
-    fileprivate func handleTask(for capability: Capability, sessionState: SessionState?) async {
-        let hydration = await providerHydration(for: capability, sessionState: sessionState)
-        let currentId = sessionState?.provider?.id
-
-        let payload = CapabilitySetupFeature.TaskPayload(
-            capability: capability,
-            currentProviderId: currentId,
-            hydration: hydration
-        )
-
-        await MainActor.run {
-            store.send(.task(payload))
-            let resourceValid = resourceValidity(for: capability)
-            syncValidity(providerValid: store.isProviderValid, resourceValid: resourceValid)
         }
     }
 
@@ -415,72 +306,6 @@ extension CapabilitySetupView {
         }
     }
 
-    fileprivate func resourceValidity(for capability: Capability) -> Bool {
-        capabilitySelectionStore.withState { state in
-            switch capability {
-            case .llm:
-                return state.llm.isSelectionValid
-            case .stt:
-                return state.stt.isSelectionValid
-            case .tts:
-                return state.tts.isSelectionValid
-            case .history:
-                return true
-            }
-        }
-    }
-}
-
-extension View {
-    fileprivate func resourceValiditySync<ResourceState, ResourceAction>(
-        providerStore: StoreOf<CapabilitySetupFeature>,
-        resourceStore: Store<ResourceState, ResourceAction>,
-        resourceValidity: KeyPath<ResourceState, Bool>,
-        sync: @escaping (Bool, Bool) -> Void
-    ) -> some View where ResourceState: Equatable {
-        modifier(
-            ResourceValiditySyncModifier(
-                providerStore: providerStore,
-                resourceStore: resourceStore,
-                resourceValidity: resourceValidity,
-                sync: sync
-            )
-        )
-    }
-}
-
-private struct ResourceValiditySyncModifier<ResourceState, ResourceAction>: ViewModifier
-where ResourceState: Equatable {
-    let providerStore: StoreOf<CapabilitySetupFeature>
-    let resourceStore: Store<ResourceState, ResourceAction>
-    let resourceValidity: KeyPath<ResourceState, Bool>
-    let sync: (Bool, Bool) -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear {
-                sync(
-                    providerStore.withState(\.isProviderValid),
-                    resourceStore.withState { $0[keyPath: resourceValidity] }
-                )
-            }
-            .onReceive(
-                providerStore.publisher
-                    .map(\.isProviderValid)
-                    .removeDuplicates()
-            ) { providerValid in
-                let resourceValid = resourceStore.withState { $0[keyPath: resourceValidity] }
-                sync(providerValid, resourceValid)
-            }
-            .onReceive(
-                resourceStore.publisher
-                    .map { $0[keyPath: resourceValidity] }
-                    .removeDuplicates()
-            ) { resourceValid in
-                let providerValid = providerStore.withState(\.isProviderValid)
-                sync(providerValid, resourceValid)
-            }
-    }
 }
 
 // MARK: - Supporting types

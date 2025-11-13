@@ -15,6 +15,8 @@ final class RealtimeRoutes: @unchecked Sendable {
     private let logger = Logger(label: "RealtimeRoutes")
     @MainActor private var processedItemRequestIDs: [UUID: Set<UUID>] = [:]
     @MainActor private var processedResponseRequestIDs: [UUID: Set<UUID>] = [:]
+
+
     init(
         storage: Storage,
         realtimeDeps: RealtimeDependencies,
@@ -34,6 +36,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
             }
         }
+
     }
 
     @MainActor
@@ -325,16 +328,95 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "type": RealtimeEventType.conversationItemsCreate.rawValue
                 ]
             )
+            return
+        }
+
+        guard let responseEnvelope = event.create_response else {
+            logger.info(
+                "conversation.items.create missing create_response payload",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString)
+                ]
+            )
+            return
+        }
+
+        await startResponse(
+            responseEnvelope,
+            for: event,
+            sessionState: sessionState,
+            connectionId: connectionId
+        )
+    }
+
+    @MainActor
+    private func startResponse(
+        _ envelope: ConversationItemsCreateEvent.ResponseEnvelope,
+        for event: ConversationItemsCreateEvent,
+        sessionState: SessionState,
+        connectionId: UUID
+    ) async {
+        let conversationId = event.conversation_id
+        if processedResponseRequestIDs[conversationId, default: []].contains(event.request_id) {
+            logger.debug(
+                "Ignoring duplicate conversation.items.create response payload",
+                metadata: [
+                    "connectionId": .string(connectionId.uuidString),
+                    "conversationId": .string(conversationId.uuidString),
+                    "requestId": .string(event.request_id.uuidString)
+                ]
+            )
+            return
+        }
+
+        var responseIds = processedResponseRequestIDs[conversationId, default: []]
+        responseIds.insert(event.request_id)
+        if responseIds.count > 32, let first = responseIds.first {
+            responseIds.remove(first)
+        }
+        processedResponseRequestIDs[conversationId] = responseIds
+
+        let request = LocalMessageRequest(
+            session: sessionState,
+            conversationID: conversationId,
+            items: [],
+            model: envelope.model,
+            params: envelope.params,
+            source: .realtime(connectionId: connectionId),
+            replyTo: envelope.reply_to,
+            requestID: event.request_id,
+            responseID: envelope.response_id
+        )
+
+        do {
+            try await localMessageFacet.startResponse(request)
+        } catch {
+            logger.error(
+                "Failed to start local inference from conversation.items.create",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(envelope.response_id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await eventEmitter.sendError(
+                msg: error.localizedDescription,
+                ws: nil,
+                connectionId: connectionId,
+                details: [
+                    "conversation_id": conversationId.uuidString,
+                    "type": RealtimeEventType.conversationItemsCreate.rawValue
+                ]
+            )
         }
     }
 
 
     private func handleHistoryRequest(_ event: ConversationHistoryRequestEvent, ws: WebSocket) async throws {
         do {
-            let snapshots = try await storage.messages.messages(
-                since: event.since_seq,
-                conversationId: event.conversation_id
-            )
+            let snapshots = try await storage.messages.orderedMessages(conversationId: event.conversation_id)
             let dto = snapshots.map(MessageDTO.init)
             let result = ConversationHistoryResponseEvent(
                 request_id: event.request_id,
@@ -611,8 +693,8 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     private func handleConversationSubscribe(_ event: ConversationSubscribeEvent, connectionId: UUID, ws _: WebSocket) async throws {
         _ = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
-        if let conversationId = event.conversation_id, let after = event.after_seq {
-            let snapshots = try await storage.messages.messages(since: after, conversationId: conversationId)
+        if let conversationId = event.conversation_id {
+            let snapshots = try await storage.messages.orderedMessages(conversationId: conversationId)
             if snapshots.isEmpty == false {
                 for snapshot in snapshots {
                     try await eventEmitter.sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
@@ -672,7 +754,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                     ]
                 )
             }
-        case .stt, .tts, .history:
+        case .stt, .tts:
             let out = ProviderProbeResponseEvent(
                 request_id: req.request_id,
                 capability: req.capability,
@@ -793,9 +875,6 @@ final class RealtimeRoutes: @unchecked Sendable {
             guard state.phase == .connected else {
                 return .failure(.notReady(state.phase))
             }
-            guard provider.requiresConnection == false || state.connectionId != nil else {
-                return .failure(.connectionRequired)
-            }
         } else {
             guard state.phase != .failed else {
                 return .failure(.notReady(state.phase))
@@ -811,8 +890,8 @@ final class RealtimeRoutes: @unchecked Sendable {
         try await withCheckedThrowingContinuation { continuation in
             Task {
                 do {
-                    try await capabilitySessions.withLlmLease(nil) { lease in
-                        guard let activeProvider = lease.state.provider else {
+                    try await capabilitySessions.withLlmSession { session, state in
+                        guard let activeProvider = state.provider else {
                             continuation.resume(throwing: RealtimeRoutesError.sessionUnavailable)
                             return
                         }
@@ -825,7 +904,7 @@ final class RealtimeRoutes: @unchecked Sendable {
                             )
                             return
                         }
-                        let models = try await lease.session.listModels(
+                        let models = try await session.listModels(
                             LlmModelListRequest(requestID: requestID)
                         )
                         continuation.resume(returning: models)

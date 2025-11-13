@@ -249,35 +249,25 @@ private extension ServerBackedLlmCapability {
             throw ProviderError.operationFailed("Response items missing")
         }
 
-        let itemsEvent = ConversationItemsCreateEvent(
-            request_id: request.requestID,
-            conversation_id: request.conversationID,
-            items: request.items
-        )
-
-        let responseEvent = ConversationResponseCreateEvent(
-            request_id: request.requestID,
-            conversation_id: request.conversationID,
-            reply_to: request.replyToMessageID,
+        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
             response_id: request.responseID,
+            reply_to: request.replyToMessageID,
             model: request.modelID,
             params: request.params
         )
 
-        do {
-            try await sendCommand(
-                id: request.requestID,
-                event: itemsEvent,
-                context: context
-            )
-            try await sendCommand(
-                id: request.requestID,
-                event: responseEvent,
-                context: context
-            )
-        } catch {
-            throw error
-        }
+        let itemsEvent = ConversationItemsCreateEvent(
+            request_id: request.requestID,
+            conversation_id: request.conversationID,
+            items: request.items,
+            create_response: responseEnvelope
+        )
+
+        try await sendCommand(
+            id: request.requestID,
+            event: itemsEvent,
+            context: context
+        )
     }
 
     func handle(sessionEvent: RealtimeSessionEvent) async {
@@ -303,6 +293,23 @@ private extension ServerBackedLlmCapability {
             guard let responseID = responseByConversation[event.conversationID],
                   var context = responseContexts[responseID] else { return }
             context.message = event
+            responseContexts[responseID] = context
+
+        case let .conversationItemUpdated(event):
+            guard event.role == .assistant else { return }
+            guard let responseID = responseByConversation[event.conversationID],
+                  var context = responseContexts[responseID] else { return }
+            let updated = ConversationItemAddedEvent(
+                conversationID: event.conversation_id,
+                messageID: event.message.id,
+                seq: event.message.seq,
+                role: event.message.role,
+                text: event.message.text,
+                createdAt: event.message.created_at,
+                updatedAt: event.message.updated_at,
+                isDeleted: event.message.is_deleted
+            )
+            context.message = updated
             responseContexts[responseID] = context
 
         case let .responseCompleted(completion):

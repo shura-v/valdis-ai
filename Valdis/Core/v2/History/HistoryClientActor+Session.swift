@@ -2,7 +2,7 @@ import Foundation
 
 extension HistoryClientActor {
     func observeHistorySession() async {
-        let stream = capabilitySessions.observe(.history)
+        let stream = capabilitySessions.observeHistory(true)
         for await state in stream {
             guard Task.isCancelled == false else { break }
             await handleSessionStateChanged(state)
@@ -36,6 +36,11 @@ extension HistoryClientActor {
 
         isHistorySessionConnected = isConnected
         hasObservedSessionState = true
+        if isConnected {
+            await updateActiveTransport()
+        } else {
+            activeTransport = nil
+        }
 
         if isFirstObservation {
             await registerReplayCandidates()
@@ -54,5 +59,28 @@ extension HistoryClientActor {
 
     func updateObservationCompletion() async {
         hasObservationStreamCompleted = true
+    }
+
+    func updateActiveTransport() async {
+        let expectedProviderId = latestSessionState?.provider?.id
+        await capabilitySessions.withHistorySession { [weak self] session in
+            guard let self else { return }
+            await self.updateTransportIfCurrent(
+                expectedProviderId: expectedProviderId,
+                transport: session.transport
+            )
+        }
+    }
+
+    func storeActiveTransport(_ transport: (any TransportConnection)?) {
+        activeTransport = transport
+    }
+
+    private func updateTransportIfCurrent(
+        expectedProviderId: UUID?,
+        transport: (any TransportConnection)?
+    ) {
+        guard expectedProviderId == latestSessionState?.provider?.id else { return }
+        storeActiveTransport(transport)
     }
 }

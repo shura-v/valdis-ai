@@ -4,10 +4,10 @@ import XCTest
 
 @MainActor
 final class TTSSelectionFeatureTests: XCTestCase {
-    func testLoadInitialFetchesVoicesCoercesSelectionAndApplies() async throws {
+    func testInventoryHydratesVoicesAndAppliesSelection() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
-            id: UUID(),
+            id: instanceId,
             capability: .tts,
             kind: .apple,
             label: "Apple TTS",
@@ -20,18 +20,14 @@ final class TTSSelectionFeatureTests: XCTestCase {
             TTSVoice(id: "louise", name: "Louise", language: "fr-FR")
         ]
         let selectionRecorder = SelectionWriteRecorder()
+        let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
 
         let store = TestStore(initialState: TTSSelectionFeature.State()) {
             TTSSelectionFeature()
         }
-
-        let capturedRequests = LockIsolated<[(ProviderSnapshot, Bool)]>([])
-        var setupClient = SetupSessionsClient.unimplemented
-        setupClient.runListVoices = { snapshot, force in
-            capturedRequests.withValue { $0.append((snapshot, force)) }
-            return voices
-        }
-        store.dependencies.setupSessions = setupClient
+        store.exhaustivity = .off
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.setupSessions = .unimplemented
         store.dependencies.storageClient = StorageClient(
             selections: StorageSelectionClient(
                 apply: { write in
@@ -46,43 +42,53 @@ final class TTSSelectionFeatureTests: XCTestCase {
             tempHistory: .unimplemented
         )
 
-        let payload = TTSSelectionFeature.InitialPayload(
+        let paramsData = TTSParams(voiceID: "ava").toData() ?? Data()
+        let record = RoleSelectionRecord(
+            capability: .tts,
             instanceId: instanceId,
+            resourceID: "en",
+            paramsJSON: paramsData,
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
             provider: provider,
-            snapshot: nil
+            providers: [provider]
         )
 
-        await store.send(.loadInitial(payload)) { state in
+        await store.send(.capabilityEntryUpdated(entry)) { state in
             state.instanceId = instanceId
             state.provider = provider
             state.voices = []
             state.languages = []
-            state.selectedLanguage = nil
-            state.selectedVoiceID = nil
+            state.selectedLanguage = "en"
+            state.selectedVoiceID = "ava"
             state.isBusy = true
-            state.isSelectionValid = false
+            state.isSelectionValid = true
             state.error = nil
         }
 
         await store.receive(.validateSelection)
-        XCTAssertFalse(store.state.isSelectionValid)
 
         await store.receive(
             .response(
                 .validationUpdated(
-                    .init(instanceId: instanceId, isValid: false)
+                    .init(instanceId: instanceId, isValid: true)
                 )
             )
         )
-        XCTAssertFalse(store.state.isSelectionValid)
 
-        await store.receive(
-            .response(
-                .progress(
-                    .init(instanceId: instanceId, isActive: true)
-                )
-            )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: inventory
         )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
 
         await store.receive(
             .response(
@@ -102,15 +108,10 @@ final class TTSSelectionFeatureTests: XCTestCase {
             )
         ) { state in
             state.voices = voices
-            state.selectedLanguage = "en"
-            state.selectedVoiceID = "ava"
             state.isSelectionValid = true
         }
 
         await store.receive(.validateSelection)
-        XCTAssertTrue(store.state.isSelectionValid)
-
-        await store.receive(.applySelection)
 
         await store.receive(
             .response(
@@ -119,51 +120,489 @@ final class TTSSelectionFeatureTests: XCTestCase {
                 )
             )
         )
-        XCTAssertTrue(store.state.isSelectionValid)
+        XCTAssertFalse(store.state.isBusy)
 
-        await store.receive(
-            .response(
-                .progress(
-                    .init(instanceId: instanceId, isActive: false)
-                )
-            )
-        ) { state in
-            state.isBusy = false
+        await store.finish()
+        XCTAssertEqual(store.state.languages.sorted(), ["en", "fr"])
+        XCTAssertEqual(store.state.voices, voices)
+        XCTAssertEqual(store.state.selectedLanguage, "en")
+        XCTAssertEqual(store.state.selectedVoiceID, "ava")
+        XCTAssertTrue(store.state.isSelectionValid)
+        XCTAssertFalse(store.state.isBusy)
+
+        let writes = await selectionRecorder.snapshot()
+        XCTAssertTrue(writes.isEmpty)
+    }
+
+    func testSessionInventoryHydratesVoices() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
+        let voices = [
+            TTSVoice(id: "ava", name: "Ava", language: "en-US"),
+            TTSVoice(id: "emma", name: "Emma", language: "en-GB")
+        ]
+        let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+
+        var initialState = TTSSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            selectedLanguage: "en",
+            selectedVoiceID: "ava",
+            isSelectionValid: true
+        )
+        initialState.voices = []
+        initialState.languages = []
+
+        let store = TestStore(initialState: initialState) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = .testNoop
+
+        let paramsData = TTSParams(voiceID: "ava").toData() ?? Data()
+        let record = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: instanceId,
+            resourceID: "en",
+            paramsJSON: paramsData,
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
+            provider: provider,
+            providers: [provider]
+        )
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedLanguage = "en"
+            state.selectedVoiceID = "ava"
+            state.isSelectionValid = true
+            state.isBusy = true
+        }
+
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: inventory
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
         }
 
         await store.receive(
             .response(
-                .languagePersisted(
-                    .init(instanceId: instanceId, code: "en")
+                .languagesUpdated(
+                    .init(instanceId: instanceId, codes: ["en"])
                 )
             )
-        )
-        XCTAssertEqual(store.state.selectedLanguage, "en")
+        ) { state in
+            state.languages = ["en"]
+        }
 
         await store.receive(
             .response(
-                .voicePersisted(
-                    .init(instanceId: instanceId, id: "ava")
+                .voicesUpdated(
+                    .init(instanceId: instanceId, items: voices)
                 )
             )
+        ) { state in
+            state.voices = voices
+            state.isBusy = false
+            state.isSelectionValid = true
+        }
+
+        await store.receive(.validateSelection)
+        XCTAssertTrue(store.state.isSelectionValid)
+    }
+
+    func testVoicesReplayedWhenEntryArrivesLater() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
         )
-        XCTAssertEqual(store.state.selectedVoiceID, "ava")
+        let voices = [
+            TTSVoice(id: "ava", name: "Ava", language: "en-US"),
+            TTSVoice(id: "liam", name: "Liam", language: "en-GB")
+        ]
+        let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+
+        let store = TestStore(initialState: TTSSelectionFeature.State()) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = .testNoop
+
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: inventory
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        let paramsData = TTSParams(voiceID: "ava").toData() ?? Data()
+        let record = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: instanceId,
+            resourceID: "en",
+            paramsJSON: paramsData,
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
+            provider: provider,
+            providers: [provider]
+        )
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.voices = []
+            state.languages = []
+            state.selectedLanguage = "en"
+            state.selectedVoiceID = "ava"
+            state.isBusy = true
+            state.isSelectionValid = true
+            state.error = nil
+        }
+
+        await store.receive(.validateSelection)
+
+        await store.receive(
+            .response(
+                .languagesUpdated(
+                    .init(instanceId: instanceId, codes: ["en"])
+                )
+            )
+        ) { state in
+            state.languages = ["en"]
+        }
+
+        await store.receive(
+            .response(
+                .voicesUpdated(
+                    .init(instanceId: instanceId, items: voices)
+                )
+            )
+        ) { state in
+            state.voices = voices
+            state.isBusy = false
+            state.isSelectionValid = true
+        }
+
         await store.finish()
+    }
 
-        let writes = await selectionRecorder.snapshot()
-        XCTAssertEqual(writes.count, 1)
-        let write = try XCTUnwrap(writes.first)
-        XCTAssertEqual(write.capability, .tts)
-        XCTAssertEqual(write.providerKind, provider.kind)
-        XCTAssertEqual(write.instanceId, instanceId)
-        XCTAssertEqual(write.resourceID, "en")
-        XCTAssertEqual(write.params, .ttsVoice(TTSParams(voiceID: "ava")))
-        XCTAssertFalse(write.clearParams)
+    func testCapabilityEntryAndSessionUpdates() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
+        let existingVoice = TTSVoice(id: "ava", name: "Ava", language: "en")
 
-        let requests = capturedRequests.value
-        XCTAssertEqual(requests.count, 1)
-        XCTAssertEqual(requests.first?.0.id, provider.id)
-        XCTAssertEqual(requests.first?.1, false)
+        var initialState = TTSSelectionFeature.State()
+        initialState.instanceId = instanceId
+        initialState.voices = [existingVoice]
+        initialState.languages = ["en"]
+        initialState.selectedLanguage = "en"
+        initialState.selectedVoiceID = existingVoice.id
+        initialState.isSelectionValid = true
+
+        let store = TestStore(initialState: initialState) {
+            TTSSelectionFeature()
+        }
+
+        store.exhaustivity = .off
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.capabilitySessions = .noop
+
+        let params = TTSParams(voiceID: existingVoice.id)
+        let paramsData = params.toData() ?? Data()
+        let record = RoleSelectionRecord(
+            capability: .tts,
+            instanceId: instanceId,
+            resourceID: "en",
+            paramsJSON: paramsData,
+            updatedAt: Date(timeIntervalSince1970: 3_000)
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
+            provider: provider,
+            providers: [provider]
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedLanguage = record.resourceID
+            state.selectedVoiceID = params.voiceID
+            state.isSelectionValid = true
+            state.error = nil
+            state.isBusy = false
+        }
+
+        await store.receive(.validateSelection)
+    }
+
+    func testSessionFailureSurfacesVoiceError() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
+
+        var initialState = TTSSelectionFeature.State()
+        initialState.instanceId = instanceId
+        initialState.provider = provider
+        initialState.isBusy = true
+
+        let store = TestStore(initialState: initialState) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.capabilitySessions = .noop
+
+        let failure = SessionFailure(
+            reason: .networkLost,
+            message: "Voice refresh failed.",
+            occurredAt: Date()
+        )
+        let sessionState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .failed,
+            failure: failure
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.receive(
+            .response(
+                .failed(
+                    .init(instanceId: instanceId, message: failure.displayMessage)
+                )
+            )
+        ) { state in
+            state.error = failure.displayMessage
+            state.isBusy = false
+        }
+    }
+
+    func testRefreshVoicesTriggersCapabilityUpdate() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .tts,
+                instanceId: instanceId,
+                resourceID: "en",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+
+        let store = TestStore(initialState: TTSSelectionFeature.State()) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.storageClient = .testNoop
+        let refreshCalls = LockIsolated<[Capability]>([])
+        var capabilityClient = CapabilitySessionsClient.noop
+        capabilityClient.refreshInventory = { capability in
+            refreshCalls.withValue { $0.append(capability) }
+        }
+        store.dependencies.capabilitySessions = capabilityClient
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.voices = []
+            state.languages = []
+            state.selectedLanguage = "en"
+            state.selectedVoiceID = nil
+            state.isSelectionValid = false
+            state.isBusy = true
+        }
+
+        await store.receive(.validateSelection)
+
+        let connectingState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connecting,
+            failure: nil
+        )
+        await store.send(.sessionStateUpdated(connectingState)) { state in
+            state.sessionState = connectingState
+        }
+
+        await store.send(.refreshVoices) { state in
+            state.error = nil
+            state.isBusy = true
+        }
+
+        await store.receive(.response(.progress(.init(instanceId: instanceId, isActive: true))))
+        await store.receive(.response(.progress(.init(instanceId: instanceId, isActive: false)))) { state in
+            state.isBusy = false
+        }
+
+        await store.finish()
+        XCTAssertEqual(refreshCalls.value, [.tts])
+    }
+
+    func testRefreshVoicesWhileConnectedWaitsForInventory() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .tts,
+            kind: .apple,
+            label: "Apple TTS",
+            baseURL: "",
+            authKind: .none
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .tts,
+                instanceId: instanceId,
+                resourceID: "en",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+
+        let store = TestStore(initialState: TTSSelectionFeature.State()) {
+            TTSSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.storageClient = .testNoop
+        let refreshCalls = LockIsolated<[Capability]>([])
+        var capabilityClient = CapabilitySessionsClient.noop
+        capabilityClient.refreshInventory = { capability in
+            refreshCalls.withValue { $0.append(capability) }
+        }
+        store.dependencies.capabilitySessions = capabilityClient
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.voices = []
+            state.languages = []
+            state.selectedLanguage = "en"
+            state.selectedVoiceID = nil
+            state.isSelectionValid = false
+            state.isBusy = true
+        }
+
+        await store.receive(.validateSelection)
+
+        let connectedState = SessionState(
+            capability: .tts,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(connectedState)) { state in
+            state.sessionState = connectedState
+            state.error = nil
+        }
+
+        await store.send(.refreshVoices) { state in
+            state.error = nil
+            state.isBusy = true
+        }
+
+        await store.receive(.response(.progress(.init(instanceId: instanceId, isActive: true))))
+        await store.receive(.response(.progress(.init(instanceId: instanceId, isActive: false)))) { state in
+            state.isBusy = false
+        }
+
+        var refreshedState = connectedState
+        let voices = [
+            TTSVoice(id: "en-US-1", name: "English Voice", language: "en-US")
+        ]
+        refreshedState.inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+
+        await store.send(.sessionStateUpdated(refreshedState)) { state in
+            state.sessionState = refreshedState
+        }
+
+        await store.receive(
+            .response(
+                .voicesUpdated(
+                    .init(instanceId: instanceId, items: voices)
+                )
+            )
+        ) { state in
+            state.languages = ["en"]
+            state.voices = voices
+            state.isBusy = false
+        }
+
+        await store.receive(.validateSelection)
+        await store.finish()
+        XCTAssertEqual(refreshCalls.value, [.tts])
     }
 }
 

@@ -1,32 +1,36 @@
 import Foundation
+import Logging
 
 extension CapabilitySessionRegistry {
-    func sessionForLlm(connectionId: UUID?) async -> LlmSession? {
-        if let connectionId {
-            if let entry = disconnectingLlmConnections[connectionId] {
-                return await resolveSession(from: entry)
-            }
-            guard let entry = llmConnection, entry.connectionId == connectionId else { return nil }
-            return await resolveSession(from: entry)
-        }
+    func sessionForLlm() async -> LlmSession? {
         guard let entry = llmConnection else { return nil }
         return await resolveSession(from: entry)
     }
 
     func ensureLlmConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
-            if snapshot.connectionType != .onDevice, snapshot.hasConfiguredEndpoint == false {
-                await handleUnconfiguredServerBackedProvider(snapshot)
+            if snapshot.connectionType == .serverBacked, snapshot.hasConfiguredEndpoint == false {
+                logger.info(
+                    "Skipping LLM connection: server-backed provider has no endpoint",
+                    metadata: ["providerID": .string(snapshot.id.uuidString)]
+                )
+                await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
+                emitEvent(.activeProviderChanged(capability: .llm, provider: snapshot))
+                await sessionStateRegistry.setConnectionKey(nil, for: .llm)
+                await sessionStateRegistry.updateState(for: .llm) { state in
+                    state.provider = snapshot
+                    state.phase = .idle
+                    state.failure = nil
+                }
+                periodicProbeTasks[.llm]?.cancel()
+                periodicProbeTasks.removeValue(forKey: .llm)
                 return
             }
-
             if var current = llmConnection, current.snapshot == snapshot {
                 if current.snapshot != snapshot {
-                    let connectionId = current.connectionId
                     current.snapshot = snapshot
                     llmConnection = current
                     await sessionStateRegistry.updateState(for: Capability.llm) { state in
-                        guard state.connectionId == connectionId else { return }
                         state.provider = snapshot
                     }
                 }
@@ -39,23 +43,18 @@ extension CapabilitySessionRegistry {
         }
     }
 
-    private func handleUnconfiguredServerBackedProvider(_ snapshot: ProviderSnapshot) async {
-        await teardownLlmConnection(reason: .selectionChanged, transitioningToNewProvider: true)
-        cancelPeriodicProbe(for: Capability.llm)
-        emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.llm, provider: snapshot))
-        await sessionStateRegistry.updateState(for: Capability.llm) { state in
-            state.provider = snapshot
-            state.connectionId = nil
-            state.phase = SessionPhase.idle
-            state.failure = nil
-        }
-    }
-
     func startLlmConnection(snapshot: ProviderSnapshot) async {
         let connectionId = UUID()
+        logger.info(
+            "Starting LLM connection",
+            metadata: [
+                "providerID": .string(snapshot.id.uuidString),
+                "connectionId": .string(connectionId.uuidString)
+            ]
+        )
         emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.llm, provider: snapshot))
+        await sessionStateRegistry.setConnectionKey(connectionId, for: .llm)
         await sessionStateRegistry.updateState(for: Capability.llm) { state in
-            state.connectionId = connectionId
             state.provider = snapshot
             state.phase = SessionPhase.connecting
             state.failure = nil
@@ -64,11 +63,12 @@ extension CapabilitySessionRegistry {
         let llmFactory = self.llmFactory
         let policy = self.policy
         let task = Task<LlmSession, Error> {
-            let capability = try await llmFactory.make(snapshot)
+            let result = try await llmFactory.make(snapshot)
             return LlmSession(
                 snapshot: snapshot,
-                capability: capability,
-                policy: policy
+                capability: result.capability,
+                policy: policy,
+                sharedTransport: result.transport
             )
         }
 
@@ -91,12 +91,29 @@ extension CapabilitySessionRegistry {
 
     func performLlmHandshake(connectionId: UUID, session: LlmSession, snapshot: ProviderSnapshot) async {
         do {
-            _ = try await session.listModels(LlmModelListRequest(requestID: UUID()))
+            logger.info(
+                "LLM handshake listModels",
+                metadata: [
+                    "providerID": .string(snapshot.id.uuidString),
+                    "connectionId": .string(connectionId.uuidString)
+                ]
+            )
+            let models = try await session.listModels(LlmModelListRequest(requestID: UUID()))
+            let inventory = models.map { CapabilityInventoryItem.llmModel(id: $0) }
+            await sessionStateRegistry.updateState(for: .llm, expectConnectionId: connectionId) { state in
+                state.inventory = inventory
+            }
             guard let current = llmConnection, current.connectionId == connectionId else { return }
             await markConnectionReady(capability: Capability.llm, connectionId: connectionId)
         } catch {
             await handleLlmHandshakeFailure(connectionId: connectionId, session: session, snapshot: snapshot, error: error)
         }
+    }
+
+    func rehandshakeLlmConnection(connectionId: UUID) async {
+        guard let entry = llmConnection, entry.connectionId == connectionId else { return }
+        guard let session = await resolveSession(from: entry) else { return }
+        await performLlmHandshake(connectionId: connectionId, session: session, snapshot: entry.snapshot)
     }
 
     func handleLlmPeriodicProbeFailure(
@@ -110,12 +127,24 @@ extension CapabilitySessionRegistry {
             "error": .string(String(describing: error))
         ])
 
-        await handleLlmHandshakeFailure(
+        guard llmConnection?.connectionId == connectionId else {
+            await session.teardown()
+            return
+        }
+
+        await emitSyntheticDisconnection(
+            capability: .llm,
             connectionId: connectionId,
-            session: session,
-            snapshot: snapshot,
-            error: error
+            reason: error.localizedDescription,
+            willRetry: true
         )
+
+        guard snapshot.connectionType != .serverBacked else { return }
+
+        stopTransportObserver(for: .llm)
+        llmConnection = nil
+        await session.teardown()
+        await schedulePeriodicProbe(for: .llm, immediate: false)
 
         try? await ensureSession(for: Capability.llm)
     }
@@ -128,22 +157,33 @@ extension CapabilitySessionRegistry {
         entry.session = session
         entry.sessionTask = Task { session }
         llmConnection = entry
+        if let transport = await session.transportConnection() {
+            startTransportObserver(
+                capability: Capability.llm,
+                connectionId: connectionId,
+                transport: transport
+            )
+        }
         await performLlmHandshake(connectionId: connectionId, session: session, snapshot: entry.snapshot)
     }
 
     func finishLlmConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
         guard llmConnection?.connectionId == connectionId else { return }
-        llmConnection = nil
-        await sessionStateRegistry.updateState(for: Capability.llm) { state in
-            guard state.connectionId == connectionId else { return }
-            state.phase = SessionPhase.failed
-            state.failure = SessionFailure(
-                reason: nil,
-                message: error.localizedDescription,
-                occurredAt: .now
-            )
+        await emitSyntheticFailure(
+            capability: .llm,
+            connectionId: connectionId,
+            message: error.localizedDescription
+        )
+        guard snapshot.connectionType != .serverBacked else {
+            logger.error("Failed to start LLM session", metadata: [
+                "providerID": .string(snapshot.id.uuidString)
+            ])
+            return
         }
-        await schedulePeriodicProbe(for: Capability.llm, immediate: false)
+        stopTransportObserver(for: .llm)
+        llmConnection = nil
+        await schedulePeriodicProbe(for: .llm, immediate: false)
+        await sessionStateRegistry.setConnectionKey(nil, for: .llm)
 
         logger.error("Failed to start LLM session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
@@ -156,14 +196,25 @@ extension CapabilitySessionRegistry {
         snapshot: ProviderSnapshot,
         error: Error
     ) async {
-        guard llmConnection?.connectionId == connectionId else {
-            await session.teardown()
+        guard llmConnection?.connectionId == connectionId else { return }
+        await emitSyntheticFailure(
+            capability: .llm,
+            connectionId: connectionId,
+            message: error.localizedDescription
+        )
+        logger.error("Failed to establish LLM session handshake", metadata: [
+            "providerID": .string(snapshot.id.uuidString)
+        ])
+
+        if snapshot.connectionType == .serverBacked {
+            scheduleLlmHandshakeRetry(connectionId: connectionId)
             return
         }
+
+        stopTransportObserver(for: Capability.llm)
         llmConnection = nil
         await session.teardown()
-        await sessionStateRegistry.updateState(for: Capability.llm) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.llm, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.failed
             state.failure = SessionFailure(
                 reason: .networkLost,
@@ -172,41 +223,7 @@ extension CapabilitySessionRegistry {
             )
         }
         await schedulePeriodicProbe(for: Capability.llm, immediate: false)
-        logger.error("Failed to establish LLM session handshake", metadata: [
-            "providerID": .string(snapshot.id.uuidString)
-        ])
-    }
-
-    func makeLlmLease(connectionId: UUID?) async -> SessionLease<LlmSession>? {
-        if leaseBarrierCounts[Capability.llm] != nil {
-            return nil
-        }
-        let entry: ConnectionEntry<LlmSession>?
-        if let connectionId {
-            if let disconnecting = disconnectingLlmConnections[connectionId] {
-                entry = disconnecting
-            } else if let current = llmConnection, current.connectionId == connectionId {
-                entry = current
-            } else {
-                entry = nil
-            }
-        } else {
-            entry = llmConnection
-        }
-
-        guard let entry else { return nil }
-        guard let session = await resolveSession(from: entry) else { return nil }
-
-        var state = await sessionStateRegistry.currentState(for: Capability.llm)
-        state.connectionId = entry.connectionId
-        state.provider = entry.snapshot
-
-        let token = SessionLeaseToken(
-            capability: Capability.llm,
-            connectionId: entry.connectionId
-        )
-        registerLease(token)
-        return SessionLease(session: session, state: state, token: token)
+        await sessionStateRegistry.setConnectionKey(nil, for: .llm)
     }
 
     func teardownLlmConnection(
@@ -214,36 +231,23 @@ extension CapabilitySessionRegistry {
         transitioningToNewProvider: Bool = false
     ) async {
         guard let entry = llmConnection else { return }
-        await self.awaitLeaseBarrier(capability: Capability.llm, connectionId: entry.connectionId)
-        if let historyEntry = historyConnection, historyEntry.connectionId == entry.connectionId {
-            await teardownHistoryConnection(reason: reason, transitioningToNewProvider: transitioningToNewProvider)
-        }
+        cancelLlmHandshakeRetry(connectionId: entry.connectionId)
+        stopTransportObserver(for: Capability.llm)
         llmConnection = nil
         let connectionId = entry.connectionId
-        let shouldAwaitHooks = reason != .networkLost
-        if shouldAwaitHooks {
-            disconnectingLlmConnections[connectionId] = entry
-        }
         if reason == .networkLost {
             await self.schedulePeriodicProbe(for: Capability.llm, immediate: false)
         } else if transitioningToNewProvider == false {
             periodicProbeTasks[Capability.llm]?.cancel()
             periodicProbeTasks.removeValue(forKey: Capability.llm)
         }
-        await sessionStateRegistry.updateState(for: Capability.llm) { state in
-            guard state.connectionId == connectionId else { return }
+        await sessionStateRegistry.updateState(for: Capability.llm, expectConnectionId: connectionId) { state in
             state.phase = SessionPhase.disconnecting
-            state.failure = nil
-        }
-        if shouldAwaitHooks {
-            await sessionStateRegistry.runBeforeDisconnectHooks(
-                capability: Capability.llm,
-                connectionId: connectionId,
-                reason: reason
+            state.failure = SessionFailure(
+                reason: reason,
+                message: nil,
+                occurredAt: .now
             )
-            disconnectingLlmConnections.removeValue(forKey: connectionId)
-        } else {
-            await sessionStateRegistry.clearDisconnectHooks(capability: Capability.llm, connectionId: connectionId)
         }
         emitEvent(CapabilitySessionRegistryEvent.willDisconnect(
             capability: Capability.llm,
@@ -257,14 +261,14 @@ extension CapabilitySessionRegistry {
             await session.teardown()
         }
         if transitioningToNewProvider == false {
-            await sessionStateRegistry.updateState(for: Capability.llm) { state in
-                guard state.connectionId == connectionId else { return }
+            await sessionStateRegistry.updateState(for: Capability.llm, expectConnectionId: connectionId) { state in
                 state.phase = SessionPhase.idle
-                state.connectionId = nil
                 state.provider = nil
                 state.failure = nil
             }
             emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.llm, provider: nil))
         }
+        await sessionStateRegistry.setConnectionKey(nil, for: .llm)
     }
+
 }

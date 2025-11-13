@@ -2,16 +2,15 @@ import Foundation
 import Logging
 
 extension SetupSessionsClientImplementation {
-    func ensureCapability(provider: ProviderSnapshot, expected: Capability) async throws {
-        guard provider.capability == expected else {
-            throw SetupSessionsError.capabilityMismatch(expected: expected, actual: provider.capability)
+    func requireProvider(for capability: Capability) async throws -> ProviderSnapshot {
+        guard
+            let state = await capabilitySessions.current(capability),
+            state.phase == .connected,
+            let provider = state.provider
+        else {
+            throw SetupSessionsError.sessionUnavailable(capability)
         }
-
-        if let state = await capabilitySessions.current(expected), let activeId = state.provider?.id {
-            guard activeId == provider.id else {
-                throw SetupSessionsError.providerMismatch(expected: provider.id, actual: activeId)
-            }
-        }
+        return provider
     }
 
     func withTimeout<T: Sendable>(

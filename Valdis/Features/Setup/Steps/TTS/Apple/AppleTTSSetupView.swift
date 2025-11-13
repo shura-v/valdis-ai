@@ -9,32 +9,44 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
+private struct SessionTaskKey: Equatable {
+    var providerID: UUID?
+    var phase: SessionPhase
+}
+
 struct AppleTTSSetupView: View {
     private var store: StoreOf<TTSSelectionFeature>
-    @Environment(\.setupSelectionClient) private var setupSelection
-    @Environment(\.capabilitySessionsClient) private var capabilitySessions
-    @State private var sessionState: SessionState?
-    @State private var selectionRecord: RoleSelectionRecord?
-    @State private var providerSnapshot: ProviderSnapshot?
-    @State private var providerTask: Task<Void, Never>?
+    @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
+    @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
 
     init(store: StoreOf<TTSSelectionFeature>) {
         self.store = store
     }
 
     var body: some View {
-        content
+        let capabilityEntry = capabilityStore.withState { $0.entry(for: .tts) }
+        let sessionState = sessionStateStore.withState { $0.sessionState(for: .tts) }
+        let sessionTaskID = SessionTaskKey(
+            providerID: sessionState?.provider?.id,
+            phase: sessionState?.phase ?? .idle
+        )
+
+        return content
             .task {
-                await observeStreams()
+                await store.send(.task).finish()
             }
-            .onDisappear {
-                providerTask?.cancel()
+            .task(id: capabilityEntry) {
+                await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
+            }
+            .task(id: sessionTaskID) {
+                guard let sessionState else { return }
+                await store.send(.sessionStateUpdated(sessionState)).finish()
             }
     }
 
     @ViewBuilder
     private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Group {
             if !store.voicesForSelectedLanguage.isEmpty {
                 languageSelection
             }
@@ -62,21 +74,13 @@ struct AppleTTSSetupView: View {
             }
         }
         .pickerStyle(.menu)
-        .disabled(providerSnapshot == nil)
+        .disabled(store.provider == nil)
     }
 
     @ViewBuilder
     private var voiceSelection: some View {
         Group {
-            if store.isBusy {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .controlSize(.small)
-                    Text("Refreshing available voices…")
-                        .foregroundStyle(.secondary)
-                }
-            } else if store.voicesForSelectedLanguage.isEmpty {
+            if store.voicesForSelectedLanguage.isEmpty {
                 Text(
                     "No enhanced or premium voices installed. See info below."
                 )
@@ -94,13 +98,23 @@ struct AppleTTSSetupView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .disabled(providerSnapshot == nil)
+                .disabled(store.provider == nil)
             }
 
-            Button("Refresh Voices") {
-                store.send(.refreshVoices(forceRefresh: true))
+            HStack {
+                Button("Refresh Voices") {
+                    store.send(.refreshVoices)
+                }
+                .disabled(store.provider == nil)
+
+                if store.state.isBusy {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .controlSize(.small)
+                    }
+                }
             }
-            .disabled(providerSnapshot == nil)
         }
     }
 
@@ -124,82 +138,5 @@ struct AppleTTSSetupView: View {
                 }
             #endif
         }
-    }
-}
-
-extension AppleTTSSetupView {
-    private func observeStreams() async {
-        let selectionClient = setupSelection
-        let capabilitySessions = capabilitySessions
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                await observeSessionStream(capabilitySessions: capabilitySessions)
-            }
-            group.addTask {
-                await observeTtsSelectionStream(selectionClient: selectionClient)
-            }
-        }
-    }
-
-    private func observeSessionStream(capabilitySessions: CapabilitySessionsClient) async {
-        let stream = capabilitySessions.observe(.tts)
-        for await state in stream {
-            await MainActor.run {
-                sessionState = state
-            }
-        }
-    }
-
-    private func observeTtsSelectionStream(selectionClient: SetupSelectionClient) async {
-        let stream = await selectionClient.observe(.tts)
-        for await record in stream {
-            await MainActor.run {
-                let previousRecord = selectionRecord
-                selectionRecord = record
-
-                if let record {
-                    if providerSnapshot?.id != record.instanceId {
-                        providerSnapshot = nil
-                        providerTask?.cancel()
-                        let instanceId = record.instanceId
-                        providerTask = Task {
-                            let snapshot = await selectionClient.providerSnapshot(instanceId)
-                            await MainActor.run {
-                                if selectionRecord?.instanceId == instanceId {
-                                    providerSnapshot = snapshot
-                                    applyCurrentPayload()
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    providerTask?.cancel()
-                    providerSnapshot = nil
-                }
-
-                if previousRecord != record || previousRecord == nil {
-                    applyCurrentPayload()
-                }
-            }
-        }
-    }
-
-    @MainActor
-    private func applyCurrentPayload() {
-        let snapshot: RoleSelectionSnapshot<TTSParams>? = selectionRecord.flatMap { record in
-            return RoleSelectionSnapshot(
-                instanceId: record.instanceId,
-                resourceID: record.resourceID,
-                params: TTSParams.from(data: record.paramsJSON),
-                updatedAt: record.updatedAt
-            )
-        }
-
-        let payload = TTSSelectionFeature.InitialPayload(
-            instanceId: providerSnapshot?.id ?? snapshot?.instanceId,
-            provider: providerSnapshot,
-            snapshot: snapshot
-        )
-        _ = store.send(.loadInitial(payload))
     }
 }

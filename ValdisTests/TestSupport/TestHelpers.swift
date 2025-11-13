@@ -35,12 +35,14 @@ extension StorageClient {
                 list: { _ in [] },
                 edit: { _ in nil },
                 snapshot: { _ in nil },
-                kind: { _ in nil }
+                kind: { _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             installables: .init(
                 edit: { _ in },
                 delete: { _ in false },
-                localURL: { _, _, _ in nil }
+                localURL: { _, _, _ in nil },
+                observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             conversations: .init(
                 importConversation: { _ in },
@@ -102,4 +104,76 @@ extension Storage {
         )
         return Storage(container: container)
     }
+}
+
+actor ProviderSnapshotStore {
+    private var snapshots: [UUID: ProviderSnapshot] = [:]
+
+    func upsert(_ snapshot: ProviderSnapshot) {
+        snapshots[snapshot.id] = snapshot
+    }
+
+    func remove(_ id: UUID) {
+        snapshots.removeValue(forKey: id)
+    }
+
+    func list(capability: Capability) -> [ProviderSnapshot] {
+        snapshots.values.filter { $0.capability == capability }
+    }
+
+    func snapshot(for id: UUID) -> ProviderSnapshot? {
+        snapshots[id]
+    }
+
+    func kind(for id: UUID) -> ProviderKind? {
+        snapshots[id]?.kind
+    }
+}
+
+extension StorageProviderInstancesClient {
+    static func test(store: ProviderSnapshotStore) -> Self {
+        Self(
+            list: { capability in
+                await store.list(capability: capability)
+            },
+            edit: { _ in nil },
+            snapshot: { id in
+                await store.snapshot(for: id)
+            },
+            kind: { id in
+                await store.kind(for: id)
+            },
+            observe: { _, _ in AsyncStream { $0.finish() } }
+        )
+    }
+}
+
+func makeSelectionRecord(
+    for snapshot: ProviderSnapshot,
+    capability override: Capability? = nil
+) -> RoleSelectionRecord {
+    RoleSelectionRecord(
+        capability: override ?? snapshot.capability,
+        instanceId: snapshot.id,
+        resourceID: "",
+        paramsJSON: Data(),
+        updatedAt: Date()
+    )
+}
+
+func applySelection(
+    _ snapshot: ProviderSnapshot?,
+    capability: Capability,
+    registry: CapabilitySessionRegistry,
+    store: ProviderSnapshotStore
+) async throws {
+    let existing = await store.list(capability: capability)
+    for provider in existing {
+        await store.remove(provider.id)
+    }
+    if let snapshot {
+        await store.upsert(snapshot)
+    }
+    let record = snapshot.map { makeSelectionRecord(for: $0, capability: capability) }
+    try await registry.applySelectionRecord(record, capability: capability)
 }

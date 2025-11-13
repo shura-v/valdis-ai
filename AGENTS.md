@@ -6,8 +6,11 @@
 
 ## Global (applies to all agents)
 - **Prefer simpler solutions.** If the user suggests a complex approach, look for a simpler, more elegant variant and propose it. Avoid speculative "for the future" abstractions; the project is pre-MVP and breaking changes without migrations are acceptable.
+- **No gold-plating.** Every edit must serve the current task directly. Do not introduce extra layers “just in case”; unnecessary patterns slow us down and hide bugs.
+- **No implicit caches.** Never add caching or reuse short-circuits (skipping work because “we already have data”) unless the user explicitly asks for it; prefer re-running the flow even if it costs extra work.
 - Never pull legacy APIs or temporary adapters into new architecture work; build against the target entities and mark legacy touchpoints for removal.
 - Do NOT create new entities if you can reuse the old ones.
+- **Client-first bias.** Optimize for the single end-user experience, even if it increases work on the local “server” process. Do not add extra guardrails or dedup layers “just in case” when the upstream contract already guarantees correctness; redundancy that hurts UX is forbidden.
 - **Swift 6 baseline.** Enforce strict `Sendable`, actor isolation, modern concurrency.
 - **Patch etiquette.** Make the smallest diff; no refactors/renames/new files unless requested. Treat warnings as errors (`-warn-concurrency` clean). Prefer explicit types when the compiler reports ambiguity.
 - **Review stale code.** During review, look for APIs, fields, reducers, or helpers that are no longer referenced after the change. Call them out explicitly in the review comment (e.g. "this looks unused now — can we remove it or mark it deprecated?"). Prefer removal over keeping dead code.
@@ -109,9 +112,9 @@ final class SessionOrchestrator {
 
 **Chat dependencies (must)**
 - Resolve chat reducers through clients, not services/agents directly:
-  `ChatRealtimeClient`, `ChatClockClient`, `ConversationsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`, `ChatClient`.  
-  Live implementations bridge legacy services to keep side effects testable.  
-  See: `Valdis/Core/Dependencies/ChatRealtimeClient.swift`, `ChatSelectionClient.swift`.
+  `ChatClockClient`, `ConversationsClient`, `ConversationCommandsClient`, `MessagesClient`, `ChatSettingsClient`, `ChatSelectionClient`, `ChatClient`.  
+  Live implementations bridge capability sessions to keep side effects testable.  
+  See: `Valdis/Core/v2/Conversations/ConversationCommandsClient.swift`, `ChatSelectionClient.swift`.
 
 **Reference pattern**
 - See `CapabilitySetupView` for preferred scoping, validation, and SwiftUI bindings.
@@ -128,5 +131,8 @@ final class SessionOrchestrator {
 - Document additional migration findings here to prevent regressions.
 - Current work targets the in-flight MVP only; assume a closed system with no legacy clients or phased deployments. Plan migrations accordingly (no mixed-client rollout phase).
 - **Incremental guardrail:** перед началом миграции проговаривай с пользователем границы шага. Не выполняй широкие рефакторинги “по цепочке”, если чеклист требует поэтапного включения. Сначала зафиксируй минимальный инкремент (scope, затрагиваемые подпункты), затем действуй в его рамках и синхронизируй дальнейшие шаги отдельно.
+- **Code review etiquette:** после ревью обсуждай замечания, прежде чем вносить правки. Не начинай фиксы “с места в карьер” — сначала уточни намерение (особенно если поведение могло быть ожидаемым) и жди явного “поправь” от пользователя.
+- **Commit policy:** не создавай коммиты по собственной инициативе. Держи изменения в рабочем дереве, пока пользователь явно не попросит “коммитим”. Перед коммитом обязательно обнови changelog и актуальные чекбоксы в задаче.
+- **Large blast-radius edits:** если изменение требует массового обновления тестов/контрактов или затрагивает общие зависимости, обязательно обсуди подход с пользователем до начала работ.
 - For full detail and rationale, see `docs/codestyle.md`.
 - Audience context: single-user deployment where realtime bridges an iPhone client to the Mac-hosted LLM; prioritize this remote-control workflow in tradeoffs.

@@ -1,13 +1,13 @@
 import Foundation
 
 extension SetupSessionsClientImplementation {
-    func listVoices(provider: ProviderSnapshot, forceRefresh: Bool) async throws -> [TTSVoice] {
-        try await ensureCapability(provider: provider, expected: .tts)
-        if forceRefresh, provider.providerKind == .apple, let appleVoices {
+    func listVoices() async throws -> [CapabilityInventoryItem] {
+        let provider = try await requireProvider(for: .tts)
+        if provider.providerKind == .apple, let appleVoices {
             await appleVoices.invalidateVoiceCache()
         }
 
-        return try await withTtsSession(provider: provider) { session in
+        return try await withTtsSession { session in
             let requestID = UUID()
             let stream = await session.events()
             let waiter = Task<[TTSVoice], Error> {
@@ -21,7 +21,9 @@ extension SetupSessionsClientImplementation {
                     "TTS voice list completed",
                     metadata: metadata(provider: provider, requestID: requestID)
                 )
-                return voices
+                let inventory = voices.map { CapabilityInventoryItem.ttsVoice($0) }
+                await capabilitySessions.updateInventory(.tts, inventory)
+                return inventory
             } catch {
                 waiter.cancel()
                 logger.warning(
@@ -34,11 +36,10 @@ extension SetupSessionsClientImplementation {
     }
 
     func withTtsSession<R: Sendable>(
-        provider: ProviderSnapshot,
         _ body: @escaping @Sendable (TtsSession) async throws -> R
     ) async throws -> R {
         let box = SessionResultBox<R>()
-        await capabilitySessions.withTtsSession(nil) { session in
+        try await capabilitySessions.withTtsSession { session, _ in
             await box.run {
                 try await body(session)
             }

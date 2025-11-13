@@ -65,7 +65,7 @@ final class MessageStoreTests: XCTestCase {
         let durableSnapshot = MessageSnapshot(
             id: messageID,
             conversationId: conversationID,
-            seq: 2,
+            seq: 1,
             isDeleted: false,
             role: .assistant,
             text: "acknowledged",
@@ -133,7 +133,7 @@ final class MessageStoreTests: XCTestCase {
         let durableSnapshot = MessageSnapshot(
             id: olderMessageID,
             conversationId: conversationID,
-            seq: 2,
+            seq: 1,
             isDeleted: false,
             role: .assistant,
             text: "older",

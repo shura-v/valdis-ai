@@ -10,16 +10,19 @@ struct ChatRootFeature {
         var conversation = ChatConversationFeature.State()
         var session = SessionCoordinator.State()
         var realtimeObserver = RealtimeObserverFeature.State()
+        var sessionState: SessionState?
         init(
             list: ChatListFeature.State = .init(),
             conversation: ChatConversationFeature.State = .init(),
             session: SessionCoordinator.State = .init(),
-            realtimeObserver: RealtimeObserverFeature.State = .init()
+            realtimeObserver: RealtimeObserverFeature.State = .init(),
+            sessionState: SessionState? = nil
         ) {
             self.list = list
             self.conversation = conversation
             self.session = session
             self.realtimeObserver = realtimeObserver
+            self.sessionState = sessionState
         }
     }
 
@@ -32,10 +35,12 @@ struct ChatRootFeature {
         case session(SessionCoordinator.Action)
         case realtimeObserver(RealtimeObserverFeature.Action)
         case _historyPipelineEvent(HistoryPipelineEvent)
+        case sessionStateUpdated(SessionState)
     }
 
     @Dependency(\.chatSettings) var chatSettings
     @Dependency(\.historyPipeline) var historyPipeline
+    @Dependency(\.capabilitySessions) var capabilitySessions
 
 
     var body: some ReducerOf<Self> {
@@ -52,14 +57,16 @@ struct ChatRootFeature {
                     },
                     .send(.session(.bootstrap(conversationID: nil))),
                     .send(.realtimeObserver(.start)),
-                    historyPipelineEffect()
+                    historyPipelineEffect(),
+                    sessionStateObservationEffect()
                 )
 
             case .onDisappear:
                 return .merge(
                     .send(.session(.detach)),
                     .send(.realtimeObserver(.stop)),
-                    .cancel(id: CancelID.historyPipeline)
+                    .cancel(id: CancelID.historyPipeline),
+                    .cancel(id: CancelID.sessionState)
                 )
 
             case let .conversation(.delegate(delegateAction)):
@@ -69,12 +76,6 @@ struct ChatRootFeature {
 
                 case let .conversationEvent(event):
                     return .send(.list(.conversationEvent(event)))
-
-                case let .listResponse(response):
-                    return .send(.list(.listResponse(response)))
-
-                case let .listError(error):
-                    return .send(.list(.listError(error)))
                 }
 
             case .conversation(.requestHistory(shouldFlush: _)):
@@ -96,14 +97,21 @@ struct ChatRootFeature {
             case .session:
                 return .none
 
+            case let .sessionStateUpdated(sessionState):
+                state.sessionState = sessionState
+                return .merge(
+                    .send(.list(.sessionConnectivityChanged(sessionState))),
+                    .send(.conversation(.sessionConnectivityChanged(sessionState)))
+                )
+
             case let .realtimeObserver(.delegate(delegateAction)):
                 switch delegateAction {
                 case .didOpen:
-                    return .send(.list(.agent(.didOpen)))
-                case .didClose:
-                    return .send(.list(.agent(.didClose)))
-                case .didReceiveEvent:
                     return .none
+                case .didClose:
+                    return .none
+                case let .didReceiveEvent(envelope):
+                    return handleRealtimeEvent(envelope)
                 }
 
             case .realtimeObserver:
@@ -129,9 +137,6 @@ struct ChatRootFeature {
         Scope(state: \.session, action: \.session) {
             SessionCoordinator()
         }
-        Scope(state: \.session.keepAlive, action: \.session.keepAlive) {
-            SessionKeepAliveFeature()
-        }
         Scope(state: \.realtimeObserver, action: \.realtimeObserver) {
             RealtimeObserverFeature()
         }
@@ -141,6 +146,7 @@ struct ChatRootFeature {
 private extension ChatRootFeature {
     enum CancelID: Hashable {
         case historyPipeline
+        case sessionState
     }
 
     func historyPipelineEffect() -> Effect<Action> {
@@ -152,6 +158,41 @@ private extension ChatRootFeature {
             }
         }
         .cancellable(id: CancelID.historyPipeline, cancelInFlight: true)
+    }
+
+    func sessionStateObservationEffect() -> Effect<Action> {
+        .run { [capabilitySessions] send in
+            let stream = capabilitySessions.observe(.llm)
+            for await sessionState in stream {
+                guard Task.isCancelled == false else { break }
+                await send(.sessionStateUpdated(sessionState))
+            }
+        }
+        .cancellable(id: CancelID.sessionState, cancelInFlight: true)
+    }
+
+    func handleRealtimeEvent(_ envelope: RealtimeEventEnvelope) -> Effect<Action> {
+        let sessionEvent = RealtimeSessionEvent.message(envelope)
+        let llmEvent = LlmSessionEvent(sessionEvent: sessionEvent)
+        switch llmEvent {
+        case .conversationCreated,
+             .conversationUpdated,
+             .conversationDeleted,
+             .conversationItemAdded,
+             .conversationItemUpdated,
+             .responseCreated,
+             .responseCompleted,
+             .responseFailed,
+             .responseCancelled:
+            return .send(.conversation(.sessionEvent(llmEvent)))
+
+        case .connected,
+             .disconnected,
+             .error,
+             .providerTagsResponse,
+             .unknown:
+            return .none
+        }
     }
 }
 
@@ -165,22 +206,18 @@ extension ChatRootFeature {
             var conversationAuthority: ConversationAuthority?
             var isBootstrapping = false
             var lifecycleSteps: [SessionLifecycleStep] = []
-            var keepAlive = SessionKeepAliveFeature.State()
-
             init(
                 activeConversationID: UUID? = nil,
                 activeProvider: ProviderSnapshot? = nil,
                 conversationAuthority: ConversationAuthority? = nil,
                 isBootstrapping: Bool = false,
-                lifecycleSteps: [SessionLifecycleStep] = [],
-                keepAlive: SessionKeepAliveFeature.State = .init()
+                lifecycleSteps: [SessionLifecycleStep] = []
             ) {
                 self.activeConversationID = activeConversationID
                 self.activeProvider = activeProvider
                 self.conversationAuthority = conversationAuthority
                 self.isBootstrapping = isBootstrapping
                 self.lifecycleSteps = lifecycleSteps
-                self.keepAlive = keepAlive
             }
         }
 
@@ -188,11 +225,9 @@ extension ChatRootFeature {
             case bootstrap(conversationID: UUID?)
             case conversationChanged(UUID?)
             case attach(conversationID: UUID, provider: ProviderSnapshot, authority: ConversationAuthority)
-            case attachKeepAlive(provider: ProviderSnapshot, authority: ConversationAuthority)
             case lifecycleStep(SessionLifecycleStep)
             case lifecycleResponse(TaskResult<LifecycleCompletion>)
             case detach
-            case keepAlive(SessionKeepAliveFeature.Action)
         }
 
         struct LifecycleCompletion: Equatable {
@@ -239,50 +274,11 @@ extension ChatRootFeature {
                     state.isBootstrapping = true
                     state.lifecycleSteps.removeAll()
 
-                    var effects: [Effect<Action>] = []
-
-                    if provider.connectionType != .onDevice {
-                        effects.append(.send(.keepAlive(.ensure(provider))))
-                    } else {
-                        effects.append(.send(.keepAlive(.clear)))
-                    }
-
-                    effects.append(
-                        lifecycleEffect(
-                            conversationID: conversationID,
-                            provider: provider,
-                            authority: authority
-                        )
+                    return lifecycleEffect(
+                        conversationID: conversationID,
+                        provider: provider,
+                        authority: authority
                     )
-                    return .merge(effects)
-
-                case let .attachKeepAlive(provider, authority):
-                    let trimmedBaseURL = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-
-                    if trimmedBaseURL.isEmpty {
-                        state.activeConversationID = nil
-                        state.activeProvider = nil
-                        state.conversationAuthority = nil
-                        state.isBootstrapping = false
-                        state.lifecycleSteps.removeAll()
-                        return .send(.keepAlive(.clear))
-                    }
-
-                    state.activeConversationID = nil
-                    state.activeProvider = provider
-                    state.conversationAuthority = authority
-                    state.isBootstrapping = false
-                    state.lifecycleSteps.removeAll()
-
-                    var effects: [Effect<Action>] = []
-
-                    if provider.connectionType != .onDevice {
-                        effects.append(.send(.keepAlive(.ensure(provider))))
-                    } else {
-                        effects.append(.send(.keepAlive(.clear)))
-                    }
-
-                    return .merge(effects)
 
                 case let .lifecycleStep(step):
                     state.lifecycleSteps.append(step)
@@ -337,9 +333,6 @@ extension ChatRootFeature {
                     state.conversationAuthority = nil
                     state.isBootstrapping = false
                     state.lifecycleSteps.removeAll()
-                    return .send(.keepAlive(.clear))
-
-                case .keepAlive:
                     return .none
 
                 }
@@ -376,20 +369,16 @@ extension ChatRootFeature {
                 let activeProvider = provider
                 let authority = activeProvider.conversationAuthority
 
-                if let conversationID = resolvedConversationID {
-                    await send(.attach(
-                        conversationID: conversationID,
-                        provider: activeProvider,
-                        authority: authority
-                    ))
-                } else {
-                    let trimmedBaseURL = activeProvider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmedBaseURL.isEmpty {
-                        await send(.detach)
-                    } else {
-                        await send(.attachKeepAlive(provider: activeProvider, authority: authority))
-                    }
+                guard let conversationID = resolvedConversationID else {
+                    await send(.detach)
+                    return
                 }
+
+                await send(.attach(
+                    conversationID: conversationID,
+                    provider: activeProvider,
+                    authority: authority
+                ))
             }
         }
 
@@ -400,13 +389,12 @@ extension ChatRootFeature {
         ) -> Effect<Action> {
             .run { [capabilitySessions, logger] send in
                 do {
-                    try await capabilitySessions.withLlmLease(nil) { lease in
-                        guard let leasedProvider = lease.state.provider else {
+                    try await capabilitySessions.withLlmSession { session, state in
+                        guard let leasedProvider = state.provider else {
                             logger.error(
                                 "Lease returned without provider",
                                 metadata: [
-                                    "conversationID": .string(conversationID.uuidString),
-                                    "leaseId": .string(lease.token.leaseId.uuidString)
+                                    "conversationID": .string(conversationID.uuidString)
                                 ]
                             )
                             throw SessionError(
@@ -439,7 +427,7 @@ extension ChatRootFeature {
 
                         do {
                             if authority.requiresQueueing {
-                                let flushResult = try await lease.session.performServerBackedLifecycle(
+                                let flushResult = try await session.performServerBackedLifecycle(
                                     attach: attach,
                                     hydrate: hydrate
                                 )
@@ -513,135 +501,4 @@ extension ChatRootFeature {
         }
     }
 
-    @Reducer
-    struct SessionKeepAliveFeature {
-        @ObservableState
-        struct State: Equatable {
-            var activeProvider: ProviderSnapshot?
-            var pendingProvider: ProviderSnapshot?
-
-            init(
-                activeProvider: ProviderSnapshot? = nil,
-                pendingProvider: ProviderSnapshot? = nil
-            ) {
-                self.activeProvider = activeProvider
-                self.pendingProvider = pendingProvider
-            }
-        }
-
-        @CasePathable
-        enum Action: Equatable {
-            case ensure(ProviderSnapshot)
-            case clear
-            case _retain(ProviderSnapshot)
-            case _release(ProviderSnapshot)
-            case _retained(ProviderSnapshot)
-            case _released(ProviderSnapshot)
-            case _failed(ProviderSnapshot, String)
-        }
-
-        @Dependency(\.sessionKeepAlive) private var sessionKeepAlive
-
-        private let logger = Logger(label: "ChatRoot.SessionKeepAlive")
-
-        var body: some ReducerOf<Self> {
-            Reduce { state, action in
-                switch action {
-                case let .ensure(provider):
-                    if provider.connectionType == .onDevice {
-                        state.pendingProvider = nil
-                        guard let active = state.activeProvider else { return .none }
-                        return .send(._release(active))
-                    }
-
-                    if state.activeProvider == provider {
-                        state.pendingProvider = nil
-                        return .none
-                    }
-
-                    if state.pendingProvider == provider {
-                        return .none
-                    }
-
-                    state.pendingProvider = provider
-                    var effects: [Effect<Action>] = []
-                    if let active = state.activeProvider {
-                        effects.append(.send(._release(active)))
-                    }
-                    effects.append(.send(._retain(provider)))
-                    return .merge(effects)
-
-                case .clear:
-                    state.pendingProvider = nil
-                    guard let active = state.activeProvider else { return .none }
-                    return .send(._release(active))
-
-                case let ._retain(provider):
-                    return .run { [sessionKeepAlive] send in
-                        do {
-                            try await sessionKeepAlive.retain(provider)
-                            await send(._retained(provider))
-                        } catch {
-                            await send(
-                                ._failed(
-                                    provider,
-                                    String(describing: error)
-                                )
-                            )
-                        }
-                    }
-
-                case let ._release(provider):
-                    return .run { [sessionKeepAlive] send in
-                        await sessionKeepAlive.release(provider)
-                        await send(._released(provider))
-                    }
-
-                case let ._retained(provider):
-                    if state.pendingProvider == provider || state.activeProvider == provider {
-                        state.activeProvider = provider
-                        if state.pendingProvider == provider {
-                            state.pendingProvider = nil
-                        }
-                        return .none
-                    }
-
-                    logger.warning(
-                        "Dropping stale keep-alive provider",
-                        metadata: [
-                            "providerID": .string(provider.id.uuidString),
-                            "baseURL": .string(provider.baseURL)
-                        ]
-                    )
-                    return .send(._release(provider))
-
-                case let ._released(provider):
-                    if state.activeProvider == provider {
-                        state.activeProvider = nil
-                    }
-                    if state.pendingProvider == provider {
-                        state.pendingProvider = nil
-                    }
-                    return .none
-
-                case let ._failed(provider, message):
-                    if state.activeProvider == provider {
-                        state.activeProvider = nil
-                    }
-                    if state.pendingProvider == provider {
-                        state.pendingProvider = nil
-                    }
-                    logger.error(
-                        "Failed to establish keep-alive session",
-                        metadata: [
-                            "providerID": .string(provider.id.uuidString),
-                            "baseURL": .string(provider.baseURL),
-                            "error": .string(message)
-                        ]
-                    )
-                    return .none
-                }
-            }
-        }
-    }
 }
