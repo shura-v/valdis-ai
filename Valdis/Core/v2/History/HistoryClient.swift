@@ -43,7 +43,6 @@ extension HistoryClient {
             conversations: dependencies.storageClient.conversations,
             messages: dependencies.messages,
             tempHistory: dependencies.storageClient.tempHistory,
-            realtime: dependencies.chatRealtime,
             sessionPolicy: dependencies.sessionPolicy,
             uuid: dependencies.uuid
         )
@@ -76,7 +75,6 @@ private struct LiveDependencies {
     @Dependency(\.historySyncStateClient) var historySyncStateClient: any HistorySyncStateClientType
     @Dependency(\.storageClient) var storageClient: StorageClient
     @Dependency(\.messages) var messages: MessagesClient
-    @Dependency(\.chatRealtime) var chatRealtime: ChatRealtimeClient
     @Dependency(\.sessionPolicy) var sessionPolicy: SessionPolicy
     @Dependency(\.uuid) var uuid: IdGenerator
 }
@@ -112,7 +110,6 @@ actor HistoryClientActor {
     let conversations: StorageConversationsClient
     let messages: MessagesClient
     let tempHistory: StorageTempHistoryClient
-    let realtime: ChatRealtimeClient
     let sessionPolicy: SessionPolicy
     let uuid: IdGenerator
     var inflightSyncTasks: [UUID: Task<HistorySyncResponseEvent, Swift.Error>] = [:]
@@ -126,6 +123,7 @@ actor HistoryClientActor {
     var isHistorySessionConnected = false
     var hasObservedSessionState = false
     var hasObservationStreamCompleted = false
+    var activeTransport: (any TransportConnection)?
 
     init(
         logger: Logger,
@@ -134,7 +132,6 @@ actor HistoryClientActor {
         conversations: StorageConversationsClient,
         messages: MessagesClient,
         tempHistory: StorageTempHistoryClient,
-        realtime: ChatRealtimeClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
     ) {
@@ -144,7 +141,6 @@ actor HistoryClientActor {
         self.conversations = conversations
         self.messages = messages
         self.tempHistory = tempHistory
-        self.realtime = realtime
         self.sessionPolicy = sessionPolicy
         self.uuid = uuid
     }
@@ -176,25 +172,38 @@ actor HistoryClientActor {
         }
 
         let statusBox = SyncStatusBox(.skipped)
-        await capabilitySessions.withHistorySession(nil) { session in
-            guard Task.isCancelled == false else {
-                statusBox.value = .skipped
-                return
-            }
-            guard session.mode != .noop else {
-                self.logger.debug(
-                    "history_sync_skipped_session_noop",
-                    metadata: self.providerMetadata(conversationID: conversationID, provider: state.provider)
-                )
-                statusBox.value = .skipped
-                return
-            }
+        let transportResolution = await waitForHistoryTransport(
+            conversationID: conversationID,
+            provider: state.provider
+        )
 
+        switch transportResolution {
+        case let .ready(transport):
             statusBox.value = await self.performSync(
                 conversationID: conversationID,
-                provider: state.provider
+                provider: state.provider,
+                transport: transport
             )
+        case .noop:
+            logger.debug(
+                "history_sync_skipped_session_noop",
+                metadata: providerMetadata(conversationID: conversationID, provider: state.provider)
+            )
+            statusBox.value = .skipped
+        case .pending:
+            logger.error(
+                "history_sync_missing_transport",
+                metadata: providerMetadata(conversationID: conversationID, provider: state.provider)
+            )
+            statusBox.value = .failed(HistorySyncError(message: "Connection unavailable"))
+        case .skipped:
+            logger.debug(
+                "history_sync_skipped_transport_cancelled",
+                metadata: providerMetadata(conversationID: conversationID, provider: state.provider)
+            )
+            statusBox.value = .skipped
         }
+
         let status = statusBox.value
         await finalizeSync(conversationID: conversationID, status: status)
         return status

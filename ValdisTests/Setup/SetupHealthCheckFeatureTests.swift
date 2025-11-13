@@ -38,7 +38,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     }
 
     func testAllSessionsConnectedEmitsDelegateOnce() async {
-        let now = Date()
         let provider = ProviderInstance.make(
             capability: .llm,
             providerKind: .serverBacked,
@@ -57,26 +56,20 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 
         let llmState = SessionState(
             capability: .llm,
-            connectionId: UUID(),
             provider: provider,
             phase: .connected,
-            lastTransitionAt: now,
             failure: nil
         )
         let sttState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: sttProvider,
             phase: .connected,
-            lastTransitionAt: now,
             failure: nil
         )
         let ttsState = SessionState(
             capability: .tts,
-            connectionId: UUID(),
             provider: ttsProvider,
             phase: .connected,
-            lastTransitionAt: now,
             failure: nil
         )
 
@@ -158,10 +151,8 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 
         let failedState = SessionState(
             capability: .stt,
-            connectionId: UUID(),
             provider: provider,
             phase: .failed,
-            lastTransitionAt: now,
             failure: failure
         )
 
@@ -182,7 +173,6 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     }
 
     func testIdleLocalSessionCountsAsOk() async {
-        let now = Date()
         let provider = ProviderInstance.make(
             capability: .stt,
             providerKind: .whisper,
@@ -191,10 +181,8 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 
         let idleState = SessionState(
             capability: .stt,
-            connectionId: nil,
             provider: provider,
             phase: .idle,
-            lastTransitionAt: now,
             failure: nil
         )
 

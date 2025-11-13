@@ -2,52 +2,65 @@ import SwiftUI
 
 struct ChatConversationView: View {
     let messages: [MessageSnapshot]
-    let assistantMode: ChatConversationFeature.State.Mode
+    let errorMessage: String?
     let conversationState: ConversationState
+    let isAwaitingResponse: Bool
     let availableWidth: CGFloat
     let availableHeight: CGFloat
     let canRetry: Bool
     let onRetry: () -> Void
     private static let bottomAnchor = "chat-conversation-bottom-anchor"
     @State private var proxy: ScrollViewProxy?
+    @State private var lastRenderedMessageID: UUID?
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    content
-                        .id(Self.bottomAnchor)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 16)
+        ZStack(alignment: .bottom) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(spacing: 0) {
+                        content
+                            .id(Self.bottomAnchor)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 16)
 
-                #if os(iOS)
-                    .hideKeyboardOnTap()
-                #else
-                    .overlayScrollbars()
-                #endif
+                    #if os(iOS)
+                        .hideKeyboardOnTap()
+                    #else
+                        .overlayScrollbars()
+                    #endif
+                }
+                .onAppear {
+                    self.proxy = proxy
+                    lastRenderedMessageID = latestVisibleMessageID
+                    scrollToBottom(animated: false)
+                }
+                .onChange(of: latestVisibleMessageID) { _, newValue in
+                    guard conversationState != .streaming else { return }
+                    guard lastRenderedMessageID != newValue else { return }
+                    lastRenderedMessageID = newValue
+                    scrollToBottom(animated: true)
+                }
             }
-            .onAppear {
-                self.proxy = proxy
+
+            if let message = bannerMessage {
+                errorOverlay(message)
             }
         }
     }
 
     var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if assistantMode != .loading {
-                messageList
-            }
-            statusBanner
+        VStack(spacing: 8) {
+            messageList
         }
+        .padding(.bottom, bannerMessage == nil ? 0 : 72)
         .appConversationMaxWidth()
         .appConversationPaddingHorizontal()
     }
 
     private var messageList: some View {
         VStack(spacing: 0) {
-            let visibleMessages = messages.filter(shouldDisplayMessage)
-            ForEach(visibleMessages, id: \.id) { message in
+            ForEach(messages, id: \.id) { message in
                 ChatMessageRowView(
                     message: message,
                     containerWidth: availableWidth,
@@ -57,53 +70,63 @@ struct ChatConversationView: View {
 
             ChatConversationStatusIndicator(
                 conversationState: conversationState,
+                isAwaitingResponse: isAwaitingResponse,
                 availableHeight: availableHeight,
                 canRetry: canRetry,
                 onRetry: onRetry,
-                scrollToBottom: scrollToBottom
+                scrollToBottom: { scrollToBottom(animated: true) }
             )
             .animation(.easeInOut(duration: 0.3), value: conversationState)
-        }
-        .onAppear {
-            Task {
-                proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
-            }
+            .animation(.easeInOut(duration: 0.3), value: isAwaitingResponse)
         }
     }
 
-    private func shouldDisplayMessage(_ message: MessageSnapshot) -> Bool {
-        return !message.text.isEmpty
-    }
-
-    @ViewBuilder
-    private var statusBanner: some View {
-        switch assistantMode {
-        case .idle:
-            EmptyView()
-        case .loading:
-            HStack(spacing: 8) {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(.small)
-                Text("Loading conversation…")
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-                Spacer()
+    private func scrollToBottom(animated: Bool = true) {
+        guard let proxy else { return }
+        if animated {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
             }
-        case .error(let message):
-            HStack(spacing: 4) {
-                Image(systemName: "xmark.octagon.fill")
-                Text(message)
-                Spacer()
-            }
-            .foregroundStyle(.red)
-            .font(.system(size: 15))
+        } else {
+            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
         }
     }
 
-    private func scrollToBottom() {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            proxy?.scrollTo(Self.bottomAnchor, anchor: .bottom)
+    private var latestVisibleMessageID: UUID? {
+        messages.last?.id
+    }
+
+    private var bannerMessage: String? {
+        if let errorMessage, errorMessage.isEmpty == false {
+            return errorMessage
         }
+        if case .error(let message) = conversationState {
+            return message
+        }
+        return nil
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "xmark.octagon.fill")
+            Text(message)
+            Spacer()
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 12)
+        .foregroundStyle(.red)
+        .font(.system(size: 15))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.thinMaterial)
+        )
+    }
+
+    private func errorOverlay(_ message: String) -> some View {
+        errorBanner(message)
+            .appConversationPaddingHorizontal()
+            .appConversationMaxWidth()
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity)
     }
 }

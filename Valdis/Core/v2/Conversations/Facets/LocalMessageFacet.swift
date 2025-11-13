@@ -17,8 +17,15 @@ actor LocalMessageFacet {
     private let promptBuilder: LocalPromptBuilder
     private let capabilitySessions: CapabilitySessionsClient
     private let inferenceSessions: InferenceSessionsClient
-    private var conversationsByConnection: [UUID: Set<UUID>] = [:]
-    private var connectionByConversation: [UUID: UUID] = [:]
+    private let idGenerator: IdGenerator
+    private var activeInferences: [UUID: ActiveInference] = [:]
+    private var latestSessionState: SessionState?
+    private var sessionObservationTask: Task<Void, Never>?
+
+    private struct ActiveInference {
+        var responseID: UUID
+        var sessionState: SessionState
+    }
 
     init(
         conversationRepo: ConversationRepo,
@@ -30,7 +37,8 @@ actor LocalMessageFacet {
         promptBuilder: LocalPromptBuilder = LocalPromptBuilder(),
         logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
         capabilitySessions: CapabilitySessionsClient = .noop,
-        inferenceSessions: InferenceSessionsClient = .noop
+        inferenceSessions: InferenceSessionsClient = .noop,
+        idGenerator: IdGenerator = .live
     ) {
         self.conversationRepo = conversationRepo
         self.messageRepo = messageRepo
@@ -42,6 +50,10 @@ actor LocalMessageFacet {
         self.promptBuilder = promptBuilder
         self.capabilitySessions = capabilitySessions
         self.inferenceSessions = inferenceSessions
+        self.idGenerator = idGenerator
+        Task { [weak self] in
+            await self?.startSessionObservation()
+        }
     }
 
     func submit(_ request: LocalMessageRequest) async throws {
@@ -55,37 +67,43 @@ actor LocalMessageFacet {
     }
 
     func startResponse(_ request: LocalMessageRequest) async throws {
-        guard let model = request.model, model.isEmpty == false else {
+        let enrichedRequest = enrichRequestIdentifiers(request)
+
+        guard let model = enrichedRequest.model, model.isEmpty == false else {
             throw LocalMessageFacetError.missingModel
         }
 
-        let prompt = try await promptBuilder.makePrompt(
-            messageRepo: messageRepo,
-            conversationId: request.conversationID,
-            params: request.params
+        let history = try await messageRepo.orderedMessages(conversationId: enrichedRequest.conversationID)
+        logger.debug(
+            "Prompt context snapshot",
+            metadata: [
+                "conversationId": .string(enrichedRequest.conversationID.uuidString),
+                "historyCount": .string("\(history.count)")
+            ]
+        )
+        let prompt = promptBuilder.makePrompt(
+            history: history,
+            params: enrichedRequest.params
         )
 
         guard prompt.isEmpty == false else {
             logger.debug(
                 "Skipping inference: empty prompt after normalization",
-                metadata: ["conversationId": .string(request.conversationID.uuidString)]
+                metadata: ["conversationId": .string(enrichedRequest.conversationID.uuidString)]
             )
             return
         }
 
-        let leaseConnectionId = request.session?.connectionId ?? request.source.connectionId
-
         do {
             try await inferenceSessions.withActiveSession(
-                capability: .llm,
-                connectionId: leaseConnectionId
-            ) { [weak self] lease in
+                capability: .llm
+            ) { [weak self] state in
                 guard let self else { return }
                 try await self.startResponse(
-                    request: request,
+                    request: enrichedRequest,
                     prompt: prompt,
                     model: model,
-                    lease: lease
+                    sessionState: state
                 )
             }
         } catch {
@@ -95,26 +113,32 @@ actor LocalMessageFacet {
             logger.error(
                 "Failed to start local inference",
                 metadata: [
-                    "conversationId": .string(request.conversationID.uuidString),
+                    "conversationId": .string(enrichedRequest.conversationID.uuidString),
                     "error": .string(String(describing: mappedError))
                 ]
             )
             await applyErrorState(
-                conversationId: request.conversationID,
-                connectionId: request.source.connectionId,
+                conversationId: enrichedRequest.conversationID,
+                connectionId: enrichedRequest.source.connectionId,
                 message: mappedError.localizedDescription
             )
             throw mappedError
         }
     }
 
-    func cancelActiveConversation(_ conversationId: UUID) async {
-        await inferenceRunner.cancel(conversationId: conversationId)
-        clearConnectionTracking(for: conversationId)
+    deinit {
+        sessionObservationTask?.cancel()
     }
 }
 
 private extension LocalMessageFacet {
+    func startSessionObservation() async {
+        guard sessionObservationTask == nil else { return }
+        sessionObservationTask = Task {
+            await self.observeSessionStateChanges()
+        }
+    }
+
     @discardableResult
     func ingestMessages(_ request: LocalMessageRequest) async throws -> Bool {
         let normalizedMessages = normalize(items: request.items)
@@ -128,10 +152,6 @@ private extension LocalMessageFacet {
 
         let now = dateProvider.now()
         let conversationResult = try await ensureConversation(request.conversationID, createdAt: now)
-
-        if let connectionId = request.source.connectionId {
-            trackConnection(connectionId: connectionId, conversationId: request.conversationID)
-        }
 
         do {
             try await conversationRepo.markActivity(conversationId: request.conversationID, at: now)
@@ -165,6 +185,8 @@ private extension LocalMessageFacet {
             return false
         }
 
+        await cancelActiveInferenceIfNeeded(for: request.conversationID)
+
         if conversationResult == .restored {
             if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
                 await eventEmitter.sendConversationStateChanged(
@@ -193,28 +215,44 @@ private extension LocalMessageFacet {
             }
         }
 
-        do {
-            try await conversationRepo.updateState(
-                conversationId: request.conversationID,
-                state: .sending
-            )
-            if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
-                await eventEmitter.sendConversationStateChanged(
-                    ConversationDTO(snapshot: snapshot),
-                    excluding: nil
+        return true
+    }
+
+    func enrichRequestIdentifiers(_ request: LocalMessageRequest) -> LocalMessageRequest {
+        var enriched = request
+        if enriched.responseID == nil {
+            enriched.responseID = idGenerator.next()
+        }
+        if enriched.requestID == nil {
+            enriched.requestID = enriched.responseID
+        }
+        return enriched
+    }
+
+    func cancelActiveInferenceIfNeeded(for conversationId: UUID) async {
+        guard let inference = activeInferences[conversationId] else {
+            if await inferenceStore.hasActiveInference(for: conversationId) {
+                logger.debug(
+                    "Clearing orphaned inference before ingest",
+                    metadata: ["conversationId": .string(conversationId.uuidString)]
                 )
+                await inferenceStore.cancel(conversationId: conversationId)
             }
-        } catch {
-            logger.error(
-                "Failed to update conversation state to sending",
-                metadata: [
-                    "conversationId": .string(request.conversationID.uuidString),
-                    "error": .string(String(describing: error))
-                ]
-            )
+            return
         }
 
-        return true
+        let didCancel = await cancelInferenceOnProvider(
+            conversationId: conversationId,
+            inference: inference,
+            reason: .userMessage
+        )
+        activeInferences.removeValue(forKey: conversationId)
+        if didCancel == false {
+            logger.info(
+                "Cleared local inference after provider cancellation failed",
+                metadata: ["conversationId": .string(conversationId.uuidString)]
+            )
+        }
     }
 
     enum ConversationResult {
@@ -284,34 +322,39 @@ private extension LocalMessageFacet {
         request: LocalMessageRequest,
         prompt: String,
         model: String,
-        lease: SessionLease<LlmSession>
+        sessionState: SessionState
     ) async throws {
-        try validate(state: lease.state)
+        try validate(state: sessionState)
 
         var enrichedRequest = request
-        enrichedRequest.session = lease.state
-        let connectionId = request.source.connectionId ?? lease.state.connectionId
+        enrichedRequest.session = sessionState
+        let connectionId = request.source.connectionId
+        let conversationId = enrichedRequest.conversationID
 
-        if let connectionId {
-            trackConnection(connectionId: connectionId, conversationId: request.conversationID)
+        guard let responseID = enrichedRequest.responseID else {
+            logger.error(
+                "Missing response identifier for inference",
+                metadata: ["conversationId": .string(conversationId.uuidString)]
+            )
+            throw LocalMessageFacetError.missingModel
         }
 
-        defer {
-            if connectionId != nil {
-                clearConnectionTracking(for: request.conversationID)
-            }
-        }
+        activeInferences[conversationId] = ActiveInference(
+            responseID: responseID,
+            sessionState: sessionState
+        )
+        defer { activeInferences.removeValue(forKey: conversationId) }
 
         await updateConversationState(
-            conversationId: request.conversationID,
+            conversationId: conversationId,
             state: .streaming
         )
 
         do {
             try await inferenceRunner.run(
                 InferenceRequest(
-                    session: lease.state,
-                    conversationId: enrichedRequest.conversationID,
+                    session: sessionState,
+                    conversationId: conversationId,
                     prompt: prompt,
                     model: model,
                     params: enrichedRequest.params,
@@ -355,9 +398,6 @@ private extension LocalMessageFacet {
             throw LocalMessageFacetError.sessionNotConnected(state.phase)
         }
 
-        if sessionProvider.requiresConnection && state.connectionId == nil {
-            throw LocalMessageFacetError.sessionUnavailable
-        }
     }
 
     func updateConversationState(conversationId: UUID, state: ConversationState) async {
@@ -442,22 +482,58 @@ private extension LocalMessageFacet {
         }
     }
 
-    private func trackConnection(connectionId: UUID, conversationId: UUID) {
-        connectionByConversation[conversationId] = connectionId
-        var conversations = conversationsByConnection[connectionId] ?? []
-        conversations.insert(conversationId)
-        conversationsByConnection[connectionId] = conversations
+    private func observeSessionStateChanges() async {
+        let stream = capabilitySessions.observe(.llm)
+        for await state in stream {
+            await handleSessionStateChanged(state)
+        }
     }
 
-    private func clearConnectionTracking(for conversationId: UUID) {
-        guard let connectionId = connectionByConversation.removeValue(forKey: conversationId) else { return }
-        var conversations = conversationsByConnection[connectionId] ?? []
-        conversations.remove(conversationId)
-        if conversations.isEmpty {
-            conversationsByConnection.removeValue(forKey: connectionId)
-        } else {
-            conversationsByConnection[connectionId] = conversations
+    private func handleSessionStateChanged(_ state: SessionState) async {
+        latestSessionState = state
+    }
+
+    private func cancelInferenceOnProvider(
+        conversationId: UUID,
+        inference: ActiveInference,
+        reason: CancellationReason
+    ) async -> Bool {
+        logger.info(
+            "Cancelling active inference",
+            metadata: [
+                "conversationId": .string(conversationId.uuidString),
+                "responseId": .string(inference.responseID.uuidString),
+                "reason": .string(reason.rawValue)
+            ]
+        )
+
+        var didCancel = true
+        do {
+            try await inferenceSessions.cancelInference(
+                InferenceCancellation(
+                    sessionState: inference.sessionState,
+                    conversationID: conversationId,
+                    responseID: inference.responseID
+                )
+            )
+        } catch {
+            didCancel = false
+            logger.warning(
+                "Failed to cancel active inference",
+                metadata: [
+                    "conversationId": .string(conversationId.uuidString),
+                    "responseId": .string(inference.responseID.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
         }
+
+        await inferenceStore.cancel(conversationId: conversationId)
+        return didCancel
+    }
+
+    private enum CancellationReason: String {
+        case userMessage = "user_message"
     }
 }
 

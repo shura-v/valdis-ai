@@ -7,7 +7,10 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 import XCTestDynamicOverlay
+
+private let storageSelectionLogger = Logger(label: "Storage.Selection")
 
 struct StorageClient: Sendable {
     var selections: StorageSelectionClient
@@ -34,6 +37,7 @@ struct StorageSelectionWrite: Equatable, Sendable {
 
 enum StorageSelectionParams: Equatable, Sendable {
     case none
+    case llm(LLMParams?)
     case ttsVoice(TTSParams?)
 }
 
@@ -42,6 +46,7 @@ struct StorageProviderInstancesClient: Sendable {
     var edit: @Sendable (StorageProviderInstanceEdit) async -> UUID?
     var snapshot: @Sendable (UUID) async -> ProviderSnapshot?
     var kind: @Sendable (UUID) async -> ProviderKind?
+    var observe: @Sendable (_ capability: Capability, _ replayCurrent: Bool) async -> AsyncStream<[ProviderSnapshot]>
 }
 
 struct StorageProviderInstanceEdit: Equatable, Sendable {
@@ -56,6 +61,7 @@ struct StorageInstallablesClient: Sendable {
     var edit: @Sendable (StorageInstallableEdit) async -> Void
     var delete: @Sendable (StorageInstallableDelete) async -> Bool
     var localURL: @Sendable (_ capability: Capability, _ kind: ProviderKind, _ resourceID: String) async -> URL?
+    var observe: @Sendable (_ capability: Capability, _ replayCurrent: Bool) async -> AsyncStream<[InstallableResourceSnapshot]>
 }
 
 struct StorageTempHistoryClient: Sendable {
@@ -119,9 +125,20 @@ private extension StorageSelectionClient {
                 switch write.params {
                 case .none:
                     params = nil
+                case let .llm(value):
+                    params = value
                 case let .ttsVoice(voiceParams):
                     params = voiceParams
                 }
+                storageSelectionLogger.info(
+                    "selection_write_apply",
+                    metadata: [
+                        "capability": .string(write.capability.rawValue),
+                        "instanceId": .string(write.instanceId.uuidString),
+                        "resourceId": .string(write.resourceID ?? "nil"),
+                        "providerKind": .string(write.providerKind.rawValue)
+                    ]
+                )
 
                 await storage.applySelection(
                     capability: write.capability,
@@ -140,6 +157,14 @@ private extension StorageSelectionClient {
             }
         )
     }
+}
+
+extension StorageSelectionClient {
+    static let noop = Self(
+        apply: { _ in },
+        snapshot: { _ in nil },
+        observe: { _, _ in AsyncStream { $0.finish() } }
+    )
 }
 
 private extension StorageProviderInstancesClient {
@@ -162,6 +187,9 @@ private extension StorageProviderInstancesClient {
             },
             kind: { id in
                 await storage.providerInstances.getKind(id: id)
+            },
+            observe: { capability, replayCurrent in
+                await storage.providerInstances.observe(capability: capability, replayCurrent: replayCurrent)
             }
         )
     }
@@ -190,6 +218,12 @@ private extension StorageInstallablesClient {
                     cap: capability,
                     kind: kind,
                     resourceID: resourceID
+                )
+            },
+            observe: { capability, replayCurrent in
+                await storage.installables.observe(
+                    capability: capability,
+                    replayCurrent: replayCurrent
                 )
             }
         )
@@ -364,7 +398,21 @@ extension StorageProviderInstancesClient {
             kind: { _ in
                 XCTFail("StorageProviderInstancesClient.kind is unimplemented")
                 return nil
+            },
+            observe: { capability, _ in
+                XCTFail("StorageProviderInstancesClient.observe(\(capability)) is unimplemented")
+                return AsyncStream { continuation in continuation.finish() }
             }
+        )
+    }
+
+    static var noop: Self {
+        Self(
+            list: { _ in [] },
+            edit: { _ in nil },
+            snapshot: { _ in nil },
+            kind: { _ in nil },
+            observe: { _, _ in AsyncStream { $0.finish() } }
         )
     }
 }
@@ -380,7 +428,20 @@ extension StorageInstallablesClient {
             localURL: { _, _, _ in
                 XCTFail("StorageInstallablesClient.localURL is unimplemented")
                 return nil
+            },
+            observe: { capability, _ in
+                XCTFail("StorageInstallablesClient.observe(\(capability)) is unimplemented")
+                return AsyncStream { $0.finish() }
             }
+        )
+    }
+
+    static var noop: Self {
+        Self(
+            edit: { _ in },
+            delete: { _ in false },
+            localURL: { _, _, _ in nil },
+            observe: { _, _ in AsyncStream { $0.finish() } }
         )
     }
 }
@@ -412,26 +473,6 @@ extension StorageTempHistoryClient {
             },
             deleteConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteConversation"),
             deleteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteMessage")
-        )
-    }
-
-    static var testValue: Self {
-        Self(
-            createConversation: { _ in },
-            createMessage: { _ in },
-            promoteConversation: { _, _ in },
-            promoteMessage: { _, _ in
-                MessagePromotionResult(
-                    promotedMessageIDs: [],
-                    cursor: MessagePromotionCursor(),
-                    didAdvanceCursor: false
-                )
-            },
-            hasPendingMessages: { _ in false },
-            pendingMessages: { _ in [] },
-            markMessagesAcknowledged: { _ in },
-            deleteConversation: { _ in },
-            deleteMessage: { _ in }
         )
     }
 }
@@ -493,20 +534,9 @@ private enum StorageClientKey: DependencyKey {
     static var testValue: StorageClient { .unimplemented }
 }
 
-private enum StorageTempHistoryClientKey: DependencyKey {
-    static var liveValue: StorageTempHistoryClient { .unimplemented }
-    static var testValue: StorageTempHistoryClient { .testValue }
-    static var previewValue: StorageTempHistoryClient { .testValue }
-}
-
 extension DependencyValues {
     var storageClient: StorageClient {
         get { self[StorageClientKey.self] }
         set { self[StorageClientKey.self] = newValue }
-    }
-
-    var tempHistory: StorageTempHistoryClient {
-        get { self[StorageTempHistoryClientKey.self] }
-        set { self[StorageTempHistoryClientKey.self] = newValue }
     }
 }

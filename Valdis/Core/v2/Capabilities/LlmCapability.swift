@@ -61,8 +61,13 @@ enum LlmResponseResult: Equatable, Sendable {
 protocol LlmCapability: Sendable {
     var modelProvisioning: ModelProvisioning? { get }
     var conversationsFacet: LlmConversationsFacet? { get }
+    var transportConnection: (any TransportConnection)? { get }
 
     func listModels(_ request: LlmModelListRequest) async throws -> [String]
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
+}
+
+extension LlmCapability {
+    var transportConnection: (any TransportConnection)? { nil }
 }

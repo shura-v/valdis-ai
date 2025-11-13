@@ -8,17 +8,20 @@ actor LlmSession {
     private let conversationAuthority: ConversationAuthority
     private let conversationsFacet: LlmConversationsFacet?
     private let conversationQueue: ConversationOperationQueue?
+    private let sharedTransport: (any TransportConnection)?
 
     init(
         snapshot: ProviderSnapshot,
         capability: LlmCapability,
         policy: SessionPolicy,
+        sharedTransport: (any TransportConnection)? = nil,
         clock: some Clock<Duration> = ContinuousClock(),
         logger: Logger = Logger(label: "Sessions.LlmSession")
     ) {
         self.snapshot = snapshot
         self.capability = capability
         self.policy = policy
+        self.sharedTransport = sharedTransport
 
         let authority = snapshot.conversationAuthority
         conversationAuthority = authority
@@ -95,6 +98,16 @@ actor LlmSession {
     }
 
     func teardown() async {
-        // No-op: teardown is handled by capability-level cancellation.
+        if let transport = sharedTransport {
+            await transport.shutdown()
+        }
+    }
+
+    func transportConnection() -> (any TransportConnection)? {
+        sharedTransport
+    }
+
+    func currentConversationsFacet() -> LlmConversationsFacet? {
+        conversationsFacet
     }
 }

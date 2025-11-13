@@ -6,17 +6,20 @@
 //
 
 import ComposableArchitecture
+import Foundation
 import SwiftUI
 
 struct ServerBackedSetupView: View {
     private var store: StoreOf<ServerBackedSetupFeature>
+    private let sessionState: SessionState?
 
-    init(store: StoreOf<ServerBackedSetupFeature>) {
+    init(store: StoreOf<ServerBackedSetupFeature>, sessionState: SessionState?) {
         self.store = store
+        self.sessionState = sessionState
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        Group {
             hostField
             if store.showsPortField {
                 portField
@@ -90,7 +93,6 @@ struct ServerBackedSetupView: View {
         HStack(spacing: 8) {
             statusMessage
                 .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.2), value: store.status)
 
             Spacer()
 
@@ -98,38 +100,59 @@ struct ServerBackedSetupView: View {
                 store.send(.submit)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(store.canSubmit == false)
         }
     }
 
     @ViewBuilder
     private var statusMessage: some View {
-        switch store.status {
-        case .idle:
-            EmptyView()
-        case .checking:
-            HStack(spacing: 8) {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(.small)
-                Text("Checking if server is awake…")
-                    .foregroundStyle(.secondary)
-            }
-        case .success:
-            Label("Server is awake ✨", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-        case let .failure(message):
-            Label(failureText(message: message), systemImage: "xmark.octagon.fill")
+        if let sessionState {
+            switch sessionState.phase {
+            case .connecting, .disconnecting:
+                checkingView("Checking if server is awake…")
+            case .connected:
+                Label("Server is awake ✨", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            case .failed:
+                Label(
+                    failureText(message: sessionState.failure?.displayMessage ?? "Connection failed"),
+                    systemImage: "xmark.octagon.fill"
+                )
                 .foregroundStyle(.red)
+            case .idle, .noop:
+                EmptyView()
+            }
+        } else {
+            EmptyView()
         }
     }
 
     private func failureText(message: String) -> String {
-        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
+        let simplified = simplifiedFailureMessage(from: message)
+        if simplified.isEmpty {
             return "No response from server."
         }
-        return "No response from server. \(trimmed)"
+        return "No response from server. \(simplified)"
     }
 
+    @ViewBuilder
+    private func checkingView(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+            Text(message)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func simplifiedFailureMessage(from message: String) -> String {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false else { return "" }
+
+        if trimmed.range(of: "invalid base url", options: .caseInsensitive) != nil {
+            return "Invalid base URL."
+        }
+
+        return trimmed
+    }
 }

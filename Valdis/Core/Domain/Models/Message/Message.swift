@@ -17,7 +17,7 @@ public final class Message {
     /// Foreign key → Conversation.id
     public var conversationId: UUID = IdGenerator.null
 
-    /// Server-assigned sequence number (strictly increasing per conversation)
+    /// Server-assigned role flag (user = 0, assistant = 1) used as a tiebreaker when timestamps match.
     public var seq: Int = 0
 
     /// Soft-deletion flag propagated from sync.

@@ -7,13 +7,13 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct OllamaSetupFeature {
     private enum CancelID: Hashable {
         case probe
         case configure
-        case sessionObservation
     }
 
     @ObservableState
@@ -27,10 +27,6 @@ struct OllamaSetupFeature {
         var bearer: String = ""
         var hasStoredSecret: Bool = false
         var isChecking: Bool = false
-        var status: Status = .idle
-        var isValid: Bool = false
-        var sessionPhase: SessionPhase = .idle
-        var sessionFailureMessage: String?
 
         var defaultBaseURL: String { Self.defaultBaseURL }
 
@@ -40,12 +36,6 @@ struct OllamaSetupFeature {
         }
     }
 
-    enum Status: Equatable {
-        case idle
-        case success
-        case failure(String)
-    }
-
     enum Action: Equatable {
         case reset
         case loadInitial(InitialPayload)
@@ -53,7 +43,6 @@ struct OllamaSetupFeature {
         case useDefaultURL
         case setBearer(String)
         case submit
-        case sessionStateChanged(SessionState?)
         case response(Response)
     }
 
@@ -66,9 +55,9 @@ struct OllamaSetupFeature {
         var authKind: AuthKind
     }
 
-    @Dependency(\.setupSessions) var setupSessions
     @Dependency(\.storageClient) var storageClient
     @Dependency(\.secretsClient) var secretsClient
+    private let logger = Logger(label: "Setup.OllamaSetupFeature")
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
@@ -76,8 +65,7 @@ struct OllamaSetupFeature {
             state = State()
             return .merge(
                 .cancel(id: CancelID.probe),
-                .cancel(id: CancelID.configure),
-                .cancel(id: CancelID.sessionObservation)
+                .cancel(id: CancelID.configure)
             )
 
         case let .loadInitial(payload):
@@ -87,58 +75,33 @@ struct OllamaSetupFeature {
             state.baseURL = payload.baseURL.nonEmpty ?? State.defaultBaseURL
             state.keychainRef = payload.keychainRef
             state.hasStoredSecret = payload.hasStoredSecret
-            state.status = .idle
-            state.isValid = false
-            state.sessionPhase = .idle
-            state.sessionFailureMessage = nil
 
             let cancelEffects: Effect<Action> = .merge(
                 .cancel(id: CancelID.configure),
-                .cancel(id: CancelID.probe),
-                .cancel(id: CancelID.sessionObservation)
+                .cancel(id: CancelID.probe)
             )
 
             guard
-                let instanceId = payload.instanceId,
+                payload.instanceId != nil,
                 let providerKind = payload.providerKind,
                 state.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             else {
-                state.isValid = false
                 return cancelEffects
             }
 
-            state.status = .idle
             state.providerKind = providerKind
 
-            let setupSessions = self.setupSessions
-
-            let observation = Effect<Action>.run { [instanceId, setupSessions] send in
-                let stream = setupSessions.observe(.llm)
-                for await sessionState in stream {
-                    if sessionState.provider?.id == instanceId {
-                        await send(.sessionStateChanged(sessionState))
-                    } else {
-                        await send(.sessionStateChanged(nil))
-                    }
-                }
-            }
-            .cancellable(id: CancelID.sessionObservation, cancelInFlight: true)
-
-            return .merge(cancelEffects, observation)
+            return cancelEffects
 
         case let .setBaseURL(rawValue):
             if state.baseURL != rawValue {
                 state.baseURL = rawValue
-                state.status = .idle
-                state.isValid = false
             }
             return .none
 
         case .useDefaultURL:
             if state.baseURL != State.defaultBaseURL {
                 state.baseURL = State.defaultBaseURL
-                state.status = .idle
-                state.isValid = false
             }
             return .none
 
@@ -147,8 +110,6 @@ struct OllamaSetupFeature {
             if state.bearer != trimmed || (trimmed.isEmpty && state.hasStoredSecret) {
                 state.bearer = trimmed
                 state.hasStoredSecret = false
-                state.status = .idle
-                state.isValid = false
             }
             return .none
 
@@ -162,8 +123,6 @@ struct OllamaSetupFeature {
             let normalizedBaseURL = state.baseURL.normalizedURL()
             state.baseURL = normalizedBaseURL
             state.isChecking = true
-            state.status = .idle
-            state.isValid = false
 
             let secret: String?
             if state.bearer.isEmpty {
@@ -176,6 +135,7 @@ struct OllamaSetupFeature {
 
             let storageClient = self.storageClient
             let secretsClient = self.secretsClient
+            let logger = self.logger
 
             let configureEffect: Effect<Action> = .run { [
                 instanceId,
@@ -184,44 +144,83 @@ struct OllamaSetupFeature {
                 keychainRef,
                 secret,
                 storageClient,
-                secretsClient
+                secretsClient,
+                logger
             ] send in
                 do {
-                    let secretArgument: String?
-                    if let secret {
-                        secretArgument = secret
+                    let currentSnapshot = await storageClient.providerInstances.snapshot(instanceId)
+                    let shouldUpdateSecret = secret.map { $0.isEmpty == false } ?? false
+                    let shouldUpdateProvider = currentSnapshot == nil ||
+                        currentSnapshot?.baseURL != normalizedBaseURL ||
+                        shouldUpdateSecret
+                    let secretArgument = shouldUpdateSecret ? secret : nil
+
+                    if shouldUpdateProvider {
+                        logger.info(
+                            "ollama_submit_provider_update",
+                            metadata: [
+                                "instanceId": .string(instanceId.uuidString),
+                                "baseURL": .string(normalizedBaseURL)
+                            ]
+                        )
+                        _ = await storageClient.providerInstances.edit(
+                            StorageProviderInstanceEdit(
+                                id: instanceId,
+                                baseURL: normalizedBaseURL,
+                                authKind: .bearer,
+                                secret: secretArgument,
+                                secretSynchronizable: nil
+                            )
+                        )
                     } else {
-                        secretArgument = nil
+                        logger.debug(
+                            "ollama_submit_provider_skipped",
+                            metadata: ["instanceId": .string(instanceId.uuidString)]
+                        )
                     }
 
-                    _ = await storageClient.providerInstances.edit(
-                        StorageProviderInstanceEdit(
-                            id: instanceId,
-                            baseURL: normalizedBaseURL,
-                            authKind: .bearer,
-                            secret: secretArgument,
-                            secretSynchronizable: nil
-                        )
-                    )
+                    let selectionSnapshot = await storageClient.selections.snapshot(.llm)
+                    let selectionNeedsUpdate: Bool
+                    if let selectionSnapshot {
+                        let instanceMismatch = selectionSnapshot.instanceId != instanceId
+                        let resourcePresent = selectionSnapshot.resourceID.isEmpty == false
+                        let paramsPresent = selectionSnapshot.paramsJSON.isEmpty == false
+                        selectionNeedsUpdate = instanceMismatch || resourcePresent || paramsPresent
+                    } else {
+                        selectionNeedsUpdate = true
+                    }
 
-                    await storageClient.selections.apply(
-                        StorageSelectionWrite(
-                            capability: .llm,
-                            providerKind: providerKind,
-                            instanceId: instanceId,
-                            resourceID: nil,
-                            params: .none,
-                            clearParams: true
+                    if selectionNeedsUpdate {
+                        logger.info(
+                            "ollama_submit_selection_update",
+                            metadata: ["instanceId": .string(instanceId.uuidString)]
                         )
-                    )
+                        await storageClient.selections.apply(
+                            StorageSelectionWrite(
+                                capability: .llm,
+                                providerKind: providerKind,
+                                instanceId: instanceId,
+                                resourceID: nil,
+                                params: .none,
+                                clearParams: true
+                            )
+                        )
+                    } else {
+                        logger.debug(
+                            "ollama_submit_selection_skipped",
+                            metadata: ["instanceId": .string(instanceId.uuidString)]
+                        )
+                    }
 
-                    let snapshot = await storageClient.providerInstances.snapshot(instanceId)
+                    let snapshot = shouldUpdateProvider
+                        ? await storageClient.providerInstances.snapshot(instanceId)
+                        : currentSnapshot
                     let resolvedBaseURL = snapshot?.baseURL ?? normalizedBaseURL
                     let resolvedKeychainRef = snapshot?.keychainRef ?? keychainRef
 
                     let hasSecret: Bool
-                    if let secret {
-                        hasSecret = !secret.isEmpty
+                    if let secretArgument {
+                        hasSecret = !secretArgument.isEmpty
                     } else {
                         hasSecret = await secretsClient.hasSecret(resolvedKeychainRef)
                     }
@@ -258,75 +257,16 @@ struct OllamaSetupFeature {
                 configureEffect
             )
 
-        case let .sessionStateChanged(sessionState):
-            guard let instanceId = state.instanceId else { return .none }
-
-            guard let sessionState = sessionState else {
-                state.sessionPhase = .idle
-                state.sessionFailureMessage = nil
-                state.isChecking = false
-                state.status = .idle
-                state.isValid = false
-                return .none
-            }
-
-            guard sessionState.provider?.id == instanceId else {
-                return .none
-            }
-
-            state.sessionPhase = sessionState.phase
-            state.sessionFailureMessage = sessionState.failure?.message
-
-            switch sessionState.phase {
-            case .connecting, .disconnecting:
-                state.isChecking = true
-                if case .failure = state.status {
-                    // keep failure until resolved
-                } else {
-                    state.status = .idle
-                }
-            case .connected:
-                state.isChecking = false
-                state.status = .success
-                state.isValid = true
-            case .failed:
-                state.isChecking = false
-                let message = sessionState.failure?.message ?? "Connection failed"
-                state.status = .failure(message)
-                state.isValid = false
-            case .idle, .noop:
-                state.isChecking = false
-                if case .success = state.status {
-                    state.isValid = true
-                } else if case .failure = state.status {
-                    // keep failure message
-                } else {
-                    state.status = .idle
-                }
-            }
-            return .none
-
         case let .response(response):
             guard state.instanceId == response.instanceId else { return .none }
 
             switch response {
             case let .progress(_, progress):
-                let sessionActive = state.sessionPhase == .connecting || state.sessionPhase == .disconnecting
-                state.isChecking = progress.isActive || sessionActive
-                if progress.isActive {
-                    state.status = .idle
-                    state.isValid = false
-                } else if case .success = state.status {
-                    state.isValid = true
-                }
+                state.isChecking = progress.isActive
                 return .none
 
-            case let .failed(_, error):
-                state.status = .failure(error.message)
-                state.sessionFailureMessage = error.message
-                state.sessionPhase = .failed
-                state.isChecking = state.sessionPhase == .connecting || state.sessionPhase == .disconnecting
-                state.isValid = false
+            case .failed:
+                state.isChecking = false
                 return .none
 
             case let .providerReady(_, ready):
@@ -334,11 +274,7 @@ struct OllamaSetupFeature {
                 state.keychainRef = ready.keychainRef
                 state.hasStoredSecret = ready.hasStoredSecret
                 state.bearer = ""
-                if state.sessionPhase == .connected {
-                    state.status = .success
-                    state.isValid = true
-                    state.isChecking = false
-                }
+                state.isChecking = false
                 return .none
             }
         }

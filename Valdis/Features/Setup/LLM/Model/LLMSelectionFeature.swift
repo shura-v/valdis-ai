@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import Foundation
+import Logging
 
 @Reducer
 struct LLMSelectionFeature {
@@ -14,7 +15,8 @@ struct LLMSelectionFeature {
     struct State: Equatable {
         var instanceId: UUID?
         var provider: ProviderSnapshot?
-        var models: [String] = []
+        var sessionState: SessionState?
+        var models: [CapabilityInventoryItem] = []
         var selectedModel: String?
         var missingPreviouslySelectedModel: String?
         var isLoading: Bool = false
@@ -22,96 +24,153 @@ struct LLMSelectionFeature {
         var isSelectionValid: Bool = false
         var lastPersistedModel: String?
         var pendingSelection: String?
-        var autoReloadSuspended: Bool = false
-
         var currentSelection: String { selectedModel ?? "" }
     }
 
     enum Action: Equatable {
-        case loadInitial(InitialPayload)
+        case task
+        case sessionStateUpdated(SessionState)
+        case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case refreshModels(forceRefresh: Bool)
         case selectModel(String?)
         case validateSelection
         case response(Response)
     }
 
-    struct InitialPayload: Equatable {
-        var instanceId: UUID?
-        var provider: ProviderSnapshot?
-        var snapshot: RoleSelectionSnapshot<LLMParams>?
-    }
-
-    @Dependency(\.setupSessions) var setupSessions
+    @Dependency(\.capabilitySessions) var capabilitySessions
     @Dependency(\.storageClient) var storageClient
+    private let logger = Logger(label: "Setup.LLMSelectionFeature")
 
     enum CancelID: Hashable {
-        case llmList(UUID)
+        case inventoryRefresh(UUID)
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
         switch action {
-        case let .loadInitial(payload):
-            let previousInstance = state.instanceId
+        case .task:
+            return .none
 
-            state.instanceId = payload.instanceId
-            state.provider = payload.provider
+        case let .sessionStateUpdated(sessionState):
+            state.sessionState = sessionState
+            var effects: [Effect<Action>] = []
+
+            let providerMatches = state.provider?.id == sessionState.provider?.id
+            if
+                providerMatches,
+                sessionState.phase == .failed,
+                let instanceId = state.instanceId
+            {
+                let message = sessionState.failure?.displayMessage ?? "Failed to refresh models"
+                effects.append(
+                    .send(
+                        .response(
+                            .failed(
+                                instanceId,
+                                .init(message: message)
+                            )
+                        )
+                    )
+                )
+            } else if providerMatches, sessionState.phase == .connected {
+                state.errorMessage = nil
+            }
+
+            if sessionState.phase == .connected {
+                guard providerMatches else {
+                    logger.debug(
+                        "llm_inventory_skipped_provider_mismatch",
+                        metadata: [
+                            "session_provider": .string(sessionState.provider?.id.uuidString ?? "nil"),
+                            "entry_provider": .string(state.provider?.id.uuidString ?? "nil")
+                        ]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard let instanceId = state.instanceId else {
+                    logger.debug(
+                        "llm_inventory_skipped_missing_instance",
+                        metadata: [
+                            "session_provider": .string(sessionState.provider?.id.uuidString ?? "nil")
+                        ]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard sessionState.inventory.isEmpty == false else {
+                    logger.debug(
+                        "llm_inventory_skipped_empty",
+                        metadata: ["instanceId": .string(instanceId.uuidString)]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+                guard sessionState.inventory != state.models else {
+                    logger.debug(
+                        "llm_inventory_skipped_duplicate",
+                        metadata: ["instanceId": .string(instanceId.uuidString)]
+                    )
+                    return effects.isEmpty ? .none : .merge(effects)
+                }
+
+                effects.append(
+                    .send(
+                        .response(
+                            .modelsLoaded(
+                                instanceId,
+                                .init(models: sessionState.inventory)
+                            )
+                        )
+                    )
+                )
+            }
+
+            return effects.isEmpty ? .none : .merge(effects)
+
+        case let .capabilityEntryUpdated(entry):
+            let previousInstance = state.instanceId
+            let selection = entry.selection
+            let nextInstance = selection?.instanceId
+            state.instanceId = nextInstance
+            state.provider = entry.provider
             state.errorMessage = nil
             state.isLoading = false
             state.missingPreviouslySelectedModel = nil
             state.pendingSelection = nil
-            state.models = previousInstance == payload.instanceId ? state.models : []
-            if previousInstance != payload.instanceId {
-                state.autoReloadSuspended = false
+            if previousInstance != nextInstance {
+                state.models = []
             }
 
-            let snapshotSelection = payload.snapshot?.resourceID.nonEmpty
-            state.selectedModel = snapshotSelection
-            state.lastPersistedModel = snapshotSelection
-            state.isSelectionValid = snapshotSelection != nil
+            let selectedResource = selection?.resourceID.nonEmpty
+            state.selectedModel = selectedResource
+            state.lastPersistedModel = selectedResource
+            state.isSelectionValid = selectedResource != nil
 
             let cancelPrevious: Effect<Action>
-            if let previousInstance, previousInstance != payload.instanceId {
-                cancelPrevious = .cancel(id: CancelID.llmList(previousInstance))
+            if let previousInstance, previousInstance != nextInstance {
+                cancelPrevious = .cancel(id: CancelID.inventoryRefresh(previousInstance))
             } else {
                 cancelPrevious = .none
             }
 
-            guard let instanceId = payload.instanceId, let provider = payload.provider else {
+            guard nextInstance != nil else {
                 state.isSelectionValid = false
-                return cancelPrevious
+                return .merge(cancelPrevious, .send(.validateSelection))
             }
 
-            let wasSameInstance = previousInstance == payload.instanceId
-            let shouldReload = previousInstance != payload.instanceId || state.models.isEmpty
-            let isSuspended = wasSameInstance && state.autoReloadSuspended
-            var effect: Effect<Action> = .send(.validateSelection)
-
-            if shouldReload && isSuspended == false {
-                state.isLoading = true
-                effect = .merge(
-                    runListModels(
-                        instanceId: instanceId,
-                        provider: provider,
-                        forceRefresh: false
-                    ),
-                    effect
-                )
+            let replayEffect = replayInventoryIfAvailable(state: &state)
+            let validationEffect: Effect<Action>
+            if let replayEffect {
+                validationEffect = .concatenate(.send(.validateSelection), replayEffect)
+            } else {
+                validationEffect = .send(.validateSelection)
             }
 
-            return .merge(cancelPrevious, effect)
+            return .merge(cancelPrevious, validationEffect)
 
         case let .refreshModels(forceRefresh):
-            guard let instanceId = state.instanceId, let provider = state.provider else {
-                return .none
-            }
-            state.autoReloadSuspended = false
-            state.isLoading = true
+            guard forceRefresh else { return .none }
+            guard let instanceId = state.instanceId else { return .none }
             state.errorMessage = nil
-            return runListModels(
-                instanceId: instanceId,
-                provider: provider,
-                forceRefresh: forceRefresh
-            )
+            state.isLoading = true
+            return requestInventoryRefresh(instanceId: instanceId)
 
         case let .selectModel(modelId):
             let sanitized = modelId?.nonEmpty
@@ -121,7 +180,7 @@ struct LLMSelectionFeature {
 
             if let sanitized, !sanitized.isEmpty {
                 state.missingPreviouslySelectedModel =
-                    state.models.contains(sanitized) ? nil : sanitized
+                    state.models.contains(where: { $0.id == sanitized }) ? nil : sanitized
             } else {
                 state.missingPreviouslySelectedModel = nil
             }
@@ -162,7 +221,6 @@ struct LLMSelectionFeature {
             case let .failed(_, error):
                 state.errorMessage = error.message
                 state.isLoading = false
-                state.autoReloadSuspended = true
                 if state.pendingSelection != nil {
                     state.selectedModel = state.lastPersistedModel
                     state.pendingSelection = nil
@@ -174,27 +232,28 @@ struct LLMSelectionFeature {
                 state.models = modelsLoaded.models
                 state.isLoading = false
                 state.errorMessage = nil
-                state.autoReloadSuspended = false
 
                 if let pending = state.pendingSelection {
                     state.missingPreviouslySelectedModel =
-                        modelsLoaded.models.contains(pending) ? nil : pending
+                        modelsLoaded.models.contains(where: { $0.id == pending }) ? nil : pending
                     return .send(.validateSelection)
                 }
 
                 if let selected = state.selectedModel?.nonEmpty {
                     state.missingPreviouslySelectedModel =
-                        modelsLoaded.models.contains(selected) ? nil : selected
+                        modelsLoaded.models.contains(where: { $0.id == selected }) ? nil : selected
                     return .send(.validateSelection)
                 }
 
-                if let persisted = state.lastPersistedModel, modelsLoaded.models.contains(persisted) {
+                if let persisted = state.lastPersistedModel,
+                   modelsLoaded.models.contains(where: { $0.id == persisted })
+                {
                     state.selectedModel = persisted
                     state.missingPreviouslySelectedModel = nil
                     return .send(.validateSelection)
                 }
 
-                guard let first = modelsLoaded.models.first else {
+                guard let first = modelsLoaded.models.first?.id else {
                     if let selected = state.selectedModel?.nonEmpty {
                         state.missingPreviouslySelectedModel = selected
                     } else {
@@ -217,42 +276,36 @@ struct LLMSelectionFeature {
         }
     }
 
-    private func runListModels(
-        instanceId: UUID,
-        provider: ProviderSnapshot,
-        forceRefresh: Bool
-    ) -> Effect<Action> {
-        .run { [instanceId] send in
+    private func requestInventoryRefresh(instanceId: UUID) -> Effect<Action> {
+        .run { [instanceId, capabilitySessions] send in
             await send(.response(.progress(instanceId, .init(isActive: true))))
-            do {
-                let models = try await setupSessions.runListModels(
-                    provider,
-                    forceRefresh
-                )
-                await send(
-                    .response(
-                        .modelsLoaded(
-                            instanceId,
-                            .init(models: models)
-                        )
-                    )
-                )
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            } catch is CancellationError {
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            } catch {
-                await send(
-                    .response(
-                        .failed(
-                            instanceId,
-                            .init(message: error.localizedDescription)
-                        )
-                    )
-                )
-                await send(.response(.progress(instanceId, .init(isActive: false))))
-            }
+            await capabilitySessions.refreshInventory(.llm)
+            await send(.response(.progress(instanceId, .init(isActive: false))))
         }
-        .cancellable(id: CancelID.llmList(instanceId), cancelInFlight: true)
+        .cancellable(id: CancelID.inventoryRefresh(instanceId), cancelInFlight: true)
+    }
+
+    private func replayInventoryIfAvailable(state: inout State) -> Effect<Action>? {
+        guard
+            let sessionState = state.sessionState,
+            let sessionProviderId = sessionState.provider?.id,
+            let entryProviderId = state.provider?.id,
+            sessionProviderId == entryProviderId,
+            let instanceId = state.instanceId,
+            sessionState.inventory.isEmpty == false,
+            sessionState.inventory != state.models
+        else {
+            return nil
+        }
+
+        return .send(
+            .response(
+                .modelsLoaded(
+                    instanceId,
+                    .init(models: sessionState.inventory)
+                )
+            )
+        )
     }
 
     private func runSelectModel(
@@ -260,7 +313,15 @@ struct LLMSelectionFeature {
         providerKind: ProviderKind,
         modelId: String
     ) -> Effect<Action> {
-        .run { [instanceId] send in
+        .run { [instanceId, logger, storageClient] send in
+            logger.info(
+                "selection_apply_requested",
+                metadata: [
+                    "capability": .string("llm"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(modelId)
+                ]
+            )
             await storageClient.selections.apply(
                 StorageSelectionWrite(
                     capability: .llm,
@@ -270,6 +331,14 @@ struct LLMSelectionFeature {
                     params: .none,
                     clearParams: true
                 )
+            )
+            logger.info(
+                "selection_apply_persisted",
+                metadata: [
+                    "capability": .string("llm"),
+                    "instanceId": .string(instanceId.uuidString),
+                    "resourceId": .string(modelId)
+                ]
             )
             await send(
                 .response(
@@ -313,7 +382,7 @@ extension LLMSelectionFeature.Action {
     }
 
     struct ModelsLoaded: Equatable {
-        var models: [String]
+        var models: [CapabilityInventoryItem]
     }
 
     struct SelectionPersisted: Equatable {

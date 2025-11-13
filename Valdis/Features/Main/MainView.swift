@@ -6,7 +6,6 @@
 //
 
 import ComposableArchitecture
-import Dependencies
 import SwiftUI
 
 struct MainView: View {
@@ -14,16 +13,15 @@ struct MainView: View {
     @EnvironmentObject private var setupPresentation: SetupPresentationController
     @EnvironmentObject private var healthCheckStore: StoreOf<SetupHealthCheckFeature>
     @EnvironmentObject private var chatRootStore: StoreOf<ChatRootFeature>
-    @Environment(\.capabilitySessionsClient) private var capabilitySessions
+    @EnvironmentObject private var sessionStateFeatureStore: StoreOf<SessionStateFeature>
 
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var isSidebarPresented: Bool = false
-    @State private var lastConfiguredSizeClass: UserInterfaceSizeClass?
-    @State private var isHealthCheckPresented: Bool = false
-    @State private var chatInteraction: ChatAudioInteraction = .text
-    @State private var llmSessionState: SessionState?
+    private let store: StoreOf<MainFeature>
+    @ObservedObject private var viewStore: ViewStoreOf<MainFeature>
 
-    @Environment(\.colorScheme) private var colorScheme
+    init(store: StoreOf<MainFeature>) {
+        self.store = store
+        self.viewStore = ViewStore(store, observe: { $0 })
+    }
 
     var body: some View {
         Group {
@@ -33,35 +31,29 @@ struct MainView: View {
                 regularLayout
             }
             #if os(iOS)
-                if isSidebarPresented {
+                if viewStore.isSidebarPresented {
                     KeyboardSuspendRestore()
                 }
             #endif
         }
-        .frame(maxHeight: .infinity)
-        .setupHealthOverlay(isPresented: $isHealthCheckPresented, store: healthCheckStore)
+        .setupHealthOverlay(isPresented: healthCheckBinding, store: healthCheckStore)
         .onAppear {
-            isHealthCheckPresented = true
+            store.send(.setHealthCheckPresented(true))
+            store.send(.configureInitialVisibility(horizontalSizeClass))
         }
-        .task {
-            for await state in capabilitySessions.observe(.llm) {
-                await MainActor.run {
-                    llmSessionState = state
-                }
-            }
+        .onChange(of: horizontalSizeClass) { _, newValue in
+            store.send(.configureInitialVisibility(newValue))
         }
     }
 
     // MARK: - Layout Views
 
     private var compactLayout: some View {
-        // iPhone: используем HStack для сдвига контента
         GeometryReader { geometry in
             let sidebarWidth: CGFloat = 280
             let viewportWidth = geometry.size.width
 
             HStack(spacing: 0) {
-                // Сайдбар
                 NavigationStack {
                     ChatSidebarView(onSidebarClose: {
                         setSidebarPresented(false)
@@ -72,77 +64,79 @@ struct MainView: View {
                         .navigationBarTitleDisplayMode(.inline)
                     #endif
                 }
-                .frame(width: sidebarWidth)
+                .frame(
+                    width: sidebarWidth,
+                    height: geometry.size.height,
+                    alignment: .top
+                )
                 .shadow(radius: 10)
 
-                // Основной контент
                 NavigationStack {
-                    ChatInterfaceView(interaction: $chatInteraction)
+                    ChatInterfaceView(interaction: chatInteractionBinding)
                         .toolbar { toolbar }
                 }
                 .overlay {
                     Color.gray
-                        .opacity(isSidebarPresented ? 0.3 : 0)
+                        .opacity(viewStore.isSidebarPresented ? 0.3 : 0)
                         .ignoresSafeArea()
-                        .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
+                        .offset(x: viewStore.isSidebarPresented ? 0 : -sidebarWidth)
                         .contentShape(Rectangle())
-                        .allowsHitTesting(isSidebarPresented)
+                        .allowsHitTesting(viewStore.isSidebarPresented)
                         .onTapGesture {
                             setSidebarPresented(false)
                         }
                 }
-                .frame(width: viewportWidth)  // Используем ширину viewport'а
-                // Добавляем полупрозрачный overlay когда сайдбар открыт
+                .frame(
+                    width: viewportWidth,
+                    height: geometry.size.height,
+                    alignment: .top
+                )
             }
-            .offset(x: isSidebarPresented ? 0 : -sidebarWidth)
+            .frame(height: geometry.size.height, alignment: .top)
+            .offset(x: viewStore.isSidebarPresented ? 0 : -sidebarWidth)
             .gesture(sidebarDragGesture)
         }
     }
 
     private var regularLayout: some View {
-        // iPad/macOS: split view
-        NavigationSplitView(columnVisibility: $columnVisibility) {
+        NavigationSplitView(columnVisibility: columnVisibilityBinding) {
             Group {
                 #if os(macOS)
-                    ChatSidebarView()
-                        .background(Color.clear)
+                    ChatSidebarView(onSidebarClose: {
+                        setSidebarPresented(false)
+                    })
+                    .background(Color.clear)
                 #else
-                    ChatSidebarView()
+                    ChatSidebarView(onSidebarClose: {
+                        setSidebarPresented(false)
+                    })
                 #endif
             }
             .navigationSplitViewStyle(.balanced)
             .toolbar { sidebarToolbar }
             .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 360)
         } detail: {
-            ChatInterfaceView(interaction: $chatInteraction)
+            ChatInterfaceView(interaction: chatInteractionBinding)
                 .toolbar { toolbar }
         }
         .navigationTitle("")
-        .onAppear(perform: configureInitialVisibility)
-        .onChange(of: horizontalSizeClass) { _, newValue in
-            configureInitialVisibility(for: newValue)
-        }
     }
 
     private var sidebarDragGesture: some Gesture {
         DragGesture()
-            .onChanged { value in
-                // Можно добавить интерактивное перетаскивание
-            }
             .onEnded { value in
                 let threshold: CGFloat = 50
-
-                if !isSidebarPresented && value.translation.width > threshold && value.startLocation.x < 30 {
+                if !viewStore.isSidebarPresented && value.translation.width > threshold && value.startLocation.x < 30 {
                     setSidebarPresented(true)
-                } else if isSidebarPresented && value.translation.width < -threshold {
+                } else if viewStore.isSidebarPresented && value.translation.width < -threshold {
                     setSidebarPresented(false)
                 }
             }
     }
 
     private func setSidebarPresented(_ presented: Bool) {
-        withAnimation(.easeInOut(duration: 0.3)) {
-            isSidebarPresented = presented
+        _ = withAnimation(.easeInOut(duration: 0.3)) {
+            store.send(.setSidebarPresented(presented))
         }
     }
 
@@ -156,19 +150,18 @@ struct MainView: View {
         Group {
             #if os(iOS)
                 ToolbarItemGroup(placement: .navigationBarLeading) {
-                    #if os(iOS)
-                        if horizontalSizeClass == .compact {
-                            CompactSidebarToggleButton(isSidebarPresented: $isSidebarPresented)
-                        }
-                    #endif
+                    if horizontalSizeClass == .compact {
+                        CompactSidebarToggleButton(isSidebarPresented: sidebarBinding)
+                    }
                 }
             #endif
 
             ToolbarItemGroup(placement: .primaryAction) {
-                ChatAudioInteractionToggleButton(interaction: $chatInteraction)
-                HealthCheckButton(action: {
-                    isHealthCheckPresented = true
-                }, showsReconnectBadge: isServerBackedReconnectActive)
+                ChatAudioInteractionToggleButton(interaction: chatInteractionBinding)
+                HealthCheckButton(
+                    action: { store.send(.setHealthCheckPresented(true)) },
+                    showsReconnectBadge: shouldShowHealthSpinner
+                )
                 SettingsButton(action: openSettings)
             }
         }
@@ -190,35 +183,16 @@ struct MainView: View {
         }
     }
 
-    private var isServerBackedReconnectActive: Bool {
-        guard llmSessionState?.provider?.conversationAuthority.isServerBacked == true else {
-            return false
-        }
-
-        return chatRootStore.withState { state in
-            return state.conversation.connectionState != .connected
-        }
+    private var shouldShowHealthSpinner: Bool {
+        llmSessionState?.phase != .connected
     }
 
-    // MARK: - Helper Methods
-
-    private func configureInitialVisibility() {
-        configureInitialVisibility(for: horizontalSizeClass)
+    private var llmSessionState: SessionState? {
+        sessionStateFeatureStore.withState { $0.sessionState(for: .llm) }
     }
 
-    private func configureInitialVisibility(for sizeClass: UserInterfaceSizeClass?) {
-        guard lastConfiguredSizeClass != sizeClass else { return }
+    // MARK: - Actions
 
-        lastConfiguredSizeClass = sizeClass
-
-        if sizeClass == .compact {
-            columnVisibility = .detailOnly
-        } else {
-            columnVisibility = .all
-        }
-    }
-
-    // MARK: - Action
     private func openSettings() {
         setupPresentation.present()
     }
@@ -230,5 +204,35 @@ struct MainView: View {
                 setSidebarPresented(false)
             }
         #endif
+    }
+
+    // MARK: - Bindings
+
+    private var columnVisibilityBinding: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { viewStore.columnVisibility },
+            set: { store.send(.setColumnVisibility($0)) }
+        )
+    }
+
+    private var sidebarBinding: Binding<Bool> {
+        Binding(
+            get: { viewStore.isSidebarPresented },
+            set: { store.send(.setSidebarPresented($0)) }
+        )
+    }
+
+    private var healthCheckBinding: Binding<Bool> {
+        Binding(
+            get: { viewStore.isHealthCheckPresented },
+            set: { store.send(.setHealthCheckPresented($0)) }
+        )
+    }
+
+    private var chatInteractionBinding: Binding<ChatAudioInteraction> {
+        Binding(
+            get: { viewStore.chatInteraction },
+            set: { store.send(.setChatInteraction($0)) }
+        )
     }
 }

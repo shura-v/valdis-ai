@@ -9,6 +9,11 @@ import ComposableArchitecture
 import Foundation
 import SwiftUI
 
+private struct SessionTaskKey: Equatable {
+    var providerID: UUID?
+    var phase: SessionPhase
+}
+
 private extension String {
     var whisperDisplayName: String {
         self
@@ -22,24 +27,31 @@ private extension String {
 
 struct WhisperSetupView: View {
     private var store: StoreOf<WhisperSelectionFeature>
-    @Environment(\.setupSelectionClient) private var setupSelection
-    @Environment(\.capabilitySessionsClient) private var capabilitySessions
-    @State private var sessionState: SessionState?
-    @State private var selectionRecord: RoleSelectionRecord?
-    @State private var providerSnapshot: ProviderSnapshot?
-    @State private var providerTask: Task<Void, Never>?
+    @EnvironmentObject private var capabilityStore: StoreOf<CapabilityStore>
+    @EnvironmentObject private var sessionStateStore: StoreOf<SessionStateFeature>
 
     init(store: StoreOf<WhisperSelectionFeature>) {
         self.store = store
     }
 
     var body: some View {
-        content
+        let capabilityEntry = capabilityStore.withState { $0.entry(for: .stt) }
+        let sessionState = sessionStateStore.withState { $0.sessionState(for: .stt) }
+        let sessionTaskID = SessionTaskKey(
+            providerID: sessionState?.provider?.id,
+            phase: sessionState?.phase ?? .idle
+        )
+
+        return content
             .task {
-                await observeStreams()
+                await store.send(.task).finish()
             }
-            .onDisappear {
-                providerTask?.cancel()
+            .task(id: capabilityEntry) {
+                await store.send(.capabilityEntryUpdated(capabilityEntry)).finish()
+            }
+            .task(id: sessionTaskID) {
+                guard let sessionState else { return }
+                await store.send(.sessionStateUpdated(sessionState)).finish()
             }
             .alert(
                 "Delete model files?",
@@ -87,7 +99,6 @@ struct WhisperSetupView: View {
 
     private var modelSelection: some View {
         let selectedModel = store.selectedModel ?? ""
-        let providerAvailable = providerSnapshot != nil
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
                 let selectionBinding = Binding(
@@ -106,7 +117,7 @@ struct WhisperSetupView: View {
                     }
                 }
                 .pickerStyle(.menu)
-                .disabled(store.isDownloading || providerAvailable == false)
+                .disabled(store.isDownloading || store.provider == nil)
 
                 Spacer(minLength: 8)
 
@@ -121,7 +132,7 @@ struct WhisperSetupView: View {
                     (store.selectedModel?.isEmpty ?? true) ||
                         store.installedSize == 0 ||
                         store.isDownloading ||
-                        providerAvailable == false
+                        store.provider == nil
                 )
             }
             if store.invalidSelection, let model = store.selectedModel?.whisperDisplayName {
@@ -140,7 +151,6 @@ struct WhisperSetupView: View {
     }
     
     private var modelDownloader: some View {
-        let providerAvailable = providerSnapshot != nil
         return VStack {
             if store.isDownloading {
                 ProgressView(value: store.downloadFraction ?? 0) {
@@ -154,7 +164,7 @@ struct WhisperSetupView: View {
                     store.send(.downloadModel)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled((store.selectedModel?.isEmpty ?? true) || providerAvailable == false)
+                .disabled((store.selectedModel?.isEmpty ?? true) || store.provider == nil)
             }
 
             if let err = store.errorMessage {
@@ -181,82 +191,5 @@ struct WhisperSetupView: View {
 
     private func formatBytes(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-    }
-}
-
-extension WhisperSetupView {
-    private func observeStreams() async {
-        let selectionClient = setupSelection
-        let capabilitySessions = capabilitySessions
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
-                await observeSessionStream(capabilitySessions: capabilitySessions)
-            }
-            group.addTask {
-                await observeSttSelectionStream(selectionClient: selectionClient)
-            }
-        }
-    }
-
-    private func observeSessionStream(capabilitySessions: CapabilitySessionsClient) async {
-        let stream = capabilitySessions.observe(.stt)
-        for await state in stream {
-            await MainActor.run {
-                sessionState = state
-            }
-        }
-    }
-
-    private func observeSttSelectionStream(selectionClient: SetupSelectionClient) async {
-        let stream = await selectionClient.observe(.stt)
-        for await record in stream {
-            await MainActor.run {
-                let previousRecord = selectionRecord
-                selectionRecord = record
-
-                if let record {
-                    if providerSnapshot?.id != record.instanceId {
-                        providerSnapshot = nil
-                        providerTask?.cancel()
-                        let instanceId = record.instanceId
-                        providerTask = Task {
-                            let snapshot = await selectionClient.providerSnapshot(instanceId)
-                            await MainActor.run {
-                                if selectionRecord?.instanceId == instanceId {
-                                    providerSnapshot = snapshot
-                                    applyCurrentPayload()
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    providerTask?.cancel()
-                    providerSnapshot = nil
-                }
-
-                if previousRecord != record || previousRecord == nil {
-                    applyCurrentPayload()
-                }
-            }
-        }
-    }
-
-    @MainActor
-    private func applyCurrentPayload() {
-        let snapshot: RoleSelectionSnapshot<STTParams>? = selectionRecord.flatMap { record in
-            return RoleSelectionSnapshot(
-                instanceId: record.instanceId,
-                resourceID: record.resourceID,
-                params: STTParams.from(data: record.paramsJSON),
-                updatedAt: record.updatedAt
-            )
-        }
-
-        let payload = WhisperSelectionFeature.InitialPayload(
-            instanceId: providerSnapshot?.id ?? snapshot?.instanceId,
-            provider: providerSnapshot,
-            snapshot: snapshot
-        )
-        _ = store.send(.loadInitial(payload))
     }
 }

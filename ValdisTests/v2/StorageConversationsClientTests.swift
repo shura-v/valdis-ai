@@ -24,7 +24,7 @@ final class StorageConversationsClientTests: XCTestCase {
             title: "Temp",
             createdAt: later,
             lastActivityAt: later,
-            state: .sending
+            state: .streaming
         )
         try await storage.tempConversations.create(temp)
 
@@ -56,7 +56,7 @@ final class StorageConversationsClientTests: XCTestCase {
             title: "Temp",
             createdAt: timestamp,
             lastActivityAt: timestamp,
-            state: .sending
+            state: .streaming
         )
         try await storage.tempConversations.create(temp)
 
@@ -89,7 +89,7 @@ final class StorageConversationsClientTests: XCTestCase {
             title: "Temp",
             createdAt: durableCreatedAt,
             lastActivityAt: tempLastActivity,
-            state: .sending
+            state: .streaming
         )
         try await storage.tempConversations.create(temp)
 

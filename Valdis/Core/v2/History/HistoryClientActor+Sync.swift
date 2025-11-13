@@ -91,7 +91,82 @@ extension HistoryClientActor {
         await resetAllConversationStates()
     }
 
-    func performSync(conversationID: UUID, provider: ProviderSnapshot?) async -> HistorySyncStatus {
+    enum HistoryTransportResolution {
+        case ready(any TransportConnection)
+        case noop
+        case pending
+        case skipped
+    }
+
+    func waitForHistoryTransport(
+        conversationID: UUID,
+        provider: ProviderSnapshot?
+    ) async -> HistoryTransportResolution {
+        var attempt = 0
+
+        while true {
+            if Task.isCancelled {
+                return .skipped
+            }
+            let resolution = await resolveHistorySession(
+                conversationID: conversationID,
+                provider: provider
+            )
+            switch resolution {
+            case .ready:
+                if attempt > 0 {
+                    var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                    metadata["attempts"] = .string("\(attempt)")
+                    logger.info("history_transport_ready_after_wait", metadata: metadata)
+                }
+                return resolution
+            case .noop:
+                return .noop
+            case .pending:
+                attempt += 1
+                if attempt == 1 {
+                    var metadata = providerMetadata(conversationID: conversationID, provider: provider)
+                    metadata["reason"] = .string("transport_unavailable")
+                    logger.debug("history_transport_waiting_for_connection", metadata: metadata)
+                }
+
+                do {
+                    try await Task.sleep(for: .milliseconds(100))
+                } catch is CancellationError {
+                    return .skipped
+                } catch {
+                    return .pending
+                }
+            case .skipped:
+                return .skipped
+            }
+        }
+    }
+
+    private func resolveHistorySession(
+        conversationID: UUID,
+        provider: ProviderSnapshot?
+    ) async -> HistoryTransportResolution {
+        guard let session = await capabilitySessions.historySessionSnapshot() else {
+            return .pending
+        }
+
+        if session.mode == .noop {
+            return .noop
+        }
+
+        guard let transport = session.transport else {
+            return .pending
+        }
+
+        return .ready(transport)
+    }
+
+    func performSync(
+        conversationID: UUID,
+        provider: ProviderSnapshot?,
+        transport: any TransportConnection
+    ) async -> HistorySyncStatus {
         guard Task.isCancelled == false else { return .skipped }
 
         let cursor = await historyState.loadCursor(for: conversationID)
@@ -100,7 +175,8 @@ extension HistoryClientActor {
             let response = try await withTaskCancellationHandler {
                 try await self.requestSyncResponse(
                     conversationID: conversationID,
-                    cursor: cursor
+                    cursor: cursor,
+                    transport: transport
                 )
             } onCancel: {
                 Task { await self.cancelSync(conversationID: conversationID) }
@@ -260,13 +336,13 @@ extension HistoryClientActor {
 
     func requestSyncResponse(
         conversationID: UUID,
-        cursor: HistorySyncCursor
+        cursor: HistorySyncCursor,
+        transport: any TransportConnection
     ) async throws -> HistorySyncResponseEvent {
         if let existing = inflightSyncTasks[conversationID] {
             return try await existing.value
         }
 
-        let realtime = realtime
         let conversations = conversations
         let sessionPolicy = sessionPolicy
         let uuid = uuid
@@ -275,7 +351,7 @@ extension HistoryClientActor {
             try await HistoryClientActor.executeSync(
                 conversationID: conversationID,
                 cursor: cursor,
-                realtime: realtime,
+                transport: transport,
                 conversations: conversations,
                 messages: messages,
                 sessionPolicy: sessionPolicy,
@@ -297,23 +373,12 @@ extension HistoryClientActor {
     static func executeSync(
         conversationID: UUID,
         cursor: HistorySyncCursor,
-        realtime: ChatRealtimeClient,
+        transport: any TransportConnection,
         conversations: StorageConversationsClient,
         messages: MessagesClient,
         sessionPolicy: SessionPolicy,
         uuid: IdGenerator
     ) async throws -> HistorySyncResponseEvent {
-        let isConnected = await MainActor.run {
-            realtime.connectionState() == .connected
-        }
-
-        if isConnected == false {
-            let connected = await realtime.waitUntilConnected(sessionPolicy.requestTimeout.historyTimeInterval)
-            guard connected else {
-                throw SyncError.connectionUnavailable
-            }
-        }
-
         let requestID = uuid.next()
         let conversationSnapshot: ConversationSnapshot?
         do {
@@ -339,29 +404,81 @@ extension HistoryClientActor {
             conversation: conversationSnapshot
         )
 
-        let responseEvent = try await realtime.emitWithAck(
-            request,
-            sessionPolicy.requestTimeout.historyTimeInterval,
-            { event in
-                if let response = event as? HistorySyncResponseEvent {
-                    return response.request_id == requestID
-                }
-                if let error = event as? ErrorEvent {
-                    return error.error.details["request_id"]?.caseInsensitiveCompare(requestID.uuidString) == .orderedSame
-                }
-                return false
-            },
-            { event in
-                guard let error = event as? ErrorEvent else { return nil }
-                return SyncError.requestFailed(message: error.error.message, details: error.error.details)
-            }
+        return try await dispatchHistorySyncRequest(
+            request: request,
+            requestID: requestID,
+            transport: transport,
+            timeout: sessionPolicy.requestTimeout
         )
+    }
 
-        guard let response = responseEvent as? HistorySyncResponseEvent else {
-            throw SyncError.unexpectedAcknowledgement
+    private static func dispatchHistorySyncRequest(
+        request: HistorySyncRequestEvent,
+        requestID: UUID,
+        transport: any TransportConnection,
+        timeout: Duration
+    ) async throws -> HistorySyncResponseEvent {
+        let envelope = try RealtimeEventEnvelope(request)
+        let command = TransportCommand(id: requestID, payload: .realtime(envelope))
+
+        let responseTask = Task<HistorySyncResponseEvent, Swift.Error> {
+            for await event in transport.events() {
+                switch event {
+                case .message(let inbound):
+                    if inbound.type == .historySyncResponse,
+                       let response = inbound.decode(HistorySyncResponseEvent.self),
+                       response.request_id == requestID {
+                        return response
+                    }
+                    if inbound.type == .error,
+                       let error = inbound.decode(ErrorEvent.self) {
+                        let matches = error.error.details["request_id"]?
+                            .caseInsensitiveCompare(requestID.uuidString) == .orderedSame
+                        if matches {
+                            throw SyncError.requestFailed(
+                                message: error.error.message,
+                                details: error.error.details
+                            )
+                        }
+                    }
+                case .failure(let failure):
+                    throw SyncError.requestFailed(
+                        message: failure.error.message,
+                        details: failure.error.details
+                    )
+                case .disconnected:
+                    throw SyncError.connectionUnavailable
+                case .connected:
+                    continue
+                }
+            }
+            throw SyncError.connectionUnavailable
         }
 
-        return response
+        do {
+            try await transport.send(command)
+        } catch {
+            responseTask.cancel()
+            throw error
+        }
+
+        do {
+            return try await withThrowingTaskGroup(of: HistorySyncResponseEvent.self) { group in
+                group.addTask { try await responseTask.value }
+                group.addTask {
+                    try await Task.sleep(for: timeout)
+                    throw SyncError.connectionUnavailable
+                }
+                defer { group.cancelAll() }
+                guard let result = try await group.next() else {
+                    throw SyncError.connectionUnavailable
+                }
+                return result
+            }
+        } catch {
+            responseTask.cancel()
+            throw error
+        }
     }
 
     func setConversationPhase(_ conversationID: UUID, _ phase: ConversationPipelineState.Phase) async {

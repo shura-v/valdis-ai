@@ -126,6 +126,20 @@ final class ServerBackedPhase1Tests: XCTestCase {
         let errorEnvelope = try! RealtimeEventEnvelope(ErrorEvent(error: failure.error))
         let providerEnvelope = try! RealtimeEventEnvelope(providerModels)
         let messageEnvelope = try! RealtimeEventEnvelope(message)
+        let updatedEvent = ConversationItemUpdatedEvent(
+            conversation_id: message.conversationID,
+            message: MessageDTO(
+                id: message.messageID,
+                conversation_id: message.conversationID,
+                seq: message.seq,
+                is_deleted: false,
+                role: .assistant,
+                text: "patched",
+                created_at: message.createdAt,
+                updated_at: Date()
+            )
+        )
+        let updatedEnvelope = try! RealtimeEventEnvelope(updatedEvent)
         let responseCreatedEnvelope = try! RealtimeEventEnvelope(responseCreated)
         let responseCompletedEnvelope = try! RealtimeEventEnvelope(responseCompleted)
         let responseFailedEnvelope = try! RealtimeEventEnvelope(responseFailed)
@@ -139,6 +153,7 @@ final class ServerBackedPhase1Tests: XCTestCase {
             .message(errorEnvelope),
             .message(providerEnvelope),
             .message(messageEnvelope),
+            .message(updatedEnvelope),
             .message(responseCreatedEnvelope),
             .message(responseCompletedEnvelope),
             .message(responseFailedEnvelope),
@@ -155,11 +170,17 @@ final class ServerBackedPhase1Tests: XCTestCase {
         XCTAssertEqual(mapped[3], .error(failure.error))
         XCTAssertEqual(mapped[4], .providerTagsResponse(providerModels))
         XCTAssertEqual(mapped[5], .conversationItemAdded(message))
-        XCTAssertEqual(mapped[6], .responseCreated(responseCreated))
-        XCTAssertEqual(mapped[7], .responseCompleted(responseCompleted))
-        XCTAssertEqual(mapped[8], .responseFailed(responseFailed))
-        XCTAssertEqual(mapped[9], .responseCancelled(responseCancelled))
-        if case let .unknown(envelope) = mapped[10] {
+        if case let .conversationItemUpdated(event) = mapped[6] {
+            XCTAssertEqual(event.conversation_id, updatedEvent.conversation_id)
+            XCTAssertEqual(event.message.id, updatedEvent.message.id)
+        } else {
+            XCTFail("Expected conversationItemUpdated")
+        }
+        XCTAssertEqual(mapped[7], .responseCreated(responseCreated))
+        XCTAssertEqual(mapped[8], .responseCompleted(responseCompleted))
+        XCTAssertEqual(mapped[9], .responseFailed(responseFailed))
+        XCTAssertEqual(mapped[10], .responseCancelled(responseCancelled))
+        if case let .unknown(envelope) = mapped[11] {
             XCTAssertEqual(envelope.type, unknownEnvelope.type)
             XCTAssertEqual(envelope.payload, unknownEnvelope.payload)
         } else {

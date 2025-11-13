@@ -15,26 +15,53 @@ struct CapabilitySetupFeature {
         var capability: Capability
         var providerKind: ProviderKind?
         var mode: ModeReducer.State = .idle
-        var providerSnapshots: [ProviderSnapshot] = []
+        var capabilityEntry: CapabilityStore.State.Entry = .init()
         var selectedProviderId: UUID?
         var pendingProviderId: UUID?
-        var currentProviderId: UUID?
         var lastHydration: ProviderHydration?
 
         static let serverBackedConflictMessage = "Disable the local realtime server to use this provider."
 
-        var isProviderValid: Bool {
-            switch mode {
-            case .idle:
+        func isProviderConfigured(sessionState: SessionState?) -> Bool {
+            switch capability {
+            case .llm:
+                guard
+                    let selectionRecord = capabilityEntry.selection,
+                    selectionRecord.capability == capability
+                else {
+                    return false
+                }
+                let selectedInstanceId = selectionRecord.instanceId
+
+                guard
+                    let sessionState,
+                    sessionState.capability == capability,
+                    sessionState.provider?.id == selectedInstanceId,
+                    sessionState.phase == .connected
+                else {
+                    return false
+                }
+
+                switch mode {
+                case let .ollama(childState):
+                    return childState.instanceId == selectedInstanceId
+                case let .serverBacked(childState):
+                    return childState.instanceId == selectedInstanceId
+                default:
+                    return false
+                }
+
+            case .stt:
+                if case let .whisper(childState) = mode {
+                    return childState.isValid
+                }
                 return false
-            case let .ollama(state):
-                return state.isValid
-            case let .serverBacked(state):
-                return state.isValid
-            case let .apple(state):
-                return state.isValid
-            case let .whisper(state):
-                return state.isValid
+
+            case .tts:
+                if case let .apple(childState) = mode {
+                    return childState.isValid
+                }
+                return false
             }
         }
     }
@@ -47,16 +74,10 @@ struct CapabilitySetupFeature {
         case whisper(UUID?)
     }
 
-    struct TaskPayload: Equatable {
-        var capability: Capability
-        var currentProviderId: UUID?
-        var hydration: ProviderHydration
-    }
-
     @CasePathable
     enum Action: Equatable {
-        case task(TaskPayload)
-        case providerSnapshotsResponse([ProviderSnapshot])
+        case task
+        case capabilityEntryUpdated(CapabilityStore.State.Entry)
         case selectProvider(UUID?)
         case hydrate(ProviderHydration)
         case mode(ModeReducer.Action)
@@ -67,72 +88,30 @@ struct CapabilitySetupFeature {
     var body: some ReducerOf<Self> {
         Reduce { state, action in
             switch action {
-            case let .task(payload):
-                state.currentProviderId = payload.currentProviderId
-                if state.pendingProviderId == payload.currentProviderId {
+            case .task:
+                return .none
+
+            case let .capabilityEntryUpdated(entry):
+                state.capabilityEntry = entry
+                if state.pendingProviderId == entry.selection?.instanceId {
                     state.pendingProviderId = nil
                 }
-
-                let target = state.pendingProviderId ?? payload.currentProviderId
-                if state.selectedProviderId != target {
-                    state.selectedProviderId = target
-                }
-
-                var effects: [Effect<Action>] = []
-
-                if state.lastHydration != payload.hydration {
-                    state.lastHydration = payload.hydration
-                    effects.append(.send(.hydrate(payload.hydration)))
-                }
-
-                let capability = payload.capability
-                let storage = storageClient
-
-                effects.append(
-                    .run { [capability, storage] send in
-                        let snapshots = await storage.providerInstances.list(capability)
-                            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-                        await send(.providerSnapshotsResponse(snapshots))
-                    }
-                )
-
-                return .merge(effects)
-
-            case let .providerSnapshotsResponse(snapshots):
-                state.providerSnapshots = snapshots
-
-                let target = state.pendingProviderId ?? state.currentProviderId
-                if let target, snapshots.contains(where: { $0.id == target }) {
-                    if state.selectedProviderId != target {
-                        state.selectedProviderId = target
-                    }
-                } else {
-                    if state.selectedProviderId != state.pendingProviderId ?? state.currentProviderId {
-                        state.selectedProviderId = state.pendingProviderId ?? state.currentProviderId
-                    }
-                }
-                return .none
+                let target = state.pendingProviderId ?? entry.selection?.instanceId
+                return applySelectionTarget(target, state: &state)
 
             case let .selectProvider(selection):
                 guard let instanceId = selection else { return .none }
 
-                if state.currentProviderId == instanceId {
-                    state.pendingProviderId = nil
-                    state.selectedProviderId = instanceId
-                    return .none
-                }
-
-                guard let snapshot = state.providerSnapshots.first(where: { $0.id == instanceId }) else {
-                    state.selectedProviderId = state.pendingProviderId ?? state.currentProviderId
+                guard let snapshot = state.capabilityEntry.providers.first(where: { $0.id == instanceId }) else {
                     return .none
                 }
 
                 state.pendingProviderId = instanceId
-                state.selectedProviderId = instanceId
+                let selectionEffect = applySelectionTarget(instanceId, state: &state)
 
                 let capability = state.capability
                 let storage = storageClient
-                return .run { [capability, storage] _ in
+                let applyEffect: Effect<Action> = .run { [capability, storage, snapshot] _ in
                     await storage.selections.apply(
                         .init(
                             capability: capability,
@@ -144,6 +123,7 @@ struct CapabilitySetupFeature {
                         )
                     )
                 }
+                return .concatenate(selectionEffect, applyEffect)
 
             case let .hydrate(payload):
                 switch payload {
@@ -180,6 +160,72 @@ struct CapabilitySetupFeature {
         Scope(state: \State.mode, action: \.mode) {
             ModeReducer()
         }
+    }
+}
+
+private extension CapabilitySetupFeature {
+    func applySelectionTarget(_ target: UUID?, state: inout State) -> Effect<Action> {
+        state.selectedProviderId = target
+        let snapshot = target.flatMap { id in
+            state.capabilityEntry.providers.first { $0.id == id }
+        }
+
+        if target != nil, snapshot == nil {
+            return .none
+        }
+
+        let hydration = providerHydration(for: state.capability, snapshot: snapshot)
+        guard state.lastHydration != hydration else { return .none }
+        state.lastHydration = hydration
+        return .send(.hydrate(hydration))
+    }
+
+    func providerHydration(
+        for capability: Capability,
+        snapshot: ProviderSnapshot?
+    ) -> ProviderHydration {
+        switch capability {
+        case .llm:
+            guard let provider = snapshot else { return .none }
+            switch provider.kind {
+            case .ollama:
+                let hasSecret = hasStoredSecret(keychainRef: provider.keychainRef)
+                return .ollama(
+                    .init(
+                        instanceId: provider.id,
+                        providerKind: provider.kind,
+                        baseURL: provider.baseURL.nonEmpty ?? OllamaSetupFeature.State.defaultBaseURL,
+                        keychainRef: provider.keychainRef,
+                        hasStoredSecret: hasSecret,
+                        authKind: provider.authKind
+                    )
+                )
+
+            case .serverBacked:
+                return .serverBacked(
+                    .init(
+                        instanceId: provider.id,
+                        baseURL: provider.baseURL,
+                        isPersisted: provider.baseURL.nonEmpty != nil
+                    )
+                )
+
+            default:
+                return .none
+            }
+
+        case .stt:
+            return .whisper(snapshot?.id)
+
+        case .tts:
+            return .apple(snapshot?.id)
+        }
+    }
+
+    func hasStoredSecret(keychainRef: String) -> Bool {
+        guard keychainRef.isEmpty == false else { return false }
+        let stored = try? SecretRepo.shared.get(for: keychainRef)
+        return stored?.isEmpty == false
     }
 }
 

@@ -11,7 +11,7 @@ struct InitialSetupFeature {
 
         var steps: [SetupStep]
         var currentIndex: Int = 0
-        var stepValidity: [SetupStep: Bool] = [:]
+        var stepValidity: [SetupStep: Bool] = [.server: true]
         var navDirection: NavDirection = .forward
 
         init(isLocalRealtimeServerEnabled: Bool) {
@@ -63,6 +63,7 @@ struct InitialSetupFeature {
                 }
 
                 state.stepValidity = state.stepValidity.filter { newSteps.contains($0.key) }
+                state.stepValidity[.server] = true
 
                 if let target = newSteps.firstIndex(of: previousStep) {
                     state.currentIndex = target

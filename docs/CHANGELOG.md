@@ -1,20 +1,434 @@
-## 2025-11-07 10:40 – Disconnect cancellation rollback
-- Removed the before-disconnect handlers in `RealtimeRoutes`, `LocalMessageFacet`, `ServerBackedMessageFacet`, and `ChatClient` so provider switches or flaky networks no longer kill in-flight inference; requests now finish naturally and their results arrive via history sync.
-- Simplified `ChatClient` to cancel only by conversation, dropped the connection-scoped APIs/tests, and updated the docs to reflect the new “fire-and-forget” model.
-- Deleted the unused `cancelActiveForConnection` surface from local/server facets plus the connection-level cancellation tests; future stop actions will go through explicit reducer events instead of connection hooks.
-- Server-backed selections with an empty endpoint (fresh iOS installs) now keep the LLM session idle instead of repeatedly trying to connect, so the setup screen waits quietly until a valid base URL is applied.
+## 2025-11-13 12:19 – Retire disconnect hooks
+- Removed the realtime `BeforeDisconnectRegistry`, the `add/removeBeforeDisconnectHook` API surface, and the per-connection cancel helpers on chat/local/server facets. Websocket drops now just surface an error while history/local/server-backed cleanups run off `SessionState` transitions (`.disconnecting`), so `ChatClient`, realtime routes, and setup/session docs all describe the simplified lifecycle. Tests covering the hook plumbing were deleted and the remaining fixtures were updated to the leaner client contracts.
 
-## 2025-11-07 10:08 – Local inference cancellation
-- Taught `InferenceRunner`/`InferenceContextStore` to track cancellable metadata and added a `LocalMessageFacet` hook so we can terminate active local runs without waiting for the session to tear down.
-- `LocalMessageFacet` now tracks websocket connections and fulfills `cancelActiveForConnection`, so realtime disconnects and provider switches kill the right local run without blocking the next one.
-- `ChatConversationFeature` now cancels both local and server-backed inference before flushing buffered messages, so users can send a new prompt immediately even if the previous one is mid-stream.
+## 2025-11-13 21:52 – Session/state sync keeps history honest
+- `withLlm/Stt/TtsSession` now capture the connection key before yielding and reject stale entries, so clients never see a mismatched session handle + `SessionState`. History resets are again triggered for provider changes and explicit capability resets (even without disconnect hooks), and the docs were updated to describe the tighter cancellation/reset flows.
 
-## 2025-11-07 09:47 – Model switch lease deadlock fix
-- Reordered the LLM selection reset sequence so chat/session keep-alive cancel their active inference tasks before `CapabilitySessionsClient.reset(.llm)` waits on leases, preventing the endless “Loading conversation…” and “Local inference session is currently unavailable.” loops after switching providers.
+## 2025-11-13 10:55 – Remove disconnect hooks
+- Deleted the `add/removeBeforeDisconnectHook` plumbing (registry actors, setup clients, realtime routes, history/server facets) and now trigger history resets, local/server facet cleanup, and chat cancellations directly off `SessionState` transitions (e.g. `.disconnecting`). History pipeline watches provider/phase changes to request syncs, ServerBackedMessageFacet drops connection-scoped tokens, and tests/docs were updated to reflect the simplified lifecycle.
 
-## 2025-11-07 09:34 – Setup observer injection fix
-- Created dedicated `CapabilitySetupViewFeature` stores in `ValdisApp`, wired them with `SetupSessionsClient`, and exposed them through `CapabilitySetupStores` so SwiftUI never spins up uninitialized observers.
-- Updated `CapabilitySetupView`, `SetupTabsView`, and `InitialSetupView` to consume the injected observers, which fixes the `SetupSessionsClient.observe(llm)` unimplemented crashes.
+## 2025-11-13 09:41 – Features follow session phases
+- Client-facing session state no longer exposes `connectionId`/`lastTransitionAt`: capability clients, leases, and disconnect hooks now share a single lifecycle key, and RealtimeObserverFeature, HistoryPipeline, LocalMessageFacet, ServerBackedMessageFacet, and setup flows all restart their work off explicit provider/phase transitions instead of ID diffs (history/session helpers now gate transports on the current provider, and setup `.task` observers key off `(providerId, phase)` tuples to stay in sync).
+
+## 2025-11-13 01:25 – Connection ID removal plan
+- Added `docs/tasks/connection-id.md` describing the staged approach for deleting `connectionId` from the capability stack so we can simplify the session model without another large-bang refactor.
+
+## 2025-11-12 23:58 – Drop seq ack helpers
+- Removed the unused `highestAcknowledgedSequence` plumbing from `MessageRepo`/`MessagesClient` and adjusted chat tests, so no API surface encourages rebuilding seq counters on the client.
+
+## 2025-11-12 23:40 – Seq flags match the contract
+- Dropped the client-side sequence shifting/normalization in `MessageStore`/`MessageRepo`; durable messages now keep the server-authored flag (`user = 0`, `assistant = 1`) and ordering relies on `(updatedAt, createdAt, seq, id)` rather than synthetic counters.
+- `ConversationHistoryRequest`/`conversation.subscribe` now stream the full ordered transcript (no more `after_seq` math), and storage/tests (`MessageRepoTests`, `ServerBackedMessageFacetTests`, `ChatConversationFeatureTests`) cover the timeline-based ordering so late user promotions keep their assistant replies at the tail.
+
+## 2025-11-12 22:05 – Server-backed reply stays last
+- `MessageStore.promote` now shifts existing sequences forward when a remote promotion arrives out of order, so assistant replies promoted before their matching user temps still end up after the request once the server acknowledges the user message; added regression coverage in `ServerBackedMessageFacetTests.testLateUserPromotionKeepsAssistantAsLatest`.
+- `ServerBackedMessageFacet` logs the resolved seq/cursor details whenever a temp promotion finishes, making it easier to trace whether temps disappeared or duplicative promotions ran.
+
+## 2025-11-12 22:36 – Server-backed websocket broadcasts
+- Wrapped server-backed LLM transports in `BroadcastingTransportConnection` and taught its realtime stream to replay the latest event (`.connected`, `.disconnected`, etc.), so capability sessions, history sync, and UI observers all see the same signal and reconnection handshakes can reach `.connected` again after a drop.
+- Added `BroadcastingTransportConnectionTests` to prove the broadcaster fan-outs both realtime and provisioning streams, guarding against regressions where one consumer could starve the others.
+
+## 2025-11-12 15:34 – Conversation error sits above the composer
+- `ChatConversationView` now overlays its error banner at the bottom of the conversation container (with extra bottom padding), so failures appear right above the composer instead of pushing the transcript down from the top.
+- Chat conversation errors reuse the same headline formatter as session failures (via `displayMessage`), so realtime/session banners only show the first sentence rather than dumping the full transport payload.
+- Server-backed session failures now surface a concise hint ("Can't connect to the server-backed session. Make sure your Mac or VPN is online.") instead of the raw `NSURLErrorDomain` blob.
+- `CapabilitySessionRegistry` keeps `SessionPhase` in `.connecting` until the provider handshake (`listModels`) finishes, so `.connected` now truly means the session is ready to serve requests.
+- Server-backed LLM handshakes now automatically retry after failures, so reconnects recover without needing a manual “Poke”.
+
+## 2025-11-12 14:49 – Registry owns selection streams
+- Rewrote `CapabilitySessionRegistryTests`, realtime route helpers, and history session tests to drive the actor via `RoleSelectionRecord`/storage observers, dropping the `CapabilitySessionSelection` helper struct entirely.
+- Removed the unused `CapabilitySessionsClient.updateSelection` surface plus the registry’s legacy `updateSelection(_:)` entry point; the actor now keeps per-capability provider snapshots internally and resolves every change directly from storage.
+- Updated architecture docs (`docs/architecture.md`, `docs/architecture/setup.md`, `docs/architecture/new-setup.md`) and the selection refactor task to describe the per-capability flow and mark the migration complete.
+
+## 2025-11-12 14:13 – Realtime response envelope
+- `conversation.items.create` now accepts an optional `create_response` envelope carrying the response id, reply target, model and params; the server starts inference as soon as the items event lands and logs whenever a client omits the envelope.
+- `ServerBackedLlmCapability` only emits one websocket command per submission, embedding the response metadata instead of issuing a separate `conversation.response.create`.
+- Updated realtime route tests/integration coverage plus docs (`docs/new.md`) to describe the new contract and keep regressions from reintroducing the two-event race.
+
+## 2025-11-12 13:10 – Prompt history count logging
+- `LocalMessageFacet` now logs how many messages are present in SwiftData right before building a prompt so we can see whether the history is unexpectedly empty when inference refuses to start.
+
+## 2025-11-12 13:40 – Setup refresh stops hanging
+- Both the LLM and TTS setup pickers now always clear their loading spinners after a refresh completes, even when the server returns the same inventory as before, so “Refresh list/voices” no longer hides the already-loaded rows forever.
+- Matching tests (`LLMSelectionFeatureTests`, `TTSSelectionFeatureTests`) cover the new `.progress(isActive: false)` emission to ensure future changes don’t resurrect the infinite spinner.
+
+## 2025-11-12 12:34 – Server cancels inference, not client
+- Removed the unconditional `chatClient.cancelActive` call that fired on every `conversation.item_added` echo in `ChatConversationFeature`; the client no longer cancels a freshly submitted response as soon as the server mirrors the user message.
+- This unblocks proper host-side cancellation logic (only when a new user message arrives during an active inference) and keeps the reducer from killing server-backed runs immediately.
+
+## 2025-11-12 09:25 – Conversation state uses reducer flags
+- Removed the `.sending` case from `ConversationState`/SwiftData, mapped legacy payloads to `.idle`, and updated storage/repos plus realtime DTOs for backwards compatibility.
+- Chat flows now derive “sending” indicators from `historyPhase`, `isFlushInFlight`, and buffered messages; local facets stop mutating conversation state on ingest, and UI pulls a dedicated `isAwaitingResponse` flag.
+- Updated docs/tests (incl. `ChatConversationFeatureTests`, `ServerBackedMessageFacetTests`, `LocalMessageFacetTests`) to reflect the server-authored state contract.
+
+## 2025-11-12 08:57 – Server-backed conversations drive their own state
+- `ServerBackedMessageFacet` no longer calls `conversations.updateState` or emits synthetic `conversation.stateChanged` events during stage/submit/cancel paths; it simply logs progress and waits for realtime `conversation.updated` payloads to hydrate SwiftData.
+- Newly staged conversations start in `.idle`, and tests now cover that a `conversation.updated` event is what moves them into `.sending`/`.streaming` states.
+- Updated `docs/architecture/inference.md` to note that server-backed runs treat the coordinator as the source of truth for conversation state.
+
+## 2025-11-12 08:30 – History sync cancellation stays idle
+- `HistoryClientActor.waitForHistoryTransport` now returns `.skipped` when the sync task is cancelled, so `syncConversation` simply exits instead of flagging the conversation as failed with “Connection unavailable”.
+- Added `HistoryClientStateTests.testSyncCancellationWhileWaitingDoesNotFailConversation` to prove that cancelling a sync while waiting for the LLM transport leaves the conversation in `.waitingForSession` instead of `.failed`.
+- Logged `history_sync_skipped_transport_cancelled` events whenever we bail out due to cancellation, making traces easier to follow.
+
+## 2025-11-12 08:08 – Repeated poke logging & coverage
+- `CapabilitySessionRegistryTests.testRepeatedSelectionRecordDoesNotRestartSession` proves that replaying the same `RoleSelectionRecord` (the “Poke” path) keeps the original websocket connection alive, so telemetry now matches the storage-only contract.
+- `CapabilitySessionRegistry.applySelectionRecord` persists the incoming record (used by provider snapshot observers) and `applySelectionSnapshot` logs `provider_snapshot_unchanged`, giving us structured traces that show when a poke is ignored because nothing changed.
+- The registry’s bootstrap task now uses an optional handle so tests can await storage observers without tripping actor initialization rules.
+
+## 2025-11-12 06:45 – Poke relies on storage reconnects
+- `OllamaSetupFeature` no longer calls `capabilitySessions.refreshInventory(.llm)` when the user taps “Poke”; the button now only writes to storage and lets the registry’s snapshot observers drive reconnects.
+- Updated `OllamaSetupFeatureTests.testSubmitDoesNotTriggerInventoryRefresh` to assert no refresh call is issued, keeping coverage over the storage-only contract.
+- `CapabilitySessionRegistry.refreshInventory` now looks at `SessionState.phase`: it re-runs the handshake only when `.connected`, restarts the session when `.idle` / `.failed` / `.noop`, and ignores requests while `.connecting` / `.disconnecting`, preventing redundant pokes.
+- LLM/Whisper/TTS selection reducers now pass the current session phase into their refresh effects so the UI loaders stay active only when a handshake actually runs; new tests cover both the “connecting” no-op path and the “connected” path that waits for inventory to arrive.
+- `CapabilitySessionRegistry` now streams both role selections and provider snapshots via `StorageSelectionClient.observe` / `StorageProviderInstancesClient.observe`, so the actor no longer depends on the SwiftData repositories directly.
+
+## 2025-11-12 06:38 – Storage-driven reconnect contract
+- `CapabilitySessionsClient` no longer exposes `updateSessionForCapability`; reconnects now flow entirely from selection/provider storage observers, and only the dedicated “Refresh” buttons call `refreshInventory`.
+- Updated setup docs/tasks to describe the storage-only contract and adjusted the remaining tests/features to stop stubbing the removed API.
+
+## 2025-11-12 06:24 – Storage snapshot reconnect coverage
+- Added `CapabilitySessionRegistryTests.testStorageSnapshotEditsReconnectSession` to prove RoleSelection/ProviderInstance storage edits alone rebuild the active LLM session without manual pokes.
+- Ran `swift test --filter CapabilitySessionRegistryTests/testStorageSnapshotEditsReconnectSession` to cover the regression.
+
+## 2025-11-11 21:47 – History sync waits for transport
+- HistoryClient now keeps retrying `capabilitySessions.historySessionSnapshot()` instead of timing out, so server-backed chats stay in the syncing phase until the shared LLM websocket is actually ready instead of surfacing “Connection unavailable”.
+- Added `HistoryClientStateTests.testSyncWaitsForHistoryTransportBeforeDispatch` to lock the waiting behavior down by stubbing a delayed transport and asserting the sync completes successfully once it appears.
+- `OllamaSetupFeature` no longer calls `CapabilitySessionsClient.updateSessionForCapability(.llm)`; storage writes alone trigger reconnects and we only refresh the model inventory, so “Poke” stops forcing redundant websocket restarts.
+
+## 2025-11-11 21:09 – Registry API
+- `CapabilitySessionRegistry`, `CapabilitySessionsClient`, and `InferenceSessionsClient` no longer accept `connectionId` arguments when borrowing LLM sessions/leases or history transports; the registry now resolves the correct connection via the task-local disconnect context.
+- History and chat/inference clients (plus Hooks) now just call the simplified APIs, relying on returned state/tokens instead of threading IDs; tests/stubs were updated accordingly to reflect the single-session contract.
+- Updated session architecture docs to describe the ID-free API and recorded the change in the changelog.
+
+## 2025-11-11 18:41 – Server-backed message lifecycle logs
+- `ServerBackedMessageFacet` now logs every staging/submission milestone (including connection tracking, streaming state transitions, inference completion/failure, and disconnect hooks) so we can trace server-backed traffic from the first keystroke through transport dispatch.
+- Added shared metadata builders for conversation, connection, and boolean fields to keep the new log lines structured without duplicating UUID formatting logic inside the facet.
+- `ChatConversationFeature` logs whenever a message is buffered, when stage completes, and why flush requests are accepted or deferred, so we can tell if the reducer is blocking submission before the facet even runs.
+- History sync now waits for the shared LLM transport instead of immediately failing with “Connection unavailable,” keeping server-backed conversations in the pending state until the websocket is actually ready (and preserving the flush gating that depends on a successful sync).
+
+## 2025-11-11 17:56 – Chat view always shows history
+- Removed the `ChatConversationFeature.State.Mode` enum and its spinner overlays; the SwiftUI view now always renders whatever history is available and relies on `Conversation.state` for streaming/sending indicators.
+- Local/session errors are tracked via `presentedError` and surfaced as banners alongside server-driven `.error` states, so we keep the messaging without hiding content.
+- `ChatRootFeature` now forwards realtime envelopes straight into `ChatConversationFeature`, letting the new logging surface the full server-backed chain client-side.
+
+## 2025-11-11 15:58 – Local inference keeps chat visible
+- `ChatConversationFeature.flushBufferedIfNeeded` now only toggles `.loading` when no session is connected, so local (and connected) chats keep showing their history while inference runs.
+- Added `ChatConversationFeatureTests.testLocalFlushKeepsModeIdleWhenConnected` to ensure the assistant view doesn’t hide messages during local submissions.
+
+## 2025-11-11 15:17 – Server-backed inference emits replies
+- `ServerBackedMessageFacet` now forwards successful inference completions through the realtime emitter so remote clients receive assistant messages instead of getting stuck streaming forever.
+- Added `ServerBackedMessageFacetTests.testInferenceCompletionEmitsRealtimeMessage` using a recording emitter to prevent regressions.
+
+## 2025-11-11 14:13 – Setup refresh error surfacing
+- LLM, Whisper, and TTS selection reducers now react to `SessionState.phase == .failed`, piping the registry’s failure message through their existing `.response(.failed)` branches so manual refresh errors are visible again; added regression tests for each reducer.
+- `OllamaSetupFeature` “Poke” now replays the capability session via `updateSessionForCapability(.llm)` and immediately drives a `refreshInventory(.llm)` handshake so users actually hit the new list-models flow even when the snapshot stays the same; covered by a new unit test.
+
+## 2025-11-11 12:52 – Chat flush honors session state
+- `ChatConversationFeature` now derives connectivity from `SessionState` via a new `hasConnectedSession` helper so server-backed flushes no longer defer when the registry already reports `.connected`.
+- Added `ChatConversationFeatureTests.testFlushUsesSessionStateWhenLocalFlagStale` to lock the regression down.
+
+## 2025-11-11 09:35 – Setup inventory refresh
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now read their model/voice lists directly from `SessionState.inventory`, so initial loads wait on the registry handshake instead of issuing their own probes.
+- Added `CapabilitySessionRegistry.refreshInventory` (exposed via `CapabilitySessionsClient`) so the setup “Refresh” buttons can re-run the active session’s handshake without rebuilding the connection; the updated reducer tests cover both the cached inventory path and the manual refresh flow.
+
+## 2025-11-11 09:18 – STT/TTS handshake inventory
+- `CapabilitySessionRegistry` now waits for STT model-support responses and TTS voice-list responses during handshakes, converting those payloads into `CapabilityInventoryItem.sttModel` / `.ttsVoice` snapshots that flow straight into `SessionState.inventory`.
+- Added `CapabilitySessionRegistryTests.testSttHandshakePopulatesInventory` and `.testTtsHandshakePopulatesInventory` with lightweight inventory-reporting capabilities so regressions around these caches are caught immediately.
+
+## 2025-11-11 09:10 – LLM handshake inventory
+- `CapabilitySessionRegistry.performLlmHandshake` now captures `listModels` responses and stores them as `CapabilityInventoryItem.llmModel` entries inside `SessionState.inventory`, keeping the shared cache in sync with live sessions.
+- Added `CapabilitySessionRegistryTests.testLlmHandshakePopulatesInventory` (plus a helper LLM capability) to ensure the handshake emits the expected inventory payload before the state transitions to `.connected`.
+
+## 2025-11-11 09:05 – Transport events
+- `CapabilitySessionRegistry.handleTransportEvent` now exits early for `.message` events so they no longer mutate `SessionState` while `.connected`, `.disconnected`, and `.failure` continue to update phase/failure as before.
+- Added `CapabilitySessionRegistryTests.testTransportMessageDoesNotEmitSessionStateWhileConnectedClearsFailure` to guard against regressions where `.message` events emit state changes or `.connected` forgets to clear failures.
+
+## 2025-11-11 07:05 – Setup tabs trust shared validity
+- `SetupTabsFeature` now consumes the shared `SetupValidityFeature` store instead of the legacy `SelectionStatus` heuristic, wiring the store through `ValdisApp` and updating the tests plus provider-role checklist to reflect the new dependency.
+- Documented the new launch-to-validity flow in `docs/architecture/new-setup.md`, covering how selections hit the registry, how `SessionStateFeature` feeds validity, and which updates re-trigger session refreshes.
+- Tightened TTS setup: the reducer always reloads voices when a provider is selected, clears busy state as soon as voices arrive, and the Apple view refreshes automatically on shared store updates so “Refresh voices” is only needed as an explicit retry.
+- `SetupSessionsClient` changelog/tests capture the 10 s periodic probe cadence and the new handshake retry logic; `CapabilitySessionRegistry` tests ensure local providers reconnect after handshake failures.
+- Added a global “no implicit caches” rule to `AGENTS.md` so future reducers re-run flows unless explicitly told otherwise.
+
+## 2025-11-11 05:48 – TTS voices auto-refresh on first open
+- `TTSSelectionFeature` now forces a voice refresh every time (we always invalidate the Apple voice cache) and only issues the request once a language is known, so returning to the TTS tab with a previously selected language loads voices immediately while fresh setups wait until the user picks a locale.
+- Updated the `TTSSelectionFeatureTests` coverage to reflect the new flow and keep the shared-inventory validation assertions intact.
+
+## 2025-11-11 05:40 – Local LLM handshake auto-retries
+- `SessionPolicy` now runs periodic probes every 10 s (instead of 60 s), so setup detects recovering providers faster.
+- `CapabilitySessionRegistry` tears down and reschedules local LLM connections when the handshake (initial `listModels`) fails, ensuring the registry re-establishes the session automatically once Ollama comes back online.
+- Added `CapabilitySessionRegistryTests.testHandshakeFailureForLocalProviderRecovers` to cover the regression.
+
+## 2025-11-11 05:08 – SetupTabs reads shared validity
+- `SetupTabsFeature` now observes the global `SetupValidityFeature` store (via a new dependency) and picks the preferred tab purely from the derived `CapabilityValidity` statuses, replacing the bespoke `SelectionStatus` heuristics.
+- Added `SetupValidityStoreDependency`, wired it through `ValdisApp`, refreshed the SetupTabs tests to assert against validity statuses, and confirmed the flow with `swift test --filter SetupTabsViewTests`.
+
+## 2025-11-11 04:40 – Setup validity derives from shared store
+- `InitialSetupView` no longer threads `isValid` bindings into `ServerSetupView`; the server step is treated as always ready and step validity now comes entirely from `InitialSetupFeature` plus the shared `SetupValidityFeature` statuses.
+- `ServerSetupView` dropped the binding API and its ad-hoc validity bookkeeping, so the form simply mutates `AppSettingsFeature` / realtime state while navigation gating stays centralized.
+
+## 2025-11-10 22:05 – SessionState inventory snapshots
+- `SessionState` now carries a per-capability `[CapabilityInventoryItem]` cache, and `CapabilitySessionsClient` exposes an `updateInventory` hook that writes into the shared `CapabilitySessionStateRegistry`.
+- `SetupSessionsClient.runListModels` / `.runListVoices` push their latest results through that hook, so anyone observing `SessionStateFeature` gains access to the freshest model/voice inventories without firing a new probe.
+- Added coverage ensuring the setup session client notifies the registry for both LLM and TTS listings.
+- `SetupSessionsClient.runLoadModelSupport` now feeds Whisper/STT inventories into the same cache, and the `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` reducers hydrate their availability lists directly from `SessionState.inventory` before issuing new probes.
+
+## 2025-11-10 21:48 – SetupSessionsClient inventory metadata
+- `SetupSessionsClient.runListModels` / `.runListVoices` now return unified `CapabilityInventoryItem` metadata instead of bare IDs, and the live implementations wrap the existing LLM/TTS session responses into those richer structs.
+- `LLMSelectionFeature`/`OllamaModelSetupView` and `TTSSelectionFeature` were updated to consume the new inventory data, while the corresponding unit tests plus `SetupSessionsClientTests` cover the upgraded surface.
+
+## 2025-11-10 18:30 – Capability events bus
+- Added a shared `CapabilityEvents` bus; `CapabilityStore` emits `roleSelectionUpdated` / `installableUpdated` events there every time those entries change, so consumers react immediately without poking the store manually.
+- Dropped the temporary `SetupValidityStore` dependency and the refresh calls sprinkled across setup reducers—the shared event stream drives `SetupValidityFeature` directly, and STT validity now performs an async installable-size check before declaring the capability ready.
+
+## 2025-11-10 17:42 – CapabilityStore change stream
+- `CapabilityStoreDependency` now exposes a scoped change stream (selection/providers/installables per capability), so features can react to precise entry updates without resubscribing to the entire store.
+- `SetupValidityFeature` listens to that stream and only refreshes the affected capability; tests cover the new subscription path, and the provider-role doc notes the “no dedup, no caching” decision.
+
+## 2025-11-10 17:26 – SetupValidityFeature observes CapabilityStore
+- `SetupValidityFeature` now listens to the shared `CapabilityStore` publisher and re-runs validity derivation whenever provider/selection/installable entries change, so readiness flips instantly without ad-hoc bindings.
+- Startup plumbing wires the capability store into the new observer and session guard flag was unified.
+
+## 2025-11-10 16:52 – Installable repo exposes observers
+- `InstallableResourceRepo` now streams installable snapshots per capability and `StorageInstallablesClient` gained an `observe` API, so CapabilityStore/SetupValidityFeature can react to resource installs without extra Combine shims.
+- Added `InstallableResourceSnapshot` to capture local path/size metadata and plumbed the new watcher through the live storage client plus test helpers.
+
+## 2025-11-10 15:55 – Setup onboarding derives validity from shared store
+- `InitialSetupView` now reads capability readiness from `SetupValidityFeature` (via the shared environment store) and propagates those flags into `InitialSetupFeature`, so step navigation no longer depends on per-view bindings.
+- `CapabilitySetupView` dropped its `isValid` binding entirely; readiness is tracked centrally, while the view itself still gates UI sections on the provider/session state it already observes.
+- Added the global `StoreOf<SetupValidityFeature>` to `ValdisApp`, wired through `AppDependencies`, and injected into the SwiftUI environment so any setup surface can source validity from the same reducer.
+
+## 2025-11-10 15:41 – SetupValidityFeature store
+- Added `SetupValidityFeature` to derive per-capability readiness by subscribing to `SessionStateFeature` and fetching the latest `CapabilityStore` entries on demand, including the shared dependencies needed to reach those stores.
+- Covered the reducer with `SetupValidityFeatureTests` so provider/session/resource combinations stay guarded; run `swift test --filter SetupValidityFeatureTests`.
+
+## 2025-11-10 11:40 – Setup reloads wait for session/provider parity
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now fire resource/model/voice reloads only when the registry reports `.connected` for the same provider as the visible `CapabilityStore` entry; pending reload flags, `autoReloadSuspended`, and provider-ID guards were removed so every reconnect re-syncs via the shared cache without local throttles.
+- Provider-specific reducer tests were updated to the new flow, and setup-only `SetupSessionsClient` helpers continue to run through the registry-resolved sessions. Notes/tests: `swift test --filter LLMSelectionFeatureTests`, `swift test --filter WhisperSelectionFeatureTests`, `swift test --filter TTSSelectionFeatureTests`, `swift test --skip-build --filter SetupSessionsClientTests`.
+
+## 2025-11-10 07:05 – Document session/provider parity rule
+- Added the explicit “session provider must match CapabilityStore provider” invariant to `docs/tasks/provider-role-updates.md`, so setup reducers only reload resources when the registry is actually connected to the provider the user sees (no pending flags, reconnects auto-refresh, no races on provider switches).
+
+## 2025-11-10 06:50 – Setup sessions resolve providers via registry
+- `SetupSessionsClient` command helpers now resolve the active provider from `CapabilitySessionsClient.current` and call the live capability sessions directly, so `runListModels`/`runListVoices`/`runLoadModelSupport`/`runDownloadModel` no longer accept `ProviderSnapshot` arguments or re-check provider IDs.
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` trust the setup/session parity invariant: pending reloads and manual refreshes gate solely on `SessionStateFeature` reporting `.connected`, while selection reducers still use provider metadata only for persistence flows.
+- Updated the setup docs/checklist to reflect the invariant and reran `swift test --skip-build --filter SetupSessionsClientTests`, `swift test --skip-build --filter LLMSelectionFeatureTests`, `swift test --skip-build --filter WhisperSelectionFeatureTests`, and `swift test --skip-build --filter TTSSelectionFeatureTests`.
+
+## 2025-11-10 05:57 – Provider selection reducers share stores
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now hydrate provider snapshots + persisted selections from `CapabilityStore.State.entry(for:)` and mirror session progress via `SessionStateFeature`, so the bespoke `SelectionObserver`/AsyncStream plumbing (and the duplicated `selectionRecord`/`providerSnapshots` state) is gone.
+- Resource/model/voice reloads now fire only after `SessionStateFeature` reports `.connected`, relying on the setup/session parity invariant instead of rechecking provider IDs or local mirrors.
+- `OllamaModelSetupView`, `WhisperSetupView`, and `AppleTTSSetupView` scope the shared stores through `.task(id:)`, keeping the setup/session parity invariant intact without extra guards while still kicking off model/voice reloads when provider entries change.
+- Ran `swift test --filter LLMSelectionFeatureTests`, `swift test --filter WhisperSelectionFeatureTests`, and `swift test --filter TTSSelectionFeatureTests` to cover the migration.
+
+## 2025-11-10 05:28 – Setup view uses SessionStateFeature
+- `CapabilitySetupView` now reads live phases/errors from the shared `StoreOf<SessionStateFeature>` instead of the bespoke `SessionStateStore`, so form spinners and resource gates are driven by the same reducer the rest of the UI uses.
+- Removed `SessionStateStore` from `ValdisApp` entirely and updated the setup environment plumbing/tests to reflect the single source of truth.
+
+## 2025-11-10 05:11 – Registry observes provider inventories
+- `CapabilitySessionRegistry` now keeps a per-capability provider inventory streamed from `ProviderInstanceRepo.observe(capability:)`, so session lifetimes stay in sync with the same cache that powers CapabilityStore.
+- Selection updates simply reuse that inventory (instead of spawning per-instance observers), ensuring metadata changes or provider deletions trigger the correct `ensureSession` cycle without juggling task restarts.
+
+## 2025-11-10 04:51 – Capability setup uses CapabilityStore entry
+- `CapabilitySetupFeature` now reacts to `CapabilityStore.State.entry(for:)` updates (delivered from `CapabilitySetupView`) instead of listing providers or observing `SetupSelectionClient`, so provider snapshots/selection state only live in the shared cache.
+- `CapabilityStore` gained per-capability provider lists backed by a new `ProviderInstanceRepo.observe(capability:)` stream, keeping the active snapshot in sync with sorted provider inventories for every consumer.
+- `CapabilitySetupView` renders picker options from the shared store, forwards entry changes through a `.task(id:)` hook, and the accompanying tests were rewritten alongside the new CapabilityStore coverage.
+
+## 2025-11-09 21:20 – Main toolbar uses shared stores
+- `MainFeature` no longer observes `CapabilitySessionsClient` directly; MainView now consumes the app-wide `SessionStateFeature` store for the toolbar reconnect badge, so chat/setup/health share the same `.llm` state snapshot.
+- Added a single `CapabilityStore` instance to `ValdisApp`, started it on launch, and wired it through the SwiftUI environment. MainView now reads the provider snapshot from this store (instead of the volatile session state), keeping the server-backed reconnect badge visible even when the session tears down.
+- Dropped the redundant `llmSessionState` field, removed the `.task` observer, and documented the setup/CapabilityStore roadmap so future migrations can follow the same pattern.
+
+## 2025-11-09 21:11 – CapabilityUpdater removal
+- Deleted the obsolete `CapabilityUpdaterClient`/center, dropped its wiring from `ValdisApp`, and stopped storage repos from pinging it; the session registry now reacts solely to the direct SwiftData observers added earlier.
+
+## 2025-11-09 21:08 – SessionRegistry storage observers
+- `CapabilitySessionRegistry` now subscribes directly to `RoleSelectionRepo`/`ProviderInstanceRepo` with `replay = true`, reusing a shared `applySelectionRecord` helper so launch replay and provider edits both drive `ensureSession(for:)` without touching extra clients.
+- Added `CapabilitySessionRegistry+SelectionObservers` to encapsulate the observer logic, updated `ValdisApp` to supply the real storage repos/selection client, and reran `swift test --filter CapabilitySessionRegistryTests` to cover the regression.
+
+## 2025-11-09 17:13 – SessionStateFeature reducer
+- Added `SessionStateFeature` under `Features/Shared`, wiring it to `CapabilitySessionsClient.observe` so chat/setup/health flows can access live `SessionState` snapshots per capability from a single store.
+- Covered the reducer with `SessionStateFeatureTests` to verify it forwards registry updates for every capability and ignores duplicate `.task` invocations.
+- `ValdisApp` now instantiates the store once and exposes it via the SwiftUI environment so any feature can read the live capability state without creating its own observers.
+
+## 2025-11-09 13:51 – Selection stream bootstrap sync
+- SelectionFeature now launches bootstrap + the selection stream in parallel, keeps the listener alive across the entire app lifetime, and retries only the stream on failure (no more gate counters or repeated bootstraps).
+- SelectionBootstrapper writes via `selectionClient.apply`, so freshly seeded providers immediately flow through the SelectionClient cache/notifications; StorageSelectionWrite gained `llm` params to support those default writes.
+- Logged a TODO to surface bootstrap failures in the gate UI so first-launch issues are visible instead of silently crashing.
+
+## 2025-11-09 10:18 – Selection client per-capability forwarding
+- Rebuilt `SelectionClient`/`SelectionFeature` around capability-keyed events, dropping the aggregated `CapabilitySessionSelection` cache and letting the registry own resets/error surfacing.
+- Added concurrency-safe SelectionClient tests plus stream timeout guards so registry failures propagate without hanging pipelines.
+
+## 2025-11-09 08:55 – Selection refactor plan step 2
+- Expanded `docs/tasks/selection-refactor.md` with concrete guidance for the SelectionClient rewrite, including capability-scoped events and per-capability observers that forward straight into the registry.
+- Documented that chat resets/error surfacing now flow through the registry call so SelectionFeature consumers only react once per poke.
+
+## 2025-11-09 08:18 – Setup Selection poke passthrough
+- Provider picker no longer short-circuits when tapping the already-selected instance, so every poke issues a storage write and bumps `RoleSelectionRecord.updatedAt` for capability-specific flows.
+- Added regression coverage in `CapabilitySetupFeatureTests` that taps the same provider twice (verifying two writes) and confirms missing provider IDs no-op.
+
+## 2025-11-09 08:05 – Session keep-alive removal
+- Removed `SessionKeepAliveClient` and the `ChatRoot.SessionKeepAliveFeature`; capability lifetimes now rely solely on `CapabilitySessionRegistry` state and the existing selection-driven reset flow.
+- `SelectionClient` only triggers `capabilitySessions.reset(.llm)` + `ChatClient.reset()`, `ChatRootFeature` no longer scopes a keep-alive reducer, and the SessionKeepAlive unit suite was deleted.
+
+## 2025-11-09 07:54 – Selection reset respects snapshot changes
+- `SelectionClient` now compares the full LLM provider snapshot (not just the instance ID) before issuing capability/chat/keep-alive resets, so base-URL/auth edits trigger the same cleanup as switching to a new instance.
+- Added `SelectionClientTests.testProviderConfigurationChangeWithSameIdTriggersReset` to cover the regression and reran the focused SelectionClient suite.
+
+## 2025-11-09 07:29 – Session failure display text
+- `SessionFailure` gained a lightweight `displayMessage` that trims the first sentence of the transport error (falling back to “Connection failed”), giving UI a concise, user-facing string without storing extra state.
+- Capability registries now rely on the existing `message` field, and UI surfaces (setup views, setup health cards, chat banners) read `failure.displayMessage` instead of dumping raw payloads.
+- Updated docs/tests (`CapabilitySessionRegistryTests`, `SetupHealthCheckFeatureTests`) to assert the new presentation path.
+
+## 2025-11-09 07:14 – Setup validation simplification (part 4)
+- Dropped the temporary inline validators and button disable logic from the Ollama/server-backed setup views so “Poke” is always available and inputs are shown verbatim; probe failures now surface solely through Selection + SessionState, matching the plan to rely on the transport results.
+- Verified the reducers remain unchanged (only form inputs + pending effects) and reran the focused setup suites to ensure behavior stays stable while we defer syntactic validation to the upcoming probe refactor.
+
+## 2025-11-09 06:51 – Setup validation simplification (part 3)
+- Added `CapabilitySetupFeature.State.isProviderConfigured(sessionState:)` so connected-provider gating now derives from the persisted selection plus the live `SessionState`.
+- `CapabilitySetupView` (and its resource-validity plumbing) now consumes that helper alongside the session store, ensuring the form only unlocks resource configuration once the selected provider is actually connected.
+- Expanded `CapabilitySetupFeatureTests` with focused cases that cover the new helper logic for both LLM and Whisper capability modes, and reran the targeted setup suites.
+
+## 2025-11-09 06:43 – Setup validation simplification (part 2)
+- Removed the `sessionStateChanged` action from both Ollama and server-backed setup reducers so they no longer proxy SessionState transitions; the only mutable bits left are the raw form fields plus the in-flight submit flag.
+- Updated the provider setup SwiftUI views to stop dispatching lifecycle actions (`.task(id:)` hooks and key structs are gone) and to purely render whatever SessionState the parent injects.
+- Trimmed the setup feature tests to only cover initial payload hydration (no more fake session states) so they compile cleanly against the slimmer reducer surface, and reran the focused suites.
+
+## 2025-11-09 06:37 – Setup validation simplification (part 1)
+- Removed the local `Status`/`isValid` bookkeeping from the Ollama and server-backed setup reducers so they now only manage form inputs and side effects, and stripped the no-op session observers that used to toggle those mirrors.
+- Updated the Ollama/ServerBacked SwiftUI setup views to show connection state exclusively from `SessionStateStore`, dropping the fallback banners that read reducer state.
+- Taught `CapabilitySetupFeature` to treat the current selection record as the validity signal for these providers and pruned the tests that asserted on the deleted fields so the suite reflects the slimmer reducers.
+## 2025-11-09 05:15 – Setup views observe SessionStateStore
+- Introduced a shareable `SessionStateStore` environment object in `ValdisApp` so SwiftUI setup views subscribe directly to `CapabilitySessionStateRegistry` without going through extra TCA clients.
+- `CapabilitySetupView`, `OllamaSetupView`, and `ServerBackedSetupView` now pull the active `SessionState` themselves (no more selection guard) and render connection states/errors straight from the store, while reducers only keep form data.
+- Dropped the old proxy layer inside `CapabilitySetupFeature`, simplified provider reducers/tests, and ran `swift test --filter CapabilitySetupFeatureTests`, `swift test --filter OllamaSetupFeatureTests`, and `swift test --filter ServerBackedSetupFeatureTests` to confirm the new flow.
+
+## 2025-11-09 04:09 – Setup picker follows selection
+- Capability setup now reads provider values from the persisted selection while independently observing `SessionState` for phases/errors, so UI forms stay anchored to the chosen instance even as the registry reconnects.
+- Hydration payloads for Ollama/server-backed setup forms are computed from stored provider snapshots, and session updates no longer reset picker state when “Poke” or reconnect runs.
+- Added coverage in `CapabilitySetupFeatureTests` and ran `swift test --filter CapabilitySetupFeatureTests` to confirm the new flow.
+
+## 2025-11-09 03:44 – Document single connection per capability
+- Clarified `docs/architecture/sessions.md` to spell out the “one live connection per capability” rule and described how websocket handshakes now reuse the existing entry instead of spinning up parallel transports.
+- Added a dedicated lifecycle subsection outlining how server-backed retries stay within the same connection while HTTP/on-device providers still recreate their entry on probe failures.
+
+## 2025-11-09 03:36 – Keep server-backed LLM transport alive on handshake failures
+- Server-backed handshake and periodic probe failures now leave the LLM connection entry in place, emit `.failed`, and trust the websocket’s builtin reconnect to trigger `rehandshakeLlmConnection` once `.connected` arrives again.
+- HTTP/on-device providers still tear down on probe failures, and explicit resets keep calling `session.teardown()` so deliberate provider switches close transports as before.
+- Updated CapabilitySessionRegistry tests to cover the preserved connection and ran `swift test --filter CapabilitySessionRegistryTests` to verify the behavior.
+
+## 2025-11-08 18:45 – History rides the LLM session
+- Dropped the `.history` capability entirely: `Capability`, `CapabilitySessionSelection`, and `CapabilitySessionRegistry` now only manage `llm/stt/tts`, while `withHistorySession`/`observeHistory` proxy the live LLM transport instead of mirroring faux state.
+- Removed the unused `HistoryCapabilityFactory`, pruned the registry’s history helpers, and rewired ValdisApp/tests so history sync always flows through the shared websocket (`sessionForHistory` just wraps `LlmSession.transportConnection()`).
+- Updated HistoryPipeline/clients to listen via `observeHistory`, refreshed the session architecture docs, and reworked the history-focused test suites to cover the new aliasing semantics instead of the deleted capability.
+
+## 2025-11-08 15:55 – Connected/local transport plan
+- Added `docs/tasks/connected-mode.md` detailing the new connected vs local architecture, single websocket controller, and migration checklist.
+- Marked `docs/tasks/global-state.md` as deprecated to retire the Selection→Transport→Session guidance that no longer applies.
+
+## 2025-11-08 15:00 – Live capability transports
+- Replaced the CapabilityTransportClient placeholder with a live implementation that spins up LLM/history connections via their factories, maps realtime events into pipeline actions, and reuses the LLM websocket whenever history derives from the same server-backed provider.
+- ValdisApp now injects the real client so CapabilityPipelineFeature starts actual transports instead of the stub, paving the way for downstream session work.
+- Marked the transport-orchestrator checklist item as complete in `docs/tasks/global-state.md`.
+
+## 2025-11-08 14:44 – Capability pipeline transport orchestration
+- CapabilityPipelineFeature now owns transport lifecycles: it reacts to selection snapshots, starts/stops transports via CapabilityTransportClient, and mirrors/broadcasts every transport event before updating the session layer.
+- Added CapabilityTransportClient placeholder plus dependency wiring in ValdisApp so the new reducer path works end-to-end without the legacy session registry.
+- SelectionObservationClient deduplicates unchanged providers, the pipeline resets phases when streams finish, and docs/tasks/global-state.md marks the transport orchestrator milestone.
+- Removed the outdated CapabilityPipelineFeatureTests file until the post-mirror suite can be restored around the finalized reducer surface.
+
+## 2025-11-08 11:50 – Chat pipeline observation
+- Added `CapabilityPipelineStateClient` plus a headless `CapabilityPipelineFeature` store in `ValdisApp`, so every selection update now broadcasts a behavior-style pipeline snapshot in addition to mirroring the legacy registry.
+- ChatRootFeature switched its session observation effect to `CapabilityPipelineStateClient.observe(.llm)`, converting pipeline snapshots into `SessionState` without touching `CapabilitySessionsClient.observe`.
+- Documented the new client in `docs/tasks/global-state.md` and noted the incremental progress on the “History/Chat → Pipeline” checklist.
+
+## 2025-11-08 11:05 – Pipeline mirror for legacy clients
+- Added `CapabilityPipelineMirrorClient` plus wiring in `CapabilityPipelineFeature`/`ValdisApp`, so every pipeline state change now mirrors into `CapabilitySessionStateRegistry` and existing `CapabilitySessionsClient.observe` consumers keep working during the migration.
+- Introduced `SelectionObservationClientTests` and extended pipeline reducer tests to verify mirror invocations, ensuring the adapter restarts streams and emits the right transport phases.
+
+## 2025-11-08 09:25 – Capability pipeline reducer skeleton
+- Added `Valdis/Features/CapabilityPipeline/CapabilityPipelineFeature.swift`, a reducer that holds per-capability Selection/Transport/Session state and subscribes to `SelectionObservationClient.observe(capability)` so every capability gets a Behavior-style stream without extra guards.
+- Introduced `SelectionObservationClient` (backed by a lightweight broadcaster over `SelectionClient.stream()`) and wired it through `AppDependencies`, plus refreshed `docs/tasks/global-state.md` to reflect the observe-based flow.
+- Added a `.localReady` transport phase + computed `PipelineState.isReady` so on-device providers short-circuit transport handshakes while downstream clients still get a single “ready” signal.
+- Added `CapabilityTransportFailure` metadata to capture reason/description for `.failed` states, giving the UI a single place to derive user-facing error text.
+- Fixed `SelectionObservationClient` to clear its background task after the selection stream completes so observers keep receiving updates, and added regression coverage in `SelectionObservationClientTests`.
+
+## 2025-11-08 09:08 – Capability pipeline global state doc
+- Added `docs/tasks/global-state.md` describing the Selection → Transport → Session pipeline, the single orchestrator, and how UI reads canonical per-capability states without subscribing to transports directly.
+- Captured the event flow (selection change, transport restart, handshake reporting) plus the migration checklist so future capability work stays aligned with the new coordinator pattern.
+- Clarified that the coordinator is a reducer-driven action sink that starts/stops effects while transport logic lives in dependencies.
+
+## 2025-11-08 06:59 – Shared session connectivity observer
+- ChatRootFeature now listens to the LLM capability stream once and forwards each `SessionState` update to ChatList/ChatConversation, so reducers stop guessing about connection status.
+- ChatListFeature dropped its realtime observer hooks and ChatConversationFeature now derives `.connected/.failed` transitions from the shared state, so history sync/flush + list reloads depend solely on the canonical session.
+- Added `SessionState.isConnected` helper, new tests for the ChatList flow, and documented the checklist progress in `docs/severe-bugs.md`.
+- ChatConversation reactively replays the current session snapshot when switching conversations and routes all future `connected/failed` transitions through the shared state, guaranteeing history sync/flush + primary-sync flags reset even if the bootstrap stream was already cancelled.
+- ChatList reconnection logic now invalidates pending requests on disconnect and automatically reloads when the session flips back to `.connected`, fully covering the offline→reconnect scenario in tests.
+- MainView now lights the toolbar badge off that shared session state, and the health overlay runs its observers continuously (store starts once at app launch instead of only when the sheet appears).
+
+## 2025-11-08 06:33 – Transport-driven connection state
+- CapabilitySessionRegistry now listens to realtime transport events per capability and turns them into `SessionState` updates, so toolbar badges, chat reducers, and health overlays get a single source of truth instead of drifting copies.
+- Periodic probe failures emit synthetic disconnect events via the same path (rather than mutating `SessionState` directly) and immediately reset the session, keeping reconnect UX consistent with genuine transport drops.
+- Fixed the observer lifecycle so stale connection failures no longer cancel the active connection’s monitor, and added new tests covering transport-event propagation + probe failures.
+
+## 2025-11-08 05:32 – Severe bugs backlog
+- Documented three blocking inconsistencies: (1) capability session reconnects don't clear health badge/overlay because MainFeature and SetupHealthCheck observe different sources; (2) server emits conversation.item events but clients miss them so messages never promote; (3) chat view hides existing SwiftData history when disconnected, leaving only an error.
+
+## 2025-11-08 05:31 – Temp promotion logging
+- Added structured logging in ServerBackedMessageFacet for \`conversation.item.added\` and \`conversation.updated\` so we can trace temp promotion + conversation state changes when diagnosing stuck sends.
+
+## 2025-11-08 05:05 – Client-first messaging contract
+- Clarified the global rule in `AGENTS.md` that UX wins over extra “server safety” layers and that we must not re-implement deduplication the server already guarantees.
+- Documented in `docs/architecture/history.md` and `docs/architecture/inference.md` that message IDs provide idempotency, temp messages flush immediately after history, and any guard beyond transport/history availability is forbidden.
+- `ChatConversationFeature.flushEffect` no longer checks `ConversationSnapshot.state` before submitting, so new messages send immediately after history sync; the remaining deferrals are history readiness or missing transport only, matching the documented contract.
+
+## 2025-11-08 04:48 – Chat send diagnostics
+- Instrumented `ChatConversationFeature` flush path with structured logs (buffered counts, deferrals, submit success/failure) so we can trace why messages stay in `sending` on device builds.
+- Added dedicated metadata helpers to keep log output consistent and avoid leaking provider IDs outside structured metadata.
+
+## 2025-11-08 04:42 – History sync dedupe on reconnect
+- Prevented `ChatConversationFeature` from launching a second `historySyncEffect` when the LLM session reports `.connected` while a sync is already running, eliminating duplicate `history.sync.request` storms and the resulting “Reporter disconnected” spam.
+- Added `testSessionConnectedDoesNotTriggerDuplicateHistorySync` to ensure the reducer keeps history sync single-threaded when the phase is already `.syncing`.
+
+## 2025-11-07 17:19 – Selection reducer instrumentation
+- `LLMSelectionFeature`, `WhisperSelectionFeature`, and `TTSSelectionFeature` now expose `.task` actions that observe capability + selection streams via `CapabilitySessionsClient`/`SetupSelectionClient`, hydrate provider snapshots inside the reducers, and keep the latest `SessionState` in reducer state instead of relying on SwiftUI environment keys.
+- Added reducer tests that drive the new observation paths to verify provider hydration + validation still fire without the SwiftUI tasks, preparing the UI cleanup step in `docs/tasks/selection-refactor.md`.
+- `OllamaModelSetupView`, `WhisperSetupView`, and `AppleTTSSetupView` now rely solely on their stores for state, invoke `.task` on appearance, and no longer touch the deprecated setup environment keys.
+- Shared observer plumbing now lives in `SelectionObserver`, and every selection reducer uses it for session + selection streams to avoid duplicate cancellation logic and prep future capability reducers.
+- Removed the old SwiftUI environment keys (`SetupEnvironment.swift`) and the `.environment` wiring from `ValdisApp`; setup/main surfaces now read capability + selection clients exclusively through TCA dependencies instead of SwiftUI environments.
+- Added `MainFeature` + store-backed `MainView`, so `.llm` session observation, sidebar visibility, health overlay state, and chat interaction toggles all live inside TCA rather than SwiftUI local state; `RootView`/`ValdisApp` now pass the store instead of relying on environment clients.
+
+## 2025-11-07 15:34 – Legacy realtime client removal
+- Removed the unused `chatRealtime` dependency from `ValdisApp`, dropped the `RealtimeConnectionCoordinator` placeholder, and deleted the obsolete `ChatRealtimeClient`/`RealtimeAgent` types now that all chat features run on capability sessions.
+- Updated the style guides and history-connection checklist to reflect the new client set and transport contract.
+
+## 2025-11-07 15:24 – Chat list delegate cleanup
+- Removed the unused list-response/list-error delegate plumbing between `ChatConversationFeature` and `ChatListFeature`; the chat list now depends solely on `ConversationsClient` snapshots.
+- Updated `docs/tasks/history-connection.md` to reflect the completed checkbox and cite the relevant sources.
+
+## 2025-11-07 15:20 – Chat list command coverage
+- Added unit coverage for ChatList rename/delete flows to assert they run through `ConversationCommandsClient`, matching the transport-sharing contract and removing the need for realtime echoes.
+- Updated `docs/tasks/history-connection.md` to check off the conversation-command checkbox and reference the new tests.
+
+## 2025-11-07 14:41 – History client on shared transport
+- History sync/replay now use the `TransportConnection` that comes from `HistorySession` instead of `ChatRealtimeClient`: the actor captures the shared LLM socket, issues HistorySync requests via a transport-level ack helper, and replays conversation items through the same command channel. Updated history state tests, docs, and removed the `chatRealtime` dependency from the live client.
+- `RealtimeObserverFeature` migrated to `CapabilitySessionsClient`: it listens to `.llm` session states, attaches to the transport’s event stream, and emits open/close + realtime envelopes without touching the legacy agent. `ChatListFeature` now drives rename/delete/list through `ConversationCommandsClient`, which uses the provider’s `LlmConversationsFacet`/transport rather than `ChatRealtimeClient`.
+
+## 2025-11-07 14:26 – Transport broadcasting wrapper
+- Added `BroadcastingTransportConnection` so server-backed LLM transports can fan out realtime/provisioning events to multiple consumers; `LlmCapabilityFactory.live` now wraps the underlying socket with this broadcaster, enabling history to subscribe to the shared connection later. Documented the change in `docs/tasks/history-connection.md`.
+
+## 2025-11-07 14:12 – LLM transport capture
+- `LlmCapabilityFactory` now returns both the capability and (if available) its `TransportConnection`, `LlmSession` keeps a reference to that transport, and shared history plans reuse it via `CapabilitySessionRegistry.sharedTransportForHistory`. This lets `HistorySession(mode: .sharedWithLlm)` receive the actual socket instead of spinning a second connection. See `docs/tasks/history-connection.md`.
+
+## 2025-11-07 13:59 – History transport factory wiring
+- `HistoryCapabilityFactory.live` now receives the app’s `TransportFactory` so dedicated history providers obtain a real `TransportConnection`, and `CapabilitySessionRegistry` skips that factory whenever the plan needs to reuse the LLM socket, avoiding duplicate transports. Updated `ValdisApp` wiring and noted the contract in `docs/tasks/history-connection.md`.
+
+## 2025-11-07 13:51 – History session transport hook
+- `HistorySession` now carries an optional `TransportConnection` plus a `withTransport(_:)` helper so capability sessions can inject the shared executor without inventing new wrapper types; documented the contract in `docs/tasks/history-connection.md`.
+
+## 2025-11-07 13:46 – History selection fallback
+- `CapabilitySessionRegistry.updateSelection` now copies the active server-backed LLM snapshot into the history slot when users haven’t configured a dedicated history provider, keeping the behavior simple while preparing for future standalone history sources. Documented the decision in `docs/tasks/history-connection.md`.
 
 ## 2025-11-07 09:20 – Selection refactor plan
 - Captured the environment-to-TCA migration steps in `docs/tasks/selection-refactor.md`, detailing the reducer changes, UI cleanup, and wiring removal needed to eliminate `setup*` environment keys.
@@ -87,3 +501,6 @@
 
 ## 2025-11-02 00:05 – History Sync guard for local server
 - Prevent server-backed history sync when the local realtime server is active and share the guard with message submission, plus unit coverage.
+## 2025-11-08 17:38 – History shares the LLM session
+- Simplified `CapabilitySessionRegistry+History` so it no longer spins a dedicated connection: `sessionForHistory` now just wraps the active `LlmSession` transport, and `ensureHistoryConnection` mirrors LLM state into the legacy history slot.
+- HistoryClient still calls `withHistorySession`, but that helper now proxies into the shared LLM session and, together with the new `CapabilitySessionsClient.observeHistory`, keeps all history sync traffic on the single websocket. Added `docs/tasks/history-simplification.md` to track the remaining cleanup.

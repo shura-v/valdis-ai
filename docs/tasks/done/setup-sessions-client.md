@@ -7,7 +7,7 @@ provider session state and executing capability-specific actions without touchin
 - expose `SessionState` streams obtained from `CapabilitySessionsClient`;
 - forward short-lived commands to already established capability sessions;
 - centralise retry/logging policy so reducers stay declarative;
-- keep conversion between `ProviderSnapshot` and runtime requests in one place.
+- resolve provider metadata via the active `SessionState` so setup views never juggle snapshots.
 
 ## API surface (draft)
 `struct SetupSessionsClient` lives in `Valdis/Core/Dependencies` and wraps an
@@ -15,17 +15,16 @@ injected `CapabilitySessionsClient` plus lightweight helpers.
 
 - `func current(_ capability: Capability) async -> SessionState?`
 - `func observe(_ capability: Capability) -> AsyncStream<SessionState>`
-- `func runListModels(using provider: ProviderSnapshot, forceRefresh: Bool) async throws -> [String]`
-- `func runListVoices(using provider: ProviderSnapshot) async throws -> [VoiceDescriptor]`
-- `func runDownload(using provider: ProviderSnapshot, modelId: String) async throws`
-- `func runProbeLLM(using provider: ProviderSnapshot) async throws`
-- `func runProbeSTT(using provider: ProviderSnapshot) async throws`
-- `func runProbeTTS(using provider: ProviderSnapshot) async throws`
-- `func addBeforeDisconnectHook(_ capability: Capability, action: @escaping () async -> Void) async -> DisconnectHookToken?`
-- `func removeBeforeDisconnectHook(_ token: DisconnectHookToken) async`
+- `func runListModels(forceRefresh: Bool) async throws -> [CapabilityInventoryItem]`
+- `func runListVoices(forceRefresh: Bool) async throws -> [CapabilityInventoryItem]`
+- `func runLoadModelSupport() async throws -> STTModelSupport`
+- `func runDownload(modelId: String, useBackgroundSession: Bool, onProgress: @escaping @Sendable (Double) -> Void) async throws`
+- `func runProbeLLM() async throws`
+- `func runProbeSTT() async throws`
+- `func runProbeTTS() async throws`
 
 Implementation notes:
-- All command helpers call through `capabilitySessions.with*Session` and never construct `ProviderDescriptor`.
+- All command helpers call through `capabilitySessions.with*Session`, resolve the current provider via `capabilitySessions.current`, and never construct `ProviderDescriptor`.
 - When a session is missing, throw `SetupSessionError.notConnected(capability:)`; reducers translate the error into UI feedback.
 - Do not cache session handles; every command re-requests the connection through the registry to honour reconnections.
 - Ensure helpers respect cancellation (propagate `CancellationError`).
@@ -56,7 +55,7 @@ Implementation notes:
 - Extend existing reducer tests (`LLMSelectionFeatureTests`, `TTSSelectionFeatureTests`,
   `WhisperSelectionFeatureTests`) to validate behaviours when `SessionState` changes.
 - Add integration-style test covering selection change → session reconnect →
-  setup command execution to ensure hooks and state propagation stay in sync.
+  setup command execution to ensure state propagation stays in sync.
 
 ## Open questions
 - Do we need throttling for repeated `runListModels`/`runDownload`? Probably not;

@@ -35,7 +35,6 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
     var items: [ConversationItemsCreateEvent.Item]
     var model: String
     var params: LLMParams?
-    var currentConnectionID: UUID?
 
     init(
         provider: ProviderSnapshot,
@@ -44,8 +43,7 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         responseID: UUID,
         items: [ConversationItemsCreateEvent.Item],
         model: String,
-        params: LLMParams?,
-        currentConnectionID: UUID? = nil
+        params: LLMParams?
     ) {
         self.provider = provider
         self.conversationID = conversationID
@@ -54,7 +52,6 @@ struct ServerBackedMessageSubmitRequest: Sendable, Equatable {
         self.items = items
         self.model = model
         self.params = params
-        self.currentConnectionID = currentConnectionID
     }
 }
 
@@ -70,6 +67,7 @@ struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
     var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
     var handleMessageCreated: @Sendable (_ event: ConversationItemAddedEvent) async -> Void
+    var handleMessageUpdated: @Sendable (_ event: ConversationItemUpdatedEvent) async -> Void
     var handleConversationCreated: @Sendable (_ event: ConversationCreatedEvent) async -> Void
     var handleConversationUpdated: @Sendable (_ event: ConversationUpdatedEvent) async -> Void
     var handleConversationDeleted: @Sendable (_ event: ConversationDeletedEvent) async -> Void
@@ -86,6 +84,9 @@ extension ServerBackedMessageFacetClient {
         },
         handleMessageCreated: { _ in
             XCTFail("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
+        },
+        handleMessageUpdated: { _ in
+            XCTFail("ServerBackedMessageFacetClient.handleMessageUpdated is unimplemented")
         },
         handleConversationCreated: { _ in
             XCTFail("ServerBackedMessageFacetClient.handleConversationCreated is unimplemented")
@@ -104,6 +105,7 @@ extension ServerBackedMessageFacetClient {
             ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
         },
         handleMessageCreated: { _ in },
+        handleMessageUpdated: { _ in },
         handleConversationCreated: { _ in },
         handleConversationUpdated: { _ in },
         handleConversationDeleted: { _ in }
@@ -119,6 +121,9 @@ extension ServerBackedMessageFacetClient {
             },
             handleMessageCreated: { event in
                 await facet.handleMessageCreated(event)
+            },
+            handleMessageUpdated: { event in
+                await facet.handleMessageUpdated(event)
             },
             handleConversationCreated: { event in
                 await facet.handleConversationCreated(event)

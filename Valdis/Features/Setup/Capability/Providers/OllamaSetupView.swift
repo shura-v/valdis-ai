@@ -11,9 +11,11 @@ import SwiftUI
 
 struct OllamaSetupView: View {
     private var store: StoreOf<OllamaSetupFeature>
+    private let sessionState: SessionState?
 
-    init(store: StoreOf<OllamaSetupFeature>) {
+    init(store: StoreOf<OllamaSetupFeature>, sessionState: SessionState?) {
         self.store = store
+        self.sessionState = sessionState
     }
 
     var body: some View {
@@ -70,7 +72,6 @@ struct OllamaSetupView: View {
         HStack(spacing: 8) {
             statusMessage
                 .contentTransition(.opacity)
-                .animation(.easeInOut(duration: 0.2), value: store.status)
 
             Spacer()
 
@@ -78,40 +79,33 @@ struct OllamaSetupView: View {
                 store.send(.submit)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(
-                store.isChecking ||
-                    store.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            )
         }
     }
 
     @ViewBuilder
     private var statusMessage: some View {
-        if store.isChecking {
-            HStack(spacing: 8) {
-                ProgressView()
-                    .progressViewStyle(.circular)
-                    .controlSize(.small)
-                Text("Let’s see if the beast is awake…")
-                    .foregroundStyle(.secondary)
-            }
-        } else {
-            switch store.status {
-            case .idle:
-                EmptyView()
-            case .success:
+        if let sessionState {
+            switch sessionState.phase {
+            case .connecting, .disconnecting:
+                checkingView("Let’s see if the beast is awake…")
+            case .connected:
                 Label(
                     "Llama is awake and ready 🦙✨",
                     systemImage: "checkmark.circle.fill"
                 )
                 .foregroundStyle(.green)
-            case let .failure(message):
+            case .failed:
+                let message = sessionState.failure?.displayMessage.nonEmpty ?? "Llama is ignoring us."
                 Label(
-                    "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(message.nonEmpty ?? "")",
+                    "No response from Ollama. Maybe it’s chewing grass… 🦙🌱 \(message)",
                     systemImage: "xmark.octagon.fill"
                 )
                 .foregroundStyle(.red)
+            case .idle, .noop:
+                EmptyView()
             }
+        } else {
+            EmptyView()
         }
     }
 
@@ -137,4 +131,15 @@ struct OllamaSetupView: View {
     }
 
     private let bearerMask = "********"
+
+    @ViewBuilder
+    private func checkingView(_ message: String) -> some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .controlSize(.small)
+            Text(message)
+                .foregroundStyle(.secondary)
+        }
+    }
 }

@@ -4,10 +4,10 @@ import XCTest
 
 @MainActor
 final class WhisperSelectionFeatureTests: XCTestCase {
-    func testLoadInitialFetchesSupportAppliesDefaultAndValidates() async throws {
+    func testInventoryAppliesDefaultAndValidatesSelection() async throws {
         let instanceId = UUID()
         let provider = ProviderSnapshot(
-            id: UUID(),
+            id: instanceId,
             capability: .stt,
             kind: .whisper,
             label: "Whisper",
@@ -26,18 +26,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         let store = TestStore(initialState: WhisperSelectionFeature.State()) {
             WhisperSelectionFeature()
         }
-
-        let capturedProviders = LockIsolated<[ProviderSnapshot]>([])
-        var setupClient = SetupSessionsClient.unimplemented
-        setupClient.runLoadModelSupport = { snapshot in
-            capturedProviders.withValue { $0.append(snapshot) }
-            return support
-        }
-        setupClient.runDownloadModel = { _, _, _, _ in
-            XCTFail("runDownloadModel should not be called in this scenario")
-            return modelURL
-        }
-        store.dependencies.setupSessions = setupClient
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.capabilitySessions = .noop
         store.dependencies.storageClient = StorageClient(
             selections: StorageSelectionClient(
                 apply: { write in
@@ -57,19 +47,27 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                         return modelURL
                     }
                     return nil
-                }
+                },
+                observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             conversations: .unimplemented,
             tempHistory: .unimplemented
         )
 
-        let payload = WhisperSelectionFeature.InitialPayload(
+        let record = RoleSelectionRecord(
+            capability: .stt,
             instanceId: instanceId,
+            resourceID: "",
+            paramsJSON: Data(),
+            updatedAt: Date()
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
             provider: provider,
-            snapshot: nil
+            providers: [provider]
         )
 
-        await store.send(.loadInitial(payload)) { state in
+        await store.send(.capabilityEntryUpdated(entry)) { state in
             state.instanceId = instanceId
             state.provider = provider
             state.modelSupport = .empty
@@ -97,7 +95,22 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(store.state.installedSize, 0)
         XCTAssertFalse(store.state.isSelectionValid)
 
-        await store.receive(.response(.progress(instanceId, .init(isActive: true))))
+        let sessionState = SessionState(
+            capability: .stt,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: support.supportedModels.map {
+                CapabilityInventoryItem.sttModel(
+                    id: $0,
+                    isDefault: $0 == support.defaultModel
+                )
+            }
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
 
         await store.receive(.response(.supportLoaded(instanceId, .init(value: support)))) { state in
             state.modelSupport = support
@@ -108,10 +121,7 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         }
 
         await store.receive(.applySelection)
-
         await store.receive(.validateSelection)
-
-        await store.receive(.response(.progress(instanceId, .init(isActive: false))))
 
         await store.receive(
             .response(
@@ -139,8 +149,445 @@ final class WhisperSelectionFeatureTests: XCTestCase {
         XCTAssertEqual(write.resourceID, support.defaultModel)
         XCTAssertEqual(write.params, .none)
         XCTAssertTrue(write.clearParams)
+    }
 
-        XCTAssertEqual(capturedProviders.value.map(\.id), [provider.id])
+    func testSessionInventoryHydratesModelSupport() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+        let support = STTModelSupport(defaultModel: "base", supportedModels: ["base", "medium"])
+        let inventory = support.supportedModels.map {
+            CapabilityInventoryItem.sttModel(id: $0, isDefault: $0 == support.defaultModel)
+        }
+        var initialState = WhisperSelectionFeature.State(
+            instanceId: instanceId,
+            provider: provider,
+            selectedModel: "base",
+            isSelectionValid: true
+        )
+        initialState.modelSupport = .empty
+
+        let store = TestStore(initialState: initialState) {
+            WhisperSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = .testNoop
+
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .stt,
+                instanceId: instanceId,
+                resourceID: "base",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedModel = "base"
+            state.isSelectionValid = false
+            state.isLoadingSupport = true
+        }
+
+        let sessionState = SessionState(
+            capability: .stt,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: inventory
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.receive(
+            .response(
+                .supportLoaded(
+                    instanceId,
+                    .init(value: support)
+                )
+            )
+        ) { state in
+            state.modelSupport = support
+            state.isLoadingSupport = false
+            state.errorMessage = nil
+        }
+
+        await store.receive(.validateSelection)
+    }
+
+    func testModelSupportReplayedWhenEntryArrivesLater() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+        let support = STTModelSupport(defaultModel: "base", supportedModels: ["base", "medium"])
+        let inventory = support.supportedModels.map {
+            CapabilityInventoryItem.sttModel(id: $0, isDefault: $0 == support.defaultModel)
+        }
+
+        let store = TestStore(initialState: WhisperSelectionFeature.State()) {
+            WhisperSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.storageClient = .testNoop
+
+        let sessionState = SessionState(
+            capability: .stt,
+            provider: provider,
+            phase: .connected,
+            failure: nil,
+            inventory: inventory
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .stt,
+                instanceId: instanceId,
+                resourceID: "",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.modelSupport = .empty
+            state.selectedModel = nil
+            state.isSelectionValid = false
+            state.isLoadingSupport = false
+            state.pendingAutoApplyDefault = true
+            state.errorMessage = nil
+            state.statusText = "Idle"
+        }
+
+        await store.receive(.validateSelection)
+
+        await store.receive(
+            .response(
+                .supportLoaded(
+                    instanceId,
+                    .init(value: support)
+                )
+            )
+        ) { state in
+            state.modelSupport = support
+            state.isLoadingSupport = false
+            state.errorMessage = nil
+        }
+
+        await store.finish()
+    }
+
+    func testCapabilityEntryAndSessionUpdates() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+        var initialState = WhisperSelectionFeature.State()
+        initialState.instanceId = instanceId
+        initialState.modelSupport = STTModelSupport(defaultModel: "small", supportedModels: ["small"])
+        initialState.selectedModel = "small"
+        initialState.isSelectionValid = true
+
+        let store = TestStore(initialState: initialState) {
+            WhisperSelectionFeature()
+        }
+
+        store.exhaustivity = .off
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.capabilitySessions = .noop
+
+        let record = RoleSelectionRecord(
+            capability: .stt,
+            instanceId: instanceId,
+            resourceID: "medium",
+            paramsJSON: Data(),
+            updatedAt: Date(timeIntervalSince1970: 2_000)
+        )
+        let entry = CapabilityStore.State.Entry(
+            selection: record,
+            provider: provider,
+            providers: [provider]
+        )
+        let sessionState = SessionState(
+            capability: .stt,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.selectedModel = record.resourceID
+            state.installedSize = 0
+            state.isSelectionValid = false
+            state.isLoadingSupport = false
+            state.errorMessage = nil
+            state.statusText = "Idle"
+            state.pendingAutoApplyDefault = false
+        }
+        await store.receive(.validateSelection)
+    }
+
+    func testSessionFailureSurfacesErrorFromRefresh() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+
+        var initialState = WhisperSelectionFeature.State()
+        initialState.instanceId = instanceId
+        initialState.provider = provider
+        initialState.isLoadingSupport = true
+
+        let store = TestStore(initialState: initialState) {
+            WhisperSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.storageClient = .testNoop
+        store.dependencies.capabilitySessions = .noop
+        store.dependencies.setupSessions = .unimplemented
+
+        let failure = SessionFailure(
+            reason: .networkLost,
+            message: "Whisper probe failed.",
+            occurredAt: Date()
+        )
+        let sessionState = SessionState(
+            capability: .stt,
+            provider: provider,
+            phase: .failed,
+            failure: failure
+        )
+
+        await store.send(.sessionStateUpdated(sessionState)) { state in
+            state.sessionState = sessionState
+        }
+
+        await store.receive(
+            .response(
+                .failed(
+                    instanceId,
+                    .init(message: failure.displayMessage)
+                )
+            )
+        ) { state in
+            state.errorMessage = failure.displayMessage
+            state.isLoadingSupport = false
+        }
+    }
+
+    func testRefreshModelSupportTriggersCapabilityUpdate() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .stt,
+                instanceId: instanceId,
+                resourceID: "",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+
+        let store = TestStore(initialState: WhisperSelectionFeature.State()) {
+            WhisperSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        let refreshCalls = LockIsolated<[Capability]>([])
+        var capabilityClient = CapabilitySessionsClient.noop
+        capabilityClient.refreshInventory = { capability in
+            refreshCalls.withValue { $0.append(capability) }
+        }
+        store.dependencies.capabilitySessions = capabilityClient
+        store.dependencies.storageClient = .testNoop
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.modelSupport = .empty
+            state.selectedModel = nil
+            state.isSelectionValid = false
+            state.isLoadingSupport = true
+            state.pendingAutoApplyDefault = true
+            state.errorMessage = nil
+            state.statusText = "Idle"
+        }
+
+        await store.receive(.validateSelection)
+
+        let connectingState = SessionState(
+            capability: .stt,
+            provider: provider,
+            phase: .connecting,
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(connectingState)) { state in
+            state.sessionState = connectingState
+        }
+
+        await store.send(.refreshModelSupport) { state in
+            state.errorMessage = nil
+            state.isLoadingSupport = true
+        }
+
+        await store.receive(.response(.progress(instanceId, .init(isActive: true))))
+        await store.receive(.response(.progress(instanceId, .init(isActive: false)))) { state in
+            state.isLoadingSupport = false
+        }
+
+        await store.finish()
+        XCTAssertEqual(refreshCalls.value, [.stt])
+    }
+
+    func testRefreshModelSupportWhileConnectedWaitsForInventory() async {
+        let instanceId = UUID()
+        let provider = ProviderSnapshot(
+            id: instanceId,
+            capability: .stt,
+            kind: .whisper,
+            label: "Whisper",
+            baseURL: "",
+            authKind: .none
+        )
+
+        let entry = CapabilityStore.State.Entry(
+            selection: RoleSelectionRecord(
+                capability: .stt,
+                instanceId: instanceId,
+                resourceID: "",
+                paramsJSON: Data(),
+                updatedAt: Date()
+            ),
+            provider: provider,
+            providers: [provider]
+        )
+
+        let store = TestStore(initialState: WhisperSelectionFeature.State()) {
+            WhisperSelectionFeature()
+        }
+        store.exhaustivity = .off
+        store.dependencies.setupSessions = .unimplemented
+        store.dependencies.storageClient = .testNoop
+        let refreshCalls = LockIsolated<[Capability]>([])
+        var capabilityClient = CapabilitySessionsClient.noop
+        capabilityClient.refreshInventory = { capability in
+            refreshCalls.withValue { $0.append(capability) }
+        }
+        store.dependencies.capabilitySessions = capabilityClient
+
+        await store.send(.capabilityEntryUpdated(entry)) { state in
+            state.instanceId = instanceId
+            state.provider = provider
+            state.modelSupport = .empty
+            state.selectedModel = nil
+            state.isSelectionValid = false
+            state.isLoadingSupport = true
+            state.pendingAutoApplyDefault = true
+            state.errorMessage = nil
+            state.statusText = "Idle"
+        }
+
+        await store.receive(.validateSelection)
+
+        let connectedState = SessionState(
+            capability: .stt,
+            provider: provider,
+            phase: .connected,
+            failure: nil
+        )
+
+        await store.send(.sessionStateUpdated(connectedState)) { state in
+            state.sessionState = connectedState
+            state.errorMessage = nil
+        }
+
+        await store.send(.refreshModelSupport) { state in
+            state.errorMessage = nil
+            state.isLoadingSupport = true
+        }
+
+        await store.receive(.response(.progress(instanceId, .init(isActive: true))))
+
+        var refreshedState = connectedState
+        let inventory = [
+            CapabilityInventoryItem.sttModel(id: "whisper-small", isDefault: true)
+        ]
+        refreshedState.inventory = inventory
+
+        await store.send(.sessionStateUpdated(refreshedState)) { state in
+            state.sessionState = refreshedState
+        }
+
+        await store.receive(
+            .response(
+                .supportLoaded(
+                    instanceId,
+                    .init(value: STTModelSupport(defaultModel: "whisper-small", supportedModels: ["whisper-small"]))
+                )
+            )
+        ) { state in
+            state.modelSupport = STTModelSupport(defaultModel: "whisper-small", supportedModels: ["whisper-small"])
+            state.isLoadingSupport = false
+        }
+
+        await store.finish()
+        XCTAssertEqual(refreshCalls.value, [.stt])
     }
 }
 

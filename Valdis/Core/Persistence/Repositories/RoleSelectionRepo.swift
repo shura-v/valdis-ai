@@ -6,10 +6,12 @@
 //
 
 import Foundation
+import Logging
 import SwiftData
 
 @ModelActor
 actor RoleSelectionRepo {
+    private let logger = Logger(label: "Storage.RoleSelectionRepo")
     private typealias Observer = AsyncStream<RoleSelectionRecord?>.Continuation
 
     private var observers: [Capability: [UUID: Observer]] = [:]
@@ -25,6 +27,15 @@ actor RoleSelectionRepo {
             var capabilityObservers = observers[capability] ?? [:]
             capabilityObservers[token] = continuation
             observers[capability] = capabilityObservers
+            logger.debug(
+                "selection_repo_observer_added",
+                metadata: [
+                    "capability": .string(capability.rawValue),
+                    "token": .string(token.uuidString),
+                    "replay": .string(replayCurrent.description),
+                    "observerCount": .string("\(capabilityObservers.count)")
+                ]
+            )
 
             if replayCurrent {
                 continuation.yield(snapshot(capability: capability))
@@ -41,11 +52,26 @@ actor RoleSelectionRepo {
     private func removeObserver(capability: Capability, token: UUID) {
         guard var capabilityObservers = observers[capability] else { return }
         capabilityObservers[token] = nil
+        logger.debug(
+            "selection_repo_observer_removed",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "token": .string(token.uuidString),
+                "observerCount": .string("\(capabilityObservers.count)")
+            ]
+        )
         observers[capability] = capabilityObservers.isEmpty ? nil : capabilityObservers
     }
 
     private func notifyObservers(capability: Capability) {
         guard let capabilityObservers = observers[capability], capabilityObservers.isEmpty == false else { return }
+        logger.info(
+            "selection_notify_observers",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "observerCount": .string("\(capabilityObservers.count)")
+            ]
+        )
         let record = snapshot(capability: capability)
         for continuation in capabilityObservers.values {
             continuation.yield(record)
@@ -96,6 +122,7 @@ actor RoleSelectionRepo {
         }
 
         notifyObservers(capability: capability)
+
     }
 }
 
