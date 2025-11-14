@@ -11,7 +11,6 @@ struct InferenceRequest: Equatable, Sendable {
     var prompt: String
     var model: String
     var params: LLMParams?
-    var initiatingConnectionId: UUID?
     var requestID: UUID?
     var responseID: UUID?
     var replyToMessageID: UUID?
@@ -22,7 +21,6 @@ struct InferenceRequest: Equatable, Sendable {
         prompt: String,
         model: String,
         params: LLMParams?,
-        initiatingConnectionId: UUID?,
         requestID: UUID? = nil,
         responseID: UUID? = nil,
         replyToMessageID: UUID? = nil
@@ -32,7 +30,6 @@ struct InferenceRequest: Equatable, Sendable {
         self.prompt = prompt
         self.model = model
         self.params = params
-        self.initiatingConnectionId = initiatingConnectionId
         self.requestID = requestID
         self.responseID = responseID
         self.replyToMessageID = replyToMessageID
@@ -319,8 +316,7 @@ private extension InferenceRunner {
         do {
             try await eventEmitter.sendMessageCreated(
                 MessageDTO(snapshot: snapshot),
-                conversationId: message.conversationID,
-                initiating: request.initiatingConnectionId
+                conversationId: message.conversationID
             )
         } catch {
             logger.error(
@@ -345,8 +341,7 @@ private extension InferenceRunner {
         )
         await applyConversationState(
             payload.conversationID,
-            state: .idle,
-            excluding: request.initiatingConnectionId
+            state: .idle
         )
         logger.debug(
             "Inference completed",
@@ -368,13 +363,12 @@ private extension InferenceRunner {
         )
         await applyConversationState(
             payload.conversationID,
-            state: .error(payload.error.message),
-            excluding: request.initiatingConnectionId
+            state: .error(payload.error.message)
         )
         await eventEmitter.sendError(
             msg: payload.error.message,
             ws: nil,
-            connectionId: request.initiatingConnectionId,
+            conversationId: payload.conversationID,
             details: ["conversation_id": payload.conversationID.uuidString]
         )
         logger.error(
@@ -398,8 +392,7 @@ private extension InferenceRunner {
         )
         await applyConversationState(
             payload.conversationID,
-            state: .idle,
-            excluding: request.initiatingConnectionId
+            state: .idle
         )
         logger.debug(
             "Inference cancelled",
@@ -417,13 +410,12 @@ private extension InferenceRunner {
         let message = error.localizedDescription
         await applyConversationState(
             request.conversationId,
-            state: .error(message),
-            excluding: request.initiatingConnectionId
+            state: .error(message)
         )
         await eventEmitter.sendError(
             msg: message,
             ws: nil,
-            connectionId: request.initiatingConnectionId,
+            conversationId: request.conversationId,
             details: ["conversation_id": request.conversationId.uuidString]
         )
         logger.error(
@@ -437,16 +429,12 @@ private extension InferenceRunner {
 
     func applyConversationState(
         _ conversationId: UUID,
-        state: ConversationState,
-        excluding _: UUID?
+        state: ConversationState
     ) async {
         do {
             try await conversationRepo.updateState(conversationId: conversationId, state: state)
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
-                await eventEmitter.sendConversationStateChanged(
-                    ConversationDTO(snapshot: snapshot),
-                    excluding: nil
-                )
+                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
             }
         } catch {
             logger.error(

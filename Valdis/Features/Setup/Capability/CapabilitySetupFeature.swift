@@ -111,17 +111,15 @@ struct CapabilitySetupFeature {
 
                 let capability = state.capability
                 let storage = storageClient
-                let applyEffect: Effect<Action> = .run { [capability, storage, snapshot] _ in
-                    await storage.selections.apply(
-                        .init(
-                            capability: capability,
-                            providerKind: snapshot.kind,
-                            instanceId: instanceId,
-                            resourceID: "",
-                            params: .none,
-                            clearParams: true
-                        )
+                let applyEffect: Effect<Action> = .run { [capability, storage, snapshot, instanceId] _ in
+                    let remembered = await storage.lastResource.snapshot(instanceId)
+                    let write = selectionWrite(
+                        capability: capability,
+                        providerKind: snapshot.kind,
+                        instanceId: instanceId,
+                        remembered: remembered
                     )
+                    await storage.selections.apply(write)
                 }
                 return .concatenate(selectionEffect, applyEffect)
 
@@ -226,6 +224,52 @@ private extension CapabilitySetupFeature {
         guard keychainRef.isEmpty == false else { return false }
         let stored = try? SecretRepo.shared.get(for: keychainRef)
         return stored?.isEmpty == false
+    }
+
+    func selectionWrite(
+        capability: Capability,
+        providerKind: ProviderKind,
+        instanceId: UUID,
+        remembered: LastResourceSnapshot?
+    ) -> StorageSelectionWrite {
+        switch capability {
+        case .llm:
+            let rememberedId = remembered?.resourceID.nonEmpty
+            let llmParams = remembered?.decodeParams(LLMParams.self)
+            let params: StorageSelectionParams = llmParams.map { .llm($0) } ?? .none
+            return StorageSelectionWrite(
+                capability: capability,
+                providerKind: providerKind,
+                instanceId: instanceId,
+                resourceID: rememberedId ?? "",
+                params: params,
+                clearParams: rememberedId == nil || llmParams == nil
+            )
+
+        case .stt:
+            let rememberedId = remembered?.resourceID.nonEmpty
+            return StorageSelectionWrite(
+                capability: capability,
+                providerKind: providerKind,
+                instanceId: instanceId,
+                resourceID: rememberedId ?? "",
+                params: .none,
+                clearParams: rememberedId == nil
+            )
+
+        case .tts:
+            let language = remembered?.resourceID.nonEmpty
+            let voiceParams = remembered?.decodeParams(TTSParams.self)
+            let params: StorageSelectionParams = voiceParams.map { .ttsVoice($0) } ?? .none
+            return StorageSelectionWrite(
+                capability: capability,
+                providerKind: providerKind,
+                instanceId: instanceId,
+                resourceID: language ?? "",
+                params: params,
+                clearParams: voiceParams == nil
+            )
+        }
     }
 }
 

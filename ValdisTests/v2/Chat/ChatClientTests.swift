@@ -38,7 +38,7 @@ final class ChatClientTests: XCTestCase {
             params: nil
         )
 
-        let task = try await client.submit(itemsEvent, responseEvent, nil)
+        let task = try await client.submit(itemsEvent, responseEvent)
 
         let command = await probe.nextCommand()
         XCTAssertEqual(command.request.prompt, "Hello")
@@ -112,10 +112,10 @@ final class ChatClientTests: XCTestCase {
             params: nil
         )
 
-        let task = try await client.submit(itemsEvent, responseEvent, nil)
+        let task = try await client.submit(itemsEvent, responseEvent)
         _ = await probe.nextCommand()
 
-        await client.cancelActive(conversationID, nil)
+        await client.cancelActive(conversationID)
 
         do {
             _ = try await task.value
@@ -132,82 +132,6 @@ final class ChatClientTests: XCTestCase {
         XCTAssertEqual(cancellations.first?.responseID, responseID)
     }
 
-    func testCancelActiveByConnectionCancelsAllResponses() async throws {
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .serverBacked,
-            label: "Server Provider",
-            baseURL: "https://example.com"
-        )
-        let environment = makeChatClientEnvironment(provider: provider)
-        let client = environment.client
-        let probe = environment.probe
-        let snapshot = environment.snapshot
-        let sessionState = environment.sessionState
-
-        let connectionID = UUID()
-        let firstConversation = UUID()
-        let secondConversation = UUID()
-        await client.setConversationContext(firstConversation, snapshot, sessionState)
-        await client.setConversationContext(secondConversation, snapshot, sessionState)
-
-        func makeEvents(conversationID: UUID) -> (
-            ConversationItemsCreateEvent,
-            ConversationResponseCreateEvent
-        ) {
-            let requestID = UUID()
-            let responseID = UUID()
-            let item = ConversationItemsCreateEvent.Item(text: "Message \(conversationID)", id: requestID)
-            let itemsEvent = ConversationItemsCreateEvent(
-                request_id: requestID,
-                conversation_id: conversationID,
-                items: [item]
-            )
-            let responseEvent = ConversationResponseCreateEvent(
-                request_id: requestID,
-                conversation_id: conversationID,
-                reply_to: requestID,
-                response_id: responseID,
-                model: "model-\(conversationID.uuidString.prefix(4))",
-                params: nil
-            )
-            return (itemsEvent, responseEvent)
-        }
-
-        let (firstItemsEvent, firstResponseEvent) = makeEvents(conversationID: firstConversation)
-        let (secondItemsEvent, secondResponseEvent) = makeEvents(conversationID: secondConversation)
-
-        let firstTask = try await client.submit(firstItemsEvent, firstResponseEvent, connectionID)
-        let secondTask = try await client.submit(secondItemsEvent, secondResponseEvent, connectionID)
-
-        _ = await probe.nextCommand()
-        _ = await probe.nextCommand()
-
-        await client.cancelActive(nil, connectionID)
-
-        do {
-            _ = try await firstTask.value
-            XCTFail("Expected first task cancellation")
-        } catch is CancellationError {
-            // expected
-        }
-
-        do {
-            _ = try await secondTask.value
-            XCTFail("Expected second task cancellation")
-        } catch is CancellationError {
-            // expected
-        }
-
-        let firstCancellations = await probe.cancellations(for: firstResponseEvent.response_id)
-        XCTAssertEqual(firstCancellations.count, 1)
-        XCTAssertEqual(firstCancellations.first?.responseID, firstResponseEvent.response_id)
-
-        let secondCancellations = await probe.cancellations(for: secondResponseEvent.response_id)
-        XCTAssertEqual(secondCancellations.count, 1)
-        XCTAssertEqual(secondCancellations.first?.responseID, secondResponseEvent.response_id)
-    }
 
     func testSubmitRecoversAfterSessionReconnect() async throws {
         let provider = ProviderSnapshot(
@@ -291,7 +215,7 @@ final class ChatClientTests: XCTestCase {
 
         let (firstItemsEvent, firstResponseEvent) = makeEvents()
         do {
-            _ = try await client.submit(firstItemsEvent, firstResponseEvent, nil as UUID?)
+            _ = try await client.submit(firstItemsEvent, firstResponseEvent)
             XCTFail("Expected session unavailable before reconnect")
         } catch let error as ChatClientError {
             XCTAssertEqual(error, .sessionUnavailable(conversationID: conversationID))
@@ -300,7 +224,7 @@ final class ChatClientTests: XCTestCase {
         }
 
         let (secondItemsEvent, secondResponseEvent) = makeEvents()
-        let task = try await client.submit(secondItemsEvent, secondResponseEvent, nil as UUID?)
+        let task = try await client.submit(secondItemsEvent, secondResponseEvent)
 
         let command = await probe.nextCommand()
         XCTAssertEqual(command.sessionState.provider?.id, provider.id)

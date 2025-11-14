@@ -162,10 +162,11 @@ extension ProviderTagsResponseEvent {
         }
     }
 
-    init(requestID: String, models: [Model]) {
+    init(requestID: String, models: [Model], error: String? = nil) {
         self.init(
             request_id: requestID,
-            data: models.map { TagInfo(id: $0.id) }
+            data: models.map { TagInfo(id: $0.id) },
+            error: error
         )
     }
 
@@ -174,4 +175,6 @@ extension ProviderTagsResponseEvent {
     var models: [Model] {
         data.map { Model(id: $0.id) }
     }
+
+    var warningMessage: String? { error }
 }

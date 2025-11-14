@@ -15,6 +15,11 @@ actor LastResourceRepo {
         return (try? modelContext.fetch(fd))?.first
     }
 
+    func snapshot(instanceId: UUID) -> LastResourceSnapshot? {
+        guard let model = get(instanceId: instanceId) else { return nil }
+        return model.toSnapshot()
+    }
+
     func upsert(
         instanceId: UUID,
         resourceID: String,

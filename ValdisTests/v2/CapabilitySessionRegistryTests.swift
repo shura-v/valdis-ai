@@ -249,11 +249,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         }
         XCTAssertTrue(initialConnected, "Expected manual selection to build initial session")
 
-        guard let firstConnection = await sessionRegistry.connectionKey(for: .llm) else {
-            XCTFail("Expected initial connection id")
-            return
-        }
-
         _ = await storage.providerInstances.edit(
             id: instanceId,
             baseURL: updatedURL
@@ -264,9 +259,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
                 state.provider?.baseURL == updatedURL
         }
         XCTAssertTrue(reconnected, "Expected provider snapshot edits to trigger reconnect with updated snapshot")
-        let secondConnection = await sessionRegistry.connectionKey(for: .llm)
-        XCTAssertNotNil(secondConnection)
-        XCTAssertNotEqual(secondConnection, firstConnection)
         _ = registry
     }
 
@@ -315,13 +307,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         try await registry.applySelectionRecord(record, capability: .llm)
         await assertRecorderCount(recorder, equals: 1)
-        let firstConnection = await sessionRegistry.connectionKey(for: .llm)
-
         try await registry.applySelectionRecord(record, capability: .llm)
         await assertRecorderCount(recorder, equals: 1)
-        let secondConnection = await sessionRegistry.connectionKey(for: .llm)
-
-        XCTAssertEqual(firstConnection, secondConnection)
     }
 
     func testRefreshInventoryWhileConnectedRunsHandshake() async throws {
@@ -558,6 +545,34 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertTrue(recovered, "Expected handshake failures for local providers to recover automatically")
     }
 
+    func testHandshakeWarningSetsFailureWhileConnected() async throws {
+        let capability = WarningLlmCapability(models: ["gpt"], warning: "upstream provider offline")
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://example.local"
+        )
+
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
+
+        let state = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(state.phase, .connected)
+        XCTAssertEqual(state.failure?.message, "upstream provider offline")
+    }
+
     func testTransportEventsUpdateSessionState() async {
         let sessionRegistry = CapabilitySessionStateRegistry()
         let registry = CapabilitySessionRegistry(
@@ -568,8 +583,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy()
         )
 
-        let connectionId = UUID()
-        await sessionRegistry.setConnectionKey(connectionId, for: .llm)
         await registry.updateState(for: .llm) { state in
             state.provider = makeSnapshot(
                 capability: .llm,
@@ -582,7 +595,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         await registry.handleTransportEvent(
             capability: .llm,
-            connectionId: connectionId,
             event: .connected
         )
 
@@ -592,7 +604,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         await registry.handleTransportEvent(
             capability: .llm,
-            connectionId: connectionId,
             event: .disconnected(RealtimeSessionDisconnection(reason: "network jitter", willRetry: true))
         )
 
@@ -602,7 +613,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         await registry.handleTransportEvent(
             capability: .llm,
-            connectionId: connectionId,
             event: .disconnected(RealtimeSessionDisconnection(reason: "fatal drop", willRetry: false))
         )
 
@@ -612,13 +622,46 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         await registry.handleTransportEvent(
             capability: .llm,
-            connectionId: connectionId,
             event: .failure(RealtimeSessionFailure(error: RealtimeErrorPayload(message: "codec failure")))
         )
 
         current = await sessionRegistry.currentState(for: .llm)
         XCTAssertEqual(current.phase, .failed)
         XCTAssertEqual(current.failure?.displayMessage, "codec failure")
+    }
+
+    func testRedundantConnectedEventKeepsStateConnected() async {
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: .unsupported,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy()
+        )
+
+        await registry.updateState(for: .llm) { state in
+            state.provider = makeSnapshot(
+                capability: .llm,
+                kind: .serverBacked,
+                baseURL: "wss://example.com"
+            )
+            state.phase = .connected
+            state.failure = SessionFailure(
+                reason: .networkLost,
+                message: "previous drop",
+                occurredAt: .now
+            )
+        }
+
+        await registry.handleTransportEvent(
+            capability: .llm,
+            event: .connected
+        )
+
+        let current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.phase, .connected)
+        XCTAssertNil(current.failure)
     }
 
     func testTransportMessageDoesNotEmitSessionStateWhileConnectedClearsFailure() async {
@@ -631,8 +674,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             policy: SessionPolicy()
         )
 
-        let connectionId = UUID()
-        await sessionRegistry.setConnectionKey(connectionId, for: .llm)
         let snapshot = makeSnapshot(
             capability: .llm,
             kind: .serverBacked,
@@ -662,7 +703,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let envelope = RealtimeEventEnvelope(type: .historySyncResponse, payloadData: Data())
         await registry.handleTransportEvent(
             capability: .llm,
-            connectionId: connectionId,
             event: .message(envelope)
         )
 
@@ -676,7 +716,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         await registry.handleTransportEvent(
             capability: .llm,
-            connectionId: connectionId,
             event: .connected
         )
 
@@ -731,17 +770,15 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(current.inventory, expectedInventory)
     }
 
-    func testServerBackedHandshakeRetriesAfterFailure() async throws {
-        let capability = FlakyLlmCapability(failuresBeforeSuccess: 1)
+    func testServerBackedHandshakeDefersRetryWhileTransportDisconnected() async {
         let sessionRegistry = CapabilitySessionStateRegistry()
-        let providerStore = ProviderSnapshotStore()
         let registry = CapabilitySessionRegistry(
             sessionRegistry: sessionRegistry,
-            llmFactory: LlmCapabilityFactory { _ in (capability, nil) },
+            llmFactory: .unsupported,
             sttFactory: .unsupported,
             ttsFactory: .unsupported,
             policy: SessionPolicy(),
-            providerInstances: .test(store: providerStore),
+            providerInstances: .noop,
             storageSelections: .noop,
             observeStorage: false
         )
@@ -749,18 +786,33 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let snapshot = makeSnapshot(
             capability: .llm,
             kind: .serverBacked,
-            baseURL: "https://example.com"
+            baseURL: "wss://example.com"
+        )
+        await registry.updateState(for: .llm) { state in
+            state.provider = snapshot
+            state.phase = .connecting
+            state.failure = nil
+        }
+
+        let session = LlmSession(
+            snapshot: snapshot,
+            capability: TestLlmCapability(),
+            policy: SessionPolicy()
         )
 
-        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
+        await registry._testInjectLlmConnection(
+            snapshot: snapshot,
+            session: session
+        )
 
-        let connected = await awaitState(sessionRegistry, capability: .llm) { state in
-            state.phase == .connected
-        }
-        XCTAssertTrue(connected, "Expected handshake retries to eventually connect")
+        await registry.handleLlmHandshakeFailure(
+            session: session,
+            snapshot: snapshot,
+            error: TransportError.localFailure("WebSocket connection is not established")
+        )
 
-        let attempts = await capability.callCount()
-        XCTAssertEqual(attempts, 2)
+        let pending = await registry._testIsRehandshakePending(.llm)
+        XCTAssertTrue(pending, "Expected server-backed rehandshake to remain pending until the transport reconnects")
     }
 
     func testSttHandshakePopulatesInventory() async throws {
@@ -866,24 +918,130 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         let initialCount = await capability.count()
         XCTAssertEqual(initialCount, 1)
 
-        let connectionId = await sessionRegistry.connectionKey(for: .llm)
-        XCTAssertNotNil(connectionId)
-        guard let connectionId else { return }
-
         await registry.handleTransportEvent(
             capability: .llm,
-            connectionId: connectionId,
             event: .disconnected(RealtimeSessionDisconnection(reason: nil, willRetry: true))
         )
 
         await registry.handleTransportEvent(
             capability: .llm,
-            connectionId: connectionId,
             event: .connected
         )
 
         let reconnectCount = await capability.count()
         XCTAssertEqual(reconnectCount, 2)
+    }
+
+    func testStaleHandshakeFailureDoesNotTearDownNewSession() async throws {
+        enum HandshakeError: Error {
+            case failed
+        }
+
+        let gate = LlmHandshakeGate()
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+
+        let firstSnapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://provider-a.local"
+        )
+        let secondSnapshot = makeSnapshot(
+            capability: .llm,
+            kind: .ollama,
+            baseURL: "http://provider-b.local"
+        )
+
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: LlmCapabilityFactory { snapshot in
+                if snapshot.id == firstSnapshot.id {
+                    return (
+                        GatedFailingLlmCapability(
+                            snapshot: snapshot,
+                            gate: gate
+                        ),
+                        nil
+                    )
+                } else {
+                    return (TestLlmCapability(), nil)
+                }
+            },
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: SessionPolicy(),
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
+        )
+
+        try await applySelection(firstSnapshot, capability: .llm, registry: registry, store: providerStore)
+        await gate.awaitRegistration(of: firstSnapshot.id)
+
+        try await applySelection(secondSnapshot, capability: .llm, registry: registry, store: providerStore)
+        let connectedSecond = await awaitState(sessionRegistry, capability: .llm) { state in
+            state.provider?.id == secondSnapshot.id && state.phase == .connected
+        }
+        XCTAssertTrue(connectedSecond)
+
+        await gate.fail(id: firstSnapshot.id, error: HandshakeError.failed)
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        let current = await sessionRegistry.currentState(for: .llm)
+        XCTAssertEqual(current.provider?.id, secondSnapshot.id)
+        XCTAssertEqual(current.phase, .connected)
+    }
+
+    func testServerBackedStartFailureRetriesConnection() async throws {
+        actor AttemptTracker {
+            private var attempts = 0
+            func next() -> Int {
+                attempts += 1
+                return attempts
+            }
+
+            func count() -> Int { attempts }
+        }
+
+        enum FactoryError: Error {
+            case bootFailed
+        }
+
+        let tracker = AttemptTracker()
+        let llmFactory = LlmCapabilityFactory { snapshot in
+            let attempt = await tracker.next()
+            if attempt == 1 {
+                throw FactoryError.bootFailed
+            }
+            return (TestLlmCapability(), nil)
+        }
+        let sessionRegistry = CapabilitySessionStateRegistry()
+        let providerStore = ProviderSnapshotStore()
+        let policy = SessionPolicy(
+            retryPolicy: .init(delay: .zero)
+        )
+        let registry = CapabilitySessionRegistry(
+            sessionRegistry: sessionRegistry,
+            llmFactory: llmFactory,
+            sttFactory: .unsupported,
+            ttsFactory: .unsupported,
+            policy: policy,
+            providerInstances: .test(store: providerStore),
+            storageSelections: .noop,
+            observeStorage: false
+        )
+
+        let snapshot = makeSnapshot(
+            capability: .llm,
+            kind: .serverBacked,
+            baseURL: "https://example.com"
+        )
+
+        try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
+        let connected = await awaitState(sessionRegistry, capability: .llm) { $0.phase == .connected }
+        XCTAssertTrue(connected, "Expected server-backed provider to reconnect after initial failure")
+        let attempts = await tracker.count()
+        XCTAssertEqual(attempts, 2)
     }
 
     func testLlmPeriodicProbeFailureEmitsSyntheticDisconnection() async {
@@ -901,9 +1059,6 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             kind: .serverBacked,
             baseURL: "wss://example.com"
         )
-        let connectionId = UUID()
-        await sessionRegistry.setConnectionKey(connectionId, for: .llm)
-
         await registry.updateState(for: .llm) { state in
             state.provider = snapshot
             state.phase = .connected
@@ -918,12 +1073,10 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         await registry._testInjectLlmConnection(
             snapshot: snapshot,
-            connectionId: connectionId,
             session: session
         )
 
         await registry.handleLlmPeriodicProbeFailure(
-            connectionId: connectionId,
             session: session,
             snapshot: snapshot,
             error: ProviderError.operationFailed("probe failed")
@@ -933,8 +1086,8 @@ final class CapabilitySessionRegistryTests: XCTestCase {
         XCTAssertEqual(current.phase, .connecting)
         XCTAssertEqual(current.failure?.displayMessage, "probe failed")
 
-        let activeConnection = await registry._testCurrentLlmConnectionId()
-        XCTAssertEqual(activeConnection, connectionId)
+        let hasConnection = await registry._testHasActiveConnection(.llm)
+        XCTAssertTrue(hasConnection)
     }
 
     private func assertRecorderCount<Value: Sendable>(
@@ -1043,19 +1196,14 @@ private func awaitState(
 extension CapabilitySessionRegistry {
     func _testInjectLlmConnection(
         snapshot: ProviderSnapshot,
-        connectionId: UUID,
         session: LlmSession
     ) async {
         llmConnection = ConnectionEntry(
+            id: UUID(),
             snapshot: snapshot,
-            connectionId: connectionId,
             sessionTask: Task { session },
             session: session
         )
-    }
-
-    func _testCurrentLlmConnectionId() async -> UUID? {
-        llmConnection?.connectionId
     }
 }
 
@@ -1114,6 +1262,111 @@ private final class CountingLlmCapability: LlmCapability, @unchecked Sendable {
 
     func count() async -> Int {
         await storage.currentCount()
+    }
+}
+
+private final actor WarningLlmCapability: LlmCapability, @unchecked Sendable {
+    nonisolated var modelProvisioning: ModelProvisioning? { nil }
+    nonisolated var conversationsFacet: LlmConversationsFacet? { nil }
+
+    private let models: [String]
+    private let warning: String
+    private var warnings: [UUID: String] = [:]
+
+    init(models: [String], warning: String) {
+        self.models = models
+        self.warning = warning
+    }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        warnings[request.requestID] = warning
+        return models
+    }
+
+    func modelListError(for requestID: UUID) async -> String? {
+        warnings.removeValue(forKey: requestID)
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+}
+
+private actor LlmHandshakeGate {
+    private var continuations: [UUID: CheckedContinuation<[String], Error>] = [:]
+    private var registrationWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
+    private var registered: Set<UUID> = []
+
+    func wait(for id: UUID) async throws -> [String] {
+        registered.insert(id)
+        if let waiters = registrationWaiters.removeValue(forKey: id) {
+            for waiter in waiters {
+                waiter.resume()
+            }
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            continuations[id] = continuation
+        }
+    }
+
+    func awaitRegistration(of id: UUID) async {
+        if registered.contains(id) {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            registrationWaiters[id, default: []].append(continuation)
+        }
+    }
+
+    func fail(id: UUID, error: Error) async {
+        continuations.removeValue(forKey: id)?.resume(throwing: error)
+    }
+}
+
+private final class GatedFailingLlmCapability: LlmCapability, @unchecked Sendable {
+    private let snapshot: ProviderSnapshot
+    private let gate: LlmHandshakeGate
+
+    init(snapshot: ProviderSnapshot, gate: LlmHandshakeGate) {
+        self.snapshot = snapshot
+        self.gate = gate
+    }
+
+    var modelProvisioning: ModelProvisioning? { nil }
+    var conversationsFacet: LlmConversationsFacet? { nil }
+
+    func listModels(_ request: LlmModelListRequest) async throws -> [String] {
+        _ = request
+        return try await gate.wait(for: snapshot.id)
+    }
+
+    func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult {
+        .cancelled(
+            ConversationResponseCancelledEvent(
+                conversationID: request.conversationID,
+                responseID: request.responseID,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
+        _ = cancellation
+    }
+
+    func modelListError(for requestID: UUID) async -> String? {
+        _ = requestID
+        return nil
     }
 }
 

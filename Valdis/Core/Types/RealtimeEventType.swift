@@ -363,6 +363,7 @@ struct ProviderTagsResponseEvent: RealtimeEvent {
 
     let request_id: String
     let data: [TagInfo]
+    let error: String?
 }
 
 struct TagInfo: Codable, Equatable {

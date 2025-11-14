@@ -9,8 +9,6 @@ final class CapabilitySessionStateRegistryTests: XCTestCase {
 
         let initial = await iterator.next()
         XCTAssertEqual(initial?.phase, .idle)
-        let connectionId = UUID()
-        await registry.setConnectionKey(connectionId, for: .llm)
         await registry.updateState(for: .llm) { state in
             state.phase = .connecting
         }

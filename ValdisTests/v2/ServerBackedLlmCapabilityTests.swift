@@ -245,6 +245,37 @@ final class ServerBackedLlmCapabilityTests: XCTestCase {
         XCTAssertEqual(payload.request_id, identifier.uuidString)
     }
 
+    func testListModelsCapturesWarning() async throws {
+        let policy = SessionPolicy(eventBufferLimit: 4)
+        let transport = TestWebSocketTransport(policy: policy)
+        let snapshot = makeServerBackedSnapshot()
+        let capability = try ServerBackedLlmCapability(
+            snapshot: snapshot,
+            transport: transport,
+            policy: policy
+        )
+
+        let warning = "upstream provider offline"
+        let identifier = UUID()
+        let responseEnvelope = try RealtimeEventEnvelope(
+            ProviderTagsResponseEvent(
+                requestID: identifier.uuidString,
+                models: [],
+                error: warning
+            )
+        )
+
+        async let list = capability.listModels(LlmModelListRequest(requestID: identifier))
+        try await Task.sleep(nanoseconds: 10_000_000)
+        await transport.yield(.message(responseEnvelope))
+
+        _ = try await list
+        let captured = await capability.modelListError(for: identifier)
+        XCTAssertEqual(captured, warning)
+        let cleared = await capability.modelListError(for: identifier)
+        XCTAssertNil(cleared)
+    }
+
     func testConversationsFacetUsesTransportCommands() async throws {
         let policy = SessionPolicy(eventBufferLimit: 4)
         let transport = TestWebSocketTransport(policy: policy)

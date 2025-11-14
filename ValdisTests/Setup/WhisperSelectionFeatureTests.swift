@@ -51,7 +51,8 @@ final class WhisperSelectionFeatureTests: XCTestCase {
                 observe: { _, _ in AsyncStream { $0.finish() } }
             ),
             conversations: .unimplemented,
-            tempHistory: .unimplemented
+            tempHistory: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
         )
 
         let record = RoleSelectionRecord(

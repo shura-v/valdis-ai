@@ -717,11 +717,11 @@ struct ChatConversationFeature {
                     await send(
                         ._conversationCreationFailed(
                             recovery.conversationId,
-                            "No response from server"
+                            "Cannot create conversation. Provider error."
                         )
                     )
                 } else {
-                    let payload = RealtimeErrorPayload(message: "No response from server")
+                    let payload = RealtimeErrorPayload(message: "Provider error.")
                     await send(.sessionEvent(.error(payload)))
                 }
                 return

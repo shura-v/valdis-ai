@@ -38,16 +38,7 @@ struct LocalMessageRequest: Sendable, Equatable {
 
 enum LocalMessageSource: Equatable, Sendable {
     case ui
-    case realtime(connectionId: UUID)
-
-    var connectionId: UUID? {
-        switch self {
-        case .ui:
-            return nil
-        case let .realtime(connectionId):
-            return connectionId
-        }
-    }
+    case realtime
 }
 
 struct LocalMessageFacetClient: Sendable {
