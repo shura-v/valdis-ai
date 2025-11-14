@@ -568,8 +568,9 @@ final class CapabilitySessionRegistryTests: XCTestCase {
 
         try await applySelection(snapshot, capability: .llm, registry: registry, store: providerStore)
 
+        let connected = await awaitState(sessionRegistry, capability: .llm) { $0.phase == .connected }
+        XCTAssertTrue(connected)
         let state = await sessionRegistry.currentState(for: .llm)
-        XCTAssertEqual(state.phase, .connected)
         XCTAssertEqual(state.failure?.message, "upstream provider offline")
     }
 
