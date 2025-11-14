@@ -51,9 +51,11 @@ struct SetupHealthCheckFeature {
     }
 
     @Dependency(\.setupHealthAggregator) private var healthAggregator
+    @Dependency(\.continuousClock) private var clock
 
     enum CancelID: Hashable {
         case snapshotObservation
+        case successDelay
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
@@ -61,19 +63,23 @@ struct SetupHealthCheckFeature {
         case .start:
             state.items = State.makeDefaultItems()
             state.didAnnounceSuccess = false
-            return .run { [healthAggregator] send in
-                await healthAggregator.start()
-                let stream = await healthAggregator.subscribe()
-                for await snapshot in stream {
-                    guard Task.isCancelled == false else { break }
-                    await send(.snapshotUpdated(snapshot))
+            return .merge(
+                .cancel(id: CancelID.successDelay),
+                .run { [healthAggregator] send in
+                    await healthAggregator.start()
+                    let stream = await healthAggregator.subscribe()
+                    for await snapshot in stream {
+                        guard Task.isCancelled == false else { break }
+                        await send(.snapshotUpdated(snapshot))
+                    }
                 }
-            }
-            .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true)
+                .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true)
+            )
 
         case .cancel:
             state.didAnnounceSuccess = false
             return .merge(
+                .cancel(id: CancelID.successDelay),
                 .cancel(id: CancelID.snapshotObservation),
                 .run { [healthAggregator] _ in await healthAggregator.stop() }
             )
@@ -118,13 +124,19 @@ private extension SetupHealthCheckFeature {
         if state.isSuccessful {
             if state.didAnnounceSuccess == false {
                 state.didAnnounceSuccess = true
-                return .send(.delegate(.finishedSuccessfully))
+                return .run { [clock] send in
+                    try await clock.sleep(for: .milliseconds(303))
+                    await send(.delegate(.finishedSuccessfully))
+                }
+                .cancellable(id: CancelID.successDelay, cancelInFlight: true)
             }
+            return .none
         } else {
-            state.didAnnounceSuccess = false
+            if state.didAnnounceSuccess {
+                state.didAnnounceSuccess = false
+            }
+            return .cancel(id: CancelID.successDelay)
         }
-
-        return .none
     }
 
     static func deriveStatus(

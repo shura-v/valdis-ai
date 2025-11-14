@@ -366,32 +366,6 @@ final class SetupValidityFeatureTests: XCTestCase {
 
 }
 
-@MainActor
-private extension CapabilityStoreDependency {
-    static func mock(
-        entries: [Capability: CapabilityStore.State.Entry]
-    ) -> Self {
-        let store = Store(initialState: CapabilityStore.State(entries: entries)) {
-            Reduce<CapabilityStore.State, CapabilityStore.Action> { state, action in
-                switch action {
-                case let ._selectionChanged(capability, record):
-                    state.setSelection(record, for: capability)
-                case let ._providersChanged(capability, providers):
-                    state.setProviders(providers, for: capability)
-                case let ._installablesChanged(capability, installables):
-                    state.setInstallables(installables, for: capability)
-                case .task:
-                    return .none
-                }
-                return .none
-            }
-        }
-        return CapabilityStoreDependency(
-            resolve: { @MainActor in store }
-        )
-    }
-}
-
 private extension CapabilityEvents {
     static func test(
         subscribe: @escaping @Sendable () -> AsyncStream<CapabilityEvent> = {

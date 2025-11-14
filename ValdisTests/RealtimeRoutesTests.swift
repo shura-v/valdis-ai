@@ -6,7 +6,7 @@ import Vapor
 final class RealtimeRoutesTests: XCTestCase {
     func testHandleConversationItemsCreateDelegatesToLocalFacetIngest() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let messageId = UUID()
 
@@ -17,18 +17,18 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let recorded = await system.facet.recordedIngestRequests()
         XCTAssertEqual(recorded.count, 1)
         XCTAssertEqual(recorded.first?.conversationID, conversationId)
         XCTAssertEqual(recorded.first?.items.first?.id, messageId)
-        XCTAssertEqual(recorded.first?.source.connectionId, connectionId)
+        XCTAssertEqual(recorded.first?.source, .realtime)
     }
 
     func testHandleConversationItemsCreateEmitsErrorOnFacetFailure() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let requestId = UUID()
         let messageId = UUID()
@@ -41,7 +41,7 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.selection.setProvider(kind: .ollama)
         await system.facet.setError(LocalMessageFacetError.serverBackedProvider(kind: .ollama))
 
-        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 1)
@@ -49,7 +49,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testHandleConversationItemsCreateDeduplicatesByRequestId() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let messageId = UUID()
         let requestId = UUID()
@@ -61,8 +61,8 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
-        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let recorded = await system.facet.recordedIngestRequests()
         XCTAssertEqual(recorded.count, 1)
@@ -70,7 +70,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testHandleConversationItemsCreateStartsResponseWhenEnvelopeProvided() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let messageId = UUID()
         let requestId = UUID()
@@ -90,7 +90,7 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
@@ -102,7 +102,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testHandleConversationResponseCreateDelegatesToLocalFacetStart() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let requestId = UUID()
         let responseId = UUID()
@@ -117,20 +117,20 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
         XCTAssertEqual(started.first?.conversationID, conversationId)
         XCTAssertEqual(started.first?.model, event.model)
         XCTAssertEqual(started.first?.responseID, responseId)
-        XCTAssertEqual(started.first?.source.connectionId, connectionId)
+        XCTAssertEqual(started.first?.source, .realtime)
         XCTAssertEqual(started.first?.replyTo, event.reply_to)
     }
 
     func testHandleConversationResponseCreateAttachesSessionState() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let requestId = UUID()
         let responseId = UUID()
@@ -147,7 +147,7 @@ final class RealtimeRoutesTests: XCTestCase {
             params: nil
         )
 
-        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
@@ -157,7 +157,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testHandleConversationResponseCreateEmitsErrorOnFacetFailure() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let requestId = UUID()
         let responseId = UUID()
@@ -174,7 +174,7 @@ final class RealtimeRoutesTests: XCTestCase {
         await system.selection.setProvider(kind: .ollama)
         await system.facet.setError(LocalMessageFacetError.missingModel)
 
-        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 1)
@@ -182,7 +182,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testHandleConversationResponseCreateDeduplicatesByRequestId() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let requestId = UUID()
 
@@ -196,8 +196,8 @@ final class RealtimeRoutesTests: XCTestCase {
         )
 
         await system.selection.setProvider(kind: .ollama)
-        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
-        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         let started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
@@ -205,7 +205,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testHandleConversationResponseCreateRecoversAfterProviderReconnect() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let requestId = UUID()
         let responseId = UUID()
@@ -219,7 +219,7 @@ final class RealtimeRoutesTests: XCTestCase {
             params: nil
         )
 
-        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         var errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 1)
@@ -228,7 +228,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
         await system.selection.setProvider(kind: .ollama)
 
-        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         errors = await system.eventEmitter.errors
         XCTAssertEqual(errors.count, 1)
@@ -240,7 +240,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testHandleConversationItemsCreateAttachesSessionState() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let messageId = UUID()
         let requestId = UUID()
@@ -254,7 +254,7 @@ final class RealtimeRoutesTests: XCTestCase {
             items: [.init(text: "Hello", id: messageId)]
         )
 
-        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let ingested = await system.facet.recordedIngestRequests()
         XCTAssertEqual(ingested.count, 1)
@@ -263,7 +263,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testRoutesUseLatestProviderAfterSelectionChange() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let requestId = UUID()
         let responseId = UUID()
@@ -283,7 +283,7 @@ final class RealtimeRoutesTests: XCTestCase {
             baseURL: "http://localhost:11434",
             id: firstProviderID
         )
-        await system.routes.handleConversationResponseCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(event, clientId: clientId)
 
         var started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 1)
@@ -304,7 +304,7 @@ final class RealtimeRoutesTests: XCTestCase {
             model: event.model,
             params: nil
         )
-        await system.routes.handleConversationResponseCreate(secondEvent, connectionId: connectionId)
+        await system.routes.handleConversationResponseCreate(secondEvent, clientId: clientId)
 
         started = await system.facet.recordedStartRequests()
         XCTAssertEqual(started.count, 2)
@@ -314,7 +314,7 @@ final class RealtimeRoutesTests: XCTestCase {
 
     func testHandleConversationItemsCreateEmitsErrorWhenSessionUnavailable() async throws {
         let system = try await makeSystem()
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let messageId = UUID()
 
@@ -324,7 +324,7 @@ final class RealtimeRoutesTests: XCTestCase {
             items: [.init(text: "Hello", id: messageId)]
         )
 
-        await system.routes.handleConversationItemsCreate(event, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(event, clientId: clientId)
 
         let ingested = await system.facet.recordedIngestRequests()
         XCTAssertEqual(ingested.count, 0)
@@ -340,7 +340,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         let system = try await makeIntegrationSystem()
         _ = try await system.configureProvider(kind: .ollama)
 
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let messageId = UUID()
         let requestId = UUID()
@@ -359,7 +359,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
             create_response: responseEnvelope
         )
 
-        await system.routes.handleConversationItemsCreate(ingestEvent, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(ingestEvent, clientId: clientId)
 
         let snapshots = try await system.waitForAssistantMessage(conversationId: conversationId)
         XCTAssertEqual(snapshots.count, 2)
@@ -382,7 +382,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
         let system = try await makeIntegrationSystem()
         _ = try await system.configureProvider(kind: .serverBacked)
 
-        let connectionId = UUID()
+        let clientId = UUID()
         let conversationId = UUID()
         let messageId = UUID()
 
@@ -398,7 +398,7 @@ final class RealtimeRoutesIntegrationTests: XCTestCase {
             )
         )
 
-        await system.routes.handleConversationItemsCreate(ingestEvent, connectionId: connectionId)
+        await system.routes.handleConversationItemsCreate(ingestEvent, clientId: clientId)
 
         let recordedRequests = await system.capabilityHandler.requests()
         XCTAssertTrue(recordedRequests.isEmpty)
@@ -613,32 +613,30 @@ private actor TestEventEmitter: RealtimeEventEmitting {
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
 
-    func sendMessageIgnored(id _: UUID, connectionId _: UUID) async {}
+    func sendMessageIgnored(id _: UUID) async {}
 
     func sendMessageCreated(
         _ dto: MessageDTO,
-        conversationId _: UUID,
-        initiating _: UUID?
+        conversationId _: UUID
     ) async throws {
         createdMessages.append(dto)
     }
 
     func sendMessageUpdated(
         _ dto: MessageDTO,
-        conversationId _: UUID,
-        initiating _: UUID?
+        conversationId _: UUID
     ) async throws {}
 
-    func sendConversationStateChanged(_ dto: ConversationDTO, excluding _: UUID?) async {
+    func sendConversationStateChanged(_ dto: ConversationDTO) async {
         stateChanges.append(dto)
     }
 
-    func broadcastToAllConnections(_ event: any RealtimeEvent, excluding _: UUID?) async {}
+    func broadcastToAllConnections(_ event: any RealtimeEvent) async {}
 
     func sendError(
         msg: String,
         ws _: WebSocket?,
-        connectionId _: UUID?,
+        conversationId _: UUID?,
         details _: [String: String]
     ) async {
         errors.append(msg)

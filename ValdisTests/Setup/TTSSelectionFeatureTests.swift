@@ -39,7 +39,8 @@ final class TTSSelectionFeatureTests: XCTestCase {
             providerInstances: .unimplemented,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented
+            tempHistory: .unimplemented,
+            lastResource: .init(snapshot: { _ in nil })
         )
 
         let paramsData = TTSParams(voiceID: "ava").toData() ?? Data()

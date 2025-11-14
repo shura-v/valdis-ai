@@ -59,11 +59,11 @@ final actor ServerBackedLlmCapability: LlmCapability {
 
     private var responseCommands: [UUID: UUID] = [:]
     private var modelContinuations: [UUID: CheckedContinuation<[String], Error>] = [:]
+    private var modelErrors: [UUID: String?] = [:]
     private var responseContinuations: [UUID: CheckedContinuation<LlmResponseResult, Error>] = [:]
     private var responseContexts: [UUID: ResponseContext] = [:]
     private var responseByConversation: [UUID: UUID] = [:]
     private var eventTask: Task<Void, Never>?
-    private var isClosing = false
 
     init(
         snapshot: ProviderSnapshot,
@@ -108,6 +108,10 @@ final actor ServerBackedLlmCapability: LlmCapability {
 
     nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try await performCancelResponse(cancellation)
+    }
+
+    func modelListError(for requestID: UUID) async -> String? {
+        modelErrors.removeValue(forKey: requestID) ?? nil
     }
 }
 
@@ -202,9 +206,6 @@ private extension ServerBackedLlmCapability {
             let events = transport.events()
             for await event in events {
                 await self.handle(sessionEvent: event)
-                if await self.isClosing {
-                    break
-                }
             }
             await self.failAll(error: ProviderError.operationFailed("Session disconnected"))
         }
@@ -271,8 +272,6 @@ private extension ServerBackedLlmCapability {
     }
 
     func handle(sessionEvent: RealtimeSessionEvent) async {
-        guard isClosing == false else { return }
-
         let mapped = LlmSessionEvent(sessionEvent: sessionEvent)
 
         switch mapped {
@@ -284,6 +283,7 @@ private extension ServerBackedLlmCapability {
 
         case let .providerTagsResponse(response):
             guard let requestID = UUID(uuidString: response.requestID) else { return }
+            modelErrors[requestID] = response.warningMessage
             if let continuation = modelContinuations.removeValue(forKey: requestID) {
                 continuation.resume(returning: response.models.map(\.id))
             }
@@ -432,9 +432,6 @@ private extension ServerBackedLlmCapability {
     }
 
     func failAll(error: Error) async {
-        guard isClosing == false else { return }
-        isClosing = true
-
         let pendingModels = modelContinuations
         modelContinuations.removeAll()
         pendingModels.values.forEach { $0.resume(throwing: error) }

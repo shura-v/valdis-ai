@@ -4,29 +4,25 @@ import Logging
 import Vapor
 
 protocol RealtimeEventEmitting: Sendable {
-    func sendMessageIgnored(id: UUID, connectionId: UUID) async
+    func sendMessageIgnored(id: UUID) async
     func sendMessageCreated(
         _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
+        conversationId: UUID
     ) async throws
     func sendMessageUpdated(
         _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
+        conversationId: UUID
     ) async throws
     func sendConversationStateChanged(
-        _ dto: ConversationDTO,
-        excluding: UUID?
+        _ dto: ConversationDTO
     ) async
     func broadcastToAllConnections(
-        _ event: any RealtimeEvent,
-        excluding: UUID?
+        _ event: any RealtimeEvent
     ) async
     func sendError(
         msg: String,
         ws: WebSocket?,
-        connectionId: UUID?,
+        conversationId: UUID?,
         details: [String: String]
     ) async
 }
@@ -66,67 +62,63 @@ extension WebSocket {
 
 final class RealtimeEventEmitter: RealtimeEventEmitting {
     private let socketStore: SocketStore
+    private let clientHub: ClientHub
     private let settingsStore: StoreOf<AppSettingsFeature>
     private let logger = Logger(label: "RealtimeEventEmitter")
 
-    init(socketStore: SocketStore, settingsStore: StoreOf<AppSettingsFeature>) {
+    init(
+        socketStore: SocketStore,
+        clientHub: ClientHub,
+        settingsStore: StoreOf<AppSettingsFeature>
+    ) {
         self.socketStore = socketStore
+        self.clientHub = clientHub
         self.settingsStore = settingsStore
     }
 
-    func sendMessageIgnored(id: UUID, connectionId: UUID) async {
+    func sendMessageIgnored(id: UUID) async {
         guard await shouldEmit() else { return }
         let event = ConversationItemIgnoredEvent(message_id: id)
-        if let ws = await socketStore.socket(for: connectionId) {
-            await ws.emitSilently(
-                event,
-                logger: logger,
-                metadata: ["connectionId": .string(connectionId.uuidString)]
-            )
-        }
+        await broadcast(event: event)
     }
 
     func sendMessageCreated(
         _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
+        conversationId: UUID
     ) async throws {
         guard await shouldEmit() else { return }
         let event = ConversationItemAddedEvent(conversation_id: conversationId, message: dto)
-        try await send(event: event, to: initiating)
+        await broadcast(event: event)
     }
 
     func sendMessageUpdated(
         _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
+        conversationId: UUID
     ) async throws {
         guard await shouldEmit() else { return }
         let event = ConversationItemUpdatedEvent(conversation_id: conversationId, message: dto)
-        try await send(event: event, to: initiating)
+        await broadcast(event: event)
     }
 
     func sendConversationStateChanged(
-        _ dto: ConversationDTO,
-        excluding: UUID?
+        _ dto: ConversationDTO
     ) async {
         guard await shouldEmit() else { return }
         let event = ConversationUpdatedEvent(conversation_id: dto.id, conversation: dto)
-        await broadcast(event: event, excluding: excluding)
+        await broadcast(event: event)
     }
 
     func broadcastToAllConnections(
-        _ event: any RealtimeEvent,
-        excluding: UUID?
+        _ event: any RealtimeEvent
     ) async {
         guard await shouldEmit() else { return }
-        await broadcast(event: event, excluding: excluding)
+        await broadcast(event: event)
     }
 
     func sendError(
         msg: String,
         ws: WebSocket?,
-        connectionId: UUID?,
+        conversationId: UUID?,
         details: [String: String]
     ) async {
         guard await shouldEmit() else { return }
@@ -140,24 +132,36 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
             return
         }
 
-        if let connectionId = connectionId, let socket = await socketStore.socket(for: connectionId) {
+        guard let conversationId else {
+            logger.warning(
+                "Dropped realtime error event without target",
+                metadata: [
+                    "message": .string(msg),
+                    "details": .string(String(describing: details))
+                ]
+            )
+            return
+        }
+
+        let subscribers = await clientHub.subscribers(for: conversationId)
+        guard subscribers.isEmpty == false else { return }
+
+        for clientId in subscribers {
+            guard let socket = await socketStore.socket(for: clientId) else { continue }
             do {
                 try await socket.emit(
                     event,
                     logger: logger,
                     metadata: [
-                        "connectionId": .string(connectionId.uuidString),
-                        "message": .string(msg)
+                        "message": .string(msg),
+                        "clientId": .string(clientId.uuidString),
+                        "conversationId": .string(conversationId.uuidString)
                     ]
                 )
-                return
             } catch {
-                await socketStore.remove(id: connectionId)
-                return
+                await socketStore.remove(id: clientId)
             }
         }
-
-        await broadcast(event: event, excluding: nil)
     }
 
     // MARK: - Private helpers
@@ -168,29 +172,17 @@ final class RealtimeEventEmitter: RealtimeEventEmitting {
         }
     }
 
-    private func send(event: any RealtimeEvent, to initiating: UUID?) async throws {
-        if let initiating, let ws = await socketStore.socket(for: initiating) {
-            try await ws.emit(
-                event,
-                logger: logger,
-                metadata: ["connectionId": .string(initiating.uuidString)]
-            )
-        }
-        await broadcast(event: event, excluding: initiating)
-    }
-
-    private func broadcast(event: any RealtimeEvent, excluding: UUID?) async {
+    private func broadcast(event: any RealtimeEvent) async {
         let sockets = await socketStore.allSockets()
-        for (connectionId, socket) in sockets {
-            if let excluding, excluding == connectionId { continue }
+        for (clientId, socket) in sockets {
             do {
                 try await socket.emit(
                     event,
                     logger: logger,
-                    metadata: ["connectionId": .string(connectionId.uuidString)]
+                    metadata: ["clientId": .string(clientId.uuidString)]
                 )
             } catch {
-                await socketStore.remove(id: connectionId)
+                await socketStore.remove(id: clientId)
             }
         }
     }

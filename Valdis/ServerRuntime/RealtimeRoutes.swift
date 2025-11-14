@@ -40,12 +40,12 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     @MainActor
-    func handleConversationResponseCreate(_ event: ConversationResponseCreateEvent, connectionId: UUID) async {
+    func handleConversationResponseCreate(_ event: ConversationResponseCreateEvent, clientId: UUID) async {
         let conversationId = event.conversation_id
         logger.debug(
             "Handling conversation.response.create",
             metadata: [
-                "connectionId": .string(connectionId.uuidString),
+                "clientId": .string(clientId.uuidString),
                 "conversationId": .string(conversationId.uuidString),
                 "requestId": .string(event.request_id.uuidString),
                 "responseId": .string(event.response_id.uuidString)
@@ -56,7 +56,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             logger.debug(
                 "Ignoring duplicate conversation.response.create",
                 metadata: [
-                    "connectionId": .string(connectionId.uuidString),
+                    "clientId": .string(clientId.uuidString),
                     "conversationId": .string(conversationId.uuidString),
                     "requestId": .string(event.request_id.uuidString)
                 ]
@@ -65,7 +65,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
 
         guard let sessionState = await validateActiveLlmState(
-            connectionId: connectionId,
+            clientId: clientId,
             eventType: .conversationResponseCreate,
             conversationId: conversationId,
             requestId: event.request_id,
@@ -85,7 +85,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             items: [],
             model: event.model,
             params: event.params,
-            source: .realtime(connectionId: connectionId),
+            source: .realtime,
             replyTo: event.reply_to,
             requestID: event.request_id,
             responseID: event.response_id
@@ -102,10 +102,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "error": .string(String(describing: error))
                 ]
             )
-            await eventEmitter.sendError(
-                msg: error.localizedDescription,
+            await emitError(
+                error.localizedDescription,
                 ws: nil,
-                connectionId: connectionId,
+                clientId: clientId,
+                conversationId: conversationId,
                 details: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.conversationResponseCreate.rawValue
@@ -114,46 +115,45 @@ final class RealtimeRoutes: @unchecked Sendable {
         }
     }
 
-    func registerConnection(ws: WebSocket) async -> (connectionId: UUID, clientId: UUID) {
-        let ids = await clientHub.register()
-        await socketStore.set(ws, for: ids.connectionId)
+    func registerConnection(ws: WebSocket) async -> UUID {
+        let clientId = await clientHub.register()
+        await socketStore.set(ws, for: clientId)
         let activeConnections = await clientHub.connectionCount()
         logger.debug(
             "Registered realtime connection",
             metadata: [
-                "connectionId": .string(ids.connectionId.uuidString),
-                "clientId": .string(ids.clientId.uuidString),
+                "clientId": .string(clientId.uuidString),
                 "activeConnections": .stringConvertible(activeConnections)
             ]
         )
-        return ids
+        return clientId
     }
 
-    func unregisterConnection(connectionId: UUID) async {
-        await socketStore.remove(id: connectionId)
-        _ = await clientHub.unregister(connectionId: connectionId)
+    func unregisterConnection(clientId: UUID) async {
+        await socketStore.remove(id: clientId)
+        _ = await clientHub.unregister(clientId: clientId)
         let activeConnections = await clientHub.connectionCount()
         logger.debug(
             "Unregistered realtime connection",
             metadata: [
-                "connectionId": .string(connectionId.uuidString),
+                "clientId": .string(clientId.uuidString),
                 "activeConnections": .stringConvertible(activeConnections)
             ]
         )
     }
 
-    func handleInbound(text: String, ws: WebSocket, connectionId: UUID) async {
+    func handleInbound(text: String, ws: WebSocket, clientId: UUID) async {
         do {
             let data = Data(text.utf8)
             let event = try RealtimeEventCodec.decode(data)
-            try await handleInbound(event: event, ws: ws, connectionId: connectionId)
+            try await handleInbound(event: event, ws: ws, clientId: clientId)
         } catch {
             let previewLimit = 2048
             let envelopePreview = String(text.prefix(previewLimit))
             logger.error(
                 "Failed to decode inbound event",
                 metadata: [
-                    "connectionId": .string(connectionId.uuidString),
+                    "clientId": .string(clientId.uuidString),
                     "error": .string(String(describing: error)),
                     "envelope": .string(envelopePreview)
                 ]
@@ -171,19 +171,19 @@ final class RealtimeRoutes: @unchecked Sendable {
             try? await ws.emit(
                 errorEvent,
                 logger: logger,
-                metadata: ["connectionId": .string(connectionId.uuidString)]
+                metadata: ["clientId": .string(clientId.uuidString)]
             )
         }
     }
 
-    private func handleInbound(event: any RealtimeEvent, ws: WebSocket, connectionId: UUID) async throws {
+    private func handleInbound(event: any RealtimeEvent, ws: WebSocket, clientId: UUID) async throws {
         switch type(of: event).eventType {
         case .conversationItemsCreate:
             guard let ev = event as? ConversationItemsCreateEvent else { return }
-            await handleConversationItemsCreate(ev, connectionId: connectionId)
+            await handleConversationItemsCreate(ev, clientId: clientId)
         case .conversationResponseCreate:
             guard let ev = event as? ConversationResponseCreateEvent else { return }
-            await handleConversationResponseCreate(ev, connectionId: connectionId)
+            await handleConversationResponseCreate(ev, clientId: clientId)
         case .conversationHistoryRequest:
             guard let ev = event as? ConversationHistoryRequestEvent else { return }
             try await handleHistoryRequest(ev, ws: ws)
@@ -192,16 +192,16 @@ final class RealtimeRoutes: @unchecked Sendable {
             try await handleHistorySyncRequest(ev, ws: ws)
         case .conversationSubscribe:
             guard let ev = event as? ConversationSubscribeEvent else { return }
-            try await handleConversationSubscribe(ev, connectionId: connectionId, ws: ws)
+            try await handleConversationSubscribe(ev, clientId: clientId, ws: ws)
         case .conversationListRequest:
             guard let ev = event as? ConversationListRequestEvent else { return }
             try await handleConversationListRequest(ev, ws: ws)
         case .conversationRenameRequest:
             guard let ev = event as? ConversationRenameRequestEvent else { return }
-            try await handleConversationRename(ev, ws: ws, connectionId: connectionId)
+            try await handleConversationRename(ev, ws: ws, clientId: clientId)
         case .conversationDeleteRequest:
             guard let ev = event as? ConversationDeleteRequestEvent else { return }
-            try await handleConversationDelete(ev, ws: ws, connectionId: connectionId)
+            try await handleConversationDelete(ev, ws: ws, clientId: clientId)
         case .providerProbeRequest:
             guard let req = event as? ProviderProbeRequestEvent else { return }
             try await handleProbe(req, ws: ws)
@@ -218,12 +218,12 @@ final class RealtimeRoutes: @unchecked Sendable {
     }
 
     @MainActor
-    func handleConversationItemsCreate(_ event: ConversationItemsCreateEvent, connectionId: UUID) async {
+    func handleConversationItemsCreate(_ event: ConversationItemsCreateEvent, clientId: UUID) async {
         let conversationId = event.conversation_id
         logger.debug(
             "Handling conversation.items.create",
             metadata: [
-                "connectionId": .string(connectionId.uuidString),
+                "clientId": .string(clientId.uuidString),
                 "conversationId": .string(conversationId.uuidString),
                 "itemCount": .stringConvertible(event.items.count),
                 "requestId": .string(event.request_id.uuidString)
@@ -234,7 +234,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             logger.debug(
                 "Ignoring duplicate conversation.items.create",
                 metadata: [
-                    "connectionId": .string(connectionId.uuidString),
+                    "clientId": .string(clientId.uuidString),
                     "conversationId": .string(conversationId.uuidString),
                     "requestId": .string(event.request_id.uuidString)
                 ]
@@ -244,7 +244,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         guard let sessionState = await capabilitySessions.current(.llm) else {
             await emitSessionError(
                 .notSelected,
-                connectionId: connectionId,
+                clientId: clientId,
                 conversationId: conversationId,
                 eventType: .conversationItemsCreate,
                 requestId: event.request_id,
@@ -256,7 +256,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         guard let provider = sessionState.provider else {
             await emitSessionError(
                 .notSelected,
-                connectionId: connectionId,
+                clientId: clientId,
                 conversationId: conversationId,
                 eventType: .conversationItemsCreate,
                 requestId: event.request_id,
@@ -268,7 +268,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         if provider.conversationAuthority.isServerBacked {
             await emitSessionError(
                 .serverBackedProvider(provider.providerKind),
-                connectionId: connectionId,
+                clientId: clientId,
                 conversationId: conversationId,
                 eventType: .conversationItemsCreate,
                 requestId: event.request_id,
@@ -280,7 +280,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         if sessionState.phase == .failed {
             await emitSessionError(
                 .notReady(sessionState.phase),
-                connectionId: connectionId,
+                clientId: clientId,
                 conversationId: conversationId,
                 eventType: .conversationItemsCreate,
                 requestId: event.request_id,
@@ -304,7 +304,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             items: event.items,
             model: nil,
             params: nil,
-            source: .realtime(connectionId: connectionId),
+            source: .realtime,
             requestID: event.request_id,
             responseID: nil
         )
@@ -319,10 +319,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "error": .string(String(describing: error))
                 ]
             )
-            await eventEmitter.sendError(
-                msg: error.localizedDescription,
+            await emitError(
+                error.localizedDescription,
                 ws: nil,
-                connectionId: connectionId,
+                clientId: clientId,
+                conversationId: conversationId,
                 details: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.conversationItemsCreate.rawValue
@@ -335,7 +336,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             logger.info(
                 "conversation.items.create missing create_response payload",
                 metadata: [
-                    "connectionId": .string(connectionId.uuidString),
+                    "clientId": .string(clientId.uuidString),
                     "conversationId": .string(conversationId.uuidString),
                     "requestId": .string(event.request_id.uuidString)
                 ]
@@ -347,7 +348,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             responseEnvelope,
             for: event,
             sessionState: sessionState,
-            connectionId: connectionId
+            clientId: clientId
         )
     }
 
@@ -356,14 +357,14 @@ final class RealtimeRoutes: @unchecked Sendable {
         _ envelope: ConversationItemsCreateEvent.ResponseEnvelope,
         for event: ConversationItemsCreateEvent,
         sessionState: SessionState,
-        connectionId: UUID
+        clientId: UUID
     ) async {
         let conversationId = event.conversation_id
         if processedResponseRequestIDs[conversationId, default: []].contains(event.request_id) {
             logger.debug(
                 "Ignoring duplicate conversation.items.create response payload",
                 metadata: [
-                    "connectionId": .string(connectionId.uuidString),
+                    "clientId": .string(clientId.uuidString),
                     "conversationId": .string(conversationId.uuidString),
                     "requestId": .string(event.request_id.uuidString)
                 ]
@@ -384,7 +385,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             items: [],
             model: envelope.model,
             params: envelope.params,
-            source: .realtime(connectionId: connectionId),
+            source: .realtime,
             replyTo: envelope.reply_to,
             requestID: event.request_id,
             responseID: envelope.response_id
@@ -401,10 +402,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "error": .string(String(describing: error))
                 ]
             )
-            await eventEmitter.sendError(
-                msg: error.localizedDescription,
+            await emitError(
+                error.localizedDescription,
                 ws: nil,
-                connectionId: connectionId,
+                clientId: clientId,
+                conversationId: conversationId,
                 details: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.conversationItemsCreate.rawValue
@@ -432,10 +434,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                 ]
             )
         } catch {
-            await eventEmitter.sendError(
-                msg: "Failed to load history",
+            await emitError(
+                "Failed to load history",
                 ws: ws,
-                connectionId: nil,
+                clientId: nil,
+                conversationId: event.conversation_id,
                 details: [
                     "conversation_id": event.conversation_id.uuidString,
                     "since_seq": event.since_seq.map(String.init) ?? "nil",
@@ -512,10 +515,11 @@ final class RealtimeRoutes: @unchecked Sendable {
                     "error": .string(String(describing: error))
                 ]
             )
-            await eventEmitter.sendError(
-                msg: "Failed to sync history",
+            await emitError(
+                "Failed to sync history",
                 ws: ws,
-                connectionId: nil,
+                clientId: nil,
+                conversationId: conversationId,
                 details: [
                     "conversation_id": conversationId.uuidString,
                     "type": RealtimeEventType.historySyncRequest.rawValue,
@@ -540,10 +544,10 @@ final class RealtimeRoutes: @unchecked Sendable {
                 metadata: ["requestId": .string(event.request_id.uuidString)]
             )
         } catch {
-            await eventEmitter.sendError(
-                msg: "Failed to list conversations",
+            await emitError(
+                "Failed to list conversations",
                 ws: ws,
-                connectionId: nil,
+                clientId: nil,
                 details: [
                     "error": String(describing: error),
                     "request_id": event.request_id.uuidString,
@@ -556,16 +560,17 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func handleConversationRename(
         _ event: ConversationRenameRequestEvent,
         ws: WebSocket,
-        connectionId: UUID
+        clientId: UUID
     ) async throws {
         do {
             let trimmed = event.title?.trimmingCharacters(in: .whitespacesAndNewlines)
             let normalized = (trimmed?.isEmpty == true) ? nil : trimmed
             guard let snapshot = try await storage.conversations.rename(event.conversation_id, title: normalized) else {
-                await eventEmitter.sendError(
-                    msg: "Conversation not found",
+                await emitError(
+                    "Conversation not found",
                     ws: ws,
-                    connectionId: connectionId,
+                    clientId: clientId,
+                    conversationId: event.conversation_id,
                     details: ["conversation_id": event.conversation_id.uuidString]
                 )
                 return
@@ -576,16 +581,17 @@ final class RealtimeRoutes: @unchecked Sendable {
                 updated,
                 logger: logger,
                 metadata: [
-                    "connectionId": .string(connectionId.uuidString),
+                    "clientId": .string(clientId.uuidString),
                     "conversationId": .string(snapshot.id.uuidString)
                 ]
             )
-            await eventEmitter.broadcastToAllConnections(updated, excluding: connectionId)
+            await eventEmitter.broadcastToAllConnections(updated)
         } catch {
-            await eventEmitter.sendError(
-                msg: "Failed to rename conversation",
+            await emitError(
+                "Failed to rename conversation",
                 ws: ws,
-                connectionId: connectionId,
+                clientId: clientId,
+                conversationId: event.conversation_id,
                 details: [
                     "error": String(describing: error),
                     "conversation_id": event.conversation_id.uuidString,
@@ -598,7 +604,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func handleConversationDelete(
         _ event: ConversationDeleteRequestEvent,
         ws: WebSocket,
-        connectionId: UUID
+        clientId: UUID
     ) async throws {
         do {
             let conversationId = event.conversation_id
@@ -606,10 +612,11 @@ final class RealtimeRoutes: @unchecked Sendable {
             await inferenceStore.cancel(conversationId: conversationId)
 
             guard let snapshot = try await storage.conversations.delete(conversationId) else {
-                await eventEmitter.sendError(
-                    msg: "Conversation not found",
+                await emitError(
+                    "Conversation not found",
                     ws: ws,
-                    connectionId: connectionId,
+                    clientId: clientId,
+                    conversationId: conversationId,
                     details: ["conversation_id": conversationId.uuidString]
                 )
                 return
@@ -618,7 +625,7 @@ final class RealtimeRoutes: @unchecked Sendable {
             let subscribers = await clientHub.subscribers(for: snapshot.id)
             if subscribers.isEmpty == false {
                 for subscriber in subscribers {
-                    _ = await clientHub.updateSubscription(connectionId: subscriber, conversationId: nil)
+                    _ = await clientHub.updateSubscription(clientId: subscriber, conversationId: nil)
                 }
             }
             let deleted = ConversationDeletedEvent(conversation_id: snapshot.id)
@@ -626,19 +633,20 @@ final class RealtimeRoutes: @unchecked Sendable {
                 deleted,
                 logger: logger,
                 metadata: [
-                    "connectionId": .string(connectionId.uuidString),
+                    "clientId": .string(clientId.uuidString),
                     "conversationId": .string(snapshot.id.uuidString)
                 ]
             )
-            await eventEmitter.broadcastToAllConnections(deleted, excluding: connectionId)
+            await eventEmitter.broadcastToAllConnections(deleted)
             await MainActor.run { [weak self] in
                 _ = self?.processedItemRequestIDs.removeValue(forKey: snapshot.id)
             }
         } catch {
-            await eventEmitter.sendError(
-                msg: "Failed to delete conversation",
+            await emitError(
+                "Failed to delete conversation",
                 ws: ws,
-                connectionId: connectionId,
+                clientId: clientId,
+                conversationId: event.conversation_id,
                 details: [
                     "error": String(describing: error),
                     "conversation_id": event.conversation_id.uuidString,
@@ -691,13 +699,25 @@ final class RealtimeRoutes: @unchecked Sendable {
         return true
     }
 
-    private func handleConversationSubscribe(_ event: ConversationSubscribeEvent, connectionId: UUID, ws _: WebSocket) async throws {
-        _ = await clientHub.updateSubscription(connectionId: connectionId, conversationId: event.conversation_id)
+    private func handleConversationSubscribe(_ event: ConversationSubscribeEvent, clientId: UUID, ws: WebSocket) async throws {
+        _ = await clientHub.updateSubscription(clientId: clientId, conversationId: event.conversation_id)
         if let conversationId = event.conversation_id {
             let snapshots = try await storage.messages.orderedMessages(conversationId: conversationId)
             if snapshots.isEmpty == false {
                 for snapshot in snapshots {
-                    try await eventEmitter.sendMessageCreated(MessageDTO(snapshot: snapshot), conversationId: conversationId, initiating: connectionId)
+                    let event = ConversationItemAddedEvent(
+                        conversation_id: conversationId,
+                        message: MessageDTO(snapshot: snapshot)
+                    )
+                    try await ws.emit(
+                        event,
+                        logger: logger,
+                        metadata: [
+                            "conversationId": .string(conversationId.uuidString),
+                            "clientId": .string(clientId.uuidString),
+                            "source": .string("history_replay")
+                        ]
+                    )
                 }
             }
         }
@@ -706,10 +726,10 @@ final class RealtimeRoutes: @unchecked Sendable {
     @MainActor
     private func handleProbe(_ req: ProviderProbeRequestEvent, ws: WebSocket) async throws {
         guard let capability = Capability(rawValue: req.capability) else {
-            await eventEmitter.sendError(
-                msg: "Unsupported capability",
+            await emitError(
+                "Unsupported capability",
                 ws: ws,
-                connectionId: nil,
+                clientId: nil,
                 details: [
                     "capability": req.capability,
                     "request_id": req.request_id
@@ -721,10 +741,10 @@ final class RealtimeRoutes: @unchecked Sendable {
         switch capability {
         case .llm:
             guard let state = await fetchConnectedLlmState(), let providerSnapshot = state.provider else {
-                await eventEmitter.sendError(
-                    msg: "LLM provider not ready",
+                await emitError(
+                    "LLM provider not ready",
                     ws: ws,
-                    connectionId: nil,
+                    clientId: nil,
                     details: [
                         "capability": req.capability,
                         "request_id": req.request_id
@@ -743,10 +763,10 @@ final class RealtimeRoutes: @unchecked Sendable {
                 )
                 try await ws.emit(out, logger: logger)
             } catch {
-                await eventEmitter.sendError(
-                    msg: "Probe failed",
+                await emitError(
+                    "Probe failed",
                     ws: ws,
-                    connectionId: nil,
+                    clientId: nil,
                     details: [
                         "capability": req.capability,
                         "request_id": req.request_id,
@@ -766,46 +786,50 @@ final class RealtimeRoutes: @unchecked Sendable {
 
     @MainActor
     private func handleTagsRequest(_ req: ProviderTagsRequestEvent, ws: WebSocket) async throws {
-        do {
-            let models: [String]
-            if let state = await fetchConnectedLlmState(), let provider = state.provider {
-                let requestID = UUID(uuidString: req.request_id) ?? UUID()
-                models = try await fetchModelList(for: provider, requestID: requestID)
-            } else {
+        let models: [String]
+        var warning: String?
+        if let state = await fetchConnectedLlmState(), let provider = state.provider {
+            let requestID = UUID(uuidString: req.request_id) ?? UUID()
+            do {
+                let (fetchedModels, fetchedWarning) = try await fetchModelList(for: provider, requestID: requestID)
+                models = fetchedModels
+                warning = fetchedWarning
+            } catch {
                 models = []
+                warning = String(describing: error)
+                logger.warning(
+                    "Failed to load provider tags",
+                    metadata: [
+                        "requestId": .string(req.request_id),
+                        "error": .string(warning!)
+                    ]
+                )
             }
-            let out = ProviderTagsResponseEvent(
-                request_id: req.request_id,
-                data: models.map { TagInfo(id: $0) }
-            )
-            logger.info(
-                "Resolved provider tags",
-                metadata: [
-                    "requestId": .string(req.request_id),
-                    "modelCount": .stringConvertible(models.count)
-                ]
-            )
-            try await ws.emit(
-                out,
-                logger: logger,
-                metadata: [
-                    "requestId": .string(req.request_id),
-                    "modelCount": .stringConvertible(models.count)
-                ]
-            )
-        } catch {
-            await eventEmitter.sendError(
-                msg: "Failed to load models",
-                ws: ws,
-                connectionId: nil,
-                details: ["error": String(describing: error)]
-            )
+        } else {
+            models = []
         }
+        let out = ProviderTagsResponseEvent(
+            request_id: req.request_id,
+            data: models.map { TagInfo(id: $0) },
+            error: warning
+        )
+        var metadata: Logger.Metadata = [
+            "requestId": .string(req.request_id),
+            "modelCount": .stringConvertible(models.count)
+        ]
+        if let warning {
+            metadata["warning"] = .string(warning)
+        }
+        try await ws.emit(
+            out,
+            logger: logger,
+            metadata: metadata
+        )
     }
 
     @MainActor
     private func validateActiveLlmState(
-        connectionId: UUID,
+        clientId: UUID,
         eventType: RealtimeEventType,
         conversationId: UUID,
         requestId: UUID,
@@ -819,7 +843,7 @@ final class RealtimeRoutes: @unchecked Sendable {
         case let .failure(error):
             await emitSessionError(
                 error,
-                connectionId: connectionId,
+                clientId: clientId,
                 conversationId: conversationId,
                 eventType: eventType,
                 requestId: requestId,
@@ -832,7 +856,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     @MainActor
     private func emitSessionError(
         _ error: ActiveLlmStateError,
-        connectionId: UUID,
+        clientId: UUID,
         conversationId: UUID,
         eventType: RealtimeEventType,
         requestId: UUID,
@@ -852,10 +876,11 @@ final class RealtimeRoutes: @unchecked Sendable {
         if case let .serverBackedProvider(kind) = error {
             details["provider_kind"] = kind.rawValue
         }
-        await eventEmitter.sendError(
-            msg: error.errorDescription ?? "LLM session unavailable",
+        await emitError(
+            error.errorDescription ?? "LLM session unavailable",
             ws: nil,
-            connectionId: connectionId,
+            clientId: clientId,
+            conversationId: conversationId,
             details: details
         )
     }
@@ -886,7 +911,7 @@ final class RealtimeRoutes: @unchecked Sendable {
     private func fetchModelList(
         for provider: ProviderSnapshot,
         requestID: UUID
-    ) async throws -> [String] {
+    ) async throws -> ([String], String?) {
         try await withCheckedThrowingContinuation { continuation in
             Task {
                 do {
@@ -907,13 +932,51 @@ final class RealtimeRoutes: @unchecked Sendable {
                         let models = try await session.listModels(
                             LlmModelListRequest(requestID: requestID)
                         )
-                        continuation.resume(returning: models)
+                        let warning = await session.modelListError(for: requestID)
+                        continuation.resume(returning: (models, warning))
                     }
                 } catch {
                     continuation.resume(throwing: error)
                 }
             }
         }
+    }
+
+    private func emitError(
+        _ message: String,
+        ws: WebSocket?,
+        clientId: UUID?,
+        conversationId: UUID? = nil,
+        details: [String: String]
+    ) async {
+        if let ws {
+            await eventEmitter.sendError(
+                msg: message,
+                ws: ws,
+                conversationId: conversationId,
+                details: details
+            )
+            return
+        }
+
+        if let clientId,
+           let socket = await socketStore.socket(for: clientId)
+        {
+            await eventEmitter.sendError(
+                msg: message,
+                ws: socket,
+                conversationId: conversationId,
+                details: details
+            )
+            return
+        }
+
+        await eventEmitter.sendError(
+            msg: message,
+            ws: nil,
+            conversationId: conversationId,
+            details: details
+        )
     }
 
     private func fetchConnectedLlmState() async -> SessionState? {

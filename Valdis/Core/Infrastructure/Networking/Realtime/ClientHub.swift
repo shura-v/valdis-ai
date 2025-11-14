@@ -2,7 +2,6 @@ import Foundation
 
 actor ClientHub {
     struct Connection {
-        let connectionId: UUID
         let clientId: UUID
         var subscribedConversationId: UUID?
     }
@@ -10,19 +9,18 @@ actor ClientHub {
     private var connections: [UUID: Connection] = [:]
     private var subscribers: [UUID: Set<UUID>] = [:]
 
-    func register() -> (connectionId: UUID, clientId: UUID) {
-        let connectionId = UUID()
+    func register() -> UUID {
         let clientId = UUID()
-        connections[connectionId] = Connection(connectionId: connectionId, clientId: clientId, subscribedConversationId: nil)
-        return (connectionId, clientId)
+        connections[clientId] = Connection(clientId: clientId, subscribedConversationId: nil)
+        return clientId
     }
 
     @discardableResult
-    func unregister(connectionId: UUID) -> UUID? {
-        guard let connection = connections.removeValue(forKey: connectionId) else { return nil }
+    func unregister(clientId: UUID) -> UUID? {
+        guard let connection = connections.removeValue(forKey: clientId) else { return nil }
         var detachedConversation: UUID?
         if let conversationId = connection.subscribedConversationId {
-            subscribers[conversationId]?.remove(connectionId)
+            subscribers[conversationId]?.remove(clientId)
             if subscribers[conversationId]?.isEmpty == true {
                 subscribers.removeValue(forKey: conversationId)
             }
@@ -37,12 +35,12 @@ actor ClientHub {
         let becameFirstSubscriber: Bool
     }
 
-    func updateSubscription(connectionId: UUID, conversationId: UUID?) -> SubscriptionChange {
+    func updateSubscription(clientId: UUID, conversationId: UUID?) -> SubscriptionChange {
         var change = SubscriptionChange(previousConversationId: nil, newConversationId: conversationId, becameFirstSubscriber: false)
-        guard var connection = connections[connectionId] else { return change }
+        guard var connection = connections[clientId] else { return change }
 
         if let current = connection.subscribedConversationId {
-            subscribers[current]?.remove(connectionId)
+            subscribers[current]?.remove(clientId)
             if subscribers[current]?.isEmpty == true {
                 subscribers.removeValue(forKey: current)
             }
@@ -50,12 +48,12 @@ actor ClientHub {
         }
 
         connection.subscribedConversationId = conversationId
-        connections[connectionId] = connection
+        connections[clientId] = connection
 
         if let conversationId {
             var set = subscribers[conversationId] ?? []
             let wasEmpty = set.isEmpty
-            set.insert(connectionId)
+            set.insert(clientId)
             subscribers[conversationId] = set
             change = SubscriptionChange(previousConversationId: change.previousConversationId, newConversationId: conversationId, becameFirstSubscriber: wasEmpty)
         }
@@ -71,15 +69,11 @@ actor ClientHub {
         subscribers[conversationId]?.count ?? 0
     }
 
-    func clientId(for connectionId: UUID) -> UUID? {
-        connections[connectionId]?.clientId
-    }
-
     func connectionCount() -> Int {
         connections.count
     }
 
-    func connectionIds() -> [UUID] {
+    func clientIds() -> [UUID] {
         Array(connections.keys)
     }
 }

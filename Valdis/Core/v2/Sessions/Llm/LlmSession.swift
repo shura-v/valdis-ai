@@ -63,6 +63,10 @@ actor LlmSession {
         try await capability.cancelResponse(cancellation)
     }
 
+    func modelListError(for requestID: UUID) async -> String? {
+        await capability.modelListError(for: requestID)
+    }
+
     func enqueueConversationOperation(_ operation: ConversationOp) async {
         guard conversationAuthority.requiresQueueing,
               let queue = conversationQueue else { return }

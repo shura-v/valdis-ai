@@ -8,18 +8,7 @@ extension CapabilitySessionRegistry {
 
     func ensureSttConnection(snapshot: ProviderSnapshot?) async throws {
         if let snapshot {
-            if var current = sttConnection, current.snapshot == snapshot {
-                if current.snapshot != snapshot {
-                    let connectionId = current.connectionId
-                    current.snapshot = snapshot
-                    sttConnection = current
-                    await sessionStateRegistry.updateState(
-                        for: Capability.stt,
-                        expectConnectionId: connectionId
-                    ) { state in
-                        state.provider = snapshot
-                    }
-                }
+            if let current = sttConnection, current.snapshot == snapshot {
                 return
             }
             await teardownSttConnection(reason: .selectionChanged, transitioningToNewProvider: true)
@@ -30,12 +19,10 @@ extension CapabilitySessionRegistry {
     }
 
     func startSttConnection(snapshot: ProviderSnapshot) async {
-        let connectionId = UUID()
-        emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.stt, provider: snapshot))
-        await sessionStateRegistry.setConnectionKey(connectionId, for: .stt)
-        await sessionStateRegistry.updateState(for: Capability.stt) { state in
+        emitEvent(.activeProviderChanged(capability: .stt, provider: snapshot))
+        await sessionStateRegistry.updateState(for: .stt) { state in
             state.provider = snapshot
-            state.phase = SessionPhase.connecting
+            state.phase = .connecting
             state.failure = nil
         }
 
@@ -50,9 +37,10 @@ extension CapabilitySessionRegistry {
             )
         }
 
+        let connectionID = UUID()
         sttConnection = ConnectionEntry(
+            id: connectionID,
             snapshot: snapshot,
-            connectionId: connectionId,
             sessionTask: task,
             session: nil
         )
@@ -60,14 +48,23 @@ extension CapabilitySessionRegistry {
         Task {
             do {
                 let session = try await task.value
-                await self.finishSttConnectionSuccess(connectionId: connectionId, session: session)
+                await self.finishSttConnectionSuccess(session: session)
             } catch {
-                await self.finishSttConnectionFailure(connectionId: connectionId, snapshot: snapshot, error: error)
+                await self.finishSttConnectionFailure(
+                    snapshot: snapshot,
+                    connectionID: connectionID,
+                    error: error
+                )
             }
         }
     }
 
-    func performSttHandshake(connectionId: UUID, session: SttSession, snapshot: ProviderSnapshot) async {
+    func performSttHandshake(
+        session: SttSession,
+        snapshot: ProviderSnapshot,
+        connectionEntry: ConnectionEntry<SttSession>? = nil
+    ) async {
+        let expectedEntry = connectionEntry ?? sttConnection
         let requestID = UUID()
         let stream = await session.events()
         let supportTask = Task<STTModelSupport, Error> {
@@ -78,98 +75,149 @@ extension CapabilitySessionRegistry {
         do {
             try await session.listModels(SttModelListRequest(requestID: requestID))
             let support = try await supportTask.value
+            guard isCurrentEntry(
+                expectedEntry,
+                matching: session,
+                snapshot: snapshot
+            ) else {
+                logger.debug(
+                    "STT handshake result ignored for stale session",
+                    metadata: ["providerID": .string(snapshot.id.uuidString)]
+                )
+                return
+            }
             let inventory = support.supportedModels.map {
                 CapabilityInventoryItem.sttModel(
                     id: $0,
                     isDefault: $0 == support.defaultModel
                 )
             }
-            await sessionStateRegistry.updateState(for: .stt, expectConnectionId: connectionId) { state in
+            await sessionStateRegistry.updateState(for: .stt) { state in
                 state.inventory = inventory
             }
-            guard let current = sttConnection, current.connectionId == connectionId else { return }
-            await markConnectionReady(capability: Capability.stt, connectionId: connectionId)
+            await markConnectionReady(capability: .stt)
         } catch {
-            await handleSttHandshakeFailure(connectionId: connectionId, session: session, snapshot: snapshot, error: error)
+            await handleSttHandshakeFailure(
+                session: session,
+                snapshot: snapshot,
+                error: error,
+                connectionEntry: expectedEntry
+            )
         }
     }
 
     func handleSttPeriodicProbeFailure(
-        connectionId: UUID,
         session: SttSession,
         snapshot: ProviderSnapshot,
-        error: Error
+        error: Error,
+        connectionEntry: ConnectionEntry<SttSession>? = nil
     ) async {
+        let expectedEntry = connectionEntry ?? sttConnection
+        guard isCurrentEntry(
+            expectedEntry,
+            matching: session,
+            snapshot: snapshot
+        ) else {
+            logger.debug(
+                "STT periodic probe failure ignored for stale session",
+                metadata: [
+                    "providerID": .string(snapshot.id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
+            await session.teardown()
+            return
+        }
         logger.warning("STT periodic probe failed", metadata: [
             "providerID": .string(snapshot.id.uuidString),
             "error": .string(String(describing: error))
         ])
 
         await handleSttHandshakeFailure(
-            connectionId: connectionId,
             session: session,
             snapshot: snapshot,
-            error: error
+            error: error,
+            connectionEntry: expectedEntry
         )
 
-        try? await ensureSession(for: Capability.stt)
+        try? await ensureSession(for: .stt)
     }
 
-    func finishSttConnectionSuccess(connectionId: UUID, session: SttSession) async {
-        guard var entry = sttConnection, entry.connectionId == connectionId else {
+    func finishSttConnectionSuccess(session: SttSession) async {
+        guard var entry = sttConnection else {
             await session.teardown()
             return
         }
         entry.session = session
         entry.sessionTask = Task { session }
         sttConnection = entry
-        await performSttHandshake(connectionId: connectionId, session: session, snapshot: entry.snapshot)
+        await performSttHandshake(
+            session: session,
+            snapshot: entry.snapshot,
+            connectionEntry: entry
+        )
     }
 
-    func finishSttConnectionFailure(connectionId: UUID, snapshot: ProviderSnapshot, error: Error) async {
-        guard sttConnection?.connectionId == connectionId else { return }
+    func finishSttConnectionFailure(
+        snapshot: ProviderSnapshot,
+        connectionID: UUID,
+        error: Error
+    ) async {
+        guard let entry = sttConnection,
+              entry.id == connectionID
+        else { return }
         sttConnection = nil
-        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
-            state.phase = SessionPhase.failed
+        await sessionStateRegistry.updateState(for: .stt) { state in
+            state.phase = .failed
             state.failure = SessionFailure(
                 reason: nil,
                 message: error.localizedDescription,
                 occurredAt: .now
             )
         }
-        await schedulePeriodicProbe(for: Capability.stt, immediate: false)
+        await schedulePeriodicProbe(for: .stt, immediate: false)
 
         logger.error("Failed to start STT session", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
-        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
     }
 
     func handleSttHandshakeFailure(
-        connectionId: UUID,
         session: SttSession,
         snapshot: ProviderSnapshot,
-        error: Error
+        error: Error,
+        connectionEntry: ConnectionEntry<SttSession>? = nil
     ) async {
-        guard sttConnection?.connectionId == connectionId else {
+        let expectedEntry = connectionEntry ?? sttConnection
+        guard isCurrentEntry(
+            expectedEntry,
+            matching: session,
+            snapshot: snapshot
+        ) else {
+            logger.debug(
+                "STT handshake failure ignored for stale session",
+                metadata: [
+                    "providerID": .string(snapshot.id.uuidString),
+                    "error": .string(String(describing: error))
+                ]
+            )
             await session.teardown()
             return
         }
         sttConnection = nil
         await session.teardown()
-        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
-            state.phase = SessionPhase.failed
+        await sessionStateRegistry.updateState(for: .stt) { state in
+            state.phase = .failed
             state.failure = SessionFailure(
                 reason: .networkLost,
                 message: error.localizedDescription,
                 occurredAt: .now
             )
         }
-        await schedulePeriodicProbe(for: Capability.stt, immediate: false)
+        await schedulePeriodicProbe(for: .stt, immediate: false)
         logger.error("Failed to establish STT session handshake", metadata: [
             "providerID": .string(snapshot.id.uuidString)
         ])
-        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
     }
 
     func teardownSttConnection(
@@ -178,23 +226,22 @@ extension CapabilitySessionRegistry {
     ) async {
         guard let entry = sttConnection else { return }
         sttConnection = nil
-        let connectionId = entry.connectionId
         if reason == .networkLost {
-            await self.schedulePeriodicProbe(for: Capability.stt, immediate: false)
+            await schedulePeriodicProbe(for: .stt, immediate: false)
         } else if transitioningToNewProvider == false {
-            periodicProbeTasks[Capability.stt]?.cancel()
-            periodicProbeTasks.removeValue(forKey: Capability.stt)
+            periodicProbeTasks[.stt]?.cancel()
+            periodicProbeTasks.removeValue(forKey: .stt)
         }
-        await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
-            state.phase = SessionPhase.disconnecting
+        await sessionStateRegistry.updateState(for: .stt) { state in
+            state.phase = .disconnecting
             state.failure = SessionFailure(
                 reason: reason,
                 message: nil,
                 occurredAt: .now
             )
         }
-        emitEvent(CapabilitySessionRegistryEvent.willDisconnect(
-            capability: Capability.stt,
+        emitEvent(.willDisconnect(
+            capability: .stt,
             provider: entry.snapshot,
             reason: reason
         ))
@@ -205,14 +252,13 @@ extension CapabilitySessionRegistry {
             await session.teardown()
         }
         if transitioningToNewProvider == false {
-            await sessionStateRegistry.updateState(for: Capability.stt, expectConnectionId: connectionId) { state in
-                state.phase = SessionPhase.idle
+            await sessionStateRegistry.updateState(for: .stt) { state in
+                state.phase = .idle
                 state.provider = nil
                 state.failure = nil
             }
-            emitEvent(CapabilitySessionRegistryEvent.activeProviderChanged(capability: Capability.stt, provider: nil))
+            emitEvent(.activeProviderChanged(capability: .stt, provider: nil))
         }
-        await sessionStateRegistry.setConnectionKey(nil, for: .stt)
     }
 }
 

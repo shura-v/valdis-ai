@@ -137,7 +137,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     }
 
     func testAnnouncesSuccessWhenAllCapabilitiesHealthy() async {
-        let store = makeStore()
+        let (store, clock) = makeStoreWithClock()
         let snapshot = makeSnapshot([
             .llm: makeChannel(.llm, session: makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Ollama")), resource: .ok),
             .stt: makeChannel(.stt, session: makeSession(capability: .stt, provider: makeProvider(.stt, .whisper, "Whisper")), resource: .ok),
@@ -153,6 +153,8 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
             $0.items[id: .tts]?.detail = "Voice"
             $0.didAnnounceSuccess = true
         }
+        let delay: Duration = .milliseconds(303)
+        await clock.advance(by: delay)
         await store.receive(.delegate(.finishedSuccessfully))
         XCTAssertTrue(store.state.didAnnounceSuccess)
     }
@@ -207,7 +209,16 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 private func makeStore(
     harness: HealthAggregatorHarness? = nil
 ) -> TestStore<SetupHealthCheckFeature.State, SetupHealthCheckFeature.Action> {
-    TestStore(initialState: SetupHealthCheckFeature.State()) {
+    let (store, _) = makeStoreWithClock(harness: harness)
+    return store
+}
+
+@MainActor
+private func makeStoreWithClock(
+    harness: HealthAggregatorHarness? = nil
+) -> (TestStore<SetupHealthCheckFeature.State, SetupHealthCheckFeature.Action>, TestClock<Duration>) {
+    let clock = TestClock<Duration>()
+    let store = TestStore(initialState: SetupHealthCheckFeature.State()) {
         SetupHealthCheckFeature()
     } withDependencies: {
         if let harness {
@@ -215,7 +226,9 @@ private func makeStore(
         } else {
             $0.setupHealthAggregator = .test()
         }
+        $0.continuousClock = clock
     }
+    return (store, clock)
 }
 
 private func makeSnapshot(

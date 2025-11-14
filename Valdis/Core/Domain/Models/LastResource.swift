@@ -79,3 +79,26 @@ import Foundation
     /// Update the modification timestamp
     func touch() { self.updatedAt = .now }
 }
+
+struct LastResourceSnapshot: Equatable, Sendable {
+    var instanceId: UUID
+    var resourceID: String
+    var paramsJSON: Data
+    var updatedAt: Date
+
+    func decodeParams<T: Decodable>(_ type: T.Type) -> T? {
+        guard paramsJSON.isEmpty == false else { return nil }
+        return try? JSONDecoder().decode(T.self, from: paramsJSON)
+    }
+}
+
+extension LastResource {
+    func toSnapshot() -> LastResourceSnapshot {
+        LastResourceSnapshot(
+            instanceId: instanceId,
+            resourceID: resourceID,
+            paramsJSON: paramsJSON,
+            updatedAt: updatedAt
+        )
+    }
+}

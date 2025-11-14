@@ -220,8 +220,7 @@ actor ServerBackedMessageFacet {
             )
             inferenceTask = try await chatClient.submit(
                 itemsEvent,
-                responseEvent,
-                nil
+                responseEvent
             )
             logger.info(
                 "Submit request enqueued",
@@ -614,10 +613,7 @@ actor ServerBackedMessageFacet {
                 "state": conversationStateMetadata(snapshot.state)
             ]
         )
-        await eventEmitter.sendConversationStateChanged(
-            ConversationDTO(snapshot: snapshot),
-            excluding: nil
-        )
+        await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
     }
 }
 
@@ -677,8 +673,7 @@ private extension ServerBackedMessageFacet {
             do {
                 try await eventEmitter.sendMessageCreated(
                     message.message,
-                    conversationId: message.conversationID,
-                    initiating: nil
+                    conversationId: message.conversationID
                 )
             } catch {
                 logger.error(
