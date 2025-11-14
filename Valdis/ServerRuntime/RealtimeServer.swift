@@ -34,19 +34,19 @@ struct RealtimeServer: Sendable {
             req.logger.info("WS connected")
 
             Task {
-                let ids = await routes.registerConnection(ws: ws)
+                let clientId = await routes.registerConnection(ws: ws)
 
                 ws.eventLoop.execute {
                     ws.onText { ws, text in
                         Task {
-                            await routes.handleInbound(text: text, ws: ws, connectionId: ids.connectionId)
+                            await routes.handleInbound(text: text, ws: ws, clientId: clientId)
                         }
                     }
 
                     ws.onClose.whenComplete { _ in
                         req.logger.info("WS disconnected")
                         Task {
-                            await routes.unregisterConnection(connectionId: ids.connectionId)
+                            await routes.unregisterConnection(clientId: clientId)
                         }
                     }
                 }

@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import Foundation
 import SwiftData
 @testable import Valdis
@@ -75,7 +76,8 @@ extension StorageClient {
                 markMessagesAcknowledged: { _ async throws in },
                 deleteConversation: { _ async throws in },
                 deleteMessage: { _ async throws in }
-            )
+            ),
+            lastResource: .init(snapshot: { _ in nil })
         )
     }
 }
@@ -176,4 +178,30 @@ func applySelection(
     }
     let record = snapshot.map { makeSelectionRecord(for: $0, capability: capability) }
     try await registry.applySelectionRecord(record, capability: capability)
+}
+
+@MainActor
+extension CapabilityStoreDependency {
+    static func mock(
+        entries: [Capability: CapabilityStore.State.Entry],
+        configure: ((StoreOf<CapabilityStore>) -> Void)? = nil
+    ) -> Self {
+        let store = Store(initialState: CapabilityStore.State(entries: entries)) {
+            Reduce<CapabilityStore.State, CapabilityStore.Action> { state, action in
+                switch action {
+                case let ._selectionChanged(capability, record):
+                    state.setSelection(record, for: capability)
+                case let ._providersChanged(capability, providers):
+                    state.setProviders(providers, for: capability)
+                case let ._installablesChanged(capability, installables):
+                    state.setInstallables(installables, for: capability)
+                case .task:
+                    return .none
+                }
+                return .none
+            }
+        }
+        configure?(store)
+        return .live(store: store)
+    }
 }

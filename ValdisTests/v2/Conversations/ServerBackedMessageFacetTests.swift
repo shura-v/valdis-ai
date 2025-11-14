@@ -115,7 +115,6 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.responseEvent.reply_to, messageID)
         XCTAssertEqual(recorded.first?.responseEvent.response_id, responseID)
         XCTAssertEqual(recorded.first?.responseEvent.model, "gpt")
-        XCTAssertNil(recorded.first?.connectionID)
 
         let recordedProviders = await recorder.recordedProviders
         XCTAssertEqual(recordedProviders[conversationID]?.id, provider.id)
@@ -208,7 +207,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                     session: session
                 )
             },
-            submit: { itemsEvent, responseEvent, _ in
+            submit: { itemsEvent, responseEvent in
                 _ = itemsEvent
                 _ = responseEvent
                 return Task {
@@ -221,7 +220,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                     )
                 }
             },
-            cancelActive: { _, _ in },
+            cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -449,12 +448,11 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let storageClient = StorageClient.live(storage: storage)
         let conversationsClient = ConversationsClient.live(storageClient: storageClient)
         let provider = makeServerBackedSnapshot()
-        let connectionId = UUID()
         let eventEmitter = RecordingEventEmitter()
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent, _ in
+            submit: { itemsEvent, responseEvent in
                 Task {
                     let now = Date(timeIntervalSince1970: 1_700_005_000)
                     return .completed(
@@ -475,7 +473,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                     )
                 }
             },
-            cancelActive: { _, _ in },
+            cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -538,8 +536,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _, _ in throw CancellationError() },
-            cancelActive: { _, _ in },
+            submit: { _, _ in throw CancellationError() },
+            cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -598,10 +596,10 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, _, _ in
+            submit: { itemsEvent, _ in
                 throw ChatClientError.sessionUnavailable(conversationID: itemsEvent.conversation_id)
             },
-            cancelActive: { _, _ in },
+            cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -659,10 +657,10 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, _, _ in
+            submit: { itemsEvent, _ in
                 throw ChatClientError.sessionNotConnected(conversationID: itemsEvent.conversation_id)
             },
-            cancelActive: { _, _ in },
+            cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
         )
@@ -821,46 +819,42 @@ private actor RecordingEventEmitter: RealtimeEventEmitting {
 
     private var createdMessages: [MessageRecord] = []
 
-    func sendMessageIgnored(id _: UUID, connectionId _: UUID) async {}
+    func sendMessageIgnored(id _: UUID) async {}
 
     func sendMessageCreated(
         _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
+        conversationId: UUID
     ) async throws {
         createdMessages.append(
             MessageRecord(
                 dto: dto,
                 conversationId: conversationId,
-                initiating: initiating
+                initiating: nil
             )
         )
     }
 
     func sendMessageUpdated(
         _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
+        conversationId: UUID
     ) async throws {
         createdMessages.append(
             MessageRecord(
                 dto: dto,
                 conversationId: conversationId,
-                initiating: initiating
+                initiating: nil
             )
         )
     }
 
     func sendConversationStateChanged(
-        _ dto: ConversationDTO,
-        excluding _: UUID?
+        _ dto: ConversationDTO
     ) async {
         _ = dto
     }
 
     func broadcastToAllConnections(
-        _ event: any RealtimeEvent,
-        excluding _: UUID?
+        _ event: any RealtimeEvent
     ) async {
         _ = event
     }
@@ -868,7 +862,7 @@ private actor RecordingEventEmitter: RealtimeEventEmitting {
     func sendError(
         msg _: String,
         ws _: WebSocket?,
-        connectionId _: UUID?,
+        conversationId _: UUID?,
         details _: [String : String]
     ) async {}
 
@@ -882,34 +876,30 @@ private actor RecordingEventEmitter: RealtimeEventEmitting {
 }
 
 private struct NoopEventEmitter: RealtimeEventEmitting {
-    func sendMessageIgnored(id: UUID, connectionId: UUID) async {}
+    func sendMessageIgnored(id: UUID) async {}
 
     func sendMessageCreated(
         _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
+        conversationId: UUID
     ) async throws {}
 
     func sendMessageUpdated(
         _ dto: MessageDTO,
-        conversationId: UUID,
-        initiating: UUID?
+        conversationId: UUID
     ) async throws {}
 
     func sendConversationStateChanged(
-        _ dto: ConversationDTO,
-        excluding: UUID?
+        _ dto: ConversationDTO
     ) async {}
 
     func broadcastToAllConnections(
-        _ event: any RealtimeEvent,
-        excluding: UUID?
+        _ event: any RealtimeEvent
     ) async {}
 
     func sendError(
         msg: String,
         ws: WebSocket?,
-        connectionId: UUID?,
+        conversationId _: UUID?,
         details: [String : String]
     ) async {}
 }
@@ -918,7 +908,6 @@ private actor ChatClientRecorder {
     struct Submission {
         var itemsEvent: ConversationItemsCreateEvent
         var responseEvent: ConversationResponseCreateEvent
-        var connectionID: UUID?
     }
 
     private var submissions: [Submission] = []
@@ -930,11 +919,10 @@ private actor ChatClientRecorder {
             setConversationContext: { conversationID, provider, _ in
                 await recorder.store(provider: provider, for: conversationID)
             },
-            submit: { itemsEvent, responseEvent, connectionID in
+            submit: { itemsEvent, responseEvent in
                 await recorder.record(
                     itemsEvent: itemsEvent,
-                    responseEvent: responseEvent,
-                    connectionID: connectionID
+                    responseEvent: responseEvent
                 )
                 return Task {
                     .cancelled(
@@ -946,7 +934,7 @@ private actor ChatClientRecorder {
                     )
                 }
             },
-            cancelActive: { _, _ in },
+            cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
         )
@@ -958,14 +946,12 @@ private actor ChatClientRecorder {
 
     func record(
         itemsEvent: ConversationItemsCreateEvent,
-        responseEvent: ConversationResponseCreateEvent,
-        connectionID: UUID?
+        responseEvent: ConversationResponseCreateEvent
     ) {
         submissions.append(
             Submission(
                 itemsEvent: itemsEvent,
-                responseEvent: responseEvent,
-                connectionID: connectionID
+                responseEvent: responseEvent
             )
         )
     }

@@ -57,8 +57,8 @@ extension CapabilitySessionRegistryClient {
 
 actor CapabilitySessionRegistry {
     struct ConnectionEntry<Session: Sendable>: Sendable {
+        let id: UUID
         var snapshot: ProviderSnapshot
-        var connectionId: UUID
         var sessionTask: Task<Session, Error>
         var session: Session?
     }
@@ -84,8 +84,8 @@ actor CapabilitySessionRegistry {
     var sttConnection: ConnectionEntry<SttSession>?
     var ttsConnection: ConnectionEntry<TtsSession>?
     var transportMonitorTasks: [Capability: Task<Void, Never>] = [:]
-    var pendingLlmRehandshakeConnectionId: UUID? = nil
-    var llmHandshakeRetryTasks: [UUID: Task<Void, Never>] = [:]
+    var pendingRehandshake: [Capability: Bool] = [:]
+    var llmHandshakeRetryTask: Task<Void, Never>?
     var periodicProbeTasks: [Capability: Task<Void, Never>] = [:]
     var selectionObservationTasks: [Capability: Task<Void, Never>] = [:]
     var providerObservationTasks: [Capability: Task<Void, Never>] = [:]
@@ -240,14 +240,10 @@ actor CapabilitySessionRegistry {
         guard let entry = llmConnection else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         }
-        let expectedConnection = entry.connectionId
         guard let session = await resolveSession(from: entry) else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
         }
         let state = await sessionStateRegistry.currentState(for: .llm)
-        guard await sessionStateRegistry.connectionKey(for: .llm) == expectedConnection else {
-            throw CapabilitySessionRegistryError.capabilityNotConfigured(.llm)
-        }
         return try await body(session, state)
     }
 
@@ -257,14 +253,10 @@ actor CapabilitySessionRegistry {
         guard let entry = sttConnection else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
         }
-        let expectedConnection = entry.connectionId
         guard let session = await resolveSession(from: entry) else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
         }
         let state = await sessionStateRegistry.currentState(for: .stt)
-        guard await sessionStateRegistry.connectionKey(for: .stt) == expectedConnection else {
-            throw CapabilitySessionRegistryError.capabilityNotConfigured(.stt)
-        }
         return try await body(session, state)
     }
 
@@ -274,14 +266,10 @@ actor CapabilitySessionRegistry {
         guard let entry = ttsConnection else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
         }
-        let expectedConnection = entry.connectionId
         guard let session = await resolveSession(from: entry) else {
             throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
         }
         let state = await sessionStateRegistry.currentState(for: .tts)
-        guard await sessionStateRegistry.connectionKey(for: .tts) == expectedConnection else {
-            throw CapabilitySessionRegistryError.capabilityNotConfigured(.tts)
-        }
         return try await body(session, state)
     }
 
@@ -316,27 +304,34 @@ extension CapabilitySessionRegistry {
         observers.removeValue(forKey: id)
     }
 
-    func markConnectionReady(capability: Capability, connectionId: UUID) async {
+    func markConnectionReady(capability: Capability) async {
         if capability == .llm {
-            cancelLlmHandshakeRetry(connectionId: connectionId)
+            cancelLlmHandshakeRetry()
         }
-        await updateState(for: capability, connectionId: connectionId) { state in
+        await updateState(for: capability) { state in
             state.phase = .connected
             state.failure = nil
         }
+        let currentState = await sessionStateRegistry.currentState(for: capability)
+        logger.info(
+            "capability_connection_ready",
+            metadata: [
+                "capability": .string(capability.rawValue),
+                "providerID": .string(currentState.provider?.id.uuidString ?? "nil")
+            ]
+        )
         await schedulePeriodicProbe(for: capability, immediate: false)
     }
 
-    func cancelLlmHandshakeRetry(connectionId: UUID) {
-        if let task = llmHandshakeRetryTasks.removeValue(forKey: connectionId) {
-            task.cancel()
-        }
+    func cancelLlmHandshakeRetry() {
+        llmHandshakeRetryTask?.cancel()
+        llmHandshakeRetryTask = nil
     }
 
-    func scheduleLlmHandshakeRetry(connectionId: UUID) {
-        llmHandshakeRetryTasks[connectionId]?.cancel()
+    func scheduleLlmHandshakeRetry() {
+        llmHandshakeRetryTask?.cancel()
         let delay = policy.retryPolicy.delay
-        llmHandshakeRetryTasks[connectionId] = Task { [weak self] in
+        llmHandshakeRetryTask = Task { [weak self] in
             guard let self else { return }
             if delay > .zero {
                 do {
@@ -345,14 +340,28 @@ extension CapabilitySessionRegistry {
                     return
                 }
             }
-            await self.runLlmHandshakeRetry(connectionId: connectionId)
+            await self.runLlmHandshakeRetry()
         }
     }
 
-    func runLlmHandshakeRetry(connectionId: UUID) async {
-        defer { llmHandshakeRetryTasks.removeValue(forKey: connectionId) }
-        guard let entry = llmConnection, entry.connectionId == connectionId else { return }
-        await rehandshakeLlmConnection(connectionId: connectionId)
+    func runLlmHandshakeRetry() async {
+        defer { llmHandshakeRetryTask = nil }
+        if let entry = llmConnection,
+           let session = await resolveSession(from: entry) {
+            await performLlmHandshake(
+                session: session,
+                snapshot: entry.snapshot
+            )
+        } else {
+            do {
+                try await ensureSession(for: .llm)
+            } catch {
+                logger.error(
+                    "llm_handshake_retry_failed",
+                    metadata: ["error": .string(String(describing: error))]
+                )
+            }
+        }
     }
 
     func schedulePeriodicProbe(for capability: Capability, immediate: Bool) async {
@@ -405,7 +414,6 @@ extension CapabilitySessionRegistry {
                     _ = try await session.listModels(LlmModelListRequest(requestID: UUID()))
                 } catch {
                     await handleLlmPeriodicProbeFailure(
-                        connectionId: entry.connectionId,
                         session: session,
                         snapshot: entry.snapshot,
                         error: error
@@ -427,10 +435,10 @@ extension CapabilitySessionRegistry {
                     try await session.listModels(SttModelListRequest(requestID: UUID()))
                 } catch {
                     await handleSttPeriodicProbeFailure(
-                        connectionId: entry.connectionId,
                         session: session,
                         snapshot: entry.snapshot,
-                        error: error
+                        error: error,
+                        connectionEntry: entry
                     )
                 }
             } else {
@@ -449,10 +457,10 @@ extension CapabilitySessionRegistry {
                     try await session.listModels(TtsModelListRequest(requestID: UUID()))
                 } catch {
                     await handleTtsPeriodicProbeFailure(
-                        connectionId: entry.connectionId,
                         session: session,
                         snapshot: entry.snapshot,
-                        error: error
+                        error: error,
+                        connectionEntry: entry
                     )
                 }
             } else {
@@ -493,19 +501,16 @@ extension CapabilitySessionRegistry {
     @discardableResult
     func updateState(
         for capability: Capability,
-        connectionId: UUID? = nil,
         _ mutation: @Sendable (inout SessionState) -> Void
     ) async -> SessionState {
         await sessionStateRegistry.updateState(
             for: capability,
-            expectConnectionId: connectionId,
             mutation: mutation
         )
     }
 
     func startTransportObserver(
         capability: Capability,
-        connectionId: UUID,
         transport: any TransportConnection
     ) {
         stopTransportObserver(for: capability)
@@ -516,7 +521,6 @@ extension CapabilitySessionRegistry {
                 guard Task.isCancelled == false else { break }
                 await self.handleTransportEvent(
                     capability: capability,
-                    connectionId: connectionId,
                     event: event
                 )
             }
@@ -534,17 +538,18 @@ extension CapabilitySessionRegistry {
 
     func handleTransportEvent(
         capability: Capability,
-        connectionId: UUID,
         event: RealtimeSessionEvent
     ) async {
         if case .message = event {
             return
         }
 
-        await updateState(for: capability, connectionId: connectionId) { state in
+        await updateState(for: capability) { state in
             switch event {
             case .connected:
-                state.phase = .connecting
+                if state.phase != .connected {
+                    state.phase = .connecting
+                }
                 state.failure = nil
 
             case let .disconnected(disconnection):
@@ -571,44 +576,50 @@ extension CapabilitySessionRegistry {
         switch event {
         case .connected:
             if capability == .llm,
-               pendingLlmRehandshakeConnectionId == connectionId {
-                pendingLlmRehandshakeConnectionId = nil
+               consumePendingRehandshake(for: .llm) {
                 shouldRehandshake = true
             }
         case .disconnected:
             if capability == .llm {
-                pendingLlmRehandshakeConnectionId = connectionId
+                markRehandshakePending(.llm)
             }
         case .failure:
             if capability == .llm {
-                pendingLlmRehandshakeConnectionId = connectionId
+                markRehandshakePending(.llm)
             }
         case .message:
             break
         }
 
         if shouldRehandshake {
-            await rehandshakeLlmConnection(connectionId: connectionId)
+            await rehandshakeLlmConnection()
         }
+    }
+
+    func markRehandshakePending(_ capability: Capability) {
+        pendingRehandshake[capability] = true
+    }
+
+    func consumePendingRehandshake(for capability: Capability) -> Bool {
+        guard pendingRehandshake[capability] == true else { return false }
+        pendingRehandshake.removeValue(forKey: capability)
+        return true
     }
 
     func emitSyntheticDisconnection(
         capability: Capability,
-        connectionId: UUID,
         reason: String?,
         willRetry: Bool
     ) async {
         let disconnection = RealtimeSessionDisconnection(reason: reason, willRetry: willRetry)
         await handleTransportEvent(
             capability: capability,
-            connectionId: connectionId,
             event: .disconnected(disconnection)
         )
     }
 
     func emitSyntheticFailure(
         capability: Capability,
-        connectionId: UUID,
         message: String,
         details: [String: String] = [:]
     ) async {
@@ -616,7 +627,6 @@ extension CapabilitySessionRegistry {
         let failure = RealtimeSessionFailure(error: payload)
         await handleTransportEvent(
             capability: capability,
-            connectionId: connectionId,
             event: .failure(failure)
         )
     }
@@ -671,7 +681,6 @@ extension CapabilitySessionRegistry {
                 return
             }
             await performLlmHandshake(
-                connectionId: entry.connectionId,
                 session: session,
                 snapshot: entry.snapshot
             )
@@ -692,9 +701,9 @@ extension CapabilitySessionRegistry {
                 return
             }
             await performSttHandshake(
-                connectionId: entry.connectionId,
                 session: session,
-                snapshot: entry.snapshot
+                snapshot: entry.snapshot,
+                connectionEntry: entry
             )
 
         case .tts:
@@ -713,9 +722,9 @@ extension CapabilitySessionRegistry {
                 return
             }
             await performTtsHandshake(
-                connectionId: entry.connectionId,
                 session: session,
-                snapshot: entry.snapshot
+                snapshot: entry.snapshot,
+                connectionEntry: entry
             )
         }
     }
@@ -746,15 +755,36 @@ extension CapabilitySessionRegistry {
 
 #if DEBUG
 extension CapabilitySessionRegistry {
-    func _testConnectionId(for capability: Capability) -> UUID? {
+    func _testIsRehandshakePending(_ capability: Capability) -> Bool {
+        pendingRehandshake[capability] == true
+    }
+
+    func _testHasActiveConnection(_ capability: Capability) -> Bool {
         switch capability {
         case .llm:
-            return llmConnection?.connectionId
+            return llmConnection != nil
         case .stt:
-            return sttConnection?.connectionId
+            return sttConnection != nil
         case .tts:
-            return ttsConnection?.connectionId
+            return ttsConnection != nil
         }
     }
 }
+
 #endif
+
+extension CapabilitySessionRegistry {
+    func isCurrentEntry<Session>(
+        _ entry: ConnectionEntry<Session>?,
+        matching session: Session,
+        snapshot: ProviderSnapshot
+    ) -> Bool where Session: AnyObject & Sendable {
+        guard let entry,
+              let currentSession = entry.session
+        else { return false }
+        guard ObjectIdentifier(currentSession) == ObjectIdentifier(session) else {
+            return false
+        }
+        return entry.snapshot == snapshot
+    }
+}

@@ -9,7 +9,7 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 - **CapabilitySessionRegistry** – owns the single live connection for each capability (`llm`, `stt`, `tts`). History no longer has its own capability: every history call reuses the active LLM session/transport, and `withHistorySession` simply proxies the shared websocket. Regardless of provider kind, the registry guarantees at most one active connection per capability; handshakes/periodic probes reuse that entry and rely on the underlying transport’s reconnect loop instead of spawning parallel sockets. When the selected provider changes, the registry transitions that capability through `.disconnecting → .idle` (or `.failed`) and only then establishes the replacement connection.
 - **CapabilitySessionStateRegistry** – lightweight cache of `SessionState` snapshots. It mirrors the registry but focuses on structured state (`phase`, `provider`, `requiresConnection`, metadata) that can be replayed to UI/features without yielding the actual capability session.
 - **CapabilitySessionsClient** – the public façade injected through `DependencyValues`. It combines the two registries: `current` and `observe` read from the state registry, while the various `with…Session` helpers proxy into the live registry.
-- **Connection keys** – each capability keeps an internal `connectionId` (`connectionKey`) inside `CapabilitySessionStateRegistry`. `with{Llm,Stt,Tts}Session` captures that key before yielding and validates it again after fetching the `SessionState`, ensuring the session handle and state snapshot belong to the same lifecycle even without the old lease API.
+- **Phase-driven guards** – instead of exposing `connectionId`/lease tokens, the registry relies on the single-entry invariant per capability. `with{Llm,Stt,Tts}Session` simply resolves the lone active session, fetches the latest `SessionState`, and hands both to the caller. If the session disappears mid-call the helper throws `capabilityNotConfigured`, so consumers never juggle lifecycle identifiers themselves.
 - **Legacy registries** – the old `LegacySessionRegistry`/`SessionsClient` combo has been removed. All acquisition/teardown logic now goes through `CapabilitySessionRegistry` via the capability clients.
 - **InferenceSessionsClient** – the inference-specific façade layered on top of `CapabilitySessionsClient`. It adds helpers for LLM leasing (`withSession`), events, and inference command shims. See `./inference.md` for details on how inference flows depend on it today.
 
@@ -21,7 +21,7 @@ This note documents the current session infrastructure (CapabilitySessionRegistr
 
 ## SessionState Semantics
 
-`SessionState` is the canonical summary of a capability session. Recent updates removed the `revision` counter and the exposed `connectionId`; consumers now reason about:
+`SessionState` is the canonical summary of a capability session. Recent updates removed the `revision` counter and all `connectionId` exposure; consumers now reason about:
 
 - `capability` – the capability the state belongs to (`.llm`, `.stt`, etc.).
 - `provider` – optional `ProviderSnapshot` detailing the connected provider instance. `nil` means the session is offline or not yet acquired.
@@ -49,17 +49,17 @@ Current consumers react purely to those streamed transitions:
 ## Using CapabilitySessionsClient
 
 1. **Read state** – call `await capabilitySessions.current(.llm)` for a snapshot, or `for await state in capabilitySessions.observe(.llm)` / `observeHistory()` (which mirrors LLM state) to react to transitions.
-2. **Borrow a live session** – wrap work inside `await capabilitySessions.withLlmSession { session in … }`. The registry automatically selects the active (or disconnecting) session using the task-local context, so callers never pass `connectionId`.
+2. **Borrow a live session** – wrap work inside `await capabilitySessions.withLlmSession { session, state in … }`. The registry automatically selects the active session, pairs it with the current `SessionState`, and throws `capabilityNotConfigured` if the capability is offline. No additional identifiers or leases are required.
 3. **Handle disconnects** – observe the streamed `SessionState` and respond to `.disconnecting` / provider changes inside your own actor or feature. Explicit hook registration has been removed; cleanup now flows entirely through those transitions.
 
 ### Common Pitfalls
 
-- **Relying solely on `current`** – the value can go stale quickly. Prefer `with…Lease`/`withSession` when you need a live handle; leases already expose the current `SessionState`.
+- **Relying solely on `current`** – the value can go stale quickly. Prefer `with…Session` when you need a live handle; the helper already surfaces the paired `SessionState`.
 - **Ignoring `requiresConnection`** – some providers can handle offline submits, others cannot. Always read `SessionState.requiresConnection` before attempting to enqueue work, especially on reconnect.
 
 ## Migration & TODOs
 
-- **Lease API** – use `CapabilitySessionsClient.with…Lease` helpers to obtain both the session and its `SessionState`. This replaces old `current(.llm)` lookups across inference and realtime flows.
+- **Session helpers** – use `CapabilitySessionsClient.with…Session` helpers to obtain both the session and its `SessionState`. This replaces old `current(.llm)` lookups across inference and realtime flows.
 - **ProviderSnapshot as source of truth** – all capability clients now operate on `ProviderSnapshot`/`SessionState`; the legacy `ProviderDescriptor` type has been removed.
 - **Realtime rewrite (Stage D6)** – realtime routes now rely exclusively on `CapabilitySessionsClient`/`InferenceSessionsClient`, so websocket lifecycle management follows the same lease semantics as the rest of the app.
 - **Documentation consolidation** – when `docs/architecture.md` is retired, fold the high-level orchestration overview into files under `docs/architecture/` and keep this note updated with each Stage D/E milestone.

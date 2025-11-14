@@ -1,3 +1,24 @@
+## 2025-11-15 00:41 – Handshake inventory stays scoped
+- LLM/STT/TTS handshake helpers now update `SessionState.inventory` only after confirming the emitting session matches the current connection entry, preventing stale providers from overwriting the active provider’s models/voices during selection changes.
+
+## 2025-11-15 01:58 – LLM selection hydrates params
+- Capability setup now decodes remembered `LLMParams` when reselecting a provider, so the stored temperature/context settings are applied alongside the remembered model ID instead of inheriting whatever params happened to be active previously.
+
+## 2025-11-15 00:56 – STT/TTS connection failures stay scoped
+- `finishSttConnectionFailure`/`finishTtsConnectionFailure` now ignore errors from stale connection attempts (using the per-entry UUID) instead of tearing down the live connection, so rapid provider switches or retries no longer leave those capabilities stuck in `.failed`.
+
+## 2025-11-15 00:23 – LLM stale failures ignored
+- `CapabilitySessionRegistry+LLM` now validates that connection/handshake failures belong to the current `llmConnection` entry (using per-entry UUIDs) before emitting synthetic failures or tearing down transports, so switching providers no longer drops the new session when a previous attempt completes with an error.
+- Added `CapabilitySessionRegistryTests.testStaleHandshakeFailureDoesNotTearDownNewSession` to cover the scenario where provider A fails after provider B has already connected.
+
+## 2025-11-14 23:48 – Server-backed LLM start retries
+- `finishLlmConnectionFailure` now tears down the failed entry and schedules the handshake retry for server-backed providers too, ensuring remote transports retry after an initial boot failure instead of wedging until restart.
+- Added `CapabilitySessionRegistryTests.testServerBackedStartFailureRetriesConnection` to lock in the regression.
+
+## 2025-11-14 22:58 – Realtime errors stay scoped
+- `RealtimeEventEmitter.sendError` now requires either a socket or conversation target and uses `ClientHub` subscriptions to deliver `ErrorEvent`s only to the initiating client while still broadcasting `conversation.updated` to everyone.
+- Realtime routes, facets, and the inference runner plumb the conversation id through the new API, plus the tests were updated to exercise the scoped delivery path.
+
 ## 2025-11-14 19:35 – Setup health aggregator stream
 - Added the `SetupHealthAggregator` actor/client pair that fuses session snapshots with capability selections, and wired `SetupHealthCheckFeature` to the new snapshot stream so the overlay updates off a single source of truth.
 - Updated the setup tests to drive the reducer via snapshot actions and ensured `ValdisApp` boots the aggregator alongside the other global clients.

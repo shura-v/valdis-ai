@@ -24,7 +24,7 @@ struct MainView: View {
     }
 
     var body: some View {
-        Group {
+        ZStack {
             if horizontalSizeClass == .compact {
                 compactLayout
             } else {

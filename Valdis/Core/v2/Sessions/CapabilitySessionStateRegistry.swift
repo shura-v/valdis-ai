@@ -14,7 +14,6 @@ actor CapabilitySessionStateRegistry {
     private var states: [Capability: SessionState]
     private var eventObservers: [UUID: EventObserver] = [:]
     private var stateObservers: [UUID: StateObserver] = [:]
-    private var connectionKeys: [Capability: UUID] = [:]
     private let logger = Logger(label: "CapabilitySessionStateRegistry")
 
     init(initialStates: [Capability: SessionState] = CapabilitySessionStateRegistry.makeDefaultStates()) {
@@ -45,30 +44,12 @@ actor CapabilitySessionStateRegistry {
         states[capability] ?? CapabilitySessionStateRegistry.makeDefaultState(capability: capability)
     }
 
-    func setConnectionKey(_ connectionId: UUID?, for capability: Capability) {
-        if let connectionId {
-            connectionKeys[capability] = connectionId
-        } else {
-            connectionKeys.removeValue(forKey: capability)
-        }
-    }
-
-    func connectionKey(for capability: Capability) -> UUID? {
-        connectionKeys[capability]
-    }
-
     @discardableResult
     func updateState(
         for capability: Capability,
-        expectConnectionId: UUID? = nil,
         mutation: @Sendable (inout SessionState) -> Void
     ) -> SessionState {
         var state = currentState(for: capability)
-        if let expectConnectionId {
-            guard connectionKeys[capability] == expectConnectionId else {
-                return state
-            }
-        }
         let previous = state
         mutation(&state)
         if previous.provider?.id != state.provider?.id {
@@ -76,14 +57,12 @@ actor CapabilitySessionStateRegistry {
         }
         states[capability] = state
         if capability == .tts {
-            let connectionMetadata = connectionKeys[capability]?.uuidString ?? IdGenerator.null.uuidString
             logger.debug(
                 "TTS state updated",
                 metadata: [
                     "phase.prev": .string(previous.phase.rawValue),
                     "phase.new": .string(state.phase.rawValue),
                     "provider": .string((state.provider?.id ?? IdGenerator.null).uuidString),
-                    "connection": .string(connectionMetadata),
                     "failure": .string(state.failure?.displayMessage ?? "nil")
                 ]
             )
@@ -94,7 +73,6 @@ actor CapabilitySessionStateRegistry {
     }
 
     func clear(capability: Capability) {
-        setConnectionKey(nil, for: capability)
         _ = updateState(for: capability) { state in
             state.provider = nil
             state.phase = .idle

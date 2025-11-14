@@ -77,6 +77,9 @@ struct HealthCheckButton: View {
             if showsReconnectBadge {
                 ProgressView()
                     .progressViewStyle(.circular)
+                    #if os(macOS)
+                        .controlSize(.small)
+                    #endif
                     .accessibilityHidden(false)
             } else {
                 Label {
