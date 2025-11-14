@@ -42,9 +42,7 @@ struct SetupHealthCheckFeature {
     enum Action: Equatable {
         case start
         case cancel
-        case llmStateUpdated(SessionState?)
-        case sttStateUpdated(SessionState?)
-        case ttsStateUpdated(SessionState?)
+        case snapshotUpdated(SetupHealthAggregator.Snapshot)
         case delegate(DelegateAction)
     }
 
@@ -52,12 +50,10 @@ struct SetupHealthCheckFeature {
         case finishedSuccessfully
     }
 
-    @Dependency(\.setupSessions) var setupSessions
+    @Dependency(\.setupHealthAggregator) private var healthAggregator
 
     enum CancelID: Hashable {
-        case llmObservation
-        case sttObservation
-        case ttsObservation
+        case snapshotObservation
     }
 
     func reduce(into state: inout State, action: Action) -> Effect<Action> {
@@ -65,28 +61,25 @@ struct SetupHealthCheckFeature {
         case .start:
             state.items = State.makeDefaultItems()
             state.didAnnounceSuccess = false
-            return .merge(
-                observe(.llm, action: Action.llmStateUpdated, cancelID: .llmObservation),
-                observe(.stt, action: Action.sttStateUpdated, cancelID: .sttObservation),
-                observe(.tts, action: Action.ttsStateUpdated, cancelID: .ttsObservation)
-            )
+            return .run { [healthAggregator] send in
+                await healthAggregator.start()
+                let stream = await healthAggregator.subscribe()
+                for await snapshot in stream {
+                    guard Task.isCancelled == false else { break }
+                    await send(.snapshotUpdated(snapshot))
+                }
+            }
+            .cancellable(id: CancelID.snapshotObservation, cancelInFlight: true)
 
         case .cancel:
             state.didAnnounceSuccess = false
             return .merge(
-                .cancel(id: CancelID.llmObservation),
-                .cancel(id: CancelID.sttObservation),
-                .cancel(id: CancelID.ttsObservation)
+                .cancel(id: CancelID.snapshotObservation),
+                .run { [healthAggregator] _ in await healthAggregator.stop() }
             )
 
-        case let .llmStateUpdated(session):
-            return update(&state, kind: .llm, with: session)
-
-        case let .sttStateUpdated(session):
-            return update(&state, kind: .stt, with: session)
-
-        case let .ttsStateUpdated(session):
-            return update(&state, kind: .tts, with: session)
+        case let .snapshotUpdated(snapshot):
+            return update(&state, with: snapshot)
 
         case .delegate:
             return .none
@@ -107,30 +100,20 @@ private extension SetupHealthCheckFeature.State {
 }
 
 private extension SetupHealthCheckFeature {
-    func observe(
-        _ capability: Capability,
-        action: @escaping @Sendable (SessionState?) -> Action,
-        cancelID: CancelID
-    ) -> Effect<Action> {
-        .run { [setupSessions] send in
-            for await state in setupSessions.observe(capability) {
-                await send(action(state))
-            }
-        }
-        .cancellable(id: cancelID, cancelInFlight: true)
-    }
-
     func update(
         _ state: inout State,
-        kind: SetupHealthCheckKind,
-        with session: SessionState?
+        with snapshot: SetupHealthAggregator.Snapshot
     ) -> Effect<Action> {
-        guard var item = state.items[id: kind] else { return .none }
-
-        let (status, detail) = Self.deriveStatus(from: session)
-        item.status = status
-        item.detail = detail
-        state.items[id: kind] = item
+        for (kind, channel) in snapshot.channels {
+            guard var item = state.items[id: kind] else { continue }
+            let (status, detail) = Self.deriveStatus(
+                from: channel.session,
+                issueMessage: channel.issueMessage
+            )
+            item.status = status
+            item.detail = detail
+            state.items[id: kind] = item
+        }
 
         if state.isSuccessful {
             if state.didAnnounceSuccess == false {
@@ -144,7 +127,10 @@ private extension SetupHealthCheckFeature {
         return .none
     }
 
-    static func deriveStatus(from session: SessionState?) -> (SetupHealthStatus, String?) {
+    static func deriveStatus(
+        from session: SessionState?,
+        issueMessage: String?
+    ) -> (SetupHealthStatus, String?) {
         guard let session else {
             return (.error("Not configured"), "Not configured")
         }
@@ -155,6 +141,10 @@ private extension SetupHealthCheckFeature {
 
         let trimmedProvider = session.provider?.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let providerName = (trimmedProvider?.isEmpty == false) ? trimmedProvider : nil
+
+        if let issue = issueMessage {
+            return (.error(issue), issue)
+        }
 
         switch session.phase {
         case .idle:

@@ -8,9 +8,9 @@
 import ComposableArchitecture
 import Dependencies
 import Foundation
+import Logging
 import SwiftData
 import SwiftUI
-import Logging
 
 struct ValdisApp: App {
     private let modelContainer: ModelContainer
@@ -81,7 +81,7 @@ struct ValdisApp: App {
             InstallableResource.self,
             TempConversation.self,
             TempMessage.self,
-            HistoryState.self
+            HistoryState.self,
         ])
 
         do {
@@ -280,7 +280,9 @@ struct ValdisApp: App {
             let selectionBootstrapperClient = SelectionBootstrapperClient.live(bootstrapper: selectionBootstrapper)
             let secretsClient = SecretsClient.live()
             let localMessageFacetClient = LocalMessageFacetClient.live(facet: localMessageFacetActor)
-            let serverBackedMessageFacetClient = ServerBackedMessageFacetClient.live(facet: serverBackedMessageFacetActor)
+            let serverBackedMessageFacetClient = ServerBackedMessageFacetClient.live(
+                facet: serverBackedMessageFacetActor
+            )
 
             let capabilityEvents = CapabilityEvents.live()
             var baseAppDependencies = AppDependencies(
@@ -301,7 +303,8 @@ struct ValdisApp: App {
                 localMessageFacet: localMessageFacetClient,
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
-                capabilityEvents: capabilityEvents
+                capabilityEvents: capabilityEvents,
+                setupHealthAggregator: .unimplemented
             )
             self.selectionBootstrapper = selectionBootstrapper
 
@@ -335,6 +338,13 @@ struct ValdisApp: App {
                 sessionStateStore: sessionStateFeatureStore,
                 capabilityStore: capabilityStore
             )
+
+            let healthAggregatorClient = SetupHealthAggregatorClient.live(
+                setupSessions: setupSessionsClient,
+                capabilityStore: capabilityStore,
+                capabilityEvents: capabilityEvents
+            )
+            baseAppDependencies = baseAppDependencies.withSetupHealthAggregator(healthAggregatorClient)
 
             let dependenciesForSetupValidity = baseAppDependencies
             let setupValidityStore = Store(initialState: SetupValidityFeature.State()) {
@@ -538,6 +548,7 @@ struct ValdisApp: App {
                                 }
                             }
                         }
+                        .frame(maxHeight: .infinity)
                 }
             }
         #endif
@@ -598,6 +609,7 @@ private struct AppDependencies {
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
     let capabilityEvents: CapabilityEvents
+    var setupHealthAggregator: SetupHealthAggregatorClient
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
     var setupValidityStoreDependency: SetupValidityStoreDependency?
@@ -621,6 +633,7 @@ private struct AppDependencies {
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
         values.capabilityEvents = capabilityEvents
+        values.setupHealthAggregator = setupHealthAggregator
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency
         }
@@ -649,13 +662,21 @@ private struct AppDependencies {
         copy.setupValidityStoreDependency = .live(store: setupValidityStore)
         return copy
     }
+
+    func withSetupHealthAggregator(
+        _ aggregator: SetupHealthAggregatorClient
+    ) -> AppDependencies {
+        var copy = self
+        copy.setupHealthAggregator = aggregator
+        return copy
+    }
 }
 
 #if !SWIFTPM
-@main
-struct ValdisAppMain {
-    static func main() {
-        ValdisApp.main()
+    @main
+    struct ValdisAppMain {
+        static func main() {
+            ValdisApp.main()
+        }
     }
-}
 #endif

@@ -1,3 +1,20 @@
+## 2025-11-14 19:35 – Setup health aggregator stream
+- Added the `SetupHealthAggregator` actor/client pair that fuses session snapshots with capability selections, and wired `SetupHealthCheckFeature` to the new snapshot stream so the overlay updates off a single source of truth.
+- Updated the setup tests to drive the reducer via snapshot actions and ensured `ValdisApp` boots the aggregator alongside the other global clients.
+
+## 2025-11-14 13:58 – Sidebar keeps chat full height
+- Wrapped the root layout in `MainView` with `ZStack` so the keyboard overlay no longer constrains the chat column’s height on iPhone when the sidebar is expanded.
+- No other chat rendering changes were necessary; the composer now stays anchored just by fixing the stacking context.
+
+## 2025-11-13 23:45 – Capability sessions drop connectionId
+- `CapabilitySessionRegistry`/`CapabilitySessionStateRegistry` no longer track per-connection UUIDs. Each capability now owns a single `ConnectionEntry`, re-handshake intent is stored as a simple `pendingRehandshake[capability]`, and session transitions rely purely on the documented FSM (`disconnecting → disconnected → destroy → connecting → connected`).
+- Rewrote the LLM/STT/TTS connection helpers to operate without tokens, deferring server-backed re-handshakes to transport reconnects and scheduling retries only when a fresh session is required. Tests were updated to assert behaviour via inventory snapshots/handshake call counts instead of connection IDs.
+- Added the lifecycle invariant to `AGENTS.md` so future changes won’t reintroduce connection identifiers into the capability layer.
+
+## 2025-11-13 22:50 – Server-backed handshake relies on transport reconnects
+- Removed the registry’s internal handshake retry loop for server-backed LLM providers, so reconnect storms no longer spawn extra `listModels` requests. We now rely entirely on the websocket transport to emit a new `.connected` event before re-running the handshake.
+- Added `CapabilitySessionRegistryTests.testServerBackedHandshakeDefersRetryWhileTransportDisconnected` to lock in the new policy.
+
 ## 2025-11-13 12:19 – Retire disconnect hooks
 - Removed the realtime `BeforeDisconnectRegistry`, the `add/removeBeforeDisconnectHook` API surface, and the per-connection cancel helpers on chat/local/server facets. Websocket drops now just surface an error while history/local/server-backed cleanups run off `SessionState` transitions (`.disconnecting`), so `ChatClient`, realtime routes, and setup/session docs all describe the simplified lifecycle. Tests covering the hook plumbing were deleted and the remaining fixtures were updated to the leaner client contracts.
 
@@ -289,6 +306,14 @@
 - Added `CapabilitySetupFeature.State.isProviderConfigured(sessionState:)` so connected-provider gating now derives from the persisted selection plus the live `SessionState`.
 - `CapabilitySetupView` (and its resource-validity plumbing) now consumes that helper alongside the session store, ensuring the form only unlocks resource configuration once the selected provider is actually connected.
 - Expanded `CapabilitySetupFeatureTests` with focused cases that cover the new helper logic for both LLM and Whisper capability modes, and reran the targeted setup suites.
+
+## 2025-11-14 10:09 – Realtime routes drop connection IDs
+- `ClientHub`, `SocketStore`, and `RealtimeEventEmitter` now index sockets by a single `clientId`; `RealtimeRoutes` handlers accept that ID only for register/unregister/logging. All inbound event handlers operate solely on the WebSocket handle and capability state (no `connectionId` propagation). Tests (`RealtimeRoutesTests`) reflect the new API.
+
+## 2025-11-14 09:55 – Remove ChatClient connection IDs
+- Dropped the `currentConnectionID` parameter from `ChatClient.submit`/`cancelActive` and deleted all coordinator bookkeeping that tracked responses by websocket ID. Server-backed/local facets now invoke the simplified API and only cancel when a new user message arrives.
+- Updated chat/server-backed tests to the new signatures and removed the redundant “cancel by connection” coverage. Adjusted the chat client recorder helper to stop persisting connection IDs.
+- Refreshed `docs/architecture/cancel-active.md` to document the connection-less contract.
 
 ## 2025-11-09 06:43 – Setup validation simplification (part 2)
 - Removed the `sessionStateChanged` action from both Ollama and server-backed setup reducers so they no longer proxy SessionState transitions; the only mutable bits left are the raw form fields plus the in-flight submit flag.
