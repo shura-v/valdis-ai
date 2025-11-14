@@ -1,202 +1,294 @@
-import XCTest
 import ComposableArchitecture
+import Foundation
+import XCTest
+
 @testable import Valdis
 
 @MainActor
 final class SetupHealthCheckFeatureTests: XCTestCase {
-    func testMappingSessionFailuresToErrors() async {
-        let store = TestStore(initialState: SetupHealthCheckFeature.State()) {
-            SetupHealthCheckFeature()
-        }
+    func testLLMLocalModelSelectionMissingShowsError() async {
+        let store = makeStore()
+        let session = makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Local"))
+        let snapshot = makeSnapshot([
+            .llm: makeChannel(.llm, session: session, resource: .missing("Model not selected"))
+        ])
 
-        await store.send(.llmStateUpdated(nil)) { state in
-            if var item = state.items[id: .llm] {
-                item.status = .error("Not configured")
-                item.detail = "Not configured"
-                state.items[id: .llm] = item
-            }
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .llm]?.status = .error("Model not selected")
+            $0.items[id: .llm]?.detail = "Model not selected"
         }
-
-        await store.send(.sttStateUpdated(nil)) { state in
-            if var item = state.items[id: .stt] {
-                item.status = .error("Not configured")
-                item.detail = "Not configured"
-                state.items[id: .stt] = item
-            }
-        }
-
-        await store.send(.ttsStateUpdated(nil)) { state in
-            if var item = state.items[id: .tts] {
-                item.status = .error("Not configured")
-                item.detail = "Not configured"
-                state.items[id: .tts] = item
-            }
-        }
-
-        XCTAssertTrue(store.state.shouldShowOpenSettings)
-        XCTAssertFalse(store.state.didAnnounceSuccess)
     }
 
-    func testAllSessionsConnectedEmitsDelegateOnce() async {
-        let provider = ProviderInstance.make(
-            capability: .llm,
-            providerKind: .serverBacked,
-            label: "Remote"
-        ).toSnapshot()
-        let sttProvider = ProviderInstance.make(
-            capability: .stt,
-            providerKind: .whisper,
-            label: "Whisper"
-        ).toSnapshot()
-        let ttsProvider = ProviderInstance.make(
-            capability: .tts,
-            providerKind: .apple,
-            label: "Apple"
-        ).toSnapshot()
-
-        let llmState = SessionState(
+    func testLLMLocalModelUnavailableWhenInventoryMissing() async {
+        let store = makeStore()
+        let provider = makeProvider(.llm, .ollama, "Local")
+        let session = makeSession(
             capability: .llm,
             provider: provider,
-            phase: .connected,
-            failure: nil
+            inventory: [.llmModel(id: "mistral")]
         )
-        let sttState = SessionState(
-            capability: .stt,
-            provider: sttProvider,
-            phase: .connected,
-            failure: nil
-        )
-        let ttsState = SessionState(
+        let snapshot = makeSnapshot([
+            .llm: makeChannel(.llm, session: session, resource: .unavailable("Model unavailable"))
+        ])
+
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .llm]?.status = .error("Model unavailable")
+            $0.items[id: .llm]?.detail = "Model unavailable"
+        }
+    }
+
+    func testServerBackedLLMSucceedsWithoutSelection() async {
+        let store = makeStore()
+        let provider = makeProvider(.llm, .serverBacked, "Remote")
+        let session = makeSession(capability: .llm, provider: provider)
+        let snapshot = makeSnapshot([
+            .llm: makeChannel(.llm, session: session, resource: .ok)
+        ])
+
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .llm]?.status = .ok
+            $0.items[id: .llm]?.detail = "Remote"
+        }
+    }
+
+    func testSTTRequiresModelSelection() async {
+        let store = makeStore()
+        let session = makeSession(capability: .stt, provider: makeProvider(.stt, .whisper, "Whisper"))
+        let snapshot = makeSnapshot([
+            .stt: makeChannel(.stt, session: session, resource: .missing("Transcription model not selected"))
+        ])
+
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .stt]?.status = .error("Transcription model not selected")
+            $0.items[id: .stt]?.detail = "Transcription model not selected"
+        }
+    }
+
+    func testTTSVoiceUnavailableWhenMissing() async {
+        let store = makeStore()
+        let provider = makeProvider(.tts, .apple, "Apple")
+        let session = makeSession(
             capability: .tts,
-            provider: ttsProvider,
-            phase: .connected,
-            failure: nil
+            provider: provider,
+            inventory: [.ttsVoice(.init(id: "en-US-Samantha", name: "Samantha", language: "en-US"))]
         )
+        let snapshot = makeSnapshot([
+            .tts: makeChannel(
+                .tts,
+                session: session,
+                resource: .ok,
+                params: .unavailable("Voice unavailable")
+            )
+        ])
 
-        let store = TestStore(initialState: SetupHealthCheckFeature.State()) {
-            SetupHealthCheckFeature()
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .tts]?.status = .error("Voice unavailable")
+            $0.items[id: .tts]?.detail = "Voice unavailable"
         }
+    }
 
-        await store.send(.llmStateUpdated(nil)) { state in
-            if var item = state.items[id: .llm] {
-                item.status = .error("Not configured")
-                item.detail = "Not configured"
-                state.items[id: .llm] = item
-            }
-        }
-        await store.send(.sttStateUpdated(nil)) { state in
-            if var item = state.items[id: .stt] {
-                item.status = .error("Not configured")
-                item.detail = "Not configured"
-                state.items[id: .stt] = item
-            }
-        }
-        await store.send(.ttsStateUpdated(nil)) { state in
-            if var item = state.items[id: .tts] {
-                item.status = .error("Not configured")
-                item.detail = "Not configured"
-                state.items[id: .tts] = item
-            }
-        }
+    func testTTSRespectsVoiceFromParams() async {
+        let store = makeStore()
+        let session = makeSession(capability: .tts, provider: makeProvider(.tts, .apple, "Apple"))
+        let snapshot = makeSnapshot([
+            .tts: makeChannel(.tts, session: session, resource: .ok, params: .ok)
+        ])
 
-        await store.send(.llmStateUpdated(llmState)) { state in
-            if var item = state.items[id: .llm] {
-                item.status = .ok
-                item.detail = provider.displayName
-                state.items[id: .llm] = item
-            }
-            state.didAnnounceSuccess = false
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .tts]?.status = .ok
+            $0.items[id: .tts]?.detail = "Apple"
         }
+    }
 
-        await store.send(.sttStateUpdated(sttState)) { state in
-            if var item = state.items[id: .stt] {
-                item.status = .ok
-                item.detail = sttProvider.displayName
-                state.items[id: .stt] = item
-            }
-            state.didAnnounceSuccess = false
+    func testTTSVoiceNotSelectedShowsError() async {
+        let store = makeStore()
+        let session = makeSession(capability: .tts, provider: makeProvider(.tts, .apple, "Apple"))
+        let snapshot = makeSnapshot([
+            .tts: makeChannel(
+                .tts,
+                session: session,
+                resource: .ok,
+                params: .missing("Voice not selected")
+            )
+        ])
+
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .tts]?.status = .error("Voice not selected")
+            $0.items[id: .tts]?.detail = "Voice not selected"
         }
+    }
 
-        await store.send(.ttsStateUpdated(ttsState)) { state in
-            if var item = state.items[id: .tts] {
-                item.status = .ok
-                item.detail = ttsProvider.displayName
-                state.items[id: .tts] = item
-            }
-            state.didAnnounceSuccess = true
+    func testTTSLanguageNotSelectedShowsError() async {
+        let store = makeStore()
+        let session = makeSession(capability: .tts, provider: makeProvider(.tts, .apple, "Apple"))
+        let snapshot = makeSnapshot([
+            .tts: makeChannel(
+                .tts,
+                session: session,
+                resource: .missing("Language not selected"),
+                params: .missing("Voice not selected")
+            )
+        ])
+
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .tts]?.status = .error("Language not selected")
+            $0.items[id: .tts]?.detail = "Language not selected"
         }
+    }
 
+    func testAnnouncesSuccessWhenAllCapabilitiesHealthy() async {
+        let store = makeStore()
+        let snapshot = makeSnapshot([
+            .llm: makeChannel(.llm, session: makeSession(capability: .llm, provider: makeProvider(.llm, .ollama, "Ollama")), resource: .ok),
+            .stt: makeChannel(.stt, session: makeSession(capability: .stt, provider: makeProvider(.stt, .whisper, "Whisper")), resource: .ok),
+            .tts: makeChannel(.tts, session: makeSession(capability: .tts, provider: makeProvider(.tts, .apple, "Voice")), resource: .ok, params: .ok)
+        ])
+
+        await store.send(.snapshotUpdated(snapshot)) {
+            $0.items[id: .llm]?.status = .ok
+            $0.items[id: .llm]?.detail = "Ollama"
+            $0.items[id: .stt]?.status = .ok
+            $0.items[id: .stt]?.detail = "Whisper"
+            $0.items[id: .tts]?.status = .ok
+            $0.items[id: .tts]?.detail = "Voice"
+            $0.didAnnounceSuccess = true
+        }
         await store.receive(.delegate(.finishedSuccessfully))
-        XCTAssertTrue(store.state.isSuccessful)
-        XCTAssertTrue(store.state.didAnnounceSuccess)
-
-        // sending another connected update should not emit delegate again
-        await store.send(.ttsStateUpdated(ttsState))
         XCTAssertTrue(store.state.didAnnounceSuccess)
     }
 
-    func testFailedSessionShowsMessage() async {
-        let now = Date()
-        let provider = ProviderInstance.make(
-            capability: .stt,
-            providerKind: .whisper,
-            label: "Whisper"
-        ).toSnapshot()
+    func testSelectionChangeReevaluatesStatus() async {
+        let store = makeStore()
+        let provider = makeProvider(.stt, .whisper, "Whisper")
+        let session = makeSession(capability: .stt, provider: provider)
 
-        let failure = SessionFailure(
-            reason: .explicitReset,
-            message: "STT model is missing",
-            occurredAt: now
-        )
-
-        let failedState = SessionState(
-            capability: .stt,
-            provider: provider,
-            phase: .failed,
-            failure: failure
-        )
-
-        let store = TestStore(initialState: SetupHealthCheckFeature.State()) {
-            SetupHealthCheckFeature()
+        let pending = makeSnapshot([
+            .stt: makeChannel(.stt, session: session, resource: .missing("Transcription model not selected"))
+        ])
+        await store.send(.snapshotUpdated(pending)) {
+            $0.items[id: .stt]?.status = .error("Transcription model not selected")
+            $0.items[id: .stt]?.detail = "Transcription model not selected"
         }
 
-        await store.send(.sttStateUpdated(failedState)) { state in
-            if var item = state.items[id: .stt] {
-                item.status = .error("STT model is missing")
-                item.detail = "STT model is missing"
-                state.items[id: .stt] = item
-            }
-            state.didAnnounceSuccess = false
+        let resolved = makeSnapshot([
+            .stt: makeChannel(.stt, session: session, resource: .ok)
+        ])
+        await store.send(.snapshotUpdated(resolved)) {
+            $0.items[id: .stt]?.status = .ok
+            $0.items[id: .stt]?.detail = "Whisper"
         }
-
-        XCTAssertTrue(store.state.shouldShowOpenSettings)
     }
 
-    func testIdleLocalSessionCountsAsOk() async {
-        let provider = ProviderInstance.make(
-            capability: .stt,
-            providerKind: .whisper,
-            label: "Whisper"
-        ).toSnapshot()
+    func testStartSubscribesToAggregatorStream() async {
+        let harness = HealthAggregatorHarness()
+        let store = makeStore(harness: harness)
 
-        let idleState = SessionState(
-            capability: .stt,
-            provider: provider,
-            phase: .idle,
-            failure: nil
-        )
+        await store.send(.start)
+        await store.receive(.snapshotUpdated(harness.initialSnapshot))
 
-        let store = TestStore(initialState: SetupHealthCheckFeature.State()) {
-            SetupHealthCheckFeature()
+        let provider = makeProvider(.llm, .ollama, "Local")
+        let session = makeSession(capability: .llm, provider: provider)
+        let snapshot = makeSnapshot([
+            .llm: makeChannel(.llm, session: session, resource: .missing("Model not selected"))
+        ])
+        harness.yield(snapshot)
+
+        await store.receive(.snapshotUpdated(snapshot)) {
+            $0.items[id: .llm]?.status = .error("Model not selected")
+            $0.items[id: .llm]?.detail = "Model not selected"
         }
 
-        await store.send(.sttStateUpdated(idleState)) { state in
-            if var item = state.items[id: .stt] {
-                item.status = .ok
-                item.detail = provider.displayName
-                state.items[id: .stt] = item
+        await store.send(.cancel)
+        await store.finish()
+    }
+}
+
+@MainActor
+private func makeStore(
+    harness: HealthAggregatorHarness? = nil
+) -> TestStore<SetupHealthCheckFeature.State, SetupHealthCheckFeature.Action> {
+    TestStore(initialState: SetupHealthCheckFeature.State()) {
+        SetupHealthCheckFeature()
+    } withDependencies: {
+        if let harness {
+            $0.setupHealthAggregator = harness.client
+        } else {
+            $0.setupHealthAggregator = .test()
+        }
+    }
+}
+
+private func makeSnapshot(
+    _ channels: [SetupHealthCheckKind: SetupHealthAggregator.CapabilityChannels]
+) -> SetupHealthAggregator.Snapshot {
+    SetupHealthAggregator.Snapshot(channels: channels)
+}
+
+private func makeChannel(
+    _ kind: SetupHealthCheckKind,
+    session: SessionState?,
+    resource: SetupHealthAggregator.ChannelStatus,
+    params: SetupHealthAggregator.ChannelStatus = .notApplicable
+) -> SetupHealthAggregator.CapabilityChannels {
+    SetupHealthAggregator.CapabilityChannels(
+        kind: kind,
+        session: session,
+        resource: resource,
+        params: params
+    )
+}
+
+private func makeSession(
+    capability: Capability,
+    provider: ProviderSnapshot,
+    phase: SessionPhase = .connected,
+    inventory: [CapabilityInventoryItem] = []
+) -> SessionState {
+    SessionState(
+        capability: capability,
+        provider: provider,
+        phase: phase,
+        failure: nil,
+        inventory: inventory
+    )
+}
+
+private func makeProvider(
+    _ capability: Capability,
+    _ kind: ProviderKind,
+    _ label: String
+) -> ProviderSnapshot {
+    ProviderSnapshot(
+        id: UUID(),
+        capability: capability,
+        kind: kind,
+        label: label,
+        baseURL: ""
+    )
+}
+
+private final class HealthAggregatorHarness {
+    let client: SetupHealthAggregatorClient
+    let initialSnapshot = SetupHealthAggregator.Snapshot(channels: [:])
+    private let continuation: AsyncStream<SetupHealthAggregator.Snapshot>.Continuation
+
+    init() {
+        let pair = AsyncStream<SetupHealthAggregator.Snapshot>.makeStream(bufferingPolicy: .unbounded)
+        continuation = pair.continuation
+        client = .test(
+            start: {},
+            stop: { pair.continuation.finish() },
+            subscribe: {
+                pair.continuation.yield(SetupHealthAggregator.Snapshot(channels: [:]))
+                return pair.stream
+            },
+            current: {
+                SetupHealthAggregator.Snapshot(channels: [:])
             }
-            state.didAnnounceSuccess = false
-        }
+        )
+    }
+
+    func yield(_ snapshot: SetupHealthAggregator.Snapshot) {
+        continuation.yield(snapshot)
     }
 }
