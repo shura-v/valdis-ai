@@ -1,7 +1,7 @@
 import Foundation
 import Vapor
 
-/// Stores active WebSocket connections keyed by connection identifiers.
+/// Stores active WebSocket connections keyed by client identifiers.
 actor SocketStore {
     private var sockets: [UUID: WebSocket] = [:]
 

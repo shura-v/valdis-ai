@@ -18,6 +18,7 @@ struct StorageClient: Sendable {
     var installables: StorageInstallablesClient
     var conversations: StorageConversationsClient
     var tempHistory: StorageTempHistoryClient
+    var lastResource: StorageLastResourceClient
 }
 
 struct StorageSelectionClient: Sendable {
@@ -112,9 +113,14 @@ extension StorageClient {
             providerInstances: .live(storage: storage),
             installables: .live(storage: storage),
             conversations: .live(storage: storage),
-            tempHistory: .live(storage: storage)
+            tempHistory: .live(storage: storage),
+            lastResource: .live(storage: storage)
         )
     }
+}
+
+struct StorageLastResourceClient: Sendable {
+    var snapshot: @Sendable (_ instanceId: UUID) async -> LastResourceSnapshot?
 }
 
 private extension StorageSelectionClient {
@@ -154,6 +160,16 @@ private extension StorageSelectionClient {
             },
             observe: { capability, replayCurrent in
                 await storage.roleSelection.observe(capability: capability, replayCurrent: replayCurrent)
+            }
+        )
+    }
+}
+
+private extension StorageLastResourceClient {
+    static func live(storage: Storage) -> Self {
+        Self(
+            snapshot: { instanceId in
+                await storage.lastResource.snapshot(instanceId: instanceId)
             }
         )
     }
@@ -359,7 +375,8 @@ extension StorageClient {
             providerInstances: .unimplemented,
             installables: .unimplemented,
             conversations: .unimplemented,
-            tempHistory: .unimplemented
+            tempHistory: .unimplemented,
+            lastResource: .unimplemented
         )
     }
 }
@@ -473,6 +490,17 @@ extension StorageTempHistoryClient {
             },
             deleteConversation: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteConversation"),
             deleteMessage: XCTestDynamicOverlay.unimplemented("StorageTempHistoryClient.deleteMessage")
+        )
+    }
+}
+
+extension StorageLastResourceClient {
+    static var unimplemented: Self {
+        Self(
+            snapshot: { instanceId in
+                XCTFail("StorageLastResourceClient.snapshot(\(instanceId)) is unimplemented")
+                return nil
+            }
         )
     }
 }

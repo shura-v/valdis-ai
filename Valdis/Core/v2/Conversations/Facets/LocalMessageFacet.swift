@@ -119,7 +119,6 @@ actor LocalMessageFacet {
             )
             await applyErrorState(
                 conversationId: enrichedRequest.conversationID,
-                connectionId: enrichedRequest.source.connectionId,
                 message: mappedError.localizedDescription
             )
             throw mappedError
@@ -172,9 +171,7 @@ private extension LocalMessageFacet {
         )
 
         for ignored in ignoredMessageIds {
-            if let connectionId = request.source.connectionId {
-                await eventEmitter.sendMessageIgnored(id: ignored, connectionId: connectionId)
-            }
+            await eventEmitter.sendMessageIgnored(id: ignored)
         }
 
         guard createdMessages.isEmpty == false else {
@@ -189,10 +186,7 @@ private extension LocalMessageFacet {
 
         if conversationResult == .restored {
             if let snapshot = try await conversationRepo.snapshot(request.conversationID) {
-                await eventEmitter.sendConversationStateChanged(
-                    ConversationDTO(snapshot: snapshot),
-                    excluding: nil
-                )
+                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
             }
         }
 
@@ -200,8 +194,7 @@ private extension LocalMessageFacet {
             do {
                 try await eventEmitter.sendMessageCreated(
                     dto,
-                    conversationId: request.conversationID,
-                    initiating: request.source.connectionId
+                    conversationId: request.conversationID
                 )
             } catch {
                 logger.error(
@@ -328,7 +321,6 @@ private extension LocalMessageFacet {
 
         var enrichedRequest = request
         enrichedRequest.session = sessionState
-        let connectionId = request.source.connectionId
         let conversationId = enrichedRequest.conversationID
 
         guard let responseID = enrichedRequest.responseID else {
@@ -358,7 +350,6 @@ private extension LocalMessageFacet {
                     prompt: prompt,
                     model: model,
                     params: enrichedRequest.params,
-                    initiatingConnectionId: connectionId,
                     requestID: enrichedRequest.requestID,
                     responseID: enrichedRequest.responseID,
                     replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID
@@ -374,7 +365,6 @@ private extension LocalMessageFacet {
             )
             await applyErrorState(
                 conversationId: enrichedRequest.conversationID,
-                connectionId: connectionId,
                 message: error.localizedDescription
             )
             throw error
@@ -407,10 +397,7 @@ private extension LocalMessageFacet {
                 state: state
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
-                await eventEmitter.sendConversationStateChanged(
-                    ConversationDTO(snapshot: snapshot),
-                    excluding: nil
-                )
+                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
             }
         } catch {
             logger.error(
@@ -451,7 +438,6 @@ private extension LocalMessageFacet {
 
     private func applyErrorState(
         conversationId: UUID,
-        connectionId: UUID?,
         message: String
     ) async {
         do {
@@ -460,15 +446,12 @@ private extension LocalMessageFacet {
                 state: .error(message)
             )
             if let snapshot = try await conversationRepo.snapshot(conversationId) {
-                await eventEmitter.sendConversationStateChanged(
-                    ConversationDTO(snapshot: snapshot),
-                    excluding: nil
-                )
+                await eventEmitter.sendConversationStateChanged(ConversationDTO(snapshot: snapshot))
             }
             await eventEmitter.sendError(
                 msg: message,
                 ws: nil,
-                connectionId: connectionId,
+                conversationId: conversationId,
                 details: ["conversation_id": conversationId.uuidString]
             )
         } catch {

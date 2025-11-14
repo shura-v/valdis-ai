@@ -66,8 +66,10 @@ protocol LlmCapability: Sendable {
     func listModels(_ request: LlmModelListRequest) async throws -> [String]
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
+    func modelListError(for requestID: UUID) async -> String?
 }
 
 extension LlmCapability {
     var transportConnection: (any TransportConnection)? { nil }
+    func modelListError(for requestID: UUID) async -> String? { nil }
 }

@@ -351,7 +351,6 @@ final class LocalMessageFacetTests: XCTestCase {
         let runner = InferenceRunnerStub()
         let inferenceStore = InferenceContextStore()
         let provider = makeProviderSnapshot()
-        let connectionId = UUID()
         let session = makeSessionState(provider: provider)
         let inferenceSessions = InferenceSessionsClient(
             current: { capability in
@@ -393,7 +392,7 @@ final class LocalMessageFacetTests: XCTestCase {
             items: [.init(text: "Hello", id: messageID)],
             model: nil,
             params: nil,
-            source: .realtime(connectionId: connectionId)
+            source: .realtime
         )
         try await facet.ingest(ingestRequest)
 
@@ -403,7 +402,7 @@ final class LocalMessageFacetTests: XCTestCase {
             items: [],
             model: "llama",
             params: nil,
-            source: .realtime(connectionId: connectionId),
+            source: .realtime,
             replyTo: messageID,
             requestID: UUID(),
             responseID: UUID()
@@ -779,34 +778,30 @@ private actor TestEventEmitter: RealtimeEventEmitting {
     private(set) var createdMessages: [MessageDTO] = []
     private(set) var stateChanges: [ConversationDTO] = []
 
-    func sendMessageIgnored(id _: UUID, connectionId _: UUID) async {}
+    func sendMessageIgnored(id _: UUID) async {}
 
     func sendMessageCreated(
         _ dto: MessageDTO,
-        conversationId _: UUID,
-        initiating _: UUID?
+        conversationId _: UUID
     ) async throws {
         createdMessages.append(dto)
     }
 
     func sendMessageUpdated(
         _ dto: MessageDTO,
-        conversationId _: UUID,
-        initiating _: UUID?
+        conversationId _: UUID
     ) async throws {
         createdMessages.append(dto)
     }
 
     func sendConversationStateChanged(
-        _ dto: ConversationDTO,
-        excluding _: UUID?
+        _ dto: ConversationDTO
     ) async {
         stateChanges.append(dto)
     }
 
     func broadcastToAllConnections(
-        _ event: any RealtimeEvent,
-        excluding _: UUID?
+        _ event: any RealtimeEvent
     ) async {
         if let updated = event as? ConversationUpdatedEvent {
             stateChanges.append(updated.conversation)
@@ -819,7 +814,7 @@ private actor TestEventEmitter: RealtimeEventEmitting {
     func sendError(
         msg _: String,
         ws _: WebSocket?,
-        connectionId _: UUID?,
+        conversationId _: UUID?,
         details _: [String: String]
     ) async {}
 }

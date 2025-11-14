@@ -188,7 +188,11 @@ struct ValdisApp: App {
             let socketStore = SocketStore()
             let clientHub = ClientHub()
             let inferenceStore = InferenceContextStore()
-            let eventEmitter = RealtimeEventEmitter(socketStore: socketStore, settingsStore: appSettingsStore)
+            let eventEmitter = RealtimeEventEmitter(
+                socketStore: socketStore,
+                clientHub: clientHub,
+                settingsStore: appSettingsStore
+            )
             let realtimeContext = LlmRealtimeContext(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
