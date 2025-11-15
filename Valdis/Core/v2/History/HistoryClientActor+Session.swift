@@ -28,10 +28,7 @@ extension HistoryClientActor {
     func handleSessionStateChanged(_ state: SessionState) async {
         guard Task.isCancelled == false else { return }
 
-        let wasConnected = isHistorySessionConnected
         let isConnected = state.phase == .connected && state.provider != nil
-        let isFirstObservation = hasObservedSessionState == false
-
         await updateSessionState(state)
 
         isHistorySessionConnected = isConnected
@@ -42,15 +39,6 @@ extension HistoryClientActor {
             activeTransport = nil
         }
 
-        if isFirstObservation {
-            await registerReplayCandidates()
-        }
-
-        if wasConnected && isConnected == false {
-            await registerReplayCandidates()
-        } else if isConnected && wasConnected == false {
-            await replayPendingConversations()
-        }
     }
 
     func updateSessionState(_ newState: SessionState?) async {

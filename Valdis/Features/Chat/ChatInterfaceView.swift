@@ -53,9 +53,15 @@ private struct ChatInterfaceTCARenderer: View {
                     guard state.activeConversationId == conversationId else { return false }
                     return state.isSending
                 }
-                let canRetry = conversationStore.withState { state in
+                let allowRetryAction = conversationStore.withState { state -> Bool in
                     guard let active = state.activeConversationId else { return false }
-                    return state.bufferedMessages.values.contains(where: { $0.conversationId == active })
+                    guard state.historyPhase == .idle else { return false }
+                    guard state.isFlushInFlight == false else { return false }
+                    if state.bufferedMessages.values.contains(where: { $0.conversationId == active }) {
+                        return true
+                    }
+                    guard let provider = state.activeProvider else { return false }
+                    return provider.conversationAuthority.isServerBacked
                 }
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(
@@ -64,7 +70,7 @@ private struct ChatInterfaceTCARenderer: View {
                         isAwaitingResponse: isAwaitingResponse,
                         availableWidth: geometry.size.width,
                         availableHeight: geometry.size.height,
-                        canRetry: canRetry,
+                        allowRetryAction: allowRetryAction,
                         onRetry: { conversationStore.send(.retryActiveInference) }
                     )
                 }
@@ -133,7 +139,7 @@ private struct ChatConversationTCARenderer: View {
     let isAwaitingResponse: Bool
     let availableWidth: CGFloat
     let availableHeight: CGFloat
-    let canRetry: Bool
+    let allowRetryAction: Bool
     let onRetry: () -> Void
 
     @Query private var conversation: [Conversation]
@@ -146,7 +152,7 @@ private struct ChatConversationTCARenderer: View {
         isAwaitingResponse: Bool,
         availableWidth: CGFloat,
         availableHeight: CGFloat,
-        canRetry: Bool,
+        allowRetryAction: Bool,
         onRetry: @escaping () -> Void
     ) {
         self.conversationId = conversationId
@@ -154,7 +160,7 @@ private struct ChatConversationTCARenderer: View {
         self.isAwaitingResponse = isAwaitingResponse
         self.availableWidth = availableWidth
         self.availableHeight = availableHeight
-        self.canRetry = canRetry
+        self.allowRetryAction = allowRetryAction
         self.onRetry = onRetry
         _conversation = Query(filter: #Predicate { $0.id == conversationId && $0.isDeleted == false })
         _messages = Query(
@@ -176,6 +182,18 @@ private struct ChatConversationTCARenderer: View {
             durable: messages.map { $0.toSnapshot() },
             temps: tempMessages.map { $0.toSnapshot() }
         )
+
+        let lastVisibleMessage = snapshots.last { $0.isDeleted == false }
+        let isLastUserMessage = lastVisibleMessage?.role == .user
+        let allowsPlaceholderRetry: Bool = {
+            switch conversationState {
+            case .streaming:
+                return false
+            case .idle, .error:
+                return true
+            }
+        }()
+        let canRetry = allowRetryAction && allowsPlaceholderRetry && isLastUserMessage
 
         ChatConversationView(
             messages: snapshots,

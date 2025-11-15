@@ -117,8 +117,6 @@ actor HistoryClientActor {
     var lastProviderFingerprint: ProviderFingerprint?
     var latestSessionState: SessionState?
     var conversationStates: [UUID: ConversationPipelineState] = [:]
-    var pendingReplayConversations: Set<UUID> = []
-    var replayEligibleConversations: Set<UUID> = []
     var observationTask: Task<Void, Never>? = nil
     var isHistorySessionConnected = false
     var hasObservedSessionState = false

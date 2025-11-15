@@ -441,15 +441,21 @@ struct ChatConversationFeature {
                     .sorted(by: { $0.order < $1.order })
                     .map(\.payload)
 
-                guard buffered.isEmpty == false else {
-                    return effects.isEmpty ? .none : .merge(effects)
+                if buffered.isEmpty == false {
+                    effects.append(
+                        flushEffect(
+                            conversationId: conversationId,
+                            items: buffered,
+                            isConnected: hasConnectedSession
+                        )
+                    )
+                    return .merge(effects)
                 }
 
                 effects.append(
-                    flushEffect(
-                        conversationId: conversationId,
-                        items: buffered,
-                        isConnected: hasConnectedSession
+                    resumeResponseAfterHistoryIfNeeded(
+                        state: state,
+                        conversationId: conversationId
                     )
                 )
 

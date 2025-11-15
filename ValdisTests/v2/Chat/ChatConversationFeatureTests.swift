@@ -145,7 +145,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _ in
+            submit: { _ in
                 Task {
                     .cancelled(
                         ConversationResponseCancelledEvent(
@@ -328,11 +328,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -455,7 +452,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _ in
+            submit: { _ in
                 throw ChatClientError.sessionUnavailable(conversationID: conversationID)
             },
             cancelActive: { _ in },
@@ -553,7 +550,7 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _ in
+            submit: { _ in
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
             cancelActive: { _ in },
@@ -636,11 +633,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -739,11 +733,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -857,12 +848,9 @@ final class ChatConversationFeatureTests: XCTestCase {
         let submitCalled = LockIsolated(false)
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
+            submit: { itemsEvent in
                 submitCalled.setValue(true)
-                return cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+                return cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -976,11 +964,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -1149,12 +1134,9 @@ final class ChatConversationFeatureTests: XCTestCase {
         let submitCalled = LockIsolated(false)
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
+            submit: { itemsEvent in
                 submitCalled.setValue(true)
-                return cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+                return cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -1439,11 +1421,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -1642,11 +1621,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -1771,11 +1747,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -1908,11 +1881,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -2058,11 +2028,8 @@ final class ChatConversationFeatureTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
-                cancelledInferenceTask(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                cancelledInferenceTask(itemsEvent: itemsEvent)
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -2114,14 +2081,14 @@ final class ChatConversationFeatureTests: XCTestCase {
 }
 
 private func cancelledInferenceTask(
-    itemsEvent: ConversationItemsCreateEvent,
-    responseEvent: ConversationResponseCreateEvent
+    itemsEvent: ConversationItemsCreateEvent
 ) -> Task<LlmResponseResult, Error> {
     Task {
-        .cancelled(
+        let responseID = itemsEvent.create_response?.response_id ?? UUID()
+        return .cancelled(
             ConversationResponseCancelledEvent(
                 conversationID: itemsEvent.conversation_id,
-                responseID: responseEvent.response_id,
+                responseID: responseID,
                 updatedAt: Date()
             )
         )
