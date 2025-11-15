@@ -112,9 +112,9 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.itemsEvent.conversation_id, conversationID)
         XCTAssertEqual(recorded.first?.itemsEvent.items.first?.id, messageID)
         XCTAssertEqual(recorded.first?.itemsEvent.request_id, messageID)
-        XCTAssertEqual(recorded.first?.responseEvent.reply_to, messageID)
-        XCTAssertEqual(recorded.first?.responseEvent.response_id, responseID)
-        XCTAssertEqual(recorded.first?.responseEvent.model, "gpt")
+        XCTAssertEqual(recorded.first?.responseEnvelope?.reply_to, messageID)
+        XCTAssertEqual(recorded.first?.responseEnvelope?.response_id, responseID)
+        XCTAssertEqual(recorded.first?.responseEnvelope?.model, "gpt")
 
         let recordedProviders = await recorder.recordedProviders
         XCTAssertEqual(recordedProviders[conversationID]?.id, provider.id)
@@ -184,7 +184,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let recorded = await recorder.recorded
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.responseEvent.reply_to, secondMessageID)
+        XCTAssertEqual(recorded.first?.responseEnvelope?.reply_to, secondMessageID)
         XCTAssertEqual(recorded.first?.itemsEvent.items.map(\.id), [firstMessageID, secondMessageID])
     }
 
@@ -207,14 +207,14 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                     session: session
                 )
             },
-            submit: { itemsEvent, responseEvent in
+            submit: { itemsEvent in
                 _ = itemsEvent
-                _ = responseEvent
+                let responseID = itemsEvent.create_response?.response_id ?? UUID()
                 return Task {
                     .cancelled(
                         ConversationResponseCancelledEvent(
-                            conversationID: responseEvent.conversation_id,
-                            responseID: responseEvent.response_id,
+                            conversationID: itemsEvent.conversation_id,
+                            responseID: responseID,
                             updatedAt: Date()
                         )
                     )
@@ -452,9 +452,10 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, responseEvent in
+            submit: { itemsEvent in
                 Task {
                     let now = Date(timeIntervalSince1970: 1_700_005_000)
+                    let responseID = itemsEvent.create_response?.response_id ?? UUID()
                     return .completed(
                         message: ConversationItemAddedEvent(
                             conversationID: itemsEvent.conversation_id,
@@ -466,8 +467,8 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                             updatedAt: now
                         ),
                         completion: ConversationResponseCompletedEvent(
-                            conversationID: responseEvent.conversation_id,
-                            responseID: responseEvent.response_id,
+                            conversationID: itemsEvent.conversation_id,
+                            responseID: responseID,
                             updatedAt: now
                         )
                     )
@@ -510,7 +511,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 responseID: responseID,
                 items: [.init(text: "Hello", id: messageID)],
                 model: "gpt",
-                params: nil,
+                params: nil
             )
         )
 
@@ -536,7 +537,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { _, _ in throw CancellationError() },
+            submit: { _ in throw CancellationError() },
             cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
@@ -596,7 +597,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, _ in
+            submit: { itemsEvent in
                 throw ChatClientError.sessionUnavailable(conversationID: itemsEvent.conversation_id)
             },
             cancelActive: { _ in },
@@ -657,7 +658,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
-            submit: { itemsEvent, _ in
+            submit: { itemsEvent in
                 throw ChatClientError.sessionNotConnected(conversationID: itemsEvent.conversation_id)
             },
             cancelActive: { _ in },
@@ -907,7 +908,7 @@ private struct NoopEventEmitter: RealtimeEventEmitting {
 private actor ChatClientRecorder {
     struct Submission {
         var itemsEvent: ConversationItemsCreateEvent
-        var responseEvent: ConversationResponseCreateEvent
+        var responseEnvelope: ConversationItemsCreateEvent.ResponseEnvelope?
     }
 
     private var submissions: [Submission] = []
@@ -919,16 +920,14 @@ private actor ChatClientRecorder {
             setConversationContext: { conversationID, provider, _ in
                 await recorder.store(provider: provider, for: conversationID)
             },
-            submit: { itemsEvent, responseEvent in
-                await recorder.record(
-                    itemsEvent: itemsEvent,
-                    responseEvent: responseEvent
-                )
+            submit: { itemsEvent in
+                await recorder.record(itemsEvent: itemsEvent)
+                let responseID = itemsEvent.create_response?.response_id ?? UUID()
                 return Task {
                     .cancelled(
                         ConversationResponseCancelledEvent(
-                            conversationID: responseEvent.conversation_id,
-                            responseID: responseEvent.response_id,
+                            conversationID: itemsEvent.conversation_id,
+                            responseID: responseID,
                             updatedAt: Date()
                         )
                     )
@@ -944,14 +943,11 @@ private actor ChatClientRecorder {
         providers[conversationID] = provider
     }
 
-    func record(
-        itemsEvent: ConversationItemsCreateEvent,
-        responseEvent: ConversationResponseCreateEvent
-    ) {
+    func record(itemsEvent: ConversationItemsCreateEvent) {
         submissions.append(
             Submission(
                 itemsEvent: itemsEvent,
-                responseEvent: responseEvent
+                responseEnvelope: itemsEvent.create_response
             )
         )
     }

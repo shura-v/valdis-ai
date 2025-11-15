@@ -23,6 +23,7 @@ This document captures the current shape of Valdis’s inference pipeline after 
 4. The facet passes the leased `SessionState` into `InferenceRunner`.
 5. `InferenceRunner` trims and validates the prompt, runs the request via `CapabilitySessionsClient.withLlmSession` ↔ `InferenceSessionsClient.runInference`, and receives a single `LlmResponseResult`. If the underlying session has already transitioned, it reacquires the latest `SessionState` and transparently retries.
 6. The runner persists the terminal messages, updates conversation state, and clears `InferenceContextStore`. Cancellation paths clear the store even when the task is interrupted.
+7. Automatic restarts happen in the chat reducer (`resumeResponseAfterHistoryIfNeeded`) once history syncing finishes and the active provider is ready; history itself no longer replays user items.
 
 ### Local Disconnect Handling
 
@@ -51,7 +52,7 @@ new lease before surfacing an error.
 - Temp messages are created immediately upon user input. The UI never waits for network round-trips to render them; durable history sync is the only prerequisite for flushing buffered messages.
 - Once `historyPhase` flips back to `.idle`, the reducer must flush regardless of the current `ConversationSnapshot.state`. Storage may still say `.streaming`, but pending/“sending” semantics now live entirely in reducer state.
 - The only valid reasons to defer flushing are:
-  1. History is still syncing (we need the durable snapshot before replaying temp items).
+  1. History is still syncing (we need the durable snapshot before auto-restarting inference).
   2. The selected provider requires an active transport and `CapabilitySessionsClient` reports it as unavailable (`ChatClientError.sessionUnavailable` / `.sessionNotConnected`).
 - Server-backed providers already deduplicate by `message_id`. Never add extra “safety” logic that prevents a user send: correctness lives in the upstream contract, UX wins even if the local server does extra work.
 - Conversation state transitions are now strictly server-authored (`.idle`/`.streaming`/`.error`). Reducers derive any “sending” indicator from `historyPhase`, `isFlushInFlight`, and `bufferedMessages`. Limiting flushes “just in case” is forbidden per `AGENTS.md`.

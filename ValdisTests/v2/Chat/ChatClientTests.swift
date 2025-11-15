@@ -24,21 +24,20 @@ final class ChatClientTests: XCTestCase {
         let requestID = UUID()
         let responseID = UUID()
         let item = ConversationItemsCreateEvent.Item(text: "Hello", id: requestID)
-        let itemsEvent = ConversationItemsCreateEvent(
-            request_id: requestID,
-            conversation_id: conversationID,
-            items: [item]
-        )
-        let responseEvent = ConversationResponseCreateEvent(
-            request_id: requestID,
-            conversation_id: conversationID,
-            reply_to: requestID,
+        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
             response_id: responseID,
+            reply_to: requestID,
             model: "model-a",
             params: nil
         )
+        let itemsEvent = ConversationItemsCreateEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            items: [item],
+            create_response: envelope
+        )
 
-        let task = try await client.submit(itemsEvent, responseEvent)
+        let task = try await client.submit(itemsEvent)
 
         let command = await probe.nextCommand()
         XCTAssertEqual(command.request.prompt, "Hello")
@@ -98,21 +97,20 @@ final class ChatClientTests: XCTestCase {
         let requestID = UUID()
         let responseID = UUID()
         let item = ConversationItemsCreateEvent.Item(text: "Question", id: requestID)
-        let itemsEvent = ConversationItemsCreateEvent(
-            request_id: requestID,
-            conversation_id: conversationID,
-            items: [item]
-        )
-        let responseEvent = ConversationResponseCreateEvent(
-            request_id: requestID,
-            conversation_id: conversationID,
-            reply_to: requestID,
+        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
             response_id: responseID,
+            reply_to: requestID,
             model: "model-b",
             params: nil
         )
+        let itemsEvent = ConversationItemsCreateEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            items: [item],
+            create_response: envelope
+        )
 
-        let task = try await client.submit(itemsEvent, responseEvent)
+        let task = try await client.submit(itemsEvent)
         _ = await probe.nextCommand()
 
         await client.cancelActive(conversationID)
@@ -190,32 +188,28 @@ final class ChatClientTests: XCTestCase {
         let conversationID = UUID()
         await client.setConversationContext(conversationID, provider, nil as SessionState?)
 
-        func makeEvents() -> (
-            ConversationItemsCreateEvent,
-            ConversationResponseCreateEvent
-        ) {
+        func makeItemsEvent() -> (ConversationItemsCreateEvent, UUID) {
             let requestID = UUID()
             let responseID = UUID()
             let item = ConversationItemsCreateEvent.Item(text: "Hello", id: requestID)
-            let itemsEvent = ConversationItemsCreateEvent(
-                request_id: requestID,
-                conversation_id: conversationID,
-                items: [item]
-            )
-            let responseEvent = ConversationResponseCreateEvent(
-                request_id: requestID,
-                conversation_id: conversationID,
-                reply_to: requestID,
+            let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
                 response_id: responseID,
+                reply_to: requestID,
                 model: "model-reconnect",
                 params: nil
             )
-            return (itemsEvent, responseEvent)
+            let itemsEvent = ConversationItemsCreateEvent(
+                request_id: requestID,
+                conversation_id: conversationID,
+                items: [item],
+                create_response: envelope
+            )
+            return (itemsEvent, responseID)
         }
 
-        let (firstItemsEvent, firstResponseEvent) = makeEvents()
+        let (firstItemsEvent, _) = makeItemsEvent()
         do {
-            _ = try await client.submit(firstItemsEvent, firstResponseEvent)
+            _ = try await client.submit(firstItemsEvent)
             XCTFail("Expected session unavailable before reconnect")
         } catch let error as ChatClientError {
             XCTAssertEqual(error, .sessionUnavailable(conversationID: conversationID))
@@ -223,8 +217,8 @@ final class ChatClientTests: XCTestCase {
             XCTFail("Unexpected error: \(error)")
         }
 
-        let (secondItemsEvent, secondResponseEvent) = makeEvents()
-        let task = try await client.submit(secondItemsEvent, secondResponseEvent)
+        let (secondItemsEvent, secondResponseID) = makeItemsEvent()
+        let task = try await client.submit(secondItemsEvent)
 
         let command = await probe.nextCommand()
         XCTAssertEqual(command.sessionState.provider?.id, provider.id)
@@ -241,7 +235,7 @@ final class ChatClientTests: XCTestCase {
         )
         let completed = ConversationResponseCompletedEvent(
             conversation_id: conversationID,
-            response_id: secondResponseEvent.response_id,
+            response_id: secondResponseID,
             updated_at: now
         )
         let added = ConversationItemAddedEvent(
@@ -250,7 +244,7 @@ final class ChatClientTests: XCTestCase {
         )
 
         await probe.complete(
-            responseID: secondResponseEvent.response_id,
+            responseID: secondResponseID,
             with: .completed(message: added, completion: completed)
         )
 

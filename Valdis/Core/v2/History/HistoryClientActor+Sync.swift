@@ -508,11 +508,6 @@ extension HistoryClientActor {
         }
         state.hasCompletedInitialSync = completed
         conversationStates[conversationID] = state
-        if completed {
-            replayEligibleConversations.insert(conversationID)
-        } else {
-            replayEligibleConversations.remove(conversationID)
-        }
         do {
             if completed {
                 try await historyState.markInitialSyncCompleted(for: conversationID)
@@ -535,18 +530,11 @@ extension HistoryClientActor {
         var state = ConversationPipelineState()
         state.hasCompletedInitialSync = persisted
         conversationStates[conversationID] = state
-        if persisted {
-            replayEligibleConversations.insert(conversationID)
-        } else {
-            replayEligibleConversations.remove(conversationID)
-        }
         return state
     }
 
     func resetConversationState(_ conversationID: UUID) async {
         conversationStates[conversationID] = ConversationPipelineState()
-        pendingReplayConversations.remove(conversationID)
-        replayEligibleConversations.remove(conversationID)
         do {
             try await historyState.clearInitialSyncState(for: conversationID)
         } catch {
@@ -558,8 +546,6 @@ extension HistoryClientActor {
 
     func resetAllConversationStates() async {
         conversationStates.removeAll()
-        pendingReplayConversations.removeAll()
-        replayEligibleConversations.removeAll()
     }
 
     func state(for conversationID: UUID) async -> HistoryConversationPipelineState {
@@ -567,12 +553,9 @@ extension HistoryClientActor {
         let conversation = await ensureConversationState(conversationID)
         let sessionPhase = latestSessionState?.phase ?? .idle
         let hasActiveSession = (latestSessionState?.provider != nil)
-        let pendingReplayCount = pendingReplayConversations.contains(conversationID) ? 1 : 0
-
         return HistoryConversationPipelineState(
             phase: conversation.phase.asPublicPhase,
             hasCompletedInitialSync: conversation.hasCompletedInitialSync,
-            pendingReplayCount: pendingReplayCount,
             sessionPhase: sessionPhase,
             hasActiveSession: hasActiveSession
         )

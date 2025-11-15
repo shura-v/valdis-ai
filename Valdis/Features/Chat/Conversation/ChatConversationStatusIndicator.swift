@@ -20,6 +20,8 @@ struct ChatConversationStatusIndicator: View {
                     )
                     .frame(minHeight: availableHeight - 100)
                     .transition(streamingTransition)
+                } else if canRetry {
+                    retryButton()
                 } else {
                     EmptyView()
                 }
@@ -85,6 +87,28 @@ struct ChatConversationStatusIndicator: View {
 
             Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func retryButton() -> some View {
+        Button(action: onRetry) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.clockwise.circle.fill")
+                    .resizable()
+                    .frame(width: 20, height: 20)
+                    .foregroundStyle(.secondary)
+                Text("Retry")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.secondary.opacity(0.12))
+            )
+        }
+        .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

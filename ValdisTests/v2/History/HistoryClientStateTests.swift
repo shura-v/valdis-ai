@@ -61,7 +61,7 @@ final class HistoryClientStateTests: XCTestCase {
         XCTAssertTrue(rehydratedState.hasCompletedInitialSync)
     }
 
-    func testDoesNotReplayBeforeInitialSyncCompletes() async throws {
+    func testDoesNotAutoRespondBeforeInitialSyncCompletes() async throws {
         let conversationID = UUID()
         let now = Date()
 
@@ -172,148 +172,10 @@ final class HistoryClientStateTests: XCTestCase {
 
         _ = historyClient // keep strong reference during async work
 
-        let replayEvents = await transportRecorder.items()
-        XCTAssertTrue(replayEvents.isEmpty)
-
         let responseEvents = await transportRecorder.responses()
         XCTAssertTrue(responseEvents.isEmpty)
     }
 
-    func testReplaySendsConversationItemsOnReconnect() async throws {
-        let conversationID = UUID()
-        let now = Date()
-
-        try await storage.conversations.create(
-            id: conversationID,
-            title: nil,
-            createdAt: now,
-            state: .idle
-        )
-
-        let userMessage = MessageSnapshot(
-            id: UUID(),
-            conversationId: conversationID,
-            seq: 0,
-            role: .user,
-            text: "Hello",
-            createdAt: now,
-            updatedAt: now
-        )
-
-        let assistantMessage = MessageSnapshot(
-            id: UUID(),
-            conversationId: conversationID,
-            seq: 1,
-            role: .assistant,
-            text: "Hi there",
-            createdAt: now,
-            updatedAt: now
-        )
-
-        try await storage.messages.upsert(userMessage)
-        try await storage.messages.upsert(assistantMessage)
-
-        try await historySyncStateClient.markInitialSyncCompleted(for: conversationID)
-
-        let provider = ProviderSnapshot(
-            id: UUID(),
-            capability: .llm,
-            kind: .serverBacked,
-            label: "History",
-            baseURL: "https://example.com"
-        )
-
-        let sessionHolder = SessionStateHolder()
-        let stream = AsyncStream<SessionState>.makeStream()
-        let continuation = stream.continuation
-
-        let transportRecorder = HistoryTransportRecorder()
-        let transport = TestTransportConnection(recorder: transportRecorder)
-        let historySession = HistorySession(mode: .sharedWithLlm, transport: transport)
-
-        let capabilitySessions = CapabilitySessionsClient(
-            current: { capability in
-                guard capability == .llm else { return nil }
-                return await sessionHolder.get()
-            },
-            observeStream: { capability, _ in
-                guard capability == .llm else {
-                    return AsyncStream { continuation in continuation.finish() }
-                }
-                return stream.stream
-            },
-            observeHistory: { _ in stream.stream },
-            withLlmSession: { _ in },
-            withSttSession: { _ in },
-            withTtsSession: { _ in },
-            withHistorySession: { body in
-                await body(historySession)
-            },
-            historySessionSnapshot: { historySession },
-            reset: { _ in },
-            updateInventory: { _, _ in },
-            refreshInventory: { _ in }
-        )
-
-        let historyClient = withDependencies {
-            $0.historySyncStateClient = historySyncStateClient
-            $0.capabilitySessions = capabilitySessions
-            $0.storageClient = .live(storage: storage)
-            $0.messages = .live(repo: storage.messages)
-        } operation: {
-            HistoryClient.live(logger: logger)
-        }
-
-        _ = await historyClient.state(conversationID)
-
-        let connectedState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected,
-            failure: nil
-        )
-
-        await sessionHolder.set(connectedState)
-        continuation.yield(connectedState)
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        let disconnectingState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .disconnecting,
-            failure: SessionFailure(reason: .networkLost, message: nil, occurredAt: now.addingTimeInterval(1))
-        )
-
-        await sessionHolder.set(disconnectingState)
-        continuation.yield(disconnectingState)
-        try await Task.sleep(nanoseconds: 50_000_000)
-
-        let reconnectedState = SessionState(
-            capability: .llm,
-            provider: provider,
-            phase: .connected,
-            failure: nil
-        )
-
-        await sessionHolder.set(reconnectedState)
-        continuation.yield(reconnectedState)
-        try await Task.sleep(nanoseconds: 100_000_000)
-
-        continuation.finish()
-
-        _ = historyClient // keep strong reference during async work
-
-        let replayEvents = await transportRecorder.items()
-        XCTAssertFalse(replayEvents.isEmpty)
-        let replay = try XCTUnwrap(replayEvents.last)
-        XCTAssertEqual(replay.conversation_id, conversationID)
-        XCTAssertEqual(replay.items.count, 1)
-        XCTAssertEqual(replay.items.first?.id, userMessage.id)
-        XCTAssertEqual(replay.items.first?.text, userMessage.text)
-
-        let responseEvents = await transportRecorder.responses()
-        XCTAssertTrue(responseEvents.isEmpty)
-    }
 
     func testSyncWaitsForHistoryTransportBeforeDispatch() async throws {
         let conversationID = UUID()

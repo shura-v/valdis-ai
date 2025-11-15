@@ -1,3 +1,7 @@
+## 2025-11-15 02:59 – conversation.response.create retired client-side
+- Local chat and server-backed facets now send `conversation.items.create` with the `create_response` envelope embedded, so we no longer emit standalone `conversation.response.create` events from the client.
+- `ChatClient.submit` accepts a single items payload, validates the embedded envelope, and all corresponding tests/recorders were updated to reflect the streamlined contract.
+
 ## 2025-11-15 00:41 – Handshake inventory stays scoped
 - LLM/STT/TTS handshake helpers now update `SessionState.inventory` only after confirming the emitting session matches the current connection entry, preventing stale providers from overwriting the active provider’s models/voices during selection changes.
 

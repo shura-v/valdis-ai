@@ -191,19 +191,18 @@ actor ServerBackedMessageFacet {
             throw ServerBackedMessageFacetError.invalidSubmission("Missing message_id for response correlation")
         }
 
+        let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
+            response_id: request.responseID,
+            reply_to: replyTo,
+            model: request.model,
+            params: request.params
+        )
+
         let itemsEvent = ConversationItemsCreateEvent(
             request_id: request.requestID,
             conversation_id: request.conversationID,
-            items: request.items
-        )
-
-        let responseEvent = ConversationResponseCreateEvent(
-            request_id: request.requestID,
-            conversation_id: request.conversationID,
-            reply_to: replyTo,
-            response_id: request.responseID,
-            model: request.model,
-            params: request.params
+            items: request.items,
+            create_response: responseEnvelope
         )
 
         let inferenceTask: Task<LlmResponseResult, Error>
@@ -218,10 +217,7 @@ actor ServerBackedMessageFacet {
                     ]
                 )
             )
-            inferenceTask = try await chatClient.submit(
-                itemsEvent,
-                responseEvent
-            )
+            inferenceTask = try await chatClient.submit(itemsEvent)
             logger.info(
                 "Submit request enqueued",
                 metadata: conversationMetadata(

@@ -12,8 +12,7 @@ struct ChatClient: Sendable {
     ) async -> Void
 
     var submit: @Sendable (
-        _ itemsEvent: ConversationItemsCreateEvent,
-        _ responseEvent: ConversationResponseCreateEvent
+        _ itemsEvent: ConversationItemsCreateEvent
     ) async throws -> Task<LlmResponseResult, Error>
 
     var cancelActive: @Sendable (
@@ -28,7 +27,7 @@ struct ChatClient: Sendable {
 enum ChatClientError: Error, Equatable {
     case sessionUnavailable(conversationID: UUID)
     case missingContext(conversationID: UUID)
-    case mismatchedEnvelope
+    case missingResponseEnvelope(conversationID: UUID)
     case missingCorrelation(messageID: UUID)
     case providerMismatch(conversationID: UUID, expectedProvider: UUID, actualProvider: UUID)
     case sessionNotConnected(conversationID: UUID)
@@ -39,7 +38,7 @@ extension ChatClient {
         setConversationContext: { _, _, _ in
             XCTFail("ChatClient.setConversationContext is unimplemented")
         },
-        submit: { _, _ in
+        submit: { _ in
             XCTFail("ChatClient.submit is unimplemented")
             return Task<LlmResponseResult, Error> {
                 throw CancellationError()
@@ -61,7 +60,7 @@ extension ChatClient {
 extension ChatClient {
     static let testValue = Self(
         setConversationContext: { _, _, _ in },
-        submit: { _, _ in
+        submit: { _ in
             Task {
                 .cancelled(
                     ConversationResponseCancelledEvent(
@@ -96,11 +95,10 @@ extension ChatClient {
                     session: session
                 )
             },
-            submit: { itemsEvent, responseEvent in
+            submit: { itemsEvent in
                 do {
                     return try await coordinator.submit(
-                        itemsEvent: itemsEvent,
-                        responseEvent: responseEvent
+                        itemsEvent: itemsEvent
                     )
                 } catch let error as ChatCoordinator.ChatCoordinatorError {
                     throw ChatClientError(error)
@@ -138,7 +136,7 @@ private actor ChatCoordinator {
 
     fileprivate enum ChatCoordinatorError: Error, Equatable {
         case missingDescriptor(conversationID: UUID)
-        case mismatchedEnvelope
+        case missingResponseEnvelope(conversationID: UUID)
         case missingCorrelation(messageID: UUID)
         case sessionUnavailable(conversationID: UUID)
         case providerMismatch(conversationID: UUID, expected: UUID, actual: UUID)
@@ -173,17 +171,20 @@ private actor ChatCoordinator {
     }
 
     func submit(
-        itemsEvent: ConversationItemsCreateEvent,
-        responseEvent: ConversationResponseCreateEvent
+        itemsEvent: ConversationItemsCreateEvent
     ) async throws -> Task<LlmResponseResult, Error> {
         try Task.checkCancellation()
+
+        guard let responseEnvelope = itemsEvent.create_response else {
+            throw ChatCoordinatorError.missingResponseEnvelope(conversationID: itemsEvent.conversation_id)
+        }
 
         guard itemsEvent.items.isEmpty == false else {
             return Task {
                 .cancelled(
                     ConversationResponseCancelledEvent(
                         conversationID: itemsEvent.conversation_id,
-                        responseID: responseEvent.response_id,
+                        responseID: responseEnvelope.response_id,
                         updatedAt: date()
                     )
                 )
@@ -196,7 +197,7 @@ private actor ChatCoordinator {
                 .cancelled(
                     ConversationResponseCancelledEvent(
                         conversationID: itemsEvent.conversation_id,
-                        responseID: responseEvent.response_id,
+                        responseID: responseEnvelope.response_id,
                         updatedAt: date()
                     )
                 )
@@ -207,13 +208,8 @@ private actor ChatCoordinator {
             throw ChatCoordinatorError.missingDescriptor(conversationID: itemsEvent.conversation_id)
         }
 
-        guard responseEvent.conversation_id == itemsEvent.conversation_id,
-              responseEvent.request_id == itemsEvent.request_id else {
-            throw ChatCoordinatorError.mismatchedEnvelope
-        }
-
-        guard itemsEvent.items.contains(where: { $0.id == responseEvent.reply_to }) else {
-            throw ChatCoordinatorError.missingCorrelation(messageID: responseEvent.reply_to)
+        guard itemsEvent.items.contains(where: { $0.id == responseEnvelope.reply_to }) else {
+            throw ChatCoordinatorError.missingCorrelation(messageID: responseEnvelope.reply_to)
         }
 
         let sessionState = try await resolveSessionState(
@@ -223,25 +219,25 @@ private actor ChatCoordinator {
 
         let request = LlmInferenceRequest(
             conversationID: itemsEvent.conversation_id,
-            responseID: responseEvent.response_id,
+            responseID: responseEnvelope.response_id,
             requestID: itemsEvent.request_id,
-            replyToMessageID: responseEvent.reply_to,
+            replyToMessageID: responseEnvelope.reply_to,
             items: itemsEvent.items,
             prompt: prompt,
-            modelID: responseEvent.model,
-            params: responseEvent.params
+            modelID: responseEnvelope.model,
+            params: responseEnvelope.params
         )
 
         let active = storeActiveResponse(
             conversationID: itemsEvent.conversation_id,
-            responseID: responseEvent.response_id,
+            responseID: responseEnvelope.response_id,
             provider: context.provider,
             session: sessionState
         )
 
         let inferenceSessions = self.inferenceSessions
         let conversationID = itemsEvent.conversation_id
-        let responseID = responseEvent.response_id
+        let responseID = responseEnvelope.response_id
 
         let task = Task<LlmResponseResult, Error> { [weak self] in
             let command = InferenceCommand(
@@ -258,13 +254,13 @@ private actor ChatCoordinator {
             }
         }
 
-        if var stored = responses[responseEvent.response_id] {
+        if var stored = responses[responseEnvelope.response_id] {
             stored.task = task
-            responses[responseEvent.response_id] = stored
+            responses[responseEnvelope.response_id] = stored
         } else {
             var updated = active
             updated.task = task
-            responses[responseEvent.response_id] = updated
+            responses[responseEnvelope.response_id] = updated
         }
 
         return task
@@ -469,8 +465,8 @@ private extension ChatClientError {
         switch error {
         case let .missingDescriptor(conversationID):
             self = .missingContext(conversationID: conversationID)
-        case .mismatchedEnvelope:
-            self = .mismatchedEnvelope
+        case let .missingResponseEnvelope(conversationID):
+            self = .missingResponseEnvelope(conversationID: conversationID)
         case let .missingCorrelation(messageID):
             self = .missingCorrelation(messageID: messageID)
         case let .sessionUnavailable(conversationID):
