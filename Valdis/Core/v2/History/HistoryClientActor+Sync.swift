@@ -346,6 +346,7 @@ extension HistoryClientActor {
         let conversations = conversations
         let sessionPolicy = sessionPolicy
         let uuid = uuid
+        let logger = logger
 
         let task = Task<HistorySyncResponseEvent, Swift.Error> {
             try await HistoryClientActor.executeSync(
@@ -355,7 +356,8 @@ extension HistoryClientActor {
                 conversations: conversations,
                 messages: messages,
                 sessionPolicy: sessionPolicy,
-                uuid: uuid
+                uuid: uuid,
+                logger: logger
             )
         }
         inflightSyncTasks[conversationID] = task
@@ -377,7 +379,8 @@ extension HistoryClientActor {
         conversations: StorageConversationsClient,
         messages: MessagesClient,
         sessionPolicy: SessionPolicy,
-        uuid: IdGenerator
+        uuid: IdGenerator,
+        logger: Logger
     ) async throws -> HistorySyncResponseEvent {
         let requestID = uuid.next()
         let conversationSnapshot: ConversationSnapshot?
@@ -395,6 +398,12 @@ extension HistoryClientActor {
             )
             return messageCursor.isLexicographicallyAfter(cursor)
         }
+
+        let metadata: Logger.Metadata = [
+            "conversation_id": .string(conversationID.uuidString.lowercased()),
+            "outgoing_message_count": .stringConvertible(filteredMessages.count)
+        ]
+        logger.info("history_sync_outbound_messages", metadata: metadata)
 
         let request = HistorySyncRequestEvent(
             request_id: requestID,
