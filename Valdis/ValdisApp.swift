@@ -220,8 +220,6 @@ struct ValdisApp: App {
                 inferenceSessions: inferenceSessionsClient
             )
 
-            let promptBuilder = LocalPromptBuilder(historyLimit: 40)
-
             let localMessageFacetActor = LocalMessageFacet(
                 conversationRepo: storage.conversations,
                 messageRepo: storage.messages,
@@ -229,7 +227,6 @@ struct ValdisApp: App {
                 eventEmitter: eventEmitter,
                 inferenceStore: inferenceStore,
                 dateProvider: .live,
-                promptBuilder: promptBuilder,
                 capabilitySessions: capabilitySessionsClient,
                 inferenceSessions: inferenceSessionsClient
             )

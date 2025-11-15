@@ -14,7 +14,6 @@ actor LocalMessageFacet {
     private let inferenceStore: InferenceContextStore
     private let dateProvider: DateProvider
     private let logger: Logger
-    private let promptBuilder: LocalPromptBuilder
     private let capabilitySessions: CapabilitySessionsClient
     private let inferenceSessions: InferenceSessionsClient
     private let idGenerator: IdGenerator
@@ -34,7 +33,6 @@ actor LocalMessageFacet {
         eventEmitter: any RealtimeEventEmitting,
         inferenceStore: InferenceContextStore,
         dateProvider: DateProvider,
-        promptBuilder: LocalPromptBuilder = LocalPromptBuilder(),
         logger: Logger = Logger(label: "Conversations.LocalMessageFacet"),
         capabilitySessions: CapabilitySessionsClient = .noop,
         inferenceSessions: InferenceSessionsClient = .noop,
@@ -47,7 +45,6 @@ actor LocalMessageFacet {
         self.inferenceStore = inferenceStore
         self.dateProvider = dateProvider
         self.logger = logger
-        self.promptBuilder = promptBuilder
         self.capabilitySessions = capabilitySessions
         self.inferenceSessions = inferenceSessions
         self.idGenerator = idGenerator
@@ -74,25 +71,7 @@ actor LocalMessageFacet {
         }
 
         let history = try await messageRepo.orderedMessages(conversationId: enrichedRequest.conversationID)
-        logger.debug(
-            "Prompt context snapshot",
-            metadata: [
-                "conversationId": .string(enrichedRequest.conversationID.uuidString),
-                "historyCount": .string("\(history.count)")
-            ]
-        )
-        let prompt = promptBuilder.makePrompt(
-            history: history,
-            params: enrichedRequest.params
-        )
-
-        guard prompt.isEmpty == false else {
-            logger.debug(
-                "Skipping inference: empty prompt after normalization",
-                metadata: ["conversationId": .string(enrichedRequest.conversationID.uuidString)]
-            )
-            return
-        }
+        guard let latestUserMessage = latestUserMessage(in: history) else { return }
 
         do {
             try await inferenceSessions.withActiveSession(
@@ -101,9 +80,10 @@ actor LocalMessageFacet {
                 guard let self else { return }
                 try await self.startResponse(
                     request: enrichedRequest,
-                    prompt: prompt,
+                    prompt: latestUserMessage,
                     model: model,
-                    sessionState: state
+                    sessionState: state,
+                    history: history
                 )
             }
         } catch {
@@ -136,6 +116,16 @@ private extension LocalMessageFacet {
         sessionObservationTask = Task {
             await self.observeSessionStateChanges()
         }
+    }
+
+    func latestUserMessage(in history: [MessageSnapshot]) -> String? {
+        for snapshot in history.reversed() where snapshot.role == .user {
+            let trimmed = snapshot.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty == false {
+                return trimmed
+            }
+        }
+        return nil
     }
 
     @discardableResult
@@ -315,7 +305,8 @@ private extension LocalMessageFacet {
         request: LocalMessageRequest,
         prompt: String,
         model: String,
-        sessionState: SessionState
+        sessionState: SessionState,
+        history: [MessageSnapshot]
     ) async throws {
         try validate(state: sessionState)
 
@@ -352,7 +343,8 @@ private extension LocalMessageFacet {
                     params: enrichedRequest.params,
                     requestID: enrichedRequest.requestID,
                     responseID: enrichedRequest.responseID,
-                    replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID
+                    replyToMessageID: enrichedRequest.replyTo ?? enrichedRequest.items.last?.id ?? enrichedRequest.requestID,
+                    history: history
                 )
             )
         } catch {

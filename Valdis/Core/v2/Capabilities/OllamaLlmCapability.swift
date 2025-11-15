@@ -58,15 +58,24 @@ final actor OllamaLlmCapability: LlmCapability {
         let models: [Tag]
     }
 
-    private struct GenerateRequest: Encodable, Sendable {
-        let model: String
-        let prompt: String
-        let stream: Bool = true
+    private struct ChatResponse: Decodable, Sendable {
+        struct Message: Decodable, Sendable {
+            let content: String
+        }
+
+        let message: Message
+        let evalCount: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case message
+            case evalCount = "eval_count"
+        }
     }
 
-    private struct GenerateChunk: Decodable, Sendable {
-        let response: String?
-        let done: Bool?
+    private struct ChatRequest: Encodable, Sendable {
+        let model: String
+        let messages: [OllamaPromptBuilder.Message]
+        let stream: Bool
     }
 
     private enum InferenceComputationOutcome: Sendable {
@@ -81,6 +90,7 @@ final actor OllamaLlmCapability: LlmCapability {
     private let dateProvider: @Sendable () -> Date
     private let uuidProvider: @Sendable () -> UUID
     private let logger = Logger(label: "Capabilities.OllamaLlmCapability")
+    private let promptBuilder: OllamaPromptBuilder
 
     private var conversationSequences: [UUID: Int] = [:]
     private var responseTasks: [UUID: Task<InferenceComputationOutcome, Never>] = [:]
@@ -91,13 +101,15 @@ final actor OllamaLlmCapability: LlmCapability {
         keychain: KeychainClient = .live,
         networkClient: NetworkClient = .live(),
         dateProvider: @escaping @Sendable () -> Date = Date.init,
-        uuidProvider: @escaping @Sendable () -> UUID = UUID.init
+        uuidProvider: @escaping @Sendable () -> UUID = UUID.init,
+        promptBuilder: OllamaPromptBuilder = .init()
     ) {
         self.snapshot = snapshot
         self.keychain = keychain
         self.networkClient = networkClient
         self.dateProvider = dateProvider
         self.uuidProvider = uuidProvider
+        self.promptBuilder = promptBuilder
     }
 
     nonisolated var modelProvisioning: ModelProvisioning? { nil }
@@ -180,23 +192,42 @@ private extension OllamaLlmCapability {
         logger.info(
             "Starting completion",
             metadata: requestContext.metadata([
-            "model": MetadataValue.string(request.modelID),
-            "promptLength": MetadataValue.stringConvertible(request.prompt.count)
-        ])
-    )
+                "model": MetadataValue.string(request.modelID),
+                "promptLength": MetadataValue.stringConvertible(request.prompt.count),
+                "historyCount": MetadataValue.stringConvertible(request.history.count)
+            ])
+        )
 
         let task = Task<InferenceComputationOutcome, Never> {
             do {
-                guard let generateRequest = Self.makeRequest(
+                let messages = promptBuilder.makeMessages(
+                    history: request.history,
+                    params: request.params
+                )
+                guard messages.isEmpty == false else {
+                    throw ProviderError.operationFailed("Empty chat payload")
+                }
+
+                let chatPayload = ChatRequest(
+                    model: request.modelID,
+                    messages: messages,
+                    stream: false
+                )
+
+                let encoder = JSONEncoder()
+                let body = try encoder.encode(chatPayload)
+                if let jsonString = String(data: body, encoding: .utf8) {
+                    logger.info(
+                        "\(jsonString)",
+                        metadata: requestContext.metadata()
+                    )
+                }
+
+                guard let chatRequest = Self.makeRequest(
                     baseURL: snapshot.baseURL,
-                    path: "/api/generate",
+                    path: "/api/chat",
                     method: "POST",
-                    body: try JSONEncoder().encode(
-                        GenerateRequest(
-                            model: request.modelID,
-                            prompt: request.prompt
-                        )
-                    ),
+                    body: body,
                     timeout: 600,
                     authKind: snapshot.authKind,
                     credentials: snapshot.authCredentials,
@@ -205,38 +236,20 @@ private extension OllamaLlmCapability {
                     throw URLError(.badURL)
                 }
 
-                let (stream, response) = try await networkClient.stream(generateRequest)
+                try Task.checkCancellation()
+
+                let (data, response) = try await networkClient.data(chatRequest)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                     throw URLError(.badServerResponse)
                 }
 
-                var accumulated = ""
-                var didComplete = false
-                var tokenCount = 0
-
-                for try await data in stream {
-                    try Task.checkCancellation()
-                    guard data.isEmpty == false else { continue }
-                    let chunk = try JSONDecoder().decode(GenerateChunk.self, from: data)
-
-                    if let delta = chunk.response, delta.isEmpty == false {
-                        accumulated.append(delta)
-                        tokenCount += 1
-                    }
-
-                    if chunk.done == true {
-                        didComplete = true
-                        break
-                    }
-                }
-
                 try Task.checkCancellation()
 
-                if didComplete == false {
-                    didComplete = true
-                }
-
-                return .completed(text: accumulated, tokenCount: tokenCount)
+                let decoded = try JSONDecoder().decode(ChatResponse.self, from: data)
+                return .completed(
+                    text: decoded.message.content,
+                    tokenCount: decoded.evalCount ?? 0
+                )
             } catch is CancellationError {
                 return .cancelled
             } catch {

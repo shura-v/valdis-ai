@@ -1,3 +1,11 @@
+## 2025-11-15 13:09 – Structured Ollama prompt builder
+- `LocalMessageFacet`/`InferenceRequest` now send raw `MessageSnapshot` history (no `LocalPromptBuilder`/segment logs), keeping only the trimmed user utterance as the prompt text for bookkeeping.
+- Introduced `OllamaPromptBuilder` + protocol helper to map snapshots (with `LLMParams` limits) into Ollama chat messages; updated unit tests accordingly.
+- `OllamaLlmCapability` now builds `/api/chat` bodies from those messages, logs the exact JSON payload before sending, and rejects empty histories instead of falling back to concatenated prompts.
+
+## 2025-11-15 12:21 – LLM prompt segments logging (reverted)
+- Superseded by the 13:09 structured builder work; local facet logging was removed in favor of capability-level JSON logging.
+
 ## 2025-11-15 03:45 – Server-backed handshake waits for reconnect
 - LLM handshake failures for server-backed providers now just mark a pending rehandshake and wait for the transport’s reconnect instead of looping `listModels` retries, keeping inventory probes from flooding while a socket is offline; added a regression test to lock this in.
 
