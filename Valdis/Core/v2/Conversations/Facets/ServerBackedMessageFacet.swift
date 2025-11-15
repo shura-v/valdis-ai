@@ -187,13 +187,9 @@ actor ServerBackedMessageFacet {
             session
         )
 
-        guard let replyTo = request.items.last?.id else {
-            throw ServerBackedMessageFacetError.invalidSubmission("Missing message_id for response correlation")
-        }
-
         let responseEnvelope = ConversationItemsCreateEvent.ResponseEnvelope(
             response_id: request.responseID,
-            reply_to: replyTo,
+            reply_to: nil,
             model: request.model,
             params: request.params
         )
@@ -279,6 +275,65 @@ actor ServerBackedMessageFacet {
         return ServerBackedMessageSubmitResult(
             messageIDs: request.items.map(\.id)
         )
+    }
+
+    func resumeResponse(_ request: ServerBackedResponseResumeRequest) async throws {
+        guard request.provider.conversationAuthority.isServerBacked else {
+            throw ServerBackedMessageFacetError.unsupportedAuthority(request.provider.conversationAuthority)
+        }
+
+        let session = await sessionState(for: request.provider)
+        await chatClient.setConversationContext(
+            request.conversationID,
+            request.provider,
+            session
+        )
+
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: request.requestID,
+            conversation_id: request.conversationID,
+            reply_to: request.replyTo,
+            response_id: request.responseID,
+            model: request.model,
+            params: request.params
+        )
+
+        let inferenceTask: Task<LlmResponseResult, Error>
+        do {
+            logger.info(
+                "Dispatching resume response",
+                metadata: conversationMetadata(
+                    request.conversationID,
+                    extra: [
+                        "requestId": uuidMetadata(request.requestID),
+                        "responseId": uuidMetadata(request.responseID)
+                    ]
+                )
+            )
+            inferenceTask = try await chatClient.resume(responseEvent)
+        } catch let error as ChatClientError {
+            switch error {
+            case .sessionUnavailable, .sessionNotConnected:
+                await handleSessionUnavailable(conversationId: request.conversationID)
+            default:
+                await handleSubmissionFailure(conversationId: request.conversationID, error: error)
+            }
+            throw error
+        } catch {
+            await handleSubmissionFailure(conversationId: request.conversationID, error: error)
+            throw error
+        }
+
+        let trackingRequest = ServerBackedMessageSubmitRequest(
+            provider: request.provider,
+            conversationID: request.conversationID,
+            requestID: request.requestID,
+            responseID: request.responseID,
+            items: [],
+            model: request.model,
+            params: request.params
+        )
+        observeInferenceResult(task: inferenceTask, request: trackingRequest)
     }
 
     deinit {

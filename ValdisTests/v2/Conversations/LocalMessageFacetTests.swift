@@ -371,6 +371,15 @@ final class LocalMessageFacetTests: XCTestCase {
                     )
                 )
             },
+            resumeInference: { command in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: command.request.conversationID,
+                        responseID: command.request.responseID,
+                        updatedAt: Date()
+                    )
+                )
+            },
             cancelInference: { _ in }
         )
 
@@ -439,6 +448,15 @@ final class LocalMessageFacetTests: XCTestCase {
                 try await body(session, state)
             },
             runInference: { command in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: command.request.conversationID,
+                        responseID: command.request.responseID,
+                        updatedAt: Date()
+                    )
+                )
+            },
+            resumeInference: { command in
                 .cancelled(
                     ConversationResponseCancelledEvent(
                         conversationID: command.request.conversationID,
@@ -540,6 +558,15 @@ final class LocalMessageFacetTests: XCTestCase {
                 try await body(testSession, sessionState)
             },
             runInference: { _ in
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
+                    )
+                )
+            },
+            resumeInference: { _ in
                 .cancelled(
                     ConversationResponseCancelledEvent(
                         conversationID: UUID(),
@@ -654,6 +681,15 @@ private func makeInferenceSessionsStub(session: SessionState) -> InferenceSessio
             try await body(makeTestLlmSession(for: session), session)
         },
         runInference: { command in
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID,
+                    updatedAt: Date()
+                )
+            )
+        },
+        resumeInference: { command in
             .cancelled(
                 ConversationResponseCancelledEvent(
                     conversationID: command.request.conversationID,

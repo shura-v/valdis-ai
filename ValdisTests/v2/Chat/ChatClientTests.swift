@@ -77,6 +77,44 @@ final class ChatClientTests: XCTestCase {
         XCTAssertEqual(completionEvent, completed)
     }
 
+    func testSubmitUsesLastItemWhenReplyToMissing() async throws {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+        let environment = makeChatClientEnvironment(provider: provider)
+        let client = environment.client
+        let probe = environment.probe
+        let snapshot = environment.snapshot
+        let sessionState = environment.sessionState
+
+        let conversationID = UUID()
+        await client.setConversationContext(conversationID, snapshot, sessionState)
+
+        let requestID = UUID()
+        let responseID = UUID()
+        let item = ConversationItemsCreateEvent.Item(text: "Ping", id: requestID)
+        let envelope = ConversationItemsCreateEvent.ResponseEnvelope(
+            response_id: responseID,
+            reply_to: nil,
+            model: "model-a",
+            params: nil
+        )
+        let itemsEvent = ConversationItemsCreateEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            items: [item],
+            create_response: envelope
+        )
+
+        _ = try await client.submit(itemsEvent)
+        let command = await probe.nextCommand()
+        XCTAssertEqual(command.request.replyToMessageID, requestID)
+    }
+
     func testCancelActiveCancelsInferenceTask() async throws {
         let provider = ProviderSnapshot(
             id: UUID(),
@@ -174,6 +212,9 @@ final class ChatClientTests: XCTestCase {
             withSession: { _, _ in },
         runInference: { command in
             try await probe.run(command: command)
+        },
+        resumeInference: { command in
+            try await probe.resume(command: command)
         },
         cancelInference: { cancellation in
             await probe.cancel(cancellation: cancellation)
@@ -304,6 +345,9 @@ private func makeChatClientEnvironment(
         runInference: { command in
             try await probe.run(command: command)
         },
+        resumeInference: { command in
+            try await probe.resume(command: command)
+        },
         cancelInference: { cancellation in
             await probe.cancel(cancellation: cancellation)
         }
@@ -340,6 +384,8 @@ private actor CapabilitySessionStateSource {
 private actor InferenceSessionsProbe {
     private var commands: [InferenceCommand] = []
     private var commandWaiters: [CheckedContinuation<InferenceCommand, Never>] = []
+    private var resumeCommands: [InferenceResumeCommand] = []
+    private var resumeWaiters: [CheckedContinuation<InferenceResumeCommand, Never>] = []
     private var continuations: [UUID: CheckedContinuation<LlmResponseResult, Error>] = [:]
     private var cancellations: [InferenceCancellation] = []
 
@@ -356,6 +402,19 @@ private actor InferenceSessionsProbe {
         }
     }
 
+    func resume(command: InferenceResumeCommand) async throws -> LlmResponseResult {
+        if resumeWaiters.isEmpty == false {
+            let continuation = resumeWaiters.removeFirst()
+            continuation.resume(returning: command)
+        } else {
+            resumeCommands.append(command)
+        }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            continuations[command.request.responseID] = continuation
+        }
+    }
+
     func nextCommand() async -> InferenceCommand {
         if commands.isEmpty == false {
             return commands.removeFirst()
@@ -363,6 +422,16 @@ private actor InferenceSessionsProbe {
 
         return await withCheckedContinuation { continuation in
             commandWaiters.append(continuation)
+        }
+    }
+
+    func nextResumeCommand() async -> InferenceResumeCommand {
+        if resumeCommands.isEmpty == false {
+            return resumeCommands.removeFirst()
+        }
+
+        return await withCheckedContinuation { continuation in
+            resumeWaiters.append(continuation)
         }
     }
 
@@ -381,3 +450,65 @@ private actor InferenceSessionsProbe {
         cancellations.filter { $0.responseID == responseID }
     }
 }
+    func testResumeCreatesResumeCommand() async throws {
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .serverBacked,
+            label: "Server Provider",
+            baseURL: "https://example.com"
+        )
+        let environment = makeChatClientEnvironment(provider: provider)
+        let client = environment.client
+        let probe = environment.probe
+        let snapshot = environment.snapshot
+        let sessionState = environment.sessionState
+
+        let conversationID = UUID()
+        await client.setConversationContext(conversationID, snapshot, sessionState)
+
+        let requestID = UUID()
+        let responseID = UUID()
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: requestID,
+            conversation_id: conversationID,
+            reply_to: nil,
+            response_id: responseID,
+            model: "model-resume",
+            params: nil
+        )
+
+        let task = try await client.resume(responseEvent)
+        let command = await probe.nextResumeCommand()
+        XCTAssertEqual(command.request.requestID, requestID)
+        XCTAssertEqual(command.request.responseID, responseID)
+        XCTAssertEqual(command.request.conversationID, conversationID)
+        XCTAssertNil(command.request.replyToMessageID)
+
+        let now = Date()
+        let completion = ConversationResponseCompletedEvent(
+            conversation_id: conversationID,
+            response_id: responseID,
+            updated_at: now
+        )
+        let message = ConversationItemAddedEvent(
+            conversation_id: conversationID,
+            message: MessageDTO(
+                id: UUID(),
+                conversation_id: conversationID,
+                seq: 1,
+                role: .assistant,
+                text: "Resume output",
+                created_at: now,
+                updated_at: now
+            )
+        )
+        await probe.complete(responseID: responseID, with: .completed(message: message, completion: completion))
+        let result = try await task.value
+        guard case .completed(let receivedMessage, let receivedCompletion) = result else {
+            XCTFail("Expected completion")
+            return
+        }
+        XCTAssertEqual(receivedMessage, message)
+        XCTAssertEqual(receivedCompletion, completion)
+    }

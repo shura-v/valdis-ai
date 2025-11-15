@@ -12,6 +12,7 @@ struct InferenceSessionsClient: Sendable {
             _ body: @Sendable @escaping (LlmSession, SessionState) async throws -> Void
         ) async throws -> Void
     var runInference: @Sendable (_ command: InferenceCommand) async throws -> LlmResponseResult
+    var resumeInference: @Sendable (_ command: InferenceResumeCommand) async throws -> LlmResponseResult
     var cancelInference: @Sendable (_ cancellation: InferenceCancellation) async throws -> Void
 }
 
@@ -21,6 +22,7 @@ extension InferenceSessionsClient {
         observeStream: { _, _ in AsyncStream { $0.finish() } },
         withSession: { _, _ in },
         runInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
+        resumeInference: { _ in throw InferenceSessionsError.sessionUnavailable(.llm) },
         cancelInference: { _ in }
     )
 
@@ -91,6 +93,10 @@ extension InferenceSessionsClient {
             XCTFail("InferenceSessionsClient.runInference is unimplemented")
             throw InferenceSessionsError.sessionUnavailable(.llm)
         },
+        resumeInference: { _ in
+            XCTFail("InferenceSessionsClient.resumeInference is unimplemented")
+            throw InferenceSessionsError.sessionUnavailable(.llm)
+        },
         cancelInference: { _ in
             XCTFail("InferenceSessionsClient.cancelInference is unimplemented")
         }
@@ -120,6 +126,9 @@ extension InferenceSessionsClient {
             },
             runInference: { command in
                 try await implementation.run(command: command)
+            },
+            resumeInference: { command in
+                try await implementation.resume(command: command)
             },
             cancelInference: { cancellation in
                 try await implementation.cancel(cancellation: cancellation)
@@ -167,6 +176,20 @@ private extension InferenceSessionsClient {
                 try validate(state: state)
                 await box.run {
                     try await session.createResponse(command.request)
+                }
+            }
+            return try await box.resolve(capability: command.sessionState.capability)
+        }
+
+        func resume(command: InferenceResumeCommand) async throws -> LlmResponseResult {
+            try validate(state: command.sessionState)
+            let box = InferenceSessionResultBox<LlmResponseResult>()
+            try await withSession(
+                capability: command.sessionState.capability
+            ) { session, state in
+                try validate(state: state)
+                await box.run {
+                    try await session.resumeResponse(command.request)
                 }
             }
             return try await box.resolve(capability: command.sessionState.capability)
@@ -257,6 +280,16 @@ struct InferenceCommand: Sendable, Equatable {
     var request: LlmInferenceRequest
 
     init(sessionState: SessionState, request: LlmInferenceRequest) {
+        self.sessionState = sessionState
+        self.request = request
+    }
+}
+
+struct InferenceResumeCommand: Sendable, Equatable {
+    var sessionState: SessionState
+    var request: LlmResponseResumeRequest
+
+    init(sessionState: SessionState, request: LlmResponseResumeRequest) {
         self.sessionState = sessionState
         self.request = request
     }

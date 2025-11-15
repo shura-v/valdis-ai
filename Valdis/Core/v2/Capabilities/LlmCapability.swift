@@ -42,6 +42,31 @@ struct LlmInferenceRequest: Equatable, Sendable {
     }
 }
 
+struct LlmResponseResumeRequest: Equatable, Sendable {
+    var conversationID: UUID
+    var responseID: UUID
+    var requestID: UUID
+    var replyToMessageID: UUID?
+    var modelID: String
+    var params: LLMParams?
+
+    init(
+        conversationID: UUID,
+        responseID: UUID,
+        requestID: UUID,
+        replyToMessageID: UUID?,
+        modelID: String,
+        params: LLMParams?
+    ) {
+        self.conversationID = conversationID
+        self.responseID = responseID
+        self.requestID = requestID
+        self.replyToMessageID = replyToMessageID
+        self.modelID = modelID
+        self.params = params
+    }
+}
+
 struct LlmResponseCancellation: Equatable, Sendable {
     var conversationID: UUID
     var responseID: UUID
@@ -68,6 +93,7 @@ protocol LlmCapability: Sendable {
 
     func listModels(_ request: LlmModelListRequest) async throws -> [String]
     func createResponse(_ request: LlmInferenceRequest) async throws -> LlmResponseResult
+    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws
     func modelListError(for requestID: UUID) async -> String?
 }
@@ -75,4 +101,7 @@ protocol LlmCapability: Sendable {
 extension LlmCapability {
     var transportConnection: (any TransportConnection)? { nil }
     func modelListError(for requestID: UUID) async -> String? { nil }
+    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+        throw ProviderError.operationFailed("Response resume not supported")
+    }
 }

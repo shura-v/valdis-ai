@@ -1,7 +1,4 @@
 # Unfinished LocalMessageFacet streaming
 
-- Завести персистентное хранилище активных операций по capability внутри Conversation.
-- При старте локального инференса через `LocalMessageFacet` добавлять `conversationId` в это хранилище.
-- При успешном завершении стриминга через `LocalMessageFacet` — удалять `conversationId`.
-- При запуске приложения: все `conversationId`, которые остались в хранилище, пометить как `.error("Unfinished response")` — считать, что предыдущий запуск оборвался и стрим не был закрыт.
-- Нужно, чтобы после крэша/форс-квита не оставались «висячие» локальные разговоры.
+- Сейчас при рестарте state `.streaming` → `.error("Unfinished response")` и автоматически перезапускает **server-backed** inference (resume шлёт заново `conversation.items.create`). Нужно починить, чтобы локальные стримы отмечались как незавершённые, но при этом не перезапускался серверный поток.
+- Цель: autoresume должен работать через `conversation.response.create` без повторной отправки текста, локальные `.streaming` после краша переходят в `.error("Unfinished response")` и ждут user input.

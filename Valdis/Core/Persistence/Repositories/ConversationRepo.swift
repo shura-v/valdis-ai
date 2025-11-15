@@ -224,7 +224,7 @@ actor ConversationRepo: Sendable {
         let conversations = try modelContext.fetch(fetch)
         guard conversations.isEmpty == false else { return }
         for conversation in conversations {
-            conversation.state = .idle
+            conversation.state = .error("Unfinished response")
         }
         try modelContext.save()
     }

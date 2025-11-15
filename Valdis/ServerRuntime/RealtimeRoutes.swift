@@ -26,17 +26,6 @@ final class RealtimeRoutes: @unchecked Sendable {
         self.realtime = realtimeDeps
         self.localMessageFacet = localMessageFacet
 
-        Task<Void, Never> {
-            do {
-                try await storage.conversations.resetStreamingStates()
-            } catch {
-                logger.error(
-                    "Failed to reset streaming states",
-                    metadata: ["error": .string(String(describing: error))]
-                )
-            }
-        }
-
     }
 
     @MainActor

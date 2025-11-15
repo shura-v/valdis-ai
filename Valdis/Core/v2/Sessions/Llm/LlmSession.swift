@@ -59,6 +59,10 @@ actor LlmSession {
         try await capability.createResponse(request)
     }
 
+    func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+        try await capability.resumeResponse(request)
+    }
+
     func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try await capability.cancelResponse(cancellation)
     }

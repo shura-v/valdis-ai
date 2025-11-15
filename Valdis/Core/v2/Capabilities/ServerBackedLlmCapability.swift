@@ -130,6 +130,10 @@ final actor ServerBackedLlmCapability: LlmCapability {
         try await performCreateResponse(request)
     }
 
+    nonisolated func resumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+        try await performResumeResponse(request)
+    }
+
     nonisolated func cancelResponse(_ cancellation: LlmResponseCancellation) async throws {
         try await performCancelResponse(cancellation)
     }
@@ -190,6 +194,40 @@ private extension ServerBackedLlmCapability {
 
             Task {
                 await self.dispatchCreateResponse(request: request, context: context)
+            }
+        }
+    }
+
+    func performResumeResponse(_ request: LlmResponseResumeRequest) async throws -> LlmResponseResult {
+        try Task.checkCancellation()
+
+        let context = LogMetadataContext(
+            snapshot: snapshot,
+            conversationID: request.conversationID,
+            responseID: request.responseID,
+            commandID: request.requestID
+        )
+
+        guard responseContinuations[request.responseID] == nil else {
+            logger.warning(
+                "Duplicate response resume requested",
+                metadata: context.metadata()
+            )
+            throw ProviderError.operationFailed("Response already pending for \(request.responseID)")
+        }
+
+        responseCommands[request.responseID] = request.requestID
+        responseContexts[request.responseID] = ResponseContext(
+            requestID: request.requestID,
+            conversationID: request.conversationID
+        )
+        responseByConversation[request.conversationID] = request.responseID
+
+        return try await withCheckedThrowingContinuation { continuation in
+            responseContinuations[request.responseID] = continuation
+
+            Task {
+                await self.dispatchResumeResponse(request: request, context: context)
             }
         }
     }
@@ -264,6 +302,21 @@ private extension ServerBackedLlmCapability {
         }
     }
 
+    private func dispatchResumeResponse(
+        request: LlmResponseResumeRequest,
+        context: LogMetadataContext
+    ) async {
+        do {
+            try await sendResumeResponse(request: request, context: context)
+        } catch {
+            await failResponse(
+                responseID: request.responseID,
+                error: error,
+                context: context
+            )
+        }
+    }
+
     private func sendCreateResponse(
         request: LlmInferenceRequest,
         context: LogMetadataContext
@@ -293,6 +346,26 @@ private extension ServerBackedLlmCapability {
         try await sendCommand(
             id: request.requestID,
             event: itemsEvent,
+            context: context
+        )
+    }
+
+    private func sendResumeResponse(
+        request: LlmResponseResumeRequest,
+        context: LogMetadataContext
+    ) async throws {
+        let responseEvent = ConversationResponseCreateEvent(
+            request_id: request.requestID,
+            conversation_id: request.conversationID,
+            reply_to: request.replyToMessageID,
+            response_id: request.responseID,
+            model: request.modelID,
+            params: request.params
+        )
+
+        try await sendCommand(
+            id: request.requestID,
+            event: responseEvent,
             context: context
         )
     }

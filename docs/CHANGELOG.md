@@ -1,3 +1,8 @@
+## 2025-11-15 14:02 – Unfinished LocalMessageFacet streaming
+- `ConversationRepo.resetStreamingStates()` now marks any lingering `.streaming` conversations as `.error("Unfinished response")`, so unfinished local responses surface as errors after a restart.
+- The cleanup runs once during app startup (and no longer inside `RealtimeRoutes`), matching the simplified task scope.
+- Server-backed autoresume now sends a bare `conversation.response.create`: `reply_to` became optional everywhere, `ChatClient`/`ServerBackedMessageFacet` gained a dedicated resume API, and `ChatConversationFeature.resumeResponseAfterHistoryIfNeeded` no longer replays the buffered user text.
+
 ## 2025-11-15 13:09 – Structured Ollama prompt builder
 - `LocalMessageFacet`/`InferenceRequest` now send raw `MessageSnapshot` history (no `LocalPromptBuilder`/segment logs), keeping only the trimmed user utterance as the prompt text for bookkeeping.
 - Introduced `OllamaPromptBuilder` + protocol helper to map snapshots (with `LLMParams` limits) into Ollama chat messages; updated unit tests accordingly.
