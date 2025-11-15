@@ -15,6 +15,10 @@ struct ChatClient: Sendable {
         _ itemsEvent: ConversationItemsCreateEvent
     ) async throws -> Task<LlmResponseResult, Error>
 
+    var resume: @Sendable (
+        _ responseEvent: ConversationResponseCreateEvent
+    ) async throws -> Task<LlmResponseResult, Error>
+
     var cancelActive: @Sendable (
         _ conversationID: UUID?
     ) async -> Void
@@ -44,6 +48,12 @@ extension ChatClient {
                 throw CancellationError()
             }
         },
+        resume: { _ in
+            XCTFail("ChatClient.resume is unimplemented")
+            return Task<LlmResponseResult, Error> {
+                throw CancellationError()
+            }
+        },
         cancelActive: { _ in
             XCTFail("ChatClient.cancelActive is unimplemented")
         },
@@ -61,6 +71,17 @@ extension ChatClient {
     static let testValue = Self(
         setConversationContext: { _, _, _ in },
         submit: { _ in
+            Task {
+                .cancelled(
+                    ConversationResponseCancelledEvent(
+                        conversationID: UUID(),
+                        responseID: UUID(),
+                        updatedAt: Date()
+                    )
+                )
+            }
+        },
+        resume: { _ in
             Task {
                 .cancelled(
                     ConversationResponseCancelledEvent(
@@ -104,6 +125,17 @@ extension ChatClient {
                     throw ChatClientError(error)
                 } catch let error as InferenceSessionsError {
                     throw ChatClientError(error, conversationID: itemsEvent.conversation_id)
+                }
+            },
+            resume: { responseEvent in
+                do {
+                    return try await coordinator.resume(
+                        responseEvent: responseEvent
+                    )
+                } catch let error as ChatCoordinator.ChatCoordinatorError {
+                    throw ChatClientError(error)
+                } catch let error as InferenceSessionsError {
+                    throw ChatClientError(error, conversationID: responseEvent.conversation_id)
                 }
             },
             cancelActive: { conversationID in
@@ -208,20 +240,17 @@ private actor ChatCoordinator {
             throw ChatCoordinatorError.missingDescriptor(conversationID: itemsEvent.conversation_id)
         }
 
-        guard itemsEvent.items.contains(where: { $0.id == responseEnvelope.reply_to }) else {
-            throw ChatCoordinatorError.missingCorrelation(messageID: responseEnvelope.reply_to)
-        }
-
         let sessionState = try await resolveSessionState(
             conversationID: itemsEvent.conversation_id,
             context: context
         )
 
+        let replyTarget = responseEnvelope.reply_to ?? itemsEvent.items.last?.id ?? itemsEvent.request_id
         let request = LlmInferenceRequest(
             conversationID: itemsEvent.conversation_id,
             responseID: responseEnvelope.response_id,
             requestID: itemsEvent.request_id,
-            replyToMessageID: responseEnvelope.reply_to,
+            replyToMessageID: replyTarget,
             items: itemsEvent.items,
             prompt: prompt,
             modelID: responseEnvelope.model,
@@ -261,6 +290,72 @@ private actor ChatCoordinator {
             var updated = active
             updated.task = task
             responses[responseEnvelope.response_id] = updated
+        }
+
+        return task
+    }
+
+    func resume(
+        responseEvent: ConversationResponseCreateEvent
+    ) async throws -> Task<LlmResponseResult, Error> {
+        try Task.checkCancellation()
+
+        guard let context = contexts[responseEvent.conversation_id] else {
+            throw ChatCoordinatorError.missingDescriptor(conversationID: responseEvent.conversation_id)
+        }
+
+        let sessionState = try await resolveSessionState(
+            conversationID: responseEvent.conversation_id,
+            context: context
+        )
+
+        let resumeRequest = LlmResponseResumeRequest(
+            conversationID: responseEvent.conversation_id,
+            responseID: responseEvent.response_id,
+            requestID: responseEvent.request_id,
+            replyToMessageID: responseEvent.reply_to,
+            modelID: responseEvent.model,
+            params: responseEvent.params
+        )
+
+        let active = storeActiveResponse(
+            conversationID: responseEvent.conversation_id,
+            responseID: responseEvent.response_id,
+            provider: context.provider,
+            session: sessionState
+        )
+
+        let inferenceSessions = self.inferenceSessions
+        let conversationID = responseEvent.conversation_id
+        let responseID = responseEvent.response_id
+
+        let task = Task<LlmResponseResult, Error> { [weak self] in
+            let command = InferenceResumeCommand(
+                sessionState: sessionState,
+                request: resumeRequest
+            )
+            do {
+                let result = try await inferenceSessions.resumeInference(command)
+                await self?.clear(conversationID: conversationID, responseID: responseID)
+                return result
+            } catch {
+                await self?.clear(conversationID: conversationID, responseID: responseID)
+                throw error
+            }
+        }
+
+        if var stored = responses[responseID] {
+            stored.task = task
+            responses[responseID] = stored
+        } else {
+            responses[responseID] = ActiveResponse(
+                responseID: responseID,
+                conversationID: conversationID,
+                provider: context.provider,
+                session: sessionState,
+                task: task,
+                isCancelling: active.isCancelling
+            )
         }
 
         return task

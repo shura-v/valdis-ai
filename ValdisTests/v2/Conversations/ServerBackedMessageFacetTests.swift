@@ -112,7 +112,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         XCTAssertEqual(recorded.first?.itemsEvent.conversation_id, conversationID)
         XCTAssertEqual(recorded.first?.itemsEvent.items.first?.id, messageID)
         XCTAssertEqual(recorded.first?.itemsEvent.request_id, messageID)
-        XCTAssertEqual(recorded.first?.responseEnvelope?.reply_to, messageID)
+        XCTAssertNil(recorded.first?.responseEnvelope?.reply_to)
         XCTAssertEqual(recorded.first?.responseEnvelope?.response_id, responseID)
         XCTAssertEqual(recorded.first?.responseEnvelope?.model, "gpt")
 
@@ -121,6 +121,41 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let snapshot = try await storage.conversations.snapshot(conversationID)
         XCTAssertEqual(snapshot?.state, .idle)
+    }
+
+    func testResumeResponseDispatchesThroughChatClient() async throws {
+        let storage = try Storage.makeInMemoryTestStorage()
+        let storageClient = StorageClient.live(storage: storage)
+        let conversationsClient = ConversationsClient.live(storageClient: storageClient)
+        let recorder = ChatClientRecorder()
+        let chatClient = recorder.makeClient()
+        let facet = ServerBackedMessageFacet(
+            conversations: conversationsClient,
+            tempHistory: storageClient.tempHistory,
+            chatClient: chatClient,
+            eventEmitter: NoopEventEmitter(),
+            dateProvider: .init(now: { Date(timeIntervalSince1970: 1_700_000_200) })
+        )
+
+        let conversationID = UUID()
+        let provider = makeServerBackedSnapshot()
+
+        let resumeRequest = ServerBackedResponseResumeRequest(
+            provider: provider,
+            conversationID: conversationID,
+            requestID: UUID(),
+            responseID: UUID(),
+            model: "gpt",
+            params: nil,
+            replyTo: nil
+        )
+
+        try await facet.resumeResponse(resumeRequest)
+        let recorded = await recorder.recordedResumes
+        XCTAssertEqual(recorded.count, 1)
+        XCTAssertEqual(recorded.first?.conversation_id, conversationID)
+        XCTAssertEqual(recorded.first?.request_id, resumeRequest.requestID)
+        XCTAssertEqual(recorded.first?.response_id, resumeRequest.responseID)
     }
 
     func testSubmitAnchorsResponseToNewestBufferedMessage() async throws {
@@ -184,7 +219,7 @@ final class ServerBackedMessageFacetTests: XCTestCase {
 
         let recorded = await recorder.recorded
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.responseEnvelope?.reply_to, secondMessageID)
+        XCTAssertNil(recorded.first?.responseEnvelope?.reply_to)
         XCTAssertEqual(recorded.first?.itemsEvent.items.map(\.id), [firstMessageID, secondMessageID])
     }
 
@@ -220,6 +255,17 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                     )
                 }
             },
+            resume: { responseEvent in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: responseEvent.conversation_id,
+                            responseID: responseEvent.response_id,
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
@@ -234,6 +280,15 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                 try await body(session, state)
             },
         runInference: { command in
+            .cancelled(
+                ConversationResponseCancelledEvent(
+                    conversationID: command.request.conversationID,
+                    responseID: command.request.responseID,
+                    updatedAt: Date()
+                )
+            )
+        },
+        resumeInference: { command in
             .cancelled(
                 ConversationResponseCancelledEvent(
                     conversationID: command.request.conversationID,
@@ -474,6 +529,17 @@ final class ServerBackedMessageFacetTests: XCTestCase {
                     )
                 }
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: UUID(),
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
@@ -538,6 +604,17 @@ final class ServerBackedMessageFacetTests: XCTestCase {
         let chatClient = ChatClient(
             setConversationContext: { _, _, _ in },
             submit: { _ in throw CancellationError() },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: UUID(),
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
@@ -600,6 +677,17 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             submit: { itemsEvent in
                 throw ChatClientError.sessionUnavailable(conversationID: itemsEvent.conversation_id)
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: UUID(),
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
@@ -660,6 +748,17 @@ final class ServerBackedMessageFacetTests: XCTestCase {
             setConversationContext: { _, _, _ in },
             submit: { itemsEvent in
                 throw ChatClientError.sessionNotConnected(conversationID: itemsEvent.conversation_id)
+            },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: UUID(),
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -912,6 +1011,7 @@ private actor ChatClientRecorder {
     }
 
     private var submissions: [Submission] = []
+    private var resumeEvents: [ConversationResponseCreateEvent] = []
     private var providers: [UUID: ProviderSnapshot] = [:]
 
     nonisolated func makeClient() -> ChatClient {
@@ -928,6 +1028,18 @@ private actor ChatClientRecorder {
                         ConversationResponseCancelledEvent(
                             conversationID: itemsEvent.conversation_id,
                             responseID: responseID,
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
+            resume: { responseEvent in
+                await recorder.record(resume: responseEvent)
+                return Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: responseEvent.conversation_id,
+                            responseID: responseEvent.response_id,
                             updatedAt: Date()
                         )
                     )
@@ -952,8 +1064,16 @@ private actor ChatClientRecorder {
         )
     }
 
+    func record(resume event: ConversationResponseCreateEvent) {
+        resumeEvents.append(event)
+    }
+
     var recorded: [Submission] {
         get async { submissions }
+    }
+
+    var recordedResumes: [ConversationResponseCreateEvent] {
+        get async { resumeEvents }
     }
 
     var recordedProviders: [UUID: ProviderSnapshot] {

@@ -156,6 +156,17 @@ final class ChatConversationFeatureTests: XCTestCase {
                     )
                 }
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in false },
             reset: {}
@@ -319,6 +330,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -330,6 +342,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             setConversationContext: { _, _, _ in },
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
+            },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: UUID(),
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -455,6 +478,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _ in
                 throw ChatClientError.sessionUnavailable(conversationID: conversationID)
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
@@ -465,6 +499,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _ in
                 throw ChatClientError.sessionUnavailable(conversationID: conversationID)
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -553,6 +588,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _ in
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
@@ -563,6 +609,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _ in
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -636,6 +683,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
@@ -646,6 +704,7 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { _ in
                 throw ChatClientError.sessionNotConnected(conversationID: conversationID)
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -736,6 +795,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
@@ -748,6 +818,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submissions.withValue { $0.append(request) }
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -852,6 +923,17 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitCalled.setValue(true)
                 return cancelledInferenceTask(itemsEvent: itemsEvent)
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
@@ -864,6 +946,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submissions.withValue { $0.append(request) }
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -955,6 +1038,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -966,6 +1050,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             setConversationContext: { _, _, _ in },
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
+            },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -1138,6 +1233,17 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitCalled.setValue(true)
                 return cancelledInferenceTask(itemsEvent: itemsEvent)
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
@@ -1149,6 +1255,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 XCTFail("submit should not be called when buffered messages already persisted")
                 return ServerBackedMessageSubmitResult(messageIDs: [])
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1424,6 +1531,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
             },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
+            },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
             reset: {}
@@ -1612,6 +1730,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1623,6 +1742,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             setConversationContext: { _, _, _ in },
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
+            },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -1738,6 +1868,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1749,6 +1880,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             setConversationContext: { _, _, _ in },
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
+            },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -1872,6 +2014,7 @@ final class ChatConversationFeatureTests: XCTestCase {
                 submitExpectation.fulfill()
                 return ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
             },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -1883,6 +2026,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             setConversationContext: { _, _, _ in },
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
+            },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: conversationID,
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },
@@ -2013,6 +2167,7 @@ final class ChatConversationFeatureTests: XCTestCase {
         let serverFacet = ServerBackedMessageFacetClient(
             stage: { _ in },
             submit: { _ in throw error },
+            resumeResponse: { _ in },
             handleMessageCreated: { _ in },
             handleMessageUpdated: { _ in },
             handleConversationCreated: { _ in },
@@ -2030,6 +2185,17 @@ final class ChatConversationFeatureTests: XCTestCase {
             setConversationContext: { _, _, _ in },
             submit: { itemsEvent in
                 cancelledInferenceTask(itemsEvent: itemsEvent)
+            },
+            resume: { _ in
+                Task {
+                    .cancelled(
+                        ConversationResponseCancelledEvent(
+                            conversationID: UUID(),
+                            responseID: UUID(),
+                            updatedAt: Date()
+                        )
+                    )
+                }
             },
             cancelActive: { _ in },
             requiresConnection: { _ in true },

@@ -1222,7 +1222,7 @@ private extension ChatConversationFeature {
                 }
 
                 let ordered = try await messages.orderedMessages(conversationId)
-                guard let items = trailingUserItems(from: ordered) else { return }
+                guard ordered.last?.role == .user else { return }
 
                 let selectionContext = await chatSelection.llmContext()
                 guard let provider = selectionContext.provider else {
@@ -1249,17 +1249,17 @@ private extension ChatConversationFeature {
                 let requestID = uuid.next()
                 let responseID = uuid.next()
 
-                let submitRequest = ServerBackedMessageSubmitRequest(
+                let resumeRequest = ServerBackedResponseResumeRequest(
                     provider: provider,
                     conversationID: conversationId,
                     requestID: requestID,
                     responseID: responseID,
-                    items: items,
                     model: selection?.resourceID ?? "",
-                    params: selection?.params
+                    params: selection?.params,
+                    replyTo: nil
                 )
 
-                _ = try await serverBackedMessageFacet.submit(submitRequest)
+                try await serverBackedMessageFacet.resumeResponse(resumeRequest)
             } catch let error as ChatClientError {
                 switch error {
                 case .sessionUnavailable, .sessionNotConnected:
@@ -1291,32 +1291,6 @@ private extension ChatConversationFeature {
                 await send(.sessionEvent(.error(payload)))
             }
         }
-    }
-
-    func trailingUserItems(from messages: [MessageSnapshot]) -> [ConversationItemsCreateEvent.Item]? {
-        guard let lastIndex = messages.lastIndex(where: { $0.isDeleted == false }) else {
-            return nil
-        }
-
-        var collected: [MessageSnapshot] = []
-        var index = lastIndex
-        while index >= 0 {
-            let message = messages[index]
-            guard message.isDeleted == false, message.role == .user else { break }
-            collected.append(message)
-            if index == 0 {
-                break
-            }
-            index -= 1
-        }
-
-        guard collected.isEmpty == false else { return nil }
-
-        return collected
-            .reversed()
-            .map { snapshot in
-                ConversationItemsCreateEvent.Item(text: snapshot.text, id: snapshot.id)
-            }
     }
 }
 

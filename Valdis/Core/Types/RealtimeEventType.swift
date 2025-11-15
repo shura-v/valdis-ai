@@ -157,7 +157,7 @@ struct ConversationItemsCreateEvent: RealtimeEvent {
 
     struct ResponseEnvelope: Codable, Equatable, Sendable {
         let response_id: UUID
-        let reply_to: UUID
+        let reply_to: UUID?
         let model: String
         let params: LLMParams?
     }
@@ -187,7 +187,7 @@ struct ConversationResponseCreateEvent: RealtimeEvent {
 
     let request_id: UUID
     let conversation_id: UUID
-    let reply_to: UUID
+    let reply_to: UUID?
     let response_id: UUID
     let model: String
     let params: LLMParams?

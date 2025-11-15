@@ -63,9 +63,38 @@ struct ServerBackedMessageSubmitResult: Sendable, Equatable {
     }
 }
 
+struct ServerBackedResponseResumeRequest: Sendable, Equatable {
+    var provider: ProviderSnapshot
+    var conversationID: UUID
+    var requestID: UUID
+    var responseID: UUID
+    var model: String
+    var params: LLMParams?
+    var replyTo: UUID?
+
+    init(
+        provider: ProviderSnapshot,
+        conversationID: UUID,
+        requestID: UUID,
+        responseID: UUID,
+        model: String,
+        params: LLMParams?,
+        replyTo: UUID?
+    ) {
+        self.provider = provider
+        self.conversationID = conversationID
+        self.requestID = requestID
+        self.responseID = responseID
+        self.model = model
+        self.params = params
+        self.replyTo = replyTo
+    }
+}
+
 struct ServerBackedMessageFacetClient: Sendable {
     var stage: @Sendable (_ request: ServerBackedMessageStageRequest) async throws -> Void
     var submit: @Sendable (_ request: ServerBackedMessageSubmitRequest) async throws -> ServerBackedMessageSubmitResult
+    var resumeResponse: @Sendable (_ request: ServerBackedResponseResumeRequest) async throws -> Void
     var handleMessageCreated: @Sendable (_ event: ConversationItemAddedEvent) async -> Void
     var handleMessageUpdated: @Sendable (_ event: ConversationItemUpdatedEvent) async -> Void
     var handleConversationCreated: @Sendable (_ event: ConversationCreatedEvent) async -> Void
@@ -81,6 +110,9 @@ extension ServerBackedMessageFacetClient {
         submit: { _ in
             XCTFail("ServerBackedMessageFacetClient.submit is unimplemented")
             return ServerBackedMessageSubmitResult(messageIDs: [])
+        },
+        resumeResponse: { _ in
+            XCTFail("ServerBackedMessageFacetClient.resumeResponse is unimplemented")
         },
         handleMessageCreated: { _ in
             XCTFail("ServerBackedMessageFacetClient.handleMessageCreated is unimplemented")
@@ -104,6 +136,7 @@ extension ServerBackedMessageFacetClient {
         submit: { request in
             ServerBackedMessageSubmitResult(messageIDs: request.items.map(\.id))
         },
+        resumeResponse: { _ in },
         handleMessageCreated: { _ in },
         handleMessageUpdated: { _ in },
         handleConversationCreated: { _ in },
@@ -118,6 +151,9 @@ extension ServerBackedMessageFacetClient {
             },
             submit: { request in
                 try await facet.submit(request)
+            },
+            resumeResponse: { request in
+                try await facet.resumeResponse(request)
             },
             handleMessageCreated: { event in
                 await facet.handleMessageCreated(event)

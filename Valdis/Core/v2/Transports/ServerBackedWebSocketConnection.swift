@@ -316,7 +316,9 @@ private extension ServerBackedWebSocketConnection {
             if let payload = envelope.decode(ConversationResponseCreateEvent.self) {
                 metadata["conversationId"] = .string(payload.conversation_id.uuidString)
                 metadata["responseId"] = .string(payload.response_id.uuidString)
-                metadata["replyTo"] = .string(payload.reply_to.uuidString)
+                if let replyTo = payload.reply_to {
+                    metadata["replyTo"] = .string(replyTo.uuidString)
+                }
                 metadata["model"] = .string(payload.model)
                 metadata["requestId"] = .string(payload.request_id.uuidString)
             }

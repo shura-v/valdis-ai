@@ -107,6 +107,17 @@ struct ValdisApp: App {
 
             let storage = Storage(container: modelContainer)
             _storage = StateObject(wrappedValue: storage)
+            Task<Void, Never> {
+                let cleanupLogger = Logger(label: "App.ConversationCleanup")
+                do {
+                    try await storage.conversations.resetStreamingStates()
+                } catch {
+                    cleanupLogger.error(
+                        "Failed to mark unfinished conversations",
+                        metadata: ["error": .string(String(describing: error))]
+                    )
+                }
+            }
             let historySyncStateClient = HistorySyncStateClient(
                 historyStateRepo: storage.historyState
             )
