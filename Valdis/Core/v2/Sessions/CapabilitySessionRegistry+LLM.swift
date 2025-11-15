@@ -282,7 +282,6 @@ extension CapabilitySessionRegistry {
 
         if snapshot.connectionType == .serverBacked {
             markRehandshakePending(.llm)
-            scheduleLlmHandshakeRetry()
             return
         }
 

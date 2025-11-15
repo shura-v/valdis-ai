@@ -1,6 +1,30 @@
 import Foundation
 import Logging
 
+private struct ServerBackedLlmListModelsCounter: Sendable {
+    private actor Storage {
+        var value: Int = 0
+
+        func increment() -> Int {
+            value += 1
+            return value
+        }
+    }
+
+    static let shared = ServerBackedLlmListModelsCounter()
+
+    private let storage = Storage()
+    private let logger = Logger(label: "ServerBackedListModelsCounter")
+
+    func increment() async {
+        let newValue = await storage.increment()
+        logger.info(
+            "server_backed_llm_list_models_incremented",
+            metadata: ["count": .stringConvertible(newValue)]
+        )
+    }
+}
+
 private typealias MetadataValue = Logger.MetadataValue
 
 final actor ServerBackedLlmCapability: LlmCapability {
@@ -124,6 +148,8 @@ private extension ServerBackedLlmCapability {
         }
 
         let context = LogMetadataContext(snapshot: snapshot, commandID: request.requestID)
+
+        await ServerBackedLlmListModelsCounter.shared.increment()
 
         return try await withCheckedThrowingContinuation { continuation in
             modelContinuations[request.requestID] = continuation
