@@ -449,16 +449,25 @@ struct ChatConversationFeature {
                             isConnected: hasConnectedSession
                         )
                     )
-                    return .merge(effects)
+                } else if let provider = state.activeProvider {
+                    if provider.conversationAuthority.isServerBacked {
+                        effects.append(
+                            resumeResponseAfterHistoryIfNeeded(
+                                state: state,
+                                conversationId: conversationId
+                            )
+                        )
+                    } else {
+                        effects.append(
+                            retryLocalResponse(
+                                state: state,
+                                conversationId: conversationId
+                            )
+                        )
+                    }
                 }
 
-                effects.append(
-                    resumeResponseAfterHistoryIfNeeded(
-                        state: state,
-                        conversationId: conversationId
-                    )
-                )
-
+                guard effects.isEmpty == false else { return .none }
                 return .merge(effects)
 
             case .requestHistory(shouldFlush: _):
@@ -1179,6 +1188,89 @@ struct ChatConversationFeature {
 }
 
 private extension ChatConversationFeature {
+    func retryLocalResponse(
+        state: State,
+        conversationId: UUID
+    ) -> Effect<Action> {
+        guard state.historyPhase == .idle else { return .none }
+        guard state.isFlushInFlight == false else { return .none }
+        guard state.bufferedMessages.values.contains(where: { $0.conversationId == conversationId }) == false else {
+            return .none
+        }
+        guard let providerSnapshot = state.activeProvider,
+              providerSnapshot.conversationAuthority.isServerBacked == false else {
+            return .none
+        }
+
+        return .run { [
+            messages,
+            chatSelection,
+            localMessageFacet,
+            uuid,
+            providerSnapshot,
+            conversationId
+        ] send in
+            do {
+                let ordered = try await messages.orderedMessages(conversationId)
+                guard let replyTo = ordered.last(where: { $0.role == .user })?.id else {
+                    retryLogger.debug(
+                        "local_retry_skipped_no_user_tail",
+                        metadata: ["conversation_id": .string(conversationId.uuidString.lowercased())]
+                    )
+                    return
+                }
+
+                let selectionContext = await chatSelection.llmContext()
+                guard let provider = selectionContext.provider else {
+                    retryLogger.debug(
+                        "local_retry_skipped_missing_provider",
+                        metadata: ["conversation_id": .string(conversationId.uuidString.lowercased())]
+                    )
+                    return
+                }
+
+                guard provider.id == providerSnapshot.id else {
+                    retryLogger.debug(
+                        "local_retry_skipped_descriptor_mismatch",
+                        metadata: [
+                            "conversation_id": .string(conversationId.uuidString.lowercased()),
+                            "expected_provider": .string(providerSnapshot.id.uuidString.lowercased()),
+                            "actual_provider": .string(provider.id.uuidString.lowercased())
+                        ]
+                    )
+                    return
+                }
+
+                let selection = selectionContext.selection
+                let requestID = uuid.next()
+                let responseID = uuid.next()
+
+                let request = LocalMessageRequest(
+                    conversationID: conversationId,
+                    items: [],
+                    model: selection?.resourceID,
+                    params: selection?.params,
+                    source: .ui,
+                    replyTo: replyTo,
+                    requestID: requestID,
+                    responseID: responseID
+                )
+
+                try await localMessageFacet.startResponse(request)
+            } catch {
+                retryLogger.error(
+                    "local_retry_failed",
+                    metadata: [
+                        "conversation_id": .string(conversationId.uuidString.lowercased()),
+                        "error": .string(String(describing: error))
+                    ]
+                )
+                let payload = RealtimeErrorPayload(message: String(describing: error))
+                await send(.sessionEvent(.error(payload)))
+            }
+        }
+    }
+
     func resumeResponseAfterHistoryIfNeeded(
         state: State,
         conversationId: UUID
@@ -1304,6 +1396,7 @@ private extension ChatConversationFeature.State {
 }
 
 private let resumeLogger = Logger(label: "ChatConversationFeature.Resume")
+private let retryLogger = Logger(label: "ChatConversationFeature.Retry")
 private let sendLogger = Logger(label: "ChatConversationFeature.Send")
 private let conversationEventLogger = Logger(label: "ChatConversationFeature.Events")
 private let serverBackedConnectionErrorMessage =

@@ -1,3 +1,7 @@
+## 2025-11-15 16:49 – Local retry button surfaces once
+- Chat conversation banners now only reflect reducer-driven errors so conversation-state failures render once inside the placeholder row instead of twice.
+- Local providers expose the Retry affordance and `retryActiveInference` replays the latest prompt through `LocalMessageFacet`; added a dedicated unit test to cover the path.
+
 ## 2025-11-15 14:02 – Unfinished LocalMessageFacet streaming
 - `ConversationRepo.resetStreamingStates()` now marks any lingering `.streaming` conversations as `.error("Unfinished response")`, so unfinished local responses surface as errors after a restart.
 - The cleanup runs once during app startup (and no longer inside `RealtimeRoutes`), matching the simplified task scope.
