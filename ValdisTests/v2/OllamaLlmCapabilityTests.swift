@@ -54,39 +54,63 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             label: "Test Ollama",
             baseURL: "http://localhost"
         )
-        let chunks: [Data] = [
-            #"{"response":"Hello"}"#.data(using: .utf8)!,
-            #"{"response":" world","done":true}"#.data(using: .utf8)!
+        let responsePayload = """
+        {"message":{"content":"Hello world"},"eval_count":2}
+        """.data(using: .utf8)!
+        let conversationID = UUID()
+        let history: [MessageSnapshot] = [
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 0,
+                isDeleted: false,
+                role: .user,
+                text: "Hi",
+                createdAt: Date(),
+                updatedAt: Date()
+            ),
+            MessageSnapshot(
+                id: UUID(),
+                conversationId: conversationID,
+                seq: 1,
+                isDeleted: false,
+                role: .assistant,
+                text: "Hello!",
+                createdAt: Date(),
+                updatedAt: Date()
+            )
         ]
 
         let capability = OllamaLlmCapability(
             snapshot: snapshot,
             networkClient: .init(
-                data: { _ in
-                    XCTFail("listModels should not be called")
-                    let response = HTTPURLResponse(
-                        url: URL(string: "http://localhost")!,
-                        statusCode: 200,
-                        httpVersion: nil,
-                        headerFields: nil
-                    )!
-                    return (Data(), response)
-                },
-                stream: { request in
-                    XCTAssertEqual(request.url?.path, "/api/generate")
+                data: { request in
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    XCTAssertEqual(request.httpMethod, "POST")
+                    let body = try XCTUnwrap(request.httpBody)
+                    let payload = try JSONDecoder().decode(TestChatRequest.self, from: body)
+                    XCTAssertEqual(payload.model, "llama")
+                    XCTAssertEqual(payload.messages.count, history.count)
+                    XCTAssertEqual(payload.messages.first?.content, "Hi")
+                    XCTAssertFalse(payload.stream)
                     let response = HTTPURLResponse(
                         url: request.url!,
                         statusCode: 200,
                         httpVersion: nil,
                         headerFields: nil
                     )!
+                    return (responsePayload, response)
+                },
+                stream: { request in
+                    XCTFail("Stream should not be requested for chat completions \(String(describing: request.url))")
+                    let response = HTTPURLResponse(
+                        url: request.url ?? URL(string: "http://localhost")!,
+                        statusCode: 500,
+                        httpVersion: nil,
+                        headerFields: nil
+                    )!
                     let stream = AsyncThrowingStream<Data, Error> { continuation in
-                        Task {
-                            for chunk in chunks {
-                                continuation.yield(chunk)
-                            }
-                            continuation.finish()
-                        }
+                        continuation.finish()
                     }
                     return (stream, response)
                 }
@@ -95,7 +119,6 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             uuidProvider: { UUID(uuidString: "00000000-0000-0000-0000-000000000042")! }
         )
 
-        let conversationID = UUID()
         let responseID = UUID()
         let messageID = UUID()
         let request = LlmInferenceRequest(
@@ -105,7 +128,8 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Hi", id: messageID)],
             prompt: "Hi",
-            modelID: "llama"
+            modelID: "llama",
+            history: history
         )
 
         let result = try await capability.createResponse(request)
@@ -129,13 +153,19 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             label: "Test Ollama",
             baseURL: "http://localhost"
         )
+        let didAttemptChat = LockedValue(false)
         let capability = OllamaLlmCapability(
             snapshot: snapshot,
             networkClient: .init(
-                data: { _ in
-                    XCTFail("listModels should not be called")
+                data: { request in
+                    didAttemptChat.set(true)
+                    XCTAssertEqual(request.url?.path, "/api/chat")
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    if Task.isCancelled {
+                        throw CancellationError()
+                    }
                     let response = HTTPURLResponse(
-                        url: URL(string: "http://localhost")!,
+                        url: request.url!,
                         statusCode: 200,
                         httpVersion: nil,
                         headerFields: nil
@@ -143,22 +173,15 @@ final class OllamaLlmCapabilityTests: XCTestCase {
                     return (Data(), response)
                 },
                 stream: { request in
-                    XCTAssertEqual(request.url?.path, "/api/generate")
+                    XCTFail("Stream should not be requested for chat completions \(String(describing: request.url))")
                     let response = HTTPURLResponse(
-                        url: request.url!,
-                        statusCode: 200,
+                        url: request.url ?? URL(string: "http://localhost")!,
+                        statusCode: 500,
                         httpVersion: nil,
                         headerFields: nil
                     )!
                     let stream = AsyncThrowingStream<Data, Error> { continuation in
-                        let worker = Task {
-                            while Task.isCancelled == false {
-                                try? await Task.sleep(nanoseconds: 10_000_000)
-                                continuation.yield(#"{"response":"tick"}"#.data(using: .utf8)!)
-                            }
-                            continuation.finish()
-                        }
-                        continuation.onTermination = { _ in worker.cancel() }
+                        continuation.finish()
                     }
                     return (stream, response)
                 }
@@ -175,7 +198,19 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: messageID)],
             prompt: "Cancel",
-            modelID: "llama"
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Cancel",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ]
         )
 
         async let result = capability.createResponse(request)
@@ -195,6 +230,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
 
         XCTAssertEqual(cancelled.conversationID, conversationID)
         XCTAssertEqual(cancelled.responseID, responseID)
+        XCTAssertTrue(didAttemptChat.get())
     }
 
     func testCreateResponseCancellationBeforeTaskStartsStillCancels() async throws {
@@ -205,22 +241,23 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             label: "Test Ollama",
             baseURL: "http://localhost"
         )
-        let didRequestStream = LockedValue(false)
+        let didRequestData = LockedValue(false)
 
         let capability = OllamaLlmCapability(
             snapshot: snapshot,
             networkClient: .init(
-                data: { _ in
+                data: { request in
+                    didRequestData.set(true)
+                    XCTFail("Chat request should not start when cancellation precedes createResponse")
                     let response = HTTPURLResponse(
-                        url: URL(string: "http://localhost")!,
-                        statusCode: 200,
+                        url: request.url ?? URL(string: "http://localhost")!,
+                        statusCode: 500,
                         httpVersion: nil,
                         headerFields: nil
                     )!
                     return (Data(), response)
                 },
                 stream: { _ in
-                    didRequestStream.set(true)
                     XCTFail("Stream should not start when cancellation precedes createResponse")
                     let response = HTTPURLResponse(
                         url: URL(string: "http://localhost")!,
@@ -246,7 +283,19 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             replyToMessageID: messageID,
             items: [ConversationItemsCreateEvent.Item(text: "Cancel", id: messageID)],
             prompt: "Cancel",
-            modelID: "llama"
+            modelID: "llama",
+            history: [
+                MessageSnapshot(
+                    id: messageID,
+                    conversationId: conversationID,
+                    seq: 0,
+                    isDeleted: false,
+                    role: .user,
+                    text: "Cancel",
+                    createdAt: Date(),
+                    updatedAt: Date()
+                )
+            ]
         )
 
         let resultTask = Task {
@@ -267,7 +316,7 @@ final class OllamaLlmCapabilityTests: XCTestCase {
             return
         }
 
-        XCTAssertFalse(didRequestStream.get())
+        XCTAssertFalse(didRequestData.get())
         XCTAssertEqual(cancelled.conversationID, conversationID)
         XCTAssertEqual(cancelled.responseID, responseID)
     }
@@ -331,6 +380,17 @@ final class OllamaLlmCapabilityTests: XCTestCase {
         let (capability, _) = try await factory.make(snapshot)
         XCTAssertTrue(capability is ServerBackedLlmCapability)
     }
+}
+
+private struct TestChatRequest: Decodable {
+    struct Message: Decodable {
+        let role: String
+        let content: String
+    }
+
+    let model: String
+    let messages: [Message]
+    let stream: Bool
 }
 
 private struct StubRestConnection: RestConnection {

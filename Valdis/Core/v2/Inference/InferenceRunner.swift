@@ -14,6 +14,7 @@ struct InferenceRequest: Equatable, Sendable {
     var requestID: UUID?
     var responseID: UUID?
     var replyToMessageID: UUID?
+    var history: [MessageSnapshot]
 
     init(
         session: SessionState,
@@ -23,7 +24,8 @@ struct InferenceRequest: Equatable, Sendable {
         params: LLMParams?,
         requestID: UUID? = nil,
         responseID: UUID? = nil,
-        replyToMessageID: UUID? = nil
+        replyToMessageID: UUID? = nil,
+        history: [MessageSnapshot] = []
     ) {
         self.session = session
         self.conversationId = conversationId
@@ -33,6 +35,7 @@ struct InferenceRequest: Equatable, Sendable {
         self.requestID = requestID
         self.responseID = responseID
         self.replyToMessageID = replyToMessageID
+        self.history = history
     }
 }
 
@@ -116,7 +119,8 @@ actor InferenceRunner: InferenceRunning {
             items: [inferenceItem],
             prompt: trimmedPrompt,
             modelID: request.model,
-            params: request.params
+            params: request.params,
+            history: request.history
         )
 
         let maxAttempts = 3

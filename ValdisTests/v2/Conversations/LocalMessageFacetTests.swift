@@ -20,7 +20,6 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 40),
             inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
@@ -48,7 +47,8 @@ final class LocalMessageFacetTests: XCTestCase {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        XCTAssertEqual(recorded.first?.prompt, "User: Hello")
+        XCTAssertEqual(recorded.first?.prompt, "Hello")
+        XCTAssertEqual(recorded.first?.history.map(\.text).last, "Hello")
         XCTAssertEqual(recorded.first?.replyToMessageID, messageID)
         XCTAssertEqual(recorded.first?.session, session)
 
@@ -77,7 +77,6 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 40),
             inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
@@ -152,7 +151,6 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 40),
             inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
@@ -215,7 +213,6 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 40),
             inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
@@ -259,7 +256,6 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate.addingTimeInterval(2) }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 10),
             inferenceSessions: makeInferenceSessionsStub(session: session)
         )
 
@@ -304,8 +300,12 @@ final class LocalMessageFacetTests: XCTestCase {
 
         let recorded = await runner.recordedRequests()
         XCTAssertEqual(recorded.count, 1)
-        let expectedPrompt = "User: My name is Alice\n\nAssistant: Nice to meet you, Alice!\n\nUser: What is my name?"
-        XCTAssertEqual(recorded.first?.prompt, expectedPrompt)
+        XCTAssertEqual(recorded.first?.prompt, "What is my name?")
+        XCTAssertEqual(recorded.first?.history.map(\.text), [
+            "My name is Alice",
+            "Nice to meet you, Alice!",
+            "What is my name?"
+        ])
         XCTAssertEqual(recorded.first?.session, session)
     }
 
@@ -457,7 +457,6 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 8),
             inferenceSessions: inferenceSessions
         )
 
@@ -561,7 +560,6 @@ final class LocalMessageFacetTests: XCTestCase {
             eventEmitter: eventEmitter,
             inferenceStore: inferenceStore,
             dateProvider: DateProvider(now: { localFacetFixedDate }),
-            promptBuilder: LocalPromptBuilder(historyLimit: 8),
             inferenceSessions: inferenceSessions,
             idGenerator: .deterministic
         )
