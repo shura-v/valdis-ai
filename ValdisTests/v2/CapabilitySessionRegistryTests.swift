@@ -812,6 +812,12 @@ final class CapabilitySessionRegistryTests: XCTestCase {
             error: TransportError.localFailure("WebSocket connection is not established")
         )
 
+        let hasRetryTask = await registry._testHasPendingLlmHandshakeRetryTask()
+        XCTAssertFalse(
+            hasRetryTask,
+            "Expected server-backed handshake failures to wait for transport reconnects instead of scheduling retries"
+        )
+
         let pending = await registry._testIsRehandshakePending(.llm)
         XCTAssertTrue(pending, "Expected server-backed rehandshake to remain pending until the transport reconnects")
     }

@@ -1,3 +1,9 @@
+## 2025-11-15 03:45 – Server-backed handshake waits for reconnect
+- LLM handshake failures for server-backed providers now just mark a pending rehandshake and wait for the transport’s reconnect instead of looping `listModels` retries, keeping inventory probes from flooding while a socket is offline; added a regression test to lock this in.
+
+## 2025-11-15 03:30 – Server-backed listModels counter
+- Added a temporary `ServerBackedLlmListModelsCounter.shared` helper that increments whenever `ServerBackedLlmCapability` handles `listModels`, logging the running total for quick instrumentation.
+
 ## 2025-11-15 02:59 – conversation.response.create retired client-side
 - Local chat and server-backed facets now send `conversation.items.create` with the `create_response` envelope embedded, so we no longer emit standalone `conversation.response.create` events from the client.
 - `ChatClient.submit` accepts a single items payload, validates the embedded envelope, and all corresponding tests/recorders were updated to reflect the streamlined contract.
