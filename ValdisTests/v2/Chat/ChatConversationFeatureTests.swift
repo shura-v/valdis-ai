@@ -78,6 +78,101 @@ final class ChatConversationFeatureTests: XCTestCase {
         await store.finish()
     }
 
+    func testRetryActiveInferenceStartsLocalResponse() async {
+        let conversationID = UUID()
+        let userMessageID = UUID()
+        let provider = ProviderSnapshot(
+            id: UUID(),
+            capability: .llm,
+            kind: .ollama,
+            label: "Local",
+            baseURL: "http://localhost"
+        )
+        let selection = RoleSelectionSnapshot<LLMParams>(
+            instanceId: provider.id,
+            resourceID: "llama3",
+            params: nil,
+            updatedAt: Date()
+        )
+        let selectionClient = ChatSelectionClient(
+            llmSelection: { selection },
+            llmProvider: { provider },
+            llmContext: {
+                LlmSelectionContext(selection: selection, provider: provider)
+            }
+        )
+        let startRequests = LockIsolated<[LocalMessageRequest]>([])
+        let uuidValues = LockIsolated([UUID(), UUID()])
+        let timestamp = Date()
+
+        let messagesClient = MessagesClient(
+            importMessage: { _ in },
+            importMessages: { _ in },
+            upsert: { _ in },
+            orderedMessages: { _ in
+                [
+                    MessageSnapshot(
+                        id: userMessageID,
+                        conversationId: conversationID,
+                        seq: 1,
+                        isDeleted: false,
+                        role: .user,
+                        text: "Hello",
+                        createdAt: timestamp,
+                        updatedAt: timestamp
+                    )
+                ]
+            },
+            latestMessages: { _, _ in [] },
+            deleteConversation: { _ in },
+            delete: { _ in }
+        )
+
+        let store = TestStore(
+            initialState: ChatConversationFeature.State(
+                
+                presentedError: "Failure",
+                activeConversationId: conversationID,
+                activeProvider: provider,
+                historyPhase: .idle
+            )
+        ) {
+            ChatConversationFeature()
+        } withDependencies: {
+            $0.chatSelection = selectionClient
+            $0.chatSettings = .testValue
+            $0.chat = .testValue
+            $0.serverBackedMessageFacet = .testValue
+            $0.messages = messagesClient
+            $0.localMessageFacet = LocalMessageFacetClient(
+                ingest: { _ in },
+                startResponse: { request in
+                    startRequests.withValue { $0.append(request) }
+                },
+                submit: { _ in }
+            )
+            $0.uuid = IdGenerator {
+                uuidValues.withValue { $0.removeFirst() }
+            }
+        }
+
+        await store.send(.retryActiveInference) {
+            $0.presentedError = nil
+        }
+
+        await store.finish()
+
+        let capturedRequests = startRequests.withValue { value -> [LocalMessageRequest] in
+            let snapshot = value
+            return snapshot
+        }
+        XCTAssertEqual(capturedRequests.count, 1)
+        XCTAssertEqual(capturedRequests.first?.conversationID, conversationID)
+        XCTAssertEqual(capturedRequests.first?.replyTo, userMessageID)
+        XCTAssertEqual(capturedRequests.first?.items.count, 0)
+        XCTAssertEqual(capturedRequests.first?.model, "llama3")
+    }
+
     func testHistoryHydrationTransitionsToIdle() async {
         let conversationID = UUID()
         let store = TestStore(

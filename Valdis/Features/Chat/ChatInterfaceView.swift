@@ -60,8 +60,7 @@ private struct ChatInterfaceTCARenderer: View {
                     if state.bufferedMessages.values.contains(where: { $0.conversationId == active }) {
                         return true
                     }
-                    guard let provider = state.activeProvider else { return false }
-                    return provider.conversationAuthority.isServerBacked
+                    return state.activeProvider != nil
                 }
                 GeometryReader { geometry in
                     ChatConversationTCARenderer(

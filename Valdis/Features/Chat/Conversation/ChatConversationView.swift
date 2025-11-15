@@ -97,13 +97,10 @@ struct ChatConversationView: View {
     }
 
     private var bannerMessage: String? {
-        if let errorMessage, errorMessage.isEmpty == false {
-            return errorMessage
+        guard let errorMessage, errorMessage.isEmpty == false else {
+            return nil
         }
-        if case .error(let message) = conversationState {
-            return message
-        }
-        return nil
+        return errorMessage
     }
 
     private func errorBanner(_ message: String) -> some View {
