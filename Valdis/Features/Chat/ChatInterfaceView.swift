@@ -87,11 +87,22 @@ private struct ChatInterfaceTCARenderer: View {
     }
 
     private var audioInteractionView: some View {
-        ChatAudioInteractionControlsView(
-            onMicrophoneTap: {},
-            onCancelTap: { interaction = .text }
+        let audioStore = store.scope(state: \.audio, action: \.audio)
+        return ChatAudioInteractionControlsView(
+            onMicrophoneTap: { audioStore.send(.recordButtonTapped) },
+            onStopTap: { audioStore.send(.stopTapped) },
+            onCancelTap: {
+                audioStore.send(.cancelTapped)
+                interaction = .text
+            }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            audioStore.send(.onAppear)
+        }
+        .onDisappear {
+            audioStore.send(.onDisappear)
+        }
     }
 }
 

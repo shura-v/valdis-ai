@@ -460,6 +460,17 @@ keeping the rest of the codebase insulated from transport heuristics.
 
 Always refer to `docs/codestyle.md` when evolving reducers or dependency surfaces.
 
+Setup diagnostics are no longer confined to the health overlay. `ChatAudioFeature`
+subscribes to `SetupAggregator` snapshots and the `.observe(.stt)` session stream as
+soon as the audio interaction view appears, so the chat UI surfaces “configure in
+setup” or “unsupported provider” guardrails off the same canonical data the setup tabs
+use. The reducer also resolves the active STT model (selection + default inventory) and
+current TTS language via the shared `CapabilityStore`, preparing `WhisperTranscriber`
+before streaming events and delegating the final transcript back into
+`ChatConversationFeature`. At this stage every final Whisper event auto-sends immediately;
+the stop/cancel controls simply abandon the pending transcript until we add a dedicated
+review flow. 【F:Valdis/Features/Chat/Audio/ChatAudioFeature.swift†L1-L317】
+
 ## Chat dependency clients
 
 Phase 1 of the chat migration introduces dedicated dependency clients that wrap the

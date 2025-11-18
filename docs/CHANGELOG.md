@@ -1,3 +1,7 @@
+## 2025-11-18 17:05 – Chat audio transcription reducer
+- Added `ChatAudioFeature` to `ChatRootFeature`, wiring it to `SetupAggregator` + `.observe(.stt)` so the audio interaction mode can gate recording on configured Whisper sessions, stream transcription events, and forward final transcripts straight into `ChatConversationFeature`.
+- Scoped `ChatInterfaceView` to the new reducer, updated the placeholder controls to drive `.recordButtonTapped`/`.stopTapped`/`.cancelTapped`, and introduced `ChatAudioFeatureTests` to cover the happy path, guard rails, and cancel/reset flows.
+
 ## 2025-11-18 13:13 – Whisper runtime client
 - Added the `TranscriptionEvent` domain type and a live `WhisperTranscriberClient` that spins up a WhisperKit streaming actor, manages microphone permission/AVAudioEngine, exposes prepare/start/stop/transcribe/reset operations, and ships deterministic test helpers.
 - Hooked the new client into the dependency graph (with DI wiring in `ValdisApp`) so features can request live or test transcribers directly.

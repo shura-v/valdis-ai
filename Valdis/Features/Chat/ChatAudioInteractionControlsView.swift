@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatAudioInteractionControlsView: View {
     var onMicrophoneTap: () -> Void
+    var onStopTap: () -> Void
     var onCancelTap: () -> Void
 
     var body: some View {
@@ -13,7 +14,7 @@ struct ChatAudioInteractionControlsView: View {
             .buttonStyle(CircleButtonStyle(color: .blue, size: 48, fontSize: 20))
             .accessibilityLabel("Start voice input")
 
-            Button(action: onMicrophoneTap) {
+            Button(action: onStopTap) {
                 Image(systemName: "microphone.slash.fill")
                     .accessibilityHidden(true)
             }

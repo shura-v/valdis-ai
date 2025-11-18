@@ -30,6 +30,7 @@ actor SetupAggregator {
     private var cachedSnapshot: Snapshot
     private var channels: [SetupHealthCheckKind: CapabilityChannels]
     private var sessionStates: [SetupHealthCheckKind: SessionState?] = [:]
+    private var activationCount = 0
 
     init(
         setupSessions: SetupSessionsClient,
@@ -45,6 +46,36 @@ actor SetupAggregator {
     }
 
     func start() {
+        activationCount += 1
+        guard activationCount == 1 else { return }
+        startTasksIfNeeded()
+    }
+
+    func stop() {
+        guard activationCount > 0 else { return }
+        activationCount -= 1
+        guard activationCount == 0 else { return }
+        stopAllTasks()
+    }
+
+    func currentSnapshot() -> Snapshot {
+        cachedSnapshot
+    }
+
+    func subscribe() -> AsyncStream<Snapshot> {
+        AsyncStream { continuation in
+            let id = UUID()
+            continuations[id] = continuation
+            continuation.onTermination = { [weak self] _ in
+                Task { await self?.removeContinuation(id) }
+            }
+            continuation.yield(cachedSnapshot)
+        }
+    }
+}
+
+private extension SetupAggregator {
+    func startTasksIfNeeded() {
         guard sessionTasks.isEmpty else { return }
 
         for kind in SetupHealthCheckKind.allCases {
@@ -75,7 +106,7 @@ actor SetupAggregator {
         }
     }
 
-    func stop() {
+    func stopAllTasks() {
         for task in sessionTasks.values {
             task.cancel()
         }
@@ -89,24 +120,6 @@ actor SetupAggregator {
         }
         continuations.removeAll()
     }
-
-    func currentSnapshot() -> Snapshot {
-        cachedSnapshot
-    }
-
-    func subscribe() -> AsyncStream<Snapshot> {
-        AsyncStream { continuation in
-            let id = UUID()
-            continuations[id] = continuation
-            continuation.onTermination = { [weak self] _ in
-                Task { await self?.removeContinuation(id) }
-            }
-            continuation.yield(cachedSnapshot)
-        }
-    }
-}
-
-private extension SetupAggregator {
     func didUpdateSession(_ session: SessionState, for kind: SetupHealthCheckKind) async {
         sessionStates[kind] = session
         await refresh(kind: kind)

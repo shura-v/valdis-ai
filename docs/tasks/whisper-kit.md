@@ -43,7 +43,7 @@
 
 ### 4. UI интеграция
 - В `ChatInterfaceTCARenderer.audioInteractionView` заменить статичный `ChatAudioInteractionControlsView` на вью от нового стора (`store.scope(state:\.audio, action:\.audio)`).
-  - View показывает три состояния: `preflight` (подсказки + кнопка «Start recording»), `recording` (waveform + таймер + кнопки стоп/мьют), `review` (поле с текстом, кнопки «Send as text» / «Retry» / «Cancel»).
+  - View показывает два состояния: `preflight` (подсказки + кнопка «Start recording») и `recording` (waveform + таймер + кнопки стоп/мьют). Review экран и ручные кнопки отправки откладываем — текущая итерация всегда авто-отправляет финальный сегмент Whisper.
   - Добавить статусный бейдж «Need setup» если snapshot `.stt` не готов (тогда запись недоступна).
   - Кнопка «Open Setup» ведёт в Setup Tabs с активной STT вкладкой, используя данные `SetupAggregator` чтобы подсветить конкретную причину (нет модели, не выбран провайдер и т.д.).
   - При отправке возвращаемся в `.text` режим (поддержать существующий `@Binding var interaction` путь).
