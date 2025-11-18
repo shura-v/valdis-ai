@@ -1,3 +1,6 @@
+## 2025-11-18 10:44 – Apple TTS picker prioritizes voice quality
+- Apple TTS voice picker now reorders Premium/Enhanced voices to the top (while keeping the built-in names) so users can quickly pick the higher-fidelity options.
+
 ## 2025-11-15 16:49 – Local retry button surfaces once
 - Chat conversation banners now only reflect reducer-driven errors so conversation-state failures render once inside the placeholder row instead of twice.
 - Local providers expose the Retry affordance and `retryActiveInference` replays the latest prompt through `LocalMessageFacet`; added a dedicated unit test to cover the path.
