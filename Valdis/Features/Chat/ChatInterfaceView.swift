@@ -87,11 +87,10 @@ private struct ChatInterfaceTCARenderer: View {
     }
 
     private var audioInteractionView: some View {
-        ZStack {
-            Text("Audio chat")
-                .font(.title2)
-                .fontWeight(.semibold)
-        }
+        ChatAudioInteractionControlsView(
+            onMicrophoneTap: {},
+            onCancelTap: { interaction = .text }
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
