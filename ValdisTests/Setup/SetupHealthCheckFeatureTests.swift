@@ -207,7 +207,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
 
 @MainActor
 private func makeStore(
-    harness: HealthAggregatorHarness? = nil
+    harness: SetupAggregatorHarness? = nil
 ) -> TestStore<SetupHealthCheckFeature.State, SetupHealthCheckFeature.Action> {
     let (store, _) = makeStoreWithClock(harness: harness)
     return store
@@ -215,16 +215,16 @@ private func makeStore(
 
 @MainActor
 private func makeStoreWithClock(
-    harness: HealthAggregatorHarness? = nil
+    harness: SetupAggregatorHarness? = nil
 ) -> (TestStore<SetupHealthCheckFeature.State, SetupHealthCheckFeature.Action>, TestClock<Duration>) {
     let clock = TestClock<Duration>()
     let store = TestStore(initialState: SetupHealthCheckFeature.State()) {
         SetupHealthCheckFeature()
     } withDependencies: {
         if let harness {
-            $0.setupHealthAggregator = harness.client
+            $0.setupAggregator = harness.client
         } else {
-            $0.setupHealthAggregator = .test()
+            $0.setupAggregator = .test()
         }
         $0.continuousClock = clock
     }
@@ -232,18 +232,18 @@ private func makeStoreWithClock(
 }
 
 private func makeSnapshot(
-    _ channels: [SetupHealthCheckKind: SetupHealthAggregator.CapabilityChannels]
-) -> SetupHealthAggregator.Snapshot {
-    SetupHealthAggregator.Snapshot(channels: channels)
+    _ channels: [SetupHealthCheckKind: SetupAggregator.CapabilityChannels]
+) -> SetupAggregator.Snapshot {
+    SetupAggregator.Snapshot(channels: channels)
 }
 
 private func makeChannel(
     _ kind: SetupHealthCheckKind,
     session: SessionState?,
-    resource: SetupHealthAggregator.ChannelStatus,
-    params: SetupHealthAggregator.ChannelStatus = .notApplicable
-) -> SetupHealthAggregator.CapabilityChannels {
-    SetupHealthAggregator.CapabilityChannels(
+    resource: SetupAggregator.ChannelStatus,
+    params: SetupAggregator.ChannelStatus = .notApplicable
+) -> SetupAggregator.CapabilityChannels {
+    SetupAggregator.CapabilityChannels(
         kind: kind,
         session: session,
         resource: resource,
@@ -280,28 +280,28 @@ private func makeProvider(
     )
 }
 
-private final class HealthAggregatorHarness {
-    let client: SetupHealthAggregatorClient
-    let initialSnapshot = SetupHealthAggregator.Snapshot(channels: [:])
-    private let continuation: AsyncStream<SetupHealthAggregator.Snapshot>.Continuation
+private final class SetupAggregatorHarness {
+    let client: SetupAggregatorClient
+    let initialSnapshot = SetupAggregator.Snapshot(channels: [:])
+    private let continuation: AsyncStream<SetupAggregator.Snapshot>.Continuation
 
     init() {
-        let pair = AsyncStream<SetupHealthAggregator.Snapshot>.makeStream(bufferingPolicy: .unbounded)
+        let pair = AsyncStream<SetupAggregator.Snapshot>.makeStream(bufferingPolicy: .unbounded)
         continuation = pair.continuation
         client = .test(
             start: {},
             stop: { pair.continuation.finish() },
             subscribe: {
-                pair.continuation.yield(SetupHealthAggregator.Snapshot(channels: [:]))
+                pair.continuation.yield(SetupAggregator.Snapshot(channels: [:]))
                 return pair.stream
             },
             current: {
-                SetupHealthAggregator.Snapshot(channels: [:])
+                SetupAggregator.Snapshot(channels: [:])
             }
         )
     }
 
-    func yield(_ snapshot: SetupHealthAggregator.Snapshot) {
+    func yield(_ snapshot: SetupAggregator.Snapshot) {
         continuation.yield(snapshot)
     }
 }

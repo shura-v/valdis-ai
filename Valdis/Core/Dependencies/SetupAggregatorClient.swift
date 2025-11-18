@@ -2,20 +2,20 @@ import ComposableArchitecture
 import Foundation
 import XCTestDynamicOverlay
 
-struct SetupHealthAggregatorClient: Sendable {
+struct SetupAggregatorClient: Sendable {
     var start: @Sendable () async -> Void
     var stop: @Sendable () async -> Void
-    var subscribe: @Sendable () async -> AsyncStream<SetupHealthAggregator.Snapshot>
-    var current: @Sendable () async -> SetupHealthAggregator.Snapshot
+    var subscribe: @Sendable () async -> AsyncStream<SetupAggregator.Snapshot>
+    var current: @Sendable () async -> SetupAggregator.Snapshot
 }
 
-extension SetupHealthAggregatorClient {
+extension SetupAggregatorClient {
     static func live(
         setupSessions: SetupSessionsClient,
         capabilityStore: StoreOf<CapabilityStore>,
         capabilityEvents: CapabilityEvents
     ) -> Self {
-        let aggregator = SetupHealthAggregator(
+        let aggregator = SetupAggregator(
             setupSessions: setupSessions,
             capabilityStore: capabilityStore,
             capabilityEvents: capabilityEvents
@@ -39,11 +39,11 @@ extension SetupHealthAggregatorClient {
     static func test(
         start: @escaping @Sendable () async -> Void = {},
         stop: @escaping @Sendable () async -> Void = {},
-        subscribe: @escaping @Sendable () async -> AsyncStream<SetupHealthAggregator.Snapshot> = {
+        subscribe: @escaping @Sendable () async -> AsyncStream<SetupAggregator.Snapshot> = {
             AsyncStream { $0.finish() }
         },
-        current: @escaping @Sendable () async -> SetupHealthAggregator.Snapshot = {
-            SetupHealthAggregator.Snapshot(channels: [:])
+        current: @escaping @Sendable () async -> SetupAggregator.Snapshot = {
+            SetupAggregator.Snapshot(channels: [:])
         }
     ) -> Self {
         Self(
@@ -56,31 +56,31 @@ extension SetupHealthAggregatorClient {
 
     static let unimplemented = Self(
         start: {
-            XCTFail("SetupHealthAggregatorClient.start is unimplemented")
+            XCTFail("SetupAggregatorClient.start is unimplemented")
         },
         stop: {
-            XCTFail("SetupHealthAggregatorClient.stop is unimplemented")
+            XCTFail("SetupAggregatorClient.stop is unimplemented")
         },
         subscribe: {
-            XCTFail("SetupHealthAggregatorClient.subscribe is unimplemented")
+            XCTFail("SetupAggregatorClient.subscribe is unimplemented")
             return AsyncStream { $0.finish() }
         },
         current: {
-            XCTFail("SetupHealthAggregatorClient.current is unimplemented")
-            return SetupHealthAggregator.Snapshot(channels: [:])
+            XCTFail("SetupAggregatorClient.current is unimplemented")
+            return SetupAggregator.Snapshot(channels: [:])
         }
     )
 }
 
-private enum SetupHealthAggregatorClientKey: DependencyKey {
-    static let liveValue = SetupHealthAggregatorClient.unimplemented
-    static let testValue = SetupHealthAggregatorClient.unimplemented
-    static let previewValue = SetupHealthAggregatorClient.unimplemented
+private enum SetupAggregatorClientKey: DependencyKey {
+    static let liveValue = SetupAggregatorClient.unimplemented
+    static let testValue = SetupAggregatorClient.unimplemented
+    static let previewValue = SetupAggregatorClient.unimplemented
 }
 
 extension DependencyValues {
-    var setupHealthAggregator: SetupHealthAggregatorClient {
-        get { self[SetupHealthAggregatorClientKey.self] }
-        set { self[SetupHealthAggregatorClientKey.self] = newValue }
+    var setupAggregator: SetupAggregatorClient {
+        get { self[SetupAggregatorClientKey.self] }
+        set { self[SetupAggregatorClientKey.self] = newValue }
     }
 }
