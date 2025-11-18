@@ -19,7 +19,7 @@
 - Сигнатуры (`Snapshot`, `CapabilityChannels`, `ChannelStatus`) и публичный API остаются прежними, чтобы потребителям не пришлось переписывать бизнес-логику.
 - Обновлять `docs/CHANGELOG.md` и документацию/README, чтобы везде фигурировало текущее название.
 
-### 2. WhisperKit runtime client
+### 2. WhisperKit runtime client ✅
 - Добавить новый dependency (`WhisperTranscriberClient` или аналог) в `Valdis/Core/Dependencies`: обёртка над WhisperKit + `AVAudioEngine` (или `AVAudioSession` на iOS) с операциями `prepare(modelID:)`, `startRecording()`, `stopRecording()`, `transcribe(buffer:)`, `reset()`.
 - В live-реализации внутри создать actor, который:
   - Инициализирует WhisperKit с выбранным вариантом модели (берём из `SessionState.inventory`, fallback — `STTModelSupport.defaultModel`).
@@ -28,7 +28,7 @@
 - В тестовой реализации — полностью детерминированные `AsyncStream`ы, чтобы можно было сценарно проверять reducer.
 
 ### 3. ChatAudioTranscriptionFeature (TCA)
-- Добавить новый редьюсер (например `ChatAudioFeature`) внутрь `ChatRootFeature.State`/`Action`.
+- Добавить новый редьюсер (например `ChatAudioFeature`) и подключить его к состоянию/действиям через `ValdisApp` (а не напрямую внутри `ChatRootFeature`), чтобы зависимость конфигурировалась на уровне точки входа.
   - `State`: `mode`, `permissionStatus`, `sttSnapshot` (из `SetupAggregator.Snapshot`), `sessionState` (из `.observe(.stt)`), `transcript`, `segments`, `isRecording`, `error`, `lastModelID`, `shouldAutoSend`.
   - `Action`: `.onAppear`, `.onDisappear`, `.setupSnapshotUpdated`, `.sttSessionUpdated(SessionState)`, `.recordButtonTapped`, `.stopTapped`, `.cancelTapped`, `.transcriptionEvent(TranscriptionEvent)`, `.commitTranscript`, `.delegate(.sendMessage(String))`.
 - Эффекты:
