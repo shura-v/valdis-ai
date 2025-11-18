@@ -35,15 +35,17 @@
   - При appear → подписка на `setupAggregator.subscribe()` и `capabilitySessions.observe(.stt)` (CancelID для каждой).
   - На `.recordButtonTapped` проверяем, что snapshot `.stt` == `.ok`, и что `sessionState.phase == .connected`; если нет — выставляем ошибку.
   - Берём provider/model: `SessionState.inventory` → `CapabilityInventoryItem.sttModel` + `CapabilityStore.State.Entry.selection.resourceID`. Передаём модель в `WhisperTranscriberClient.prepare`.
-  - `WhisperTranscriberClient.start()` возвращает поток событий (partial/final). Они обновляют `state.transcript` и, когда финал, переводят в `.readyToSend`.
-  - `.commitTranscript` вызывает делегат к `ChatConversationFeature` (через `ChatRootFeature.Action` → `.conversation(.sendAudioTranscript(transcript))`) или напрямую кладёт текст в `ChatComposerDraftStore`.
+  - `WhisperTranscriberClient.start()` возвращает поток событий (partial/final) в live-режиме. Мы держим запись активной, пока WhisperKit стримит сегменты, отслеживаем паузу завершения и итоговый сегмент сразу отправляем в чат.
+  - Язык для распознавания берём из текущих настроек TTS (тот же код/locale, что и выбранный голос); на этом этапе отдельного языка для STT не делаем.
+  - `.commitTranscript` вызывается автоматически при финальном событии и сразу отправляет текст через делегат `ChatConversationFeature` без дополнительного подтверждения (мануальный retry/stop остаётся для ошибок).
   - `.cancelTapped` дергает `transcriber.reset()` и чистит state.
-- Guardrails: если `sessionState.provider?.kind != .whisper`, показать «STT provider не поддерживается»; если `setupSnapshot.channels[.stt].resource != .ok`, выводим CTA «Configure in Setup».
+- Guardrails: если `sessionState.provider?.kind != .whisper`, показываем отдельный экран “Unsupported STT provider”; если `setupSnapshot.channels[.stt].resource != .ok`, выводим CTA «Configure in Setup».
 
 ### 4. UI интеграция
 - В `ChatInterfaceTCARenderer.audioInteractionView` заменить статичный `ChatAudioInteractionControlsView` на вью от нового стора (`store.scope(state:\.audio, action:\.audio)`).
   - View показывает три состояния: `preflight` (подсказки + кнопка «Start recording»), `recording` (waveform + таймер + кнопки стоп/мьют), `review` (поле с текстом, кнопки «Send as text» / «Retry» / «Cancel»).
   - Добавить статусный бейдж «Need setup» если snapshot `.stt` не готов (тогда запись недоступна).
+  - Кнопка «Open Setup» ведёт в Setup Tabs с активной STT вкладкой, используя данные `SetupAggregator` чтобы подсветить конкретную причину (нет модели, не выбран провайдер и т.д.).
   - При отправке возвращаемся в `.text` режим (поддержать существующий `@Binding var interaction` путь).
   - Вёрстку подогнать под текущий `ChatAudioInteractionControlsView` стиль, без лишних наворотов, но добавить `logger` для действий (через `Logger(label: "Chat.Audio")`).
 
@@ -54,10 +56,8 @@
 - Зафиксировать manual test checklist для аудио в `docs/tests.md` (микрофон разрешён, snapshot ok, transcript уходит в диалог).
 
 ## Открытые вопросы
-- Нужно ли отправлять транскрибированный текст сразу после завершения или давать пользователю редактировать (по плану — показываем и ждём подтверждения, но можно уточнить)?
-- Как поступать, если активный STT provider ≠ Whisper (например серверный STT): запрещаем запись или fallback к серверу?
-- Нужна ли поддержка фоновых загрузок модели прямо из чата (сейчас они живут в setup)?
-- На каких платформах должен работать аудио режим (только macOS, или iOS тоже)?
+- Решено: WhisperKit работает в live stream режиме — ловим финальное событие, автоматически отправляем текст, язык берём из настроек TTS.
+- Решено: аудио режим должен работать и на macOS, и на iOS.
 
 ## Зависимости/риски
 - Управление `AVAudioSession`/микрофонными правами (особенно на macOS, где нужна `NSSpeechRecognitionUsageDescription` и `NSTemporaryExceptionAllowsInsecureHTTPLoads` уже настроены/нет?).
