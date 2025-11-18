@@ -316,7 +316,7 @@ struct ValdisApp: App {
                 serverBackedMessageFacet: serverBackedMessageFacetClient,
                 sessionPolicy: sessionPolicy,
                 capabilityEvents: capabilityEvents,
-                setupHealthAggregator: .unimplemented
+                setupAggregator: .unimplemented
             )
             self.selectionBootstrapper = selectionBootstrapper
 
@@ -351,12 +351,12 @@ struct ValdisApp: App {
                 capabilityStore: capabilityStore
             )
 
-            let healthAggregatorClient = SetupHealthAggregatorClient.live(
+            let healthAggregatorClient = SetupAggregatorClient.live(
                 setupSessions: setupSessionsClient,
                 capabilityStore: capabilityStore,
                 capabilityEvents: capabilityEvents
             )
-            baseAppDependencies = baseAppDependencies.withSetupHealthAggregator(healthAggregatorClient)
+            baseAppDependencies = baseAppDependencies.withSetupAggregator(healthAggregatorClient)
 
             let dependenciesForSetupValidity = baseAppDependencies
             let setupValidityStore = Store(initialState: SetupValidityFeature.State()) {
@@ -621,7 +621,7 @@ private struct AppDependencies {
     let serverBackedMessageFacet: ServerBackedMessageFacetClient
     let sessionPolicy: SessionPolicy
     let capabilityEvents: CapabilityEvents
-    var setupHealthAggregator: SetupHealthAggregatorClient
+    var setupAggregator: SetupAggregatorClient
     var sessionStateStoreDependency: SessionStateStoreDependency?
     var capabilityStoreDependency: CapabilityStoreDependency?
     var setupValidityStoreDependency: SetupValidityStoreDependency?
@@ -645,7 +645,7 @@ private struct AppDependencies {
         values.serverBackedMessageFacet = serverBackedMessageFacet
         values.sessionPolicy = sessionPolicy
         values.capabilityEvents = capabilityEvents
-        values.setupHealthAggregator = setupHealthAggregator
+        values.setupAggregator = setupAggregator
         if let sessionStateStoreDependency {
             values.sessionStateStore = sessionStateStoreDependency
         }
@@ -675,11 +675,11 @@ private struct AppDependencies {
         return copy
     }
 
-    func withSetupHealthAggregator(
-        _ aggregator: SetupHealthAggregatorClient
+    func withSetupAggregator(
+        _ aggregator: SetupAggregatorClient
     ) -> AppDependencies {
         var copy = self
-        copy.setupHealthAggregator = aggregator
+        copy.setupAggregator = aggregator
         return copy
     }
 }

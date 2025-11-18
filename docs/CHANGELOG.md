@@ -1,3 +1,7 @@
+## 2025-11-18 11:12 – SetupAggregator base layer
+- Renamed the health aggregator type/client/dependency surface to `SetupAggregator`, updated `ValdisApp`, `SetupHealthCheckFeature`, and the setup test harness to the new dependency key, and ensured the DI helpers expose the actor under the neutral name.
+- Refreshed the WhisperKit task notes and historical changelog entries so documentation consistently references `SetupAggregator`.
+
 ## 2025-11-18 10:44 – Apple TTS picker prioritizes voice quality
 - Apple TTS voice picker now reorders Premium/Enhanced voices to the top (while keeping the built-in names) so users can quickly pick the higher-fidelity options.
 
@@ -49,8 +53,8 @@
 - `RealtimeEventEmitter.sendError` now requires either a socket or conversation target and uses `ClientHub` subscriptions to deliver `ErrorEvent`s only to the initiating client while still broadcasting `conversation.updated` to everyone.
 - Realtime routes, facets, and the inference runner plumb the conversation id through the new API, plus the tests were updated to exercise the scoped delivery path.
 
-## 2025-11-14 19:35 – Setup health aggregator stream
-- Added the `SetupHealthAggregator` actor/client pair that fuses session snapshots with capability selections, and wired `SetupHealthCheckFeature` to the new snapshot stream so the overlay updates off a single source of truth.
+## 2025-11-14 19:35 – Setup aggregator stream
+- Added the `SetupAggregator` actor/client pair that fuses session snapshots with capability selections, and wired `SetupHealthCheckFeature` to the new snapshot stream so the overlay updates off a single source of truth.
 - Updated the setup tests to drive the reducer via snapshot actions and ensured `ValdisApp` boots the aggregator alongside the other global clients.
 
 ## 2025-11-14 13:58 – Sidebar keeps chat full height

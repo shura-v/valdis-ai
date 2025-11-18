@@ -1,7 +1,7 @@
 import ComposableArchitecture
 import Foundation
 
-actor SetupHealthAggregator {
+actor SetupAggregator {
     struct Snapshot: Equatable, Sendable {
         var channels: [SetupHealthCheckKind: CapabilityChannels]
     }
@@ -106,7 +106,7 @@ actor SetupHealthAggregator {
     }
 }
 
-private extension SetupHealthAggregator {
+private extension SetupAggregator {
     func didUpdateSession(_ session: SessionState, for kind: SetupHealthCheckKind) async {
         sessionStates[kind] = session
         await refresh(kind: kind)
@@ -207,13 +207,13 @@ private extension SetupHealthAggregator {
     }
 }
 
-extension SetupHealthAggregator.CapabilityChannels {
+extension SetupAggregator.CapabilityChannels {
     var issueMessage: String? {
         resource.issueMessage ?? params.issueMessage
     }
 }
 
-extension SetupHealthAggregator.ChannelStatus {
+extension SetupAggregator.ChannelStatus {
     var issueMessage: String? {
         switch self {
         case .notApplicable, .ok:

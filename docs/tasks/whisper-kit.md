@@ -2,9 +2,9 @@
 
 ## Контекст
 - `ChatInterfaceView` уже умеет переключаться в режим `ChatAudioInteraction`, но там пока только заглушка без реальной записи или расшифровки.
-- Whisper уже встроен как STT capability (`WhisperSttCapability`) и участвует в setup-потоках через `SetupHealthAggregator`, однако эта агрегация используется только экраном Setup Health.
+- Whisper уже встроен как STT capability (`WhisperSttCapability`) и участвует в setup-потоках через `SetupAggregator`, однако эта агрегация используется только экраном Setup Health.
 - Новый голосовой ввод должен держаться на тех же источниках правды: активная STT-сессия (`CapabilitySessionRegistry` → `CapabilitySessionsClient`) и готовность pipeline (`CapabilityStore` + setup health snapshot), чтобы UI не дублировал проверки.
-- По названию и контракту `SetupHealthAggregator` уже вышел за рамки чисто health чеков, поэтому перед расширением нужно переименовать его в `SetupAggregator`.
+- По названию и контракту `SetupAggregator` уже вышел за рамки чисто health чеков, поэтому перед расширением нужно расширить его применение.
 
 ## Цели
 - Дать пользователю рабочий режим аудио-ввода в чате: запись, live transcription через WhisperKit и отправка результата как сообщения.
@@ -14,10 +14,10 @@
 
 ## План работ
 
-### 1. Переименование SetupHealthAggregator → SetupAggregator
-- Переименовать тип, файл и клиент: `Valdis/Features/Setup/Health/SetupHealthAggregator.swift`, `Valdis/Core/Dependencies/SetupHealthAggregatorClient.swift`, DI-ключи, вызовы в `ValdisApp`, `SetupHealthCheckFeature`, тестовые харнесы (`SetupHealthCheckFeatureTests`, `HealthAggregatorHarness`).
+### 1. SetupAggregator базовый слой ✅
+- Держать тип, файл и клиент в актуальном состоянии: `Valdis/Features/Setup/Health/SetupAggregator.swift`, `Valdis/Core/Dependencies/SetupAggregatorClient.swift`, DI-ключи, вызовы в `ValdisApp`, `SetupHealthCheckFeature`, тестовые харнесы.
 - Сигнатуры (`Snapshot`, `CapabilityChannels`, `ChannelStatus`) и публичный API остаются прежними, чтобы потребителям не пришлось переписывать бизнес-логику.
-- Обновить `docs/CHANGELOG.md` и любые упоминания в документации/README, чтобы не осталось ссылок на старое название.
+- Обновлять `docs/CHANGELOG.md` и документацию/README, чтобы везде фигурировало текущее название.
 
 ### 2. WhisperKit runtime client
 - Добавить новый dependency (`WhisperTranscriberClient` или аналог) в `Valdis/Core/Dependencies`: обёртка над WhisperKit + `AVAudioEngine` (или `AVAudioSession` на iOS) с операциями `prepare(modelID:)`, `startRecording()`, `stopRecording()`, `transcribe(buffer:)`, `reset()`.
