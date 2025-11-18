@@ -1,3 +1,7 @@
+## 2025-11-18 13:13 – Whisper runtime client
+- Added the `TranscriptionEvent` domain type and a live `WhisperTranscriberClient` that spins up a WhisperKit streaming actor, manages microphone permission/AVAudioEngine, exposes prepare/start/stop/transcribe/reset operations, and ships deterministic test helpers.
+- Hooked the new client into the dependency graph (with DI wiring in `ValdisApp`) so features can request live or test transcribers directly.
+
 ## 2025-11-18 11:12 – SetupAggregator base layer
 - Renamed the health aggregator type/client/dependency surface to `SetupAggregator`, updated `ValdisApp`, `SetupHealthCheckFeature`, and the setup test harness to the new dependency key, and ensured the DI helpers expose the actor under the neutral name.
 - Refreshed the WhisperKit task notes and historical changelog entries so documentation consistently references `SetupAggregator`.
