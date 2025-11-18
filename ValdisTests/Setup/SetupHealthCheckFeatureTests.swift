@@ -182,7 +182,7 @@ final class SetupHealthCheckFeatureTests: XCTestCase {
     }
 
     func testStartSubscribesToAggregatorStream() async {
-        let harness = HealthAggregatorHarness()
+        let harness = SetupAggregatorHarness()
         let store = makeStore(harness: harness)
 
         await store.send(.start)
