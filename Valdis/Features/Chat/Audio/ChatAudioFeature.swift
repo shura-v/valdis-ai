@@ -55,6 +55,19 @@ struct ChatAudioFeature {
         var activeConversationId: UUID?
         var interaction: ChatAudioInteraction = .text
         var isAutoStarting = false
+        var autoStartFailureCount = 0
+        var pendingInteractionFallback: ChatAudioInteraction?
+        var autoStartFallback: AutoStartFallback?
+
+        struct AutoStartFallback: Equatable {
+            enum CTA: Equatable {
+                case openSettings
+                case retryAudio
+            }
+
+            var message: String
+            var cta: CTA
+        }
     }
 
     enum DelegateAction: Equatable {
@@ -82,6 +95,8 @@ struct ChatAudioFeature {
         case _selectionSnapshotEvaluated(String?)
         case activeConversationChanged(UUID?)
         case interactionModeChanged(ChatAudioInteraction)
+        case interactionFallbackHandled
+        case autoStartFallbackDismissed
     }
 
     @Dependency(\.setupAggregator) private var setupAggregator
@@ -91,6 +106,7 @@ struct ChatAudioFeature {
     @Dependency(\.appSettingsOpener) private var appSettingsOpener
     @Dependency(\.continuousClock) private var clock
     private let logger = Logger(label: "Chat.AudioFeature")
+    private static let autoStartFailureThreshold = 2
 
     private enum CancelID: Hashable {
         case setupSnapshot
@@ -130,6 +146,9 @@ struct ChatAudioFeature {
                 state.pendingConfigRestart = false
                 state.isPreparing = false
                 state.isAutoStarting = false
+                state.autoStartFailureCount = 0
+                state.pendingInteractionFallback = nil
+                state.autoStartFallback = nil
                 return .merge(
                     .cancel(id: CancelID.setupSnapshot),
                     .cancel(id: CancelID.session),
@@ -190,6 +209,9 @@ struct ChatAudioFeature {
                     state.mode = .idle
                     return .none
                 }
+                if isAutoStart == false {
+                    state.autoStartFailureCount = 0
+                }
                 state.error = nil
                 state.mode = .recording
                 state.isRecording = true
@@ -204,6 +226,10 @@ struct ChatAudioFeature {
                 state.activeSelectionID = nil
                 state.isPreparing = true
                 state.isAutoStarting = isAutoStart
+                if isAutoStart == false {
+                    state.autoStartFallback = nil
+                    state.pendingInteractionFallback = nil
+                }
                 return startRecording(sessionState: sessionState, previousModelID: state.lastModelID)
 
             case .stopTapped:
@@ -258,6 +284,8 @@ struct ChatAudioFeature {
                 state.segments = snapshot.segments
                 state.error = nil
                 state.isTranscriptFinal = false
+                state.isAutoStarting = false
+                state.autoStartFailureCount = 0
                 if state.mode != .recording {
                     state.mode = .recording
                 }
@@ -269,9 +297,21 @@ struct ChatAudioFeature {
                 state.segments = snapshot.segments
                 state.error = nil
                 state.isTranscriptFinal = true
+                state.isAutoStarting = false
+                state.autoStartFailureCount = 0
                 if state.pendingAutoCommit {
                     state.pendingAutoCommit = false
                     return .send(.commitTranscript)
+                }
+                if state.shouldAutoSend, state.isRecording {
+                    state.shouldKeepRecordingModeOnCommit = true
+                    state.shouldResumeRecordingAfterAutoCommit = true
+                    return .merge(
+                        .send(.commitTranscript),
+                        .run { [whisperTranscriber] _ in
+                            await whisperTranscriber.stopRecording()
+                        }
+                    )
                 }
                 return scheduleAutoCommit()
 
@@ -311,6 +351,7 @@ struct ChatAudioFeature {
                         previousModelID: state.lastModelID
                     )
                 }
+                state.isAutoStarting = false
                 return .none
 
             case let .transcriptionEvent(.error(message)):
@@ -324,8 +365,17 @@ struct ChatAudioFeature {
                 state.shouldKeepRecordingModeOnCommit = false
                 state.pendingConfigRestart = false
                 state.activeSelectionID = nil
+                var effects: [Effect<Action>] = [
+                    .cancel(id: CancelID.autoCommit)
+                ]
+                if state.isAutoStarting {
+                    state.autoStartFailureCount += 1
+                    if state.autoStartFailureCount >= Self.autoStartFailureThreshold {
+                        effects.append(triggerAutoStartFallback(&state, reason: .repeatedFailure))
+                    }
+                }
                 state.isAutoStarting = false
-                return .cancel(id: CancelID.autoCommit)
+                return .merge(effects)
 
             case .transcriptionEvent:
                 return .none
@@ -373,7 +423,12 @@ struct ChatAudioFeature {
                     state.isPermissionPromptPresented = false
                 }
                 state.isPreparing = false
+                let wasAutoStarting = state.isAutoStarting
                 state.isAutoStarting = false
+                state.autoStartFailureCount = 0
+                if status == .denied, wasAutoStarting {
+                    return triggerAutoStartFallback(&state, reason: .permissionDenied)
+                }
                 return .none
 
             case .permissionAlertDismissed:
@@ -394,9 +449,18 @@ struct ChatAudioFeature {
                 state.interaction = interaction
                 if interaction == .text {
                     state.isAutoStarting = false
+                    state.pendingInteractionFallback = nil
                     return .none
                 }
                 return attemptAutoStartRecording(&state)
+
+            case .interactionFallbackHandled:
+                state.pendingInteractionFallback = nil
+                return .none
+
+            case .autoStartFallbackDismissed:
+                state.autoStartFallback = nil
+                return .none
 
             case .autoCommitFired:
                 guard state.shouldAutoSend else {
@@ -554,6 +618,7 @@ private extension ChatAudioFeature {
         state.activeSelectionID = nil
         state.isPreparing = false
         state.isAutoStarting = false
+        state.autoStartFailureCount = 0
         return .merge(
             .cancel(id: CancelID.autoCommit),
             .run { [whisperTranscriber] _ in
@@ -579,6 +644,7 @@ private extension ChatAudioFeature {
         state.error = nil
         state.isPreparing = true
         state.isAutoStarting = false
+        state.autoStartFailureCount = 0
         return .merge(
             .cancel(id: CancelID.autoCommit),
             .run { [whisperTranscriber] _ in
@@ -596,6 +662,8 @@ private extension ChatAudioFeature {
         guard state.pendingConfigRestart == false else { return .none }
         guard state.permissionStatus != .denied else { return .none }
         guard state.hasSetupIssue == false else { return .none }
+        guard state.pendingInteractionFallback == nil else { return .none }
+        guard state.autoStartFallback == nil else { return .none }
         guard
             let sessionState = state.sessionState,
             sessionState.phase == .connected,
@@ -622,6 +690,21 @@ private extension ChatAudioFeature {
         }
         return false
     }
+
+    func triggerAutoStartFallback(
+        _ state: inout State,
+        reason: AutoStartFallbackReason
+    ) -> Effect<Action> {
+        guard state.autoStartFallback == nil else { return .none }
+        state.autoStartFallback = reason.fallback
+        state.pendingInteractionFallback = .text
+        state.interaction = .text
+        state.isAutoStarting = false
+        state.isRecording = false
+        state.mode = .idle
+        state.autoStartFailureCount = 0
+        return .none
+    }
 }
 
 private extension ChatAudioFeature.State {
@@ -642,6 +725,26 @@ private extension ChatAudioFeature.State {
 private extension ChatAudioFeature {
     enum RecordingPreparationError: Error {
         case missingModelSelection
+    }
+
+    enum AutoStartFallbackReason {
+        case permissionDenied
+        case repeatedFailure
+
+        var fallback: ChatAudioFeature.State.AutoStartFallback {
+            switch self {
+            case .permissionDenied:
+                return .init(
+                    message: "Голосовой ввод отключён: разрешите доступ к микрофону в настройках.",
+                    cta: .openSettings
+                )
+            case .repeatedFailure:
+                return .init(
+                    message: "Не удалось автоматически включить микрофон. Продолжайте в текстовом режиме и попробуйте позже.",
+                    cta: .retryAudio
+                )
+            }
+        }
     }
 
     static func fallbackModelID(

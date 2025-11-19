@@ -81,6 +81,6 @@
 
 ### Whisper audio lifecycle expectations
 - [x] При входе в чат, если пользователь ранее активировал аудио-режим, `ChatAudioFeature` автоматически перезапускает микрофон (без видимых миганий кнопки) — `interaction` остаётся `.audio`, и мы не требуем повторного тапа.
-- Таймер молчания только сегментирует фразы: по истечении таймера клиент делает `stopRecording()` → получает `.final` → отправляет текст и тут же вызывает `startRecording(skipPrepare: true)`; кнопки/UI остаются в состоянии `mic on`.
-- После каждой финальной фразы пользователь может продолжить говорить без повторного нажатия: мы дропаем WhisperKit стрим и создаём новый прозрачно.
+- [x] Таймер молчания только сегментирует фразы: по истечении таймера клиент делает `stopRecording()` → получает `.final` → отправляет текст и тут же вызывает `startRecording(skipPrepare: true)`; кнопки/UI остаются в состоянии `mic on`.
+- [x] После каждой финальной фразы пользователь может продолжить говорить без повторного нажатия: мы дропаем WhisperKit стрим и создаём новый прозрачно.
 - [x] **STT language selection.** Setup now exposes Whisper's language list, saves the chosen code in `STTParams`, defaults to the system locale, and ChatAudioFeature uses it instead of piggy-backing on TTS.
